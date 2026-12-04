@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>&#x27;안녕&#x27; 한 마디가 답이 되기까지</title>
+<meta name="description" content="로컬 LLM 서버 (vLLM, gpt-oss-120b, DGX Spark 한 대) 에 &#x27;안녕&#x27; 한 마디를 보내고 돌아온 2초를 재서 늘려 본다 — 69조각 대본, 앞글 캐시, 36층, 확률표의 주사위, 첫 글자와 답이 도착한 시각. 움직이는 그림과 외우기 모드, 숫자 카드가 있다."><meta property="og:title" content="&#x27;안녕&#x27; 한 마디가 답이 되기까지"><meta property="og:description" content="로컬 LLM 서버 (vLLM, gpt-oss-120b, DGX Spark 한 대) 에 &#x27;안녕&#x27; 한 마디를 보내고 돌아온 2초를 재서 늘려 본다 — 69조각 대본, 앞글 캐시, 36층, 확률표의 주사위, 첫 글자와 답이 도착한 시각. 움직이는 그림과 외우기 모드, 숫자 카드가 있다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai/hello-trace/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai/hello-trace/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai/hello-trace/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --think:#2A78D6; --think-soft:#DEEAF7; --answer:#1BAF7A; --answer-soft:#DCF1EA; --user:#EB6834; --user-soft:#F9E7E0;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --think:#3987E5; --think-soft:#1C3446; --answer:#199E70; --answer-soft:#15392C; --user:#D95926; --user-soft:#3F291C; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --think:#3987E5; --think-soft:#1C3446; --answer:#199E70; --answer-soft:#15392C; --user:#D95926; --user-soft:#3F291C; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+:root{--bg:var(--paper);--surface:var(--sheet);--line:var(--rule);--soft:var(--faint)}
+svg .bx{fill:var(--faint);stroke:var(--rule);stroke-width:1.5} svg .bxh{fill:var(--sheet);stroke:var(--think);stroke-width:1.5}
+svg .ln{stroke:var(--ink);fill:none;stroke-width:1.6} svg .ah{fill:var(--ink)} svg .lt{stroke:var(--think);fill:none;stroke-width:2}
+svg .gr{stroke:var(--rule);stroke-width:1} svg .fu{fill:var(--user)} svg .ft{fill:var(--think)} svg .fm{fill:var(--muted)}
+svg .kt{stroke:var(--think);stroke-width:2.5;stroke-linecap:round} svg .ka{stroke:var(--answer);stroke-width:2.5;stroke-linecap:round}
+svg .kf{stroke:var(--muted);stroke-width:1.6;stroke-dasharray:3 3} svg .h{font-size:15px;font-weight:700} svg .sm{font-size:11.5px}
+.legend i.sw-t{background:var(--think);border-color:var(--think)} .legend i.sw-a{background:var(--answer);border-color:var(--answer)}
+.legend i.sw-f{background:transparent;border:1.5px dashed var(--muted)} .legend i.sw-u{background:var(--user-soft);border:1.5px solid var(--user)}
+ol.steps{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px;font-size:14px}
+ol.steps li{display:grid;grid-template-columns:26px 1fr} ol.steps .n{font-family:var(--f-mono);color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;font-family:var(--f-mono);font-size:12.5px}
+.chip{border:1px solid var(--rule);background:var(--faint);border-radius:4px;padding:1px 6px;white-space:pre;color:var(--ink)}
+.chip.sp{border-style:dashed;background:transparent;color:var(--muted)}
+.chip.u{background:var(--user-soft);border:1.5px solid var(--user);font-weight:700}
+.chip.ghost{border:1.5px dashed var(--think);background:transparent;font-weight:700}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--muted);align-items:center} .key .chip{font-size:12px}
+.bars-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px 28px}
+.bars{display:grid;gap:7px;min-width:0;align-content:start} .bars h3{font-size:14px;margin:0 0 4px}
+.bars .ctx{font-family:var(--f-mono);font-size:12px;color:var(--muted)} .bars .why{font-size:12.5px;color:var(--muted)}
+.bar{display:grid;grid-template-columns:96px 1fr 112px;align-items:center;gap:8px;font-size:13px}
+.bar .tok{font-family:var(--f-mono);white-space:pre;text-align:right;color:var(--ink)}
+.bar .track{height:14px;background:var(--faint);border-radius:0 4px 4px 0;position:relative}
+.bar .fill{position:absolute;inset:0 auto 0 0;background:var(--muted);opacity:.55;border-radius:0 4px 4px 0}
+.bar.picked .fill{background:var(--think);opacity:1}
+.bar .val{font-family:var(--f-mono);font-variant-numeric:tabular-nums;color:var(--muted);font-size:12.5px}
+.bar.picked .val{color:var(--ink);font-weight:700} .bar .mark{font-family:var(--f-sans);font-size:11.5px;font-weight:700;white-space:nowrap}
+.bar.rest .fill{background:transparent;border:1px dashed var(--muted);box-sizing:border-box;opacity:1}
+.bar.rest .tok{font-family:var(--f-sans);font-size:12px;color:var(--muted)}
+.bars .sep{font-size:12px;color:var(--muted);border-top:1px dashed var(--rule);padding-top:4px;margin-top:2px}
+@media (max-width:520px){.bar{grid-template-columns:82px 1fr 100px}}
+.pv-box{min-width:700px}
+.pv-wrap{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.pv-stage{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;color:var(--ink);font-size:15px;line-height:1.5}
+.pv-stage>*,.pv-panel>*{position:absolute}
+.pv-scene{left:32px;top:16px;font-size:26px;font-weight:700}
+.pv-clockbox{right:32px;top:8px;text-align:right}
+#pv-clock{font-family:var(--f-mono);font-size:28px;font-weight:500;font-variant-numeric:tabular-nums}
+.pv-k{color:var(--muted);font-size:13px} .pv-k b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pv-panel{background:var(--surface);border:1.5px solid var(--line);border-radius:10px;box-sizing:border-box} .pv-panel.pv-hot{border-color:var(--think)}
+.pv-ph{left:16px;top:10px;font-size:17px;font-weight:700;white-space:nowrap}
+.pv-ph span{font-family:var(--f-mono);font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+.pv-lab{font-size:12px;color:var(--muted);white-space:nowrap}
+.pv-ubub{right:16px;top:50px;background:var(--user-soft);border:1.5px solid var(--user);color:var(--ink);border-radius:14px 14px 4px 14px;padding:4px 14px;font-size:18px;font-weight:700}
+.pv-think{left:16px;top:98px;width:286px;height:216px;border:1.5px dashed var(--think);border-radius:8px;padding:6px 10px;box-sizing:border-box;overflow:hidden}
+#pv-think{color:var(--muted);font-size:14px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+.pv-alab{left:16px;top:326px}
+.pv-abub{left:16px;top:346px;width:286px;height:126px;box-sizing:border-box;border-radius:14px 14px 14px 4px;background:var(--soft);border:1.5px solid var(--answer);padding:8px 12px;font-size:16px;line-height:1.5;overflow:hidden}
+.pv-desk{left:14px;top:50px;width:168px;display:grid;gap:8px;font-size:14px}
+.pv-desk div{opacity:0} .pv-desk div.seen{opacity:.45} .pv-desk div.now{opacity:1;font-weight:700}
+.pv-conv{left:14px;top:236px;width:168px;font-size:13px;color:var(--muted)} .pv-conv span{font-family:var(--f-mono);font-size:12.5px}
+.pv-conv b{display:block;margin-top:4px;font-size:22px;color:var(--ink);white-space:pre;overflow:hidden}
+.pv-in{left:16px;top:74px;width:118px;height:316px;border-radius:8px;background:var(--soft);border:1px solid var(--line);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;font-size:13px;color:var(--muted)}
+.pv-bundle{width:72px;display:grid;gap:1.6px} .pv-bundle i{display:block;height:2.2px;background:var(--muted)}
+.pv-bundle i.u{background:var(--user)} .pv-bundle i.c{opacity:.3} .pv-in b{color:var(--ink)}
+.pv-chip{font-family:var(--f-mono);font-size:15px;border-radius:4px;padding:1px 8px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);white-space:pre}
+.pv-chip.r{border-color:var(--think)} .pv-chip.a{border-color:var(--answer)} .pv-chip.f,.pv-chip.e{border-style:dashed;color:var(--muted)}
+svg.pv-layers{left:150px;top:74px;width:210px;height:326px;overflow:visible}
+.pv-layers rect{fill:var(--soft);stroke:var(--line);stroke-width:1} .pv-layers rect.done{fill:var(--think);fill-opacity:.28;stroke:none}
+.pv-layers rect.cur{fill:var(--think);fill-opacity:1;stroke:none} svg.pv-layers text{fill:var(--muted);font-size:11px}
+.pv-memo{left:372px;top:74px;width:232px;height:232px;display:grid;grid-template-columns:repeat(12,17px);grid-auto-rows:17px;gap:2.5px}
+.pv-memo i{display:block;border-radius:3px;background:var(--soft);border:1px solid var(--line);box-sizing:border-box}
+.pv-memo i.p{background:var(--muted);border-color:var(--muted)} .pv-memo i.u{background:var(--user);border-color:var(--user)}
+.pv-memo i.r{background:var(--think);border-color:var(--think)} .pv-memo i.a{background:var(--answer);border-color:var(--answer)}
+.pv-memo i.f{background:transparent;border:1.5px dashed var(--muted)}
+.pv-memo-n{left:372px;top:312px;width:232px;font-size:12.5px;color:var(--muted);line-height:1.4}
+.pv-memo-n b{font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+.pv-pick{left:16px;top:404px;width:588px;height:74px}
+.pv-sbar{position:relative;height:24px;display:flex;gap:2px;margin-top:6px}
+.pv-sbar span{height:100%;border-radius:3px;background:color-mix(in srgb,var(--muted) 30%,transparent)} .pv-sbar span.pk{background:var(--think)}
+.pv-sbl{display:flex;gap:2px;margin-top:3px;font-family:var(--f-mono);font-size:12.5px;color:var(--muted)}
+.pv-sbl span{white-space:nowrap;overflow:visible} .pv-sbl span.pk{color:var(--ink);font-weight:700}
+.pv-ptr{position:absolute;top:-7px;width:0;height:38px;border-left:2.5px solid var(--ink)}
+.pv-picked{display:flex;align-items:center;gap:12px;margin-top:8px;font-size:13px;color:var(--muted)}
+svg.pv-arrows{left:0;top:0;width:1280px;height:720px;pointer-events:none;overflow:visible}
+.pv-arrows .ln{stroke:var(--muted);stroke-width:2} .pv-arrows .hd{fill:var(--muted)}
+.pv-script{left:392px;top:78px;width:864px;height:488px;box-sizing:border-box;background:var(--surface);border:1.5px solid var(--think);border-radius:10px;padding:46px 18px 16px}
+.pv-chips{position:static!important;display:flex;flex-wrap:wrap;gap:5px} .pv-chips .pv-chip{font-size:14.5px}
+.pv-chips .pv-chip.u{background:var(--user-soft);border-color:var(--user);font-weight:700}
+.pv-chips .pv-chip.g{border:1.5px dashed var(--think);font-weight:700}
+.pv-cap{left:32px;top:578px;width:1216px;font-size:21px;line-height:1.42;z-index:2}
+svg.pv-tl{left:0;top:646px;width:1280px;height:72px;overflow:visible}
+.pv-tl .ax{stroke:var(--line);stroke-width:1.5} svg.pv-tl text{fill:var(--muted);font-size:12px}
+.pv-tl .pre{fill:var(--muted);fill-opacity:.45}
+.pv-tl .tr{stroke:var(--think);stroke-width:2.5;stroke-linecap:round} .pv-tl .ta{stroke:var(--answer);stroke-width:2.5;stroke-linecap:round}
+.pv-tl .tf{stroke:var(--muted);stroke-width:1.6;stroke-dasharray:3 3} .pv-tl .ph{stroke:var(--ink);stroke-width:1.5}
+.pv-card{left:0;top:0;width:1280px;height:720px;box-sizing:border-box;background:var(--bg);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;text-align:center}
+.pv-card h3{font-size:46px;margin:0;font-weight:700} .pv-card p{font-size:20px;color:var(--muted);max-width:none}
+#pv-end{left:140px;top:92px;width:1000px;height:476px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);align-items:flex-start;text-align:left;padding:34px 48px;gap:10px}
+#pv-end h3{font-size:30px} #pv-end ul{margin:0;padding-left:22px;display:grid;gap:8px;font-size:19px} #pv-end p{font-size:13.5px}
+.pv-ctrl{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+.pv-ctrl button{min-width:96px} .pv-ctrl input[type=range]{flex:1;min-width:0;accent-color:var(--think)}
+.pv-ctrl input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pv-time{font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+html.js .nojs{display:none} html:not(.js) .pv-box{display:none} figcaption,.note{overflow-wrap:anywhere}
+.memo .plate:not(.shown-all) .bar .val:not(.shown),.memo .plate:not(.shown-all) .bars .why:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll,details.fold p.note{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px} ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+details.ids{font-size:13px;color:var(--muted)} ol.subs{margin:6px 0 0;padding-left:0;list-style:none;display:grid;gap:3px;max-width:80ch} ol.subs .tn{display:inline-block;min-width:3.2em} details.ids p{margin-top:6px;max-width:none;font-size:12px;overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai/">AI</a><span class="sp"></span><a href="/en/ai/hello-trace/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("hello-trace-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">AI · 추론 서빙 · 내 측정</span>
+<h1>&#x27;안녕&#x27; 한 마디가 답이 되기까지</h1>
+<p class="lede">모델이 하는 일은 하나뿐이다. 지금까지의 글을 보고 다음 조각 하나를 고르는 것. 로컬 LLM 서버에 &#x27;안녕&#x27; 한 마디를 보내고 답이 다 오기까지 2초를 재서, 그 2초를 느리게 풀어 본다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림·표·숫자 띠의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
+<div class="qbox"><span class="q">기억할 셋</span><ol class="keep3">
+<li>모델은 다음 조각 하나만 고른다. 돌아온 글 한 편은 이 일을 74번 되풀이한 것이다.</li>
+<li>앞 글은 다시 계산하지 않는다. 층마다 메모 (KV 캐시) 를 남겨 두고 읽는다. 이번엔 지난 요청이 남긴 메모도 다시 써서, 질문을 읽을 때 5조각만 새로 계산했다.</li>
+<li>다음 조각은 확률표에서 주사위로 뽑는다. 그래서 같은 &#x27;안녕&#x27; 에도 답이 달라질 수 있다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">69</b><span>대본 조각 (내가 쓴 것 포함)</span></div><div><b class="k">5</b><span>질문 읽기에서 새로 계산한 조각 (나머지는 남은 메모)</span></div><div><b class="k">0.046초</b><span>새 조각 읽기에 걸린 시간 (서버)</span></div><div><b class="k">26.8 ms</b><span>한 바퀴 = 조각 하나 — 서버가 센 평균</span></div><div><b class="k">74</b><span>뽑은 조각 — 생각 글 · 답 · 형식 표시</span></div><div><b class="k">2.009초</b><span>보내고 마지막 조각을 받기까지</span></div></div>
+<nav aria-label="이 쪽의 절"><ul><li><a href="#film">움직이는 그림</a></li><li><a href="#path">편지의 길</a></li><li><a href="#script">69조각 대본</a></li><li><a href="#laps">읽기와 이어 쓰기</a></li><li><a href="#dice">한 조각 고르기</a></li><li><a href="#times">도착 시각</a></li><li><a href="#answers">같은 질문, 다른 답</a></li><li><a href="#method">잰 방법</a></li><li><a href="#cards">숫자 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="film" aria-labelledby="h-film"><h2 id="h-film">움직이는 그림 — 2초를 늘려 보기</h2>
+<p class="jsonly">▶ 를 누르면 5분 19초 동안 느리게 돈다 (소리 없음, 자막). 오른쪽 위 시계가 실제 시간이다. 막대를 끌면 원하는 장면으로 간다.</p>
+<figure class="plate"><div class="fig-scroll"><div class="pv-box"><div class="pv-wrap" id="pv-wrap">
+ <div class="pv-stage" id="pv-stage" role="img" aria-label="&#x27;안녕&#x27; 을 보내면 창구가 69조각 대본으로 바꾸고, 엔진이 앞 64조각은 남아 있던 메모를 다시 쓰고 새 5조각만 36층에 통과시킨 뒤, 질문 읽기 끝에 첫 조각, 그 뒤 한 바퀴에 한 조각씩 73조각을 뽑아 생각 글과 답이 화면에 흘러나오는 과정을 늘려 보여 주는 움직이는 그림">
+  <div class="pv-scene" id="pv-scene"></div>
+  <div class="pv-clockbox"><div><span class="pv-k">실제 시간</span> <span id="pv-clock">0.000</span><span class="pv-k">초</span></div>
+   <div class="pv-k"><span id="pv-slow"></span> · 만든 조각 <b id="pv-count">0</b> / 74</div></div>
+  <div class="pv-panel" style="left:24px;top:78px;width:320px;height:488px">
+   <div class="pv-ph">내 화면 <span>내 질문 프로그램</span></div>
+   <div class="pv-ubub" id="pv-user" lang="ko"></div>
+   <div class="pv-think"><div class="pv-lab">생각 글 (analysis 채널)</div><div id="pv-think" lang="en"></div></div>
+   <div class="pv-lab pv-alab">답</div>
+   <div class="pv-abub" id="pv-ans" lang="ko"></div>
+  </div>
+  <div class="pv-panel" style="left:392px;top:78px;width:196px;height:488px">
+   <div class="pv-ph">창구 <span>API 서버 · CPU</span></div>
+   <div class="pv-desk" id="pv-desk"><div>① 편지 받음: 안녕</div><div>② 대본 틀 씌우기</div><div>③ 글 → 번호 69개</div><div>⑧ 번호 → 글자, 바로 보냄</div></div>
+   <div class="pv-conv" id="pv-conv"></div>
+  </div>
+  <div class="pv-panel pv-hot" style="left:636px;top:78px;width:620px;height:488px">
+   <div class="pv-ph">엔진 <span>계산은 GPU</span></div>
+   <div class="pv-lab" style="left:16px;top:50px">들어가는 조각</div>
+   <div class="pv-in" id="pv-in"></div>
+   <div class="pv-lab" style="left:150px;top:50px">36층 · 층마다 어텐션 + 조각마다 전문가 4/128</div>
+   <svg class="pv-layers live" id="pv-layers" viewBox="0 0 210 326" aria-hidden="true"></svg>
+   <div class="pv-lab" style="left:372px;top:50px">메모장 (KV 캐시) · 한 칸 = 한 조각</div>
+   <div class="pv-memo" id="pv-memo"></div>
+   <div class="pv-memo-n" id="pv-memo-n"></div>
+   <div class="pv-pick" id="pv-pick"></div>
+  </div>
+  <svg class="pv-arrows live" viewBox="0 0 1280 720" aria-hidden="true">
+   <line class="ln" x1="348" y1="150" x2="388" y2="150"/><line class="ln" x1="592" y1="150" x2="632" y2="150"/>
+   <path class="hd" d="M380,144 L389,150 L380,156 z M624,144 L633,150 L624,156 z"/>
+   <line class="ln" x1="632" y1="500" x2="592" y2="500"/><line class="ln" x1="388" y1="500" x2="348" y2="500"/>
+   <path class="hd" d="M600,494 L591,500 L600,506 z M356,494 L347,500 L356,506 z"/>
+   <circle id="pv-dot-go" r="7" cx="-20" cy="150"/><circle id="pv-dot-back" r="7" cx="-20" cy="500"/>
+  </svg>
+  <div class="pv-script" id="pv-script"><div class="pv-ph">창구가 씌운 대본 — 69조각 (번호 69개)</div><div class="pv-chips" id="pv-chips"></div></div>
+  <div class="pv-cap" id="pv-cap"></div>
+  <svg class="pv-tl live" id="pv-tl" viewBox="0 0 1280 72" aria-hidden="true"></svg>
+  <div class="pv-card" id="pv-title"><h3>&#x27;안녕&#x27; 한 마디가 답이 되기까지</h3>
+   <p>gpt-oss-120b · DGX Spark 한 대 · 2026-11-25 내 측정</p>
+   <p>실제로는 2초 — 장면마다 늘려서 봅니다</p></div>
+  <div class="pv-card" id="pv-end"><h3>2초 동안 일어난 일</h3>
+   <ul><li>질문 읽기 1번: 새로 계산한 것은 끝의 5조각, 0.046초 (앞 64조각은 남아 있던 메모)</li><li>질문 읽기 끝에 첫 조각, 그 뒤 한 바퀴 (약 26.8 ms) 에 하나씩 73조각 — 모두 2.0초</li><li>뽑은 74조각: 생각 글 33 + 답 31 + 형식 표시 10 (형식 표시는 화면에 안 나옴)</li><li>메모장: 대본 69칸 + 새로 73칸 = 142칸, 끝나면 칸을 돌려줌</li></ul>
+   <p>1회차 측정 (74조각) 을 토크나이저로 다시 쪼갠 순서와 글. 조각 사이 간격은 측정 중앙값 26.7 ms 로 그림. 확률표는 같은 대본 같은 자리를 후보 요청 (57조각) 에서 잰 값 — 그 요청에서는 The 가 뽑힘.</p></div>
+ </div>
+</div></div></div>
+<div class="pv-ctrl jsonly"><button type="button" id="pv-play">▶ 재생</button>
+ <input type="range" id="pv-seek" min="0" max="319.0" step="0.01" value="0" aria-label="재생 위치 (초)">
+ <span class="pv-time" id="pv-time">0:00</span></div>
+<p class="nojs">움직이는 그림은 JavaScript 가 켜져 있어야 돈다. 아래 1–6 이 같은 내용을 멈춘 그림으로 보여 준다.</p>
+<figcaption>1회차를 조각 하나하나 그대로 다시 그렸다. 아래 1–6 은 같은 내용을 멈춘 그림으로 풀어 둔 것이다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>조각 순서와 글은 1회차의 생각 글과 답을 gpt-oss 토크나이저로 다시 쪼갠 것이다 (서버가 센 74조각과 같다).</li><li>조각 사이 간격은 받는 쪽 도착 간격의 중앙값 26.7 ms 로 그렸다. 시계는 받는 쪽 시각이고, 질문 읽기 (0.046초) 와 첫 조각 (0.049초) 만 서버 값이다. 끝은 받는 쪽 스트림이 닫힌 시각이다 (서버가 센 요청 전체 2.004초).</li><li>확률표는 같은 자리를 후보 요청에서 잰 값이고, 주사위 장면은 그 확률을 칸으로 나눈 설명용 그림이다 — 실제 뽑기 값은 기록되지 않았다.</li></ul></details>
+<details class="ids"><summary>자막 전문 (43개, 시작 시각)</summary><ol class="subs"><li><span class="tn">0:00</span> &#x27;안녕&#x27; 한 마디가 답이 되기까지를 보여 드립니다.</li><li><span class="tn">0:05</span> gpt-oss-120b 가 DGX Spark 에서 실제로 한 일을, 2초를 늘려서 봅니다.</li><li><span class="tn">0:13</span> 먼저 한 가지만 기억해 주세요. 모델이 할 줄 아는 일은 하나뿐입니다.</li><li><span class="tn">0:20</span> 지금까지의 글을 보고, 다음 조각 하나를 고르는 것입니다.</li><li><span class="tn">0:25</span> 이 일을 74번 되풀이한 것이 돌아온 글입니다.</li><li><span class="tn">0:31</span> 내가 &#x27;안녕&#x27; 이라고 치면, 내 질문 프로그램이 이 글을 편지(JSON)에 담아 서버로 보냅니다.</li><li><span class="tn">0:39</span> 편지를 받는 곳은 vLLM 의 창구(API 서버)로, CPU 에서 돕니다.</li><li><span class="tn">0:49</span> 창구는 글을 그대로 넘기지 않고, 모델이 배울 때 본 대본 틀을 씌웁니다.</li><li><span class="tn">0:55</span> 그리고 글을 사전의 번호 69개로 바꿉니다. 이 번호 하나하나를 토큰이라고 합니다.</li><li><span class="tn">1:02</span> 내가 쓴 것은 주황색 두 조각, &#x27;안&#x27; 과 &#x27;녕&#x27; 뿐입니다.</li><li><span class="tn">1:07</span> 대본은 &#x27;이제 비서 차례&#x27; 에서 멈춰 있고, 모델은 이 물음표 자리부터 이어 씁니다.</li><li><span class="tn">1:16</span> 엔진은 GPU 로 계산합니다. 질문 읽기는 대본 조각들을 한꺼번에 36층에 통과시키는 일입니다.</li><li><span class="tn">1:26</span> 층 하나는 계산 묶음이고, 층마다 숫자(계수)가 다릅니다.</li><li><span class="tn">1:31</span> 조각들은 36층을 차례로 지나며 뜻이 조금씩 다듬어집니다.</li><li><span class="tn">1:37</span> 층마다 조각마다 메모를 적어 두는데, 이 메모장이 KV 캐시입니다.</li><li><span class="tn">1:44</span> 이번엔 앞 64조각의 메모가 지난 요청 때 것으로 남아 있어 그대로 썼습니다.</li><li><span class="tn">1:52</span> 그래서 새로 통과시킨 것은 끝의 5조각 — &#x27;안&#x27;, &#x27;녕&#x27; 과 &#x27;이제 비서 차례&#x27; 를 뜻하는 세 조각뿐입니다.</li><li><span class="tn">2:01</span> 이 5조각을 읽는 데 실제로 0.046초가 걸렸습니다.</li><li><span class="tn">2:08</span> 마지막 층을 나오면, 사전에 있는 조각 약 20만 개 모두에 확률이 매겨집니다.</li><li><span class="tn">2:15</span> 이 확률표에서 다음 조각 하나를 뽑습니다.</li><li><span class="tn">2:19</span> 뽑은 조각은 대본 끝에 붙여 다시 넣습니다. 이것이 한 바퀴입니다.</li><li><span class="tn">2:26</span> 처음 세 조각은 &#x27;생각을 시작한다&#x27; 는 형식 표시라 확률이 거의 100%이고, 화면에는 나오지 않습니다.</li><li><span class="tn">2:36</span> 네 번째 조각에서 처음으로 진짜 낱말을 고릅니다.</li><li><span class="tn">2:40</span> 이 자리의 확률표에서 1등은 71.6%의 &#x27;The&#x27; 이지만, 이번에는 &#x27;We&#x27; 가 나왔습니다.</li><li><span class="tn">2:50</span> 그래서 같은 &#x27;안녕&#x27; 을 보내도 답이 달라질 수 있습니다.</li><li><span class="tn">2:57</span> 이제부터는 한 바퀴에 한 조각씩입니다. 한 바퀴를 천천히 보겠습니다.</li><li><span class="tn">3:04</span> 방금 뽑은 &#x27;We&#x27; 하나만 1층부터 36층까지 지나가고, 메모장에 한 칸이 더 적힌 뒤, 다음 조각 &#x27;need&#x27; 가 나옵니다.</li><li><span class="tn">3:14</span> 다음 바퀴도 똑같습니다. &#x27;need&#x27; 가 들어가 &#x27;to&#x27; 가 나오고, &#x27;to&#x27; 가 들어가 &#x27;respond&#x27; 가 나옵니다.</li><li><span class="tn">3:22</span> 앞 조각들은 다시 계산하지 않고 메모장에서 읽어 옵니다.</li><li><span class="tn">3:27</span> 한 층씩 걸러 절반의 층은, 메모장에서 바로 앞 128조각까지만 읽습니다.</li><li><span class="tn">3:34</span> 메모장이 없으면, 조각 하나를 쓸 때마다 앞의 글 전체를 처음부터 다시 계산해야 합니다.</li><li><span class="tn">3:42</span> 실제로 한 바퀴는 약 27 밀리초입니다. 이제 조금 빠르게 돌려 봅니다.</li><li><span class="tn">3:50</span> 지금 나오는 글은 답이 아니라 생각 글입니다. harmony 문서는 이 글을 사용자에게 보이지 말라고 권합니다.</li><li><span class="tn">3:58</span> 생각이 끝나면 형식 조각 여섯 개가 &#x27;이제 답을 쓴다&#x27; 고 표시합니다.</li><li><span class="tn">4:05</span> 이것도 화면에 나오지 않아, 아래 눈금에 빈칸이 생깁니다.</li><li><span class="tn">4:14</span> 이제 답입니다. 창구는 글자가 되는 번호를 받는 대로 글자로 바꿔 곧바로 보냅니다.</li><li><span class="tn">4:20</span> 그래서 답이 한 조각씩 흘러나옵니다.</li><li><span class="tn">4:24</span> &#x27;나눠&#x27; 의 &#x27;눠&#x27; 는 두 조각으로 나뉘어 나와서, 둘째 조각이 와야 글자가 됩니다.</li><li><span class="tn">4:32</span> 끝 조각이 나오면 멈추고, 메모장 칸을 돌려줍니다.</li><li><span class="tn">4:37</span> 꽉 찬 묶음의 메모는 덮어쓸 때까지 남아서, 같은 대본이 다시 오면 앞 64조각을 아까처럼 다시 씁니다.</li><li><span class="tn">4:46</span> 그래도 모델이 대화를 기억하는 것은 아닙니다. 이어서 말하려면 앱이 앞의 대화를 통째로 다시 보냅니다.</li><li><span class="tn">4:56</span> 정리하면, 새 5조각을 읽고 첫 조각을 내기까지 0.049초, 그 뒤 한 조각씩 73바퀴를 더 돌아 모두 2초가 걸렸습니다.</li><li><span class="tn">5:06</span> 뽑은 74조각은 생각 글 33, 답 31, 형식 표시 10이고, 형식 표시는 화면에 나오지 않았습니다.</li></ol></details>
+<script>(function () {
+  "use strict";
+  // Run 1 of the 2026-11-25 hello trace, re-split by the gpt-oss tokenizer (74 tokens = server completion_tokens).
+  // Each entry: [token id, chip text, text it adds on screen, kind f(format) r(reasoning) a(answer) e(end)].
+  var OUT = [[200005, "<|channel|>", "", "f"], [35644, "analysis", "", "f"], [200008, "<|message|>", "", "f"], [2167, "We", "We", "r"], [1309, "·need", " need", "r"], [316, "·to", " to", "r"], [9570, "·respond", " respond", "r"], [306, "·in", " in", "r"], [34538, "·Korean", " Korean", "r"], [6960, "·likely", " likely", "r"], [13, ".", ".", "r"], [623, "·The", " The", "r"], [1825, "·user", " user", "r"], [5003, "·says", " says", "r"], [392, "·\"", " \"", "r"], [14307, "안", "안", "r"], [98931, "녕", "녕", "r"], [1, "\"", "\"", "r"], [350, "·(", " (", "r"], [24912, "hello", "hello", "r"], [741, ").", ").", "r"], [1416, "·We", " We", "r"], [1757, "·should", " should", "r"], [61400, "·greet", " greet", "r"], [1602, "·back", " back", "r"], [326, "·and", " and", "r"], [12951, "·perhaps", " perhaps", "r"], [3810, "·ask", " ask", "r"], [1495, "·how", " how", "r"], [665, "·can", " can", "r"], [1652, "·help", " help", "r"], [13, ".", ".", "r"], [16835, "·Keep", " Keep", "r"], [23206, "·tone", " tone", "r"], [11888, "·friendly", " friendly", "r"], [13, ".", ".", "r"], [200007, "<|end|>", "", "f"], [200006, "<|start|>", "", "f"], [173781, "assistant", "", "f"], [200005, "<|channel|>", "", "f"], [17196, "final", "", "f"], [200008, "<|message|>", "", "f"], [14307, "안", "안", "a"], [171731, "녕하세요", "녕하세요", "a"], [0, "!", "!", "a"], [156273, "·😊", " 😊", "a"], [103740, "·무엇", " 무엇", "a"], [3281, "을", "을", "a"], [27433, "·도", " 도", "a"], [12753, "와", "와", "a"], [9389, "드", "드", "a"], [70984, "릴", "릴", "a"], [157244, "까요", "까요", "a"], [30, "?", "?", "a"], [157257, "·궁", " 궁", "a"], [16668, "금", "금", "a"], [3748, "한", "한", "a"], [54788, "·점", " 점", "a"], [72983, "이나", "이나", "a"], [17743, "·나", " 나", "a"], [36292, "눠(1/2)", "", "a"], [254, "눠(2/2)", "눠", "a"], [136600, "보고", "보고", "a"], [179257, "·싶은", " 싶은", "a"], [81257, "·이야", " 이야", "a"], [83026, "기가", "기가", "a"], [7017, "·있", " 있", "a"], [65510, "으면", "으면", "a"], [171771, "·언제", " 언제", "a"], [26556, "든", "든", "a"], [163129, "·말씀", " 말씀", "a"], [140012, "해주세요", "해주세요", "a"], [13, ".", ".", "a"], [200002, "<|return|>", "", "e"]];
+  // The 69-token prompt the server built (re-made with the tokenizer; the server counted 69).
+  var PROMPT_TOKS = [[200006, "<|start|>"], [17360, "system"], [200008, "<|message|>"], [3575, "You"], [553, " are"], [17554, " Chat"], [162016, "GPT"], [11, ","], [261, " a"], [4410, " large"], [6439, " language"], [2359, " model"], [22203, " trained"], [656, " by"], [7788, " Open"], [17527, "AI"], [558, ".\n"], [87447, "Knowledge"], [100594, " cutoff"], [25, ":"], [220, " "], [1323, "202"], [19, "4"], [12, "-"], [3218, "06"], [198, "\n"], [6576, "Current"], [3521, " date"], [25, ":"], [220, " "], [1323, "202"], [21, "6"], [12, "-"], [994, "11"], [12, "-"], [1161, "25"], [279, "\n\n"], [30377, "Reason"], [289, "ing"], [25, ":"], [14093, " medium"], [279, "\n\n"], [2, "#"], [13888, " Valid"], [18403, " channels"], [25, ":"], [8450, " analysis"], [11, ","], [49159, " commentary"], [11, ","], [1721, " final"], [13, "."], [21030, " Channel"], [2804, " must"], [413, " be"], [7360, " included"], [395, " for"], [1753, " every"], [3176, " message"], [13, "."], [200007, "<|end|>"], [200006, "<|start|>"], [1428, "user"], [200008, "<|message|>"], [14307, "안"], [98931, "녕"], [200007, "<|end|>"], [200006, "<|start|>"], [173781, "assistant"]];
+  // Timeline: scene times, subtitles, video->real-time keyframes (built from a narration track, used here silent).
+  var TL = {"dur": 319.0, "T": [0.049, 0.0757, 0.1024, 0.134, 0.1607, 0.1874, 0.2141, 0.2408, 0.2675, 0.2942, 0.3209, 0.3476, 0.3743, 0.401, 0.4277, 0.4544, 0.4811, 0.5078, 0.5345, 0.5612, 0.5879, 0.6146, 0.6413, 0.668, 0.6947, 0.7214, 0.7481, 0.7748, 0.8015, 0.8282, 0.8549, 0.8816, 0.9083, 0.935, 0.9617, 0.9884, 1.0151, 1.0418, 1.0685, 1.0952, 1.1219, 1.1486, 1.177, 1.2037, 1.2304, 1.2571, 1.2838, 1.3105, 1.3372, 1.3639, 1.3906, 1.4173, 1.444, 1.4707, 1.4974, 1.5241, 1.5508, 1.5775, 1.6042, 1.6309, 1.6576, 1.6843, 1.711, 1.7377, 1.7644, 1.7911, 1.8178, 1.8445, 1.8712, 1.8979, 1.9246, 1.9513, 1.978, 2.009], "kf": [[0, 0], [77.193, 0], [128.083, 0.049], [141.945, 0.0757], [155.807, 0.1024], [169.61, 0.134], [176.497, 0.134], [184.132, 0.134], [193.892, 0.1607], [201.692, 0.2141], [238.077, 0.9884], [253.21, 1.177], [271.783, 1.978], [272.783, 2.009], [319.0, 2.009]], "scenes": [[0.0, 30.82, ""], [30.82, 48.285, "① 보내기"], [48.285, 75.793, "②③ 대본 씌우기"], [75.793, 128.083, "④⑤ 질문 읽기"], [128.083, 155.807, "⑥ 한 조각 뽑기"], [155.807, 176.497, "⑥ 주사위"], [176.497, 238.077, "⑦ 이어 쓰기 — 생각 글"], [238.077, 253.21, "⑦ 형식 조각 6개"], [253.21, 271.783, "⑧ 답이 흘러나옴"], [271.783, 295.54, "⑨ 끝"], [295.54, 327.31, "정리"]], "subs": [[0.8, 4.732, "'안녕' 한 마디가 답이 되기까지를 보여 드립니다."], [5.532, 13.15, "gpt-oss-120b 가 DGX Spark 에서 실제로 한 일을, 2초를 늘려서 봅니다."], [13.95, 19.59, "먼저 한 가지만 기억해 주세요. 모델이 할 줄 아는 일은 하나뿐입니다."], [20.39, 24.718, "지금까지의 글을 보고, 다음 조각 하나를 고르는 것입니다."], [25.517, 29.22, "이 일을 74번 되풀이한 것이 돌아온 글입니다."], [31.62, 38.855, "내가 '안녕' 이라고 치면, 내 질문 프로그램이 이 글을 편지(JSON)에 담아 서버로 보냅니다."], [39.655, 46.685, "편지를 받는 곳은 vLLM 의 창구(API 서버)로, CPU 에서 돕니다."], [49.085, 54.49, "창구는 글을 그대로 넘기지 않고, 모델이 배울 때 본 대본 틀을 씌웁니다."], [55.29, 62.025, "그리고 글을 사전의 번호 69개로 바꿉니다. 이 번호 하나하나를 토큰이라고 합니다."], [62.825, 66.862, "내가 쓴 것은 주황색 두 조각, '안' 과 '녕' 뿐입니다."], [67.663, 74.193, "대본은 '이제 비서 차례' 에서 멈춰 있고, 모델은 이 물음표 자리부터 이어 씁니다."], [76.593, 85.862, "엔진은 GPU 로 계산합니다. 질문 읽기는 대본 조각들을 한꺼번에 36층에 통과시키는 일입니다."], [86.662, 91.005, "층 하나는 계산 묶음이고, 층마다 숫자(계수)가 다릅니다."], [91.805, 96.977, "조각들은 36층을 차례로 지나며 뜻이 조금씩 다듬어집니다."], [97.777, 103.652, "층마다 조각마다 메모를 적어 두는데, 이 메모장이 KV 캐시입니다."], [104.452, 111.395, "이번엔 앞 64조각의 메모가 지난 요청 때 것으로 남아 있어 그대로 썼습니다."], [112.195, 120.577, "그래서 새로 통과시킨 것은 끝의 5조각 — '안', '녕' 과 '이제 비서 차례' 를 뜻하는 세 조각뿐입니다."], [121.377, 126.483, "이 5조각을 읽는 데 실제로 0.046초가 걸렸습니다."], [128.883, 134.968, "마지막 층을 나오면, 사전에 있는 조각 약 20만 개 모두에 확률이 매겨집니다."], [135.768, 138.878, "이 확률표에서 다음 조각 하나를 뽑습니다."], [139.678, 145.317, "뽑은 조각은 대본 끝에 붙여 다시 넣습니다. 이것이 한 바퀴입니다."], [146.118, 154.208, "처음 세 조각은 '생각을 시작한다' 는 형식 표시라 확률이 거의 100%이고, 화면에는 나오지 않습니다."], [156.607, 160.145, "네 번째 조각에서 처음으로 진짜 낱말을 고릅니다."], [160.945, 169.61, "이 자리의 확률표에서 1등은 71.6%의 'The' 이지만, 이번에는 'We' 가 나왔습니다."], [170.41, 174.898, "그래서 같은 '안녕' 을 보내도 답이 달라질 수 있습니다."], [177.297, 183.332, "이제부터는 한 바퀴에 한 조각씩입니다. 한 바퀴를 천천히 보겠습니다."], [184.132, 193.892, "방금 뽑은 'We' 하나만 1층부터 36층까지 지나가고, 메모장에 한 칸이 더 적힌 뒤, 다음 조각 'need' 가 나옵니다."], [194.692, 201.692, "다음 바퀴도 똑같습니다. 'need' 가 들어가 'to' 가 나오고, 'to' 가 들어가 'respond' 가 나옵니다."], [202.493, 206.757, "앞 조각들은 다시 계산하지 않고 메모장에서 읽어 옵니다."], [207.558, 213.843, "한 층씩 걸러 절반의 층은, 메모장에서 바로 앞 128조각까지만 읽습니다."], [214.643, 221.54, "메모장이 없으면, 조각 하나를 쓸 때마다 앞의 글 전체를 처음부터 다시 계산해야 합니다."], [222.34, 229.23, "실제로 한 바퀴는 약 27 밀리초입니다. 이제 조금 빠르게 돌려 봅니다."], [230.03, 236.477, "지금 나오는 글은 답이 아니라 생각 글입니다. harmony 문서는 이 글을 사용자에게 보이지 말라고 권합니다."], [238.877, 244.785, "생각이 끝나면 형식 조각 여섯 개가 '이제 답을 쓴다' 고 표시합니다."], [245.585, 251.61, "이것도 화면에 나오지 않아, 아래 눈금에 빈칸이 생깁니다."], [254.01, 259.882, "이제 답입니다. 창구는 글자가 되는 번호를 받는 대로 글자로 바꿔 곧바로 보냅니다."], [260.683, 263.368, "그래서 답이 한 조각씩 흘러나옵니다."], [264.168, 270.183, "'나눠' 의 '눠' 는 두 조각으로 나뉘어 나와서, 둘째 조각이 와야 글자가 됩니다."], [272.583, 276.798, "끝 조각이 나오면 멈추고, 메모장 칸을 돌려줍니다."], [277.598, 285.305, "꽉 찬 묶음의 메모는 덮어쓸 때까지 남아서, 같은 대본이 다시 오면 앞 64조각을 아까처럼 다시 씁니다."], [286.105, 293.94, "그래도 모델이 대화를 기억하는 것은 아닙니다. 이어서 말하려면 앱이 앞의 대화를 통째로 다시 보냅니다."], [296.34, 306.143, "정리하면, 새 5조각을 읽고 첫 조각을 내기까지 0.049초, 그 뒤 한 조각씩 73바퀴를 더 돌아 모두 2초가 걸렸습니다."], [306.943, 316.995, "뽑은 74조각은 생각 글 33, 답 31, 형식 표시 10이고, 형식 표시는 화면에 나오지 않았습니다."]], "send": 30.82, "script": [48.285000000000004, 75.7925, 55.29], "prefill": 75.7925, "clock0": 77.19250000000001, "diceHold": 176.49749999999997, "wipe": [272.9825, 274.1825], "endCard": 295.54, "titleOut": 30.82};
+  // Words in the page language.
+  var S = {"paused": "멈춤 · 설명", "slower": "약 {n}배 느리게", "layers": ["1층", "18층", "36층"], "t0": "0초", "t2": "2.0초", "gap": "189 ms 빈칸", "bundle": "<b>새로 5조각</b><br>흐린 64는 메모", "inOne": "1조각<br>(방금 뽑은 것)", "done": "끝", "wait": "대기", "half": "(앞 조각)", "endNote": "끝 조각 — 마침", "fmtNote": "형식 표시 — 글자 없음", "sentNote": "글자로 바꿔 보냄", "halfNote": "글자의 앞 두 바이트 — 다음 조각과 합침", "num": "번호 ", "cells": "{n}칸", "memoBack": "칸을 돌려줌 — 꽉 찬 묶음의 메모는 덮어쓸 때까지 남음", "memoReuse": "앞 64칸은 지난 요청 때 적어 둔 것을 그대로 씀 (새로 계산 5조각)", "memoGrow": "바퀴마다 1칸씩 늘어남", "diceLab": "다음 조각 고르기 · 이 자리의 확률표 — 주사위가 떨어진 칸이 뽑힘", "oneLab": "다음 조각 고르기 · 확률표", "oneNote": "— 형식 자리: 거의 1", "pickedLab": "방금 뽑힌 조각", "noneLab": "다음 조각 고르기", "kind": {"r": "생각 글 조각", "a": "답 조각", "f": "형식 조각 · 화면엔 안 나옴", "e": "끝 조각 · 여기서 멈춤"}, "play": "▶ 재생", "pause": "❚❚ 멈춤", "again": "↺ 처음부터"};
+  var N = OUT.length, DUR = TL.dur, T = TL.T, KF = TL.kf;
+  // first-word table at the same position, measured by the top-5 logprobs request
+  var DICE = [["The", 0.7157], ["We", 0.1597], ["User", 0.1244], ["", 0.0002], ["", 0.0]];
+  var FIRST_TEXT = OUT.findIndex(function (o) { return o[2] !== ""; });   // the first piece with text (after 3 format pieces)
+  var KIND_FILL = { r: "var(--think)", a: "var(--answer)", f: "var(--muted)", e: "var(--muted)" };
+
+  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  function lerp(a, b, u) { return a + (b - a) * u; }
+  function smooth(a, b, x) { var u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); }
+  function seg(V) { for (var i = 1; i < KF.length; i++) if (V <= KF[i][0]) return i; return KF.length - 1; }
+  function clockAt(V) { var i = seg(V), a = KF[i - 1], b = KF[i]; return lerp(a[1], b[1], clamp((V - a[0]) / (b[0] - a[0]), 0, 1)); }
+  function slowAt(V) {
+    var i = seg(V), a = KF[i - 1], b = KF[i], dt = b[1] - a[1];
+    if (dt < 1e-9) return S.paused;
+    var f = (b[0] - a[0]) / dt;
+    return S.slower.replace("{n}", String(f >= 30 ? Math.round(f / 10) * 10 : Math.round(f)));
+  }
+  var VK = T.map(function (t) {           // video time each token reaches the screen side
+    for (var i = 1; i < KF.length; i++) {
+      var a = KF[i - 1], b = KF[i];
+      if (b[1] > a[1] && t <= b[1] + 1e-9) return a[0] + (t - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+    }
+    return DUR;
+  });
+
+  var $ = function (id) { return document.getElementById(id); };
+  var NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var a in attrs) e.setAttribute(a, attrs[a]);
+    parent.appendChild(e);
+    return e;
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; }); }
+  function isUser(id) { return id === 14307 || id === 98931; }
+  var HANGUL = /[\uac00-\ud7a3]/;
+  // Korean inside other-language text keeps its language for screen readers (the English page, the English reasoning)
+  function koHTML(s) { return esc(s).replace(/[\uac00-\ud7a3]+(?: [\uac00-\ud7a3]+)*/g, function (m) { return '<span lang="ko">' + m + "</span>"; }); }
+
+  var wrap = $("pv-wrap"), stage = $("pv-stage");
+  if (!wrap || !stage) return;
+
+  // 36 layers
+  var layerSvg = $("pv-layers"), layers = [];
+  for (var i = 0; i < 36; i++) layers.push(svgEl("rect", { x: 0, y: i * 9, width: 150, height: 6.5, rx: 1.5 }, layerSvg));
+  [[0, S.layers[0]], [17, S.layers[1]], [35, S.layers[2]]].forEach(function (p) {
+    svgEl("text", { x: 158, y: p[0] * 9 + 7 }, layerSvg).textContent = p[1];
+  });
+
+  // memo: one cell per token written (prompt 69 + fed-back 73 = 142)
+  var memo = $("pv-memo"), cells = [], cellKind = [];
+  for (i = 0; i < 144; i++) { var c = document.createElement("i"); memo.appendChild(c); cells.push(c); }
+  PROMPT_TOKS.forEach(function (t) { cellKind.push(isUser(t[0]) ? "u" : "p"); });
+  for (i = 0; i < N - 1; i++) cellKind.push(OUT[i][3] === "e" ? "f" : OUT[i][3]);
+
+  // script chips
+  var chipBox = $("pv-chips"), chips = [];
+  PROMPT_TOKS.forEach(function (t) {
+    var s = document.createElement("span");
+    s.className = "pv-chip" + (t[0] >= 199998 ? " f" : "") + (isUser(t[0]) ? " u" : "");
+    s.textContent = t[1].replace(/^ /, "·").replace(/\n/g, "↵");
+    if (HANGUL.test(t[1])) s.lang = "ko";
+    chipBox.appendChild(s); chips.push(s);
+  });
+  var ghost = document.createElement("span");
+  ghost.className = "pv-chip g"; ghost.textContent = "?";
+  chipBox.appendChild(ghost); chips.push(ghost);
+
+  // timeline, x(t) for 0..2.1 s
+  var tl = $("pv-tl");
+  function X(t) { return 60 + t * (1160 / 2.1); }
+  svgEl("line", { "class": "ax", x1: 60, y1: 40, x2: 1220, y2: 40 }, tl);
+  [0, 0.5, 1, 1.5, 2].forEach(function (t, j) {
+    svgEl("line", { "class": "ax", x1: X(t), y1: 36, x2: X(t), y2: 44 }, tl);
+    svgEl("text", { x: X(t), y: 60, "text-anchor": "middle" }, tl).textContent = j === 0 ? S.t0 : j === 4 ? S.t2 : t.toFixed(1);
+  });
+  var pre = svgEl("rect", { "class": "pre", x: X(0), y: 14, width: 0, height: 22, rx: 2 }, tl);
+  var ticks = OUT.map(function (o, k) {    // dashed = computed but no letter on screen (format, end, first byte of '눠')
+    var cls = o[3] === "r" ? "tr" : o[3] === "a" && o[2] ? "ta" : "tf";
+    return svgEl("line", { "class": cls, x1: X(T[k]), x2: X(T[k]), y1: 14, y2: 36, visibility: "hidden" }, tl);
+  });
+  var playhead = svgEl("line", { "class": "ph", x1: X(0), x2: X(0), y1: 6, y2: 44, visibility: "hidden" }, tl);
+  var gapLab = svgEl("text", { x: (X(T[35]) + X(T[42])) / 2, y: 8, "text-anchor": "middle", visibility: "hidden" }, tl);
+  gapLab.textContent = S.gap;
+
+  // prefix cache: the first 64 prompt tokens were still in the memo from an earlier request,
+  // so prefill computed only the last 5 (server: prefix_cache_hits 64, prefill_kv_computed_tokens 5)
+  var CACHED = 64;
+  var bundleHTML = '<div class="pv-bundle">' + PROMPT_TOKS.map(function (t, j) {
+    return '<i class="' + (isUser(t[0]) ? "u" : "") + (j < CACHED ? " c" : "") + '"></i>';
+  }).join("") + "</div>";
+  var el = {
+    scene: $("pv-scene"), cap: $("pv-cap"), clock: $("pv-clock"), slow: $("pv-slow"), count: $("pv-count"),
+    user: $("pv-user"), think: $("pv-think"), ans: $("pv-ans"), desk: $("pv-desk").children, conv: $("pv-conv"),
+    input: $("pv-in"), memoN: $("pv-memo-n"), pick: $("pv-pick"), script: $("pv-script"),
+    go: $("pv-dot-go"), back: $("pv-dot-back"), title: $("pv-title"), end: $("pv-end")
+  };
+  var cache = {};
+  function setHTML(node, key, html) { if (cache[node.id] !== key) { cache[node.id] = key; node.innerHTML = html; } }
+  function setText(node, s) { if (node.textContent !== s) node.textContent = s; }
+  function fade(node, op) { node.style.opacity = op.toFixed(3); node.style.visibility = op <= 0.001 ? "hidden" : "visible"; }
+  function chipHTML(o) { return '<span class="pv-chip ' + o[3] + '"' + (HANGUL.test(o[1]) ? ' lang="ko"' : "") + ">" + esc(o[1]) + "</span>"; }
+  function subAt(V) {                    // a subtitle stays until the next one starts (at most 1.7 s past its sentence)
+    for (var i = TL.subs.length - 1; i >= 0; i--) {
+      var s = TL.subs[i];
+      if (V >= s[0]) return V < s[1] + 1.7 ? s[2] : "";
+    }
+    return "";
+  }
+
+  var SEND = TL.send, SIN = TL.script[0], SOUT = TL.script[1], PRE = TL.prefill;
+
+  function render(V) {
+    V = clamp(V, 0, DUR);
+    var c = clockAt(V), n = 0;
+    while (n < N && T[n] <= c + 1e-9) n++;                 // tokens already on the client side
+    var start = n === 0 ? 0 : T[n - 1];
+    var f = n < N && V >= TL.clock0 ? (c - start) / (T[n] - start) : 0; // progress of the lap making token n
+    if (f < 1e-6) f = 0;
+    var sweepEnd = n === 0 ? 0.85 : n === 3 ? 0.25 : 0.7;
+    var sweep = f > 0 ? clamp(f / sweepEnd, 0, 1) : 0;
+
+    var title = "";
+    for (var i = 0; i < TL.scenes.length; i++) if (V >= TL.scenes[i][0]) title = TL.scenes[i][2];
+    setText(el.scene, title);
+    var sub = subAt(V); setHTML(el.cap, "cap" + sub, koHTML(sub));
+    setText(el.clock, c.toFixed(3)); setText(el.slow, slowAt(V)); setText(el.count, String(n));
+    fade(el.title, 1 - smooth(TL.titleOut - 0.6, TL.titleOut, V));
+    fade(el.end, smooth(TL.endCard, TL.endCard + 0.6, V));
+
+    // script overlay: chips appear one by one, then the overlay hands over to the engine
+    fade(el.script, smooth(SIN, SIN + 0.4, V) * (1 - smooth(SOUT - 0.6, SOUT, V)));
+    var shown = V < SIN + 0.4 ? 0 : Math.min(chips.length, Math.floor((V - SIN - 0.4) / (3 / 69)) + 1);
+    if (shown > 69 && V < SIN + 3.7) shown = 69;
+    if (cache.shown !== shown) { cache.shown = shown; chips.forEach(function (s, j) { s.style.visibility = j < shown ? "visible" : "hidden"; }); }
+
+    // my screen
+    setText(el.user, V < SEND + 0.3 ? "" : V < SEND + 0.7 ? "안" : "안녕");
+    el.user.style.visibility = V < SEND + 0.3 ? "hidden" : "visible";
+    var th = "", an = "";
+    for (i = 3; i < Math.min(n, 36); i++) th += OUT[i][2];
+    for (i = 42; i < Math.min(n, 73); i++) an += OUT[i][2];
+    setHTML(el.think, "th" + th.length, koHTML(th)); setText(el.ans, an);
+
+    // front desk
+    var stepAt = [SEND + 3.0, SIN + 0.5, TL.script[2], VK[FIRST_TEXT]], cur = -1;   // step 8 lights when the first text goes out
+    for (i = 0; i < 4; i++) if (V >= stepAt[i]) cur = i;
+    for (i = 0; i < 4; i++) { var cl = i === cur ? "now" : i < cur ? "seen" : ""; if (el.desk[i].className !== cl) el.desk[i].className = cl; }
+    // the desk shows the piece it is handing to the screen while that piece's dot travels, else the last piece it got
+    var fwd = -1;
+    if (n < N && (OUT[n][3] === "r" || OUT[n][3] === "a") && OUT[n][2]) {
+      var sp0 = VK[n] - (n ? VK[n - 1] : TL.clock0), d0 = clamp(sp0 * 0.15, 0.04, 0.3);
+      if (V - (VK[n] - 2 * d0) >= d0) fwd = n;
+    }
+    var di = fwd >= 0 ? fwd : n - 1;
+    if (di >= 0) {
+      var o = OUT[di], vis = o[3] === "r" || o[3] === "a";
+      var big = vis ? (o[2] || S.half) : o[1];
+      var note = !vis ? (o[3] === "e" ? S.endNote : S.fmtNote) : o[2] ? S.sentNote : S.halfNote;
+      setHTML(el.conv, "c" + di, "<span>" + esc(S.num) + o[0] + "</span><b" + (HANGUL.test(big) ? ' lang="ko"' : "") + ">" + esc(big) + "</b>" + esc(note));
+    } else setHTML(el.conv, "c-", "");            // its own key: "c0" is the first piece
+
+    // engine: input slot
+    if (n === 0 && V >= PRE + 1.2) setHTML(el.input, "bundle", bundleHTML + "<div>" + S.bundle + "</div>");
+    else if (n >= 1 && n < N) setHTML(el.input, "in" + n, chipHTML(OUT[n - 1]) + "<div>" + S.inOne + "</div>");
+    else if (n >= N) setHTML(el.input, "done", "<div>" + esc(S.done) + "</div>");
+    else setHTML(el.input, "wait", "<div>" + esc(S.wait) + "</div>");
+
+    // engine: 36 layers, one sweep per lap
+    var curL = f > 0 && sweep < 1 ? Math.floor(sweep * 36) : -1, allDone = f > 0 && sweep >= 1;
+    for (i = 0; i < 36; i++) {
+      var lc = allDone ? "done" : curL < 0 ? "" : i < curL ? "done" : i === curL ? "cur" : "";
+      if ((layers[i].getAttribute("class") || "") !== lc) layers[i].setAttribute("class", lc);
+    }
+
+    // engine: memo cells. Prefill finds the first 64 notes left from an earlier request (drawn dimmed until
+    // the lap uses them) and writes the last 5; each later lap writes the token it was fed.
+    // At the end the slots are handed back: notes in full blocks stay until overwritten (drawn dimmed); the last,
+    // partial block (cells 128-141: 142 = 8 x 16 + 14 = 2 x 64 + 14) is not kept, so it fades out.
+    var full = n === 0 ? 0 : 68 + n, back = smooth(TL.wipe[0], TL.wipe[1], V), left = n === 0 && V >= PRE + 1.2;
+    for (i = 0; i < 144; i++) {
+      var kc = "", op = 1;
+      if (i < 142) {
+        if (n === 0) {
+          if (i < CACHED && left) { kc = cellKind[i]; op = sweep > 0 ? lerp(0.3, 1, sweep) : 0.3; }
+          else if (i >= CACHED && i < 69 && sweep > 0) { kc = cellKind[i]; op = sweep; }
+        }
+        else if (i < full) kc = cellKind[i];
+        else if (i === full && sweep > 0 && n < N) { kc = cellKind[i]; op = sweep; }
+      }
+      op *= i >= 128 ? 1 - back : 1 - 0.7 * back;
+      if (!kc) op = 1;
+      if (cells[i].className !== kc) cells[i].className = kc;
+      cells[i].style.opacity = op.toFixed(2);
+    }
+    var cnt = n === 0 ? (sweep >= 0.5 ? 69 : left ? CACHED : 0) : full + (n < N && sweep >= 0.5 ? 1 : 0);
+    var mnote = V < PRE ? "" : back > 0.5 ? S.memoBack : n === 0 ? S.memoReuse : S.memoGrow;
+    setHTML(el.memoN, "m" + cnt + mnote, S.cells.replace("{n}", "<b>" + cnt + "</b>") + "<br>" + esc(mnote));
+
+    // engine: picking the next token
+    if ((n === 3 && f > 0 && sweep >= 1) || (n === 4 && V < TL.diceHold)) {
+      if (cache.pick !== "dice") {
+        var bar = "", lab = "";
+        DICE.forEach(function (d, j) {
+          var w = (d[1] * 100).toFixed(2) + "%";
+          bar += '<span data-j="' + j + '" style="width:' + w + '"></span>';
+          lab += '<span data-j="' + j + '" style="width:' + w + '">' + (d[0] ? d[0] + " " + (d[1] * 100).toFixed(1) + "%" : "") + "</span>";
+        });
+        el.pick.innerHTML = '<div class="pv-lab">' + esc(S.diceLab) + "</div>" +
+          '<div class="pv-sbar">' + bar + '<i class="pv-ptr"></i></div><div class="pv-sbl">' + lab + "</div>";
+        cache.pick = "dice"; cache[el.pick.id] = "dice";
+      }
+      var q = n === 4 ? 1 : clamp((f - 0.25) / (0.84 - 0.25), 0, 1);
+      var u = lerp(0.5 + 0.47 * Math.cos(q * 4.5 * Math.PI), 0.80, smooth(0.55, 1, q));
+      el.pick.querySelector(".pv-ptr").style.left = (u * 100).toFixed(2) + "%";
+      el.pick.querySelectorAll("[data-j]").forEach(function (s) { s.classList.toggle("pk", q >= 1 && s.getAttribute("data-j") === "1"); });
+    } else {
+      var key, html;
+      if (n <= 2 && f > 0 && sweep >= 1) {
+        key = "one" + n;
+        html = '<div class="pv-lab">' + esc(S.oneLab) + '</div><div class="pv-sbar"><span class="pk" style="width:100%"></span></div>' +
+          '<div class="pv-sbl"><span class="pk">' + esc(OUT[n][1]) + " 100%</span><span>&nbsp;" + esc(S.oneNote) + "</span></div>";
+      } else if (n >= 1) {
+        var m = OUT[n - 1];
+        key = "pk" + n;
+        html = '<div class="pv-lab">' + esc(S.pickedLab) + '</div><div class="pv-picked">' + chipHTML(m) + "<span>" + esc(S.num) + m[0] + " · " + esc(S.kind[m[3]]) + "</span></div>";
+      } else { key = "none"; html = '<div class="pv-lab">' + esc(S.noneLab) + "</div>"; }
+      if (cache.pick !== key) { cache.pick = key; el.pick.innerHTML = html; }
+    }
+
+    // arrows: the letter going in, the 69 numbers, and each token coming back just before it lands
+    if (V >= SEND + 1.5 && V <= SEND + 3) { el.go.setAttribute("cx", lerp(348, 388, smooth(SEND + 1.5, SEND + 3, V))); el.go.style.fill = "var(--user)"; }
+    else if (V >= PRE + 0.2 && V <= PRE + 1.2) { el.go.setAttribute("cx", lerp(592, 632, smooth(PRE + 0.2, PRE + 1.2, V))); el.go.style.fill = "var(--muted)"; }
+    else el.go.setAttribute("cx", -20);
+    var bx = -20;
+    if (n < N) {
+      var span = VK[n] - (n ? VK[n - 1] : TL.clock0), d1 = clamp(span * 0.15, 0.04, 0.3), dv = V - (VK[n] - 2 * d1), kd = OUT[n][3];
+      if (dv >= 0) {
+        if (dv < d1) bx = lerp(632, 592, dv / d1);
+        else if ((kd === "r" || kd === "a") && OUT[n][2]) bx = lerp(388, 348, (dv - d1) / d1);   // pieces with no letter are not sent
+      }
+      el.back.style.fill = KIND_FILL[kd];
+    }
+    el.back.setAttribute("cx", bx);
+
+    // timeline
+    pre.setAttribute("width", V >= TL.clock0 ? (X(Math.min(c, 0.046)) - X(0)).toFixed(1) : 0);
+    for (i = 0; i < N; i++) { var tv = i < n ? "visible" : "hidden"; if (ticks[i].getAttribute("visibility") !== tv) ticks[i].setAttribute("visibility", tv); }
+    playhead.setAttribute("x1", X(c)); playhead.setAttribute("x2", X(c));
+    playhead.setAttribute("visibility", V >= TL.clock0 ? "visible" : "hidden");
+    gapLab.setAttribute("visibility", n >= 39 ? "visible" : "hidden");
+  }
+
+  // scale the fixed stage to its box
+  function fit() { stage.style.transform = "scale(" + (wrap.clientWidth / 1280) + ")"; }
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(wrap);
+  window.addEventListener("resize", fit);
+  fit();
+
+  // player
+  var playBtn = $("pv-play"), seek = $("pv-seek"), timeEl = $("pv-time");
+  seek.max = String(DUR);
+  var V0 = 0, playing = false, lastTs = 0, raf = 0;
+  function mmss(s) { s = Math.floor(s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function show(V) { V0 = V; render(V); seek.value = V.toFixed(2); timeEl.textContent = mmss(V) + " / " + mmss(DUR); }
+  function label() { playBtn.textContent = playing ? S.pause : V0 >= DUR ? S.again : S.play; }
+  function frame(ts) {
+    if (!playing) return;
+    var dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0;
+    lastTs = ts;
+    if (V0 + dt >= DUR) { show(DUR); playing = false; label(); return; }
+    show(V0 + dt);
+    raf = requestAnimationFrame(frame);
+  }
+  playBtn.addEventListener("click", function () {
+    playing = !playing;
+    cancelAnimationFrame(raf);                       // one animation loop at a time, however fast the button is pressed
+    if (playing) { if (V0 >= DUR) V0 = 0; lastTs = 0; raf = requestAnimationFrame(frame); }
+    label();
+  });
+  seek.addEventListener("input", function () { show(parseFloat(seek.value)); label(); });
+  window.__pvRender = render;   // used by the page checks (screenshots at fixed times)
+  window.__pvDur = DUR;
+  show(0);
+  label();
+})();
+</script>
+</section>
+<section id="path" aria-labelledby="h-path"><h2 id="h-path">1. 편지가 지나가는 길</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 960 262" role="img" aria-label="내 질문 프로그램이 보낸 편지가 창구(API 서버)에서 대본과 번호로 바뀌어 엔진 (계산은 GPU) 으로 가고, 엔진이 한 조각씩 만든 번호가 창구로 돌아와 글자가 되는 것만 글자로 바뀌어 화면으로 가는 길" style="min-width:720px"><defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs><rect x="16" y="40" width="180" height="200" rx="10" class="bx"/><text x="106" y="70" class="t h keep" text-anchor="middle">내 화면</text><text x="106" y="88" class="tm sm tn keep" text-anchor="middle">내 질문 프로그램</text><text x="34" y="132" class="t keep" text-anchor="start">보냄: 안녕</text><text x="34" y="196" class="t keep" text-anchor="start">받음: 안녕하세요! …</text><rect x="300" y="40" width="250" height="200" rx="10" class="bx"/><text x="425" y="70" class="t h keep" text-anchor="middle">창구</text><text x="425" y="88" class="tm sm tn keep" text-anchor="middle">vLLM API 서버 · CPU</text><text x="318" y="128" class="t keep" text-anchor="start">② 대본 틀을 씌운다</text><text x="318" y="152" class="t" text-anchor="start">③ 글 → 번호 69개</text><text x="318" y="200" class="t keep" text-anchor="start">⑧ 번호 → 글자, 바로 보냄</text><rect x="654" y="40" width="290" height="200" rx="10" class="bxh"/><text x="799" y="70" class="t h keep" text-anchor="middle">엔진</text><text x="799" y="88" class="tm sm tn keep" text-anchor="middle">EngineCore · 계산은 GPU</text><text x="672" y="120" class="t keep" text-anchor="start">④ 메모장 칸 잡고 줄 세우기</text><text x="672" y="144" class="t" text-anchor="start">⑤ 질문 읽기: 새 5조각 → 36층</text><text x="672" y="168" class="t keep" text-anchor="start">⑥ 확률표에서 1조각 뽑기</text><text x="672" y="192" class="t" text-anchor="start">⑦ 그 1조각만 다시 36층</text><text x="672" y="216" class="t keep" text-anchor="start">⑨ 끝 조각이 나오면 멈춤</text><line x1="198" y1="128" x2="296" y2="128" class="ln" marker-end="url(#a1)"/><text x="247" y="118" class="t sm keep" text-anchor="middle">① 편지</text><text x="247" y="146" class="tm sm keep" text-anchor="middle">HTTP · JSON</text><line x1="552" y1="128" x2="650" y2="128" class="ln" marker-end="url(#a1)"/><text x="601" y="118" class="t sm" text-anchor="middle">번호 69개</text><text x="601" y="146" class="tm sm keep" text-anchor="middle">ZMQ</text><line x1="652" y1="192" x2="554" y2="192" class="ln" marker-end="url(#a1)"/><text x="603" y="182" class="t sm keep" text-anchor="middle">번호 1개씩</text><text x="603" y="210" class="tm sm" text-anchor="middle">모두 74개</text><line x1="298" y1="192" x2="200" y2="192" class="ln" marker-end="url(#a1)"/><text x="249" y="182" class="t sm keep" text-anchor="middle">글자 한 줄씩</text><text x="249" y="210" class="tm sm tn keep" text-anchor="middle">data: …</text></svg></div><figcaption>위는 가는 길, 아래는 오는 길이다. 엔진은 번호를 하나씩 만들어 돌려보내고, 창구는 글자가 되는 번호를 받는 대로 글자로 바꿔 화면에 흘려보낸다. 이번에는 앞 64조각의 메모가 남아 있어 끝의 5조각만 새로 계산했다 (아래 3).</figcaption></figure>
+<ol class="steps"><li><span class="n">①</span><span>내 질문 프로그램이 &#x27;안녕&#x27; 을 편지 (JSON) 에 넣어 보낸다</span></li><li><span class="n">②</span><span>창구가 모델이 배운 대본 틀을 씌운다 (아래 2)</span></li><li><span class="n">③</span><span>글을 사전의 번호 (토큰) 로 바꾼다</span></li><li><span class="n">④</span><span>엔진이 메모장 자리가 있는지 보고 받아들인다</span></li><li><span class="n">⑤</span><span>대본을 한 번에 읽는다 (아래 3)</span></li><li><span class="n">⑥</span><span>확률표에서 다음 조각 하나를 뽑는다 (아래 4)</span></li><li><span class="n">⑦</span><span>뽑은 조각을 붙여 다시 돌린다 (아래 3)</span></li><li><span class="n">⑧</span><span>글자가 되는 조각은 바로 글자로 바꿔 보낸다 (아래 5)</span></li><li><span class="n">⑨</span><span>끝 조각을 뽑으면 멈추고 메모장 자리를 돌려준다</span></li></ol>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>창구와 엔진은 따로 도는 두 프로세스이고 ZMQ 로 잇는다 (vLLM v1). 요청이 스케줄러를 거쳐 GPU 에 닿는 길은 이 사이트의 <a href="../vllm-scheduler/">vLLM 스케줄러와 5G MAC 스케줄러</a> 쪽에 있다.</li><li>번호는 모두 74개를 돌려보냈고, 받는 쪽에 글자가 온 것은 63번이다 — 형식 · 끝 10조각과 &#x27;눠&#x27; 의 앞 조각은 글자가 없다.</li><li>앞 64조각의 메모는 이 측정 전에 보낸 요청이 남긴 것으로 본다 (해석).</li><li>엔진 프로세스는 CPU 에서 돌고, 모델 계산을 GPU 에 맡긴다.</li></ul></details>
+</section>
+<section id="script" aria-labelledby="h-script"><h2 id="h-script">2. 모델이 받는 대본: 69조각</h2>
+<p>창구는 &#x27;안녕&#x27; 을 그대로 넘기지 않는다. gpt-oss 가 배운 대본 형식 (harmony) 을 씌워 69조각을 만든다.</p>
+<figure class="plate"><div class="chips" role="img" aria-label="gpt-oss 가 받는 69개 토큰. 사람이 쓴 것은 &#x27;안&#x27;과 &#x27;녕&#x27; 두 개뿐이고 나머지는 서버가 붙인 대본이다. 대본은 assistant 에서 멈춘다."><span class="chip sp" title="번호 200006">&lt;|start|&gt;</span><span class="chip" title="번호 17360">system</span><span class="chip sp" title="번호 200008">&lt;|message|&gt;</span><span class="chip" title="번호 3575">You</span><span class="chip" title="번호 553">·are</span><span class="chip" title="번호 17554">·Chat</span><span class="chip" title="번호 162016">GPT</span><span class="chip" title="번호 11">,</span><span class="chip" title="번호 261">·a</span><span class="chip" title="번호 4410">·large</span><span class="chip" title="번호 6439">·language</span><span class="chip" title="번호 2359">·model</span><span class="chip" title="번호 22203">·trained</span><span class="chip" title="번호 656">·by</span><span class="chip" title="번호 7788">·Open</span><span class="chip" title="번호 17527">AI</span><span class="chip" title="번호 558">.↵</span><span class="chip" title="번호 87447">Knowledge</span><span class="chip" title="번호 100594">·cutoff</span><span class="chip" title="번호 25">:</span><span class="chip" title="번호 220">·</span><span class="chip" title="번호 1323">202</span><span class="chip" title="번호 19">4</span><span class="chip" title="번호 12">-</span><span class="chip" title="번호 3218">06</span><span class="chip" title="번호 198">↵</span><span class="chip" title="번호 6576">Current</span><span class="chip" title="번호 3521">·date</span><span class="chip" title="번호 25">:</span><span class="chip" title="번호 220">·</span><span class="chip" title="번호 1323">202</span><span class="chip" title="번호 21">6</span><span class="chip" title="번호 12">-</span><span class="chip" title="번호 994">11</span><span class="chip" title="번호 12">-</span><span class="chip" title="번호 1161">25</span><span class="chip" title="번호 279">↵↵</span><span class="chip" title="번호 30377">Reason</span><span class="chip" title="번호 289">ing</span><span class="chip" title="번호 25">:</span><span class="chip" title="번호 14093">·medium</span><span class="chip" title="번호 279">↵↵</span><span class="chip" title="번호 2">#</span><span class="chip" title="번호 13888">·Valid</span><span class="chip" title="번호 18403">·channels</span><span class="chip" title="번호 25">:</span><span class="chip" title="번호 8450">·analysis</span><span class="chip" title="번호 11">,</span><span class="chip" title="번호 49159">·commentary</span><span class="chip" title="번호 11">,</span><span class="chip" title="번호 1721">·final</span><span class="chip" title="번호 13">.</span><span class="chip" title="번호 21030">·Channel</span><span class="chip" title="번호 2804">·must</span><span class="chip" title="번호 413">·be</span><span class="chip" title="번호 7360">·included</span><span class="chip" title="번호 395">·for</span><span class="chip" title="번호 1753">·every</span><span class="chip" title="번호 3176">·message</span><span class="chip" title="번호 13">.</span><span class="chip sp" title="번호 200007">&lt;|end|&gt;</span><span class="chip sp" title="번호 200006">&lt;|start|&gt;</span><span class="chip" title="번호 1428">user</span><span class="chip sp" title="번호 200008">&lt;|message|&gt;</span><span class="chip u" title="번호 14307">안</span><span class="chip u" title="번호 98931">녕</span><span class="chip sp" title="번호 200007">&lt;|end|&gt;</span><span class="chip sp" title="번호 200006">&lt;|start|&gt;</span><span class="chip" title="번호 173781">assistant</span><span class="chip ghost" title="모델이 여기부터 이어 쓴다">?</span></div><div class="key"><span><span class="chip u">안</span> 내가 쓴 것 (2조각)</span><span><span class="chip">You</span> 서버가 붙인 글</span><span><span class="chip sp">&lt;|start|&gt;</span> 형식 표시 (화면에 안 나옴)</span><span><span class="chip ghost">?</span> 여기부터 모델이 이어 쓴다</span></div><figcaption>&#x27;안녕&#x27; 은 69조각 중 2조각뿐이다. 나머지는 서버가 붙인 대본이고, 대본은 &#x27;assistant (비서 차례)&#x27; 에서 멈춘다. 모델은 질문에 답한다기보다 이 대본의 다음 조각을 이어 쓴다. · 는 띄어쓰기, ↵ 는 줄바꿈이다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>머리말에는 모델 이름, 지식 기준일, 오늘 날짜, 생각 깊이, 쓸 수 있는 채널이 들어 있다. 이 대본은 같은 토크나이저의 대화 틀로 다시 만든 것이고, 조각 수는 서버가 센 69 와 같다. gpt-oss 는 이 형식으로만 제대로 동작한다 (모델 소개 글).</li><li>생각 깊이 medium 은 내가 주지 않았으니 대화 틀의 기본값으로 본다. 서버가 실제로 넣은 값은 확인하지 않았다 — 조각 수로는 low · medium · high 를 가를 수 없다 (모두 한 조각, 해석).</li><li>이번에 새로 계산한 끝의 5조각은 안 · 녕 · &lt;|end|&gt; · &lt;|start|&gt; · assistant 다. 머리말에 날짜가 들어 있어, 같은 머리말의 메모는 그날 안에서만 맞는다.</li><li>조각 번호는 마우스를 올리거나 아래 번호 표에서 본다.</li></ul></details>
+<details class="ids"><summary>조각 번호 표 (69개, 번호 글)</summary><p class="tn">200006 &lt;|start|&gt; · 17360 system · 200008 &lt;|message|&gt; · 3575 You · 553 ·are · 17554 ·Chat · 162016 GPT · 11 , · 261 ·a · 4410 ·large · 6439 ·language · 2359 ·model · 22203 ·trained · 656 ·by · 7788 ·Open · 17527 AI · 558 .↵ · 87447 Knowledge · 100594 ·cutoff · 25 : · 220 · · 1323 202 · 19 4 · 12 - · 3218 06 · 198 ↵ · 6576 Current · 3521 ·date · 25 : · 220 · · 1323 202 · 21 6 · 12 - · 994 11 · 12 - · 1161 25 · 279 ↵↵ · 30377 Reason · 289 ing · 25 : · 14093 ·medium · 279 ↵↵ · 2 # · 13888 ·Valid · 18403 ·channels · 25 : · 8450 ·analysis · 11 , · 49159 ·commentary · 11 , · 1721 ·final · 13 . · 21030 ·Channel · 2804 ·must · 413 ·be · 7360 ·included · 395 ·for · 1753 ·every · 3176 ·message · 13 . · 200007 &lt;|end|&gt; · 200006 &lt;|start|&gt; · 1428 user · 200008 &lt;|message|&gt; · 14307 안 · 98931 녕 · 200007 &lt;|end|&gt; · 200006 &lt;|start|&gt; · 173781 assistant</p></details>
+</section>
+<section id="laps" aria-labelledby="h-laps"><h2 id="h-laps">3. 질문 읽기는 한 번, 이어 쓰기는 73번</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 960 368" role="img" aria-label="왼쪽: 질문 읽기는 대본을 한 번에 36층에 통과시킨다. 이번에는 대본 69조각 중 앞 64조각의 메모가 남아 있어, 새 5조각만 통과시키고 메모장에 5줄을 더 적었다. 오른쪽: 이어 쓰기는 새 1조각만 36층에 통과시키며 메모장의 앞 줄을 읽고 1줄을 더 적은 뒤, 뽑은 조각을 다시 넣는다." style="min-width:720px"><defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs><text x="10" y="22" class="t h keep" text-anchor="start">⑤ 질문 읽기 — 한 번에</text><text x="10" y="42" class="tm sm" text-anchor="start">흐린 64조각은 지난번 메모를 다시 씀 · 새로 계산 5조각 · 0.046초</text><rect x="10" y="64" width="80" height="206" rx="8" class="bx"/><g class="fm" opacity="0.35"><rect x="22" y="76" width="56" height="10" rx="2"/><rect x="22" y="92" width="56" height="10" rx="2"/><rect x="22" y="108" width="56" height="10" rx="2"/><rect x="22" y="124" width="56" height="10" rx="2"/><rect x="22" y="140" width="56" height="10" rx="2"/><rect x="22" y="156" width="56" height="10" rx="2"/><rect x="22" y="172" width="56" height="10" rx="2"/><rect x="22" y="188" width="56" height="10" rx="2"/><rect x="22" y="204" width="56" height="10" rx="2"/></g><rect class="fu" x="22" y="220" width="56" height="10" rx="2"/><rect class="fm" x="22" y="236" width="56" height="10" rx="2"/><rect class="fm" x="22" y="252" width="56" height="10" rx="2"/><text x="50" y="288" class="t sm" text-anchor="middle">대본 69조각</text><line x1="92" y1="166" x2="116" y2="166" class="ln" marker-end="url(#a3)"/><rect x="120" y="64" width="150" height="26" rx="5" class="bx"/><text x="195" y="81" class="t sm keep" text-anchor="middle">1층 · 어텐션 + 전문가</text><rect x="120" y="96" width="150" height="26" rx="5" class="bx"/><text x="195" y="113" class="t sm keep" text-anchor="middle">2층</text><rect x="120" y="128" width="150" height="26" rx="5" class="bx"/><text x="195" y="145" class="t sm keep" text-anchor="middle">3층</text><rect x="120" y="212" width="150" height="26" rx="5" class="bx"/><text x="195" y="229" class="t sm keep" text-anchor="middle">35층</text><rect x="120" y="244" width="150" height="26" rx="5" class="bx"/><text x="195" y="261" class="t sm keep" text-anchor="middle">36층</text><text x="195" y="178" class="tm keep" text-anchor="middle">⋮</text><rect x="330" y="64" width="120" height="206" rx="8" class="bx"/><text x="390" y="82" class="t sm keep" text-anchor="middle">메모장 (KV)</text><line x1="342" y1="98" x2="438" y2="98" class="gr"/><line x1="342" y1="110" x2="438" y2="110" class="gr"/><line x1="342" y1="122" x2="438" y2="122" class="gr"/><line x1="342" y1="134" x2="438" y2="134" class="gr"/><line x1="342" y1="146" x2="438" y2="146" class="gr"/><line x1="342" y1="158" x2="438" y2="158" class="gr"/><line x1="342" y1="170" x2="438" y2="170" class="gr"/><line x1="342" y1="182" x2="438" y2="182" class="gr"/><line x1="342" y1="194" x2="438" y2="194" class="gr"/><line x1="342" y1="206" x2="438" y2="206" class="gr"/><line x1="342" y1="218" x2="438" y2="218" class="gr"/><line x1="342" y1="230" x2="438" y2="230" class="gr"/><text x="390" y="246" class="tm sm" text-anchor="middle">64줄 남은 메모</text><text x="390" y="262" class="t sm" text-anchor="middle">+ 5줄 새로 적음</text><line x1="326" y1="140" x2="274" y2="140" class="ln" marker-end="url(#a3)"/><text x="299" y="130" class="t sm keep" text-anchor="middle">읽기</text><line x1="272" y1="192" x2="326" y2="192" class="ln" marker-end="url(#a3)"/><text x="299" y="182" class="t sm keep" text-anchor="middle">적기</text><line x1="195" y1="272" x2="195" y2="300" class="ln" marker-end="url(#a3)"/><rect x="120" y="304" width="150" height="40" rx="8" class="bxh"/><text x="195" y="329" class="t sm keep" text-anchor="middle">확률표 → 첫 조각</text><line x1="478" y1="10" x2="478" y2="358" class="gr"/><text x="500" y="22" class="t h keep" text-anchor="start">⑦ 이어 쓰기 — 한 바퀴에 1조각</text><text x="500" y="42" class="tm sm" text-anchor="start">앞 조각은 다시 계산하지 않고 메모장에서 읽음 · 한 바퀴 약 27 ms</text><rect x="500" y="64" width="80" height="206" rx="8" class="bx"/><rect class="ft" x="512" y="160" width="56" height="12" rx="2"/><text x="528" y="288" class="t sm keep" text-anchor="middle">새 1조각</text><line x1="582" y1="166" x2="606" y2="166" class="ln" marker-end="url(#a3)"/><rect x="610" y="64" width="150" height="26" rx="5" class="bx"/><text x="685" y="81" class="t sm keep" text-anchor="middle">1층 · 어텐션 + 전문가</text><rect x="610" y="96" width="150" height="26" rx="5" class="bx"/><text x="685" y="113" class="t sm keep" text-anchor="middle">2층</text><rect x="610" y="128" width="150" height="26" rx="5" class="bx"/><text x="685" y="145" class="t sm keep" text-anchor="middle">3층</text><rect x="610" y="212" width="150" height="26" rx="5" class="bx"/><text x="685" y="229" class="t sm keep" text-anchor="middle">35층</text><rect x="610" y="244" width="150" height="26" rx="5" class="bx"/><text x="685" y="261" class="t sm keep" text-anchor="middle">36층</text><text x="685" y="178" class="tm keep" text-anchor="middle">⋮</text><rect x="830" y="64" width="120" height="206" rx="8" class="bx"/><text x="890" y="82" class="t sm keep" text-anchor="middle">메모장 (KV)</text><line x1="842" y1="98" x2="938" y2="98" class="gr"/><line x1="842" y1="110" x2="938" y2="110" class="gr"/><line x1="842" y1="122" x2="938" y2="122" class="gr"/><line x1="842" y1="134" x2="938" y2="134" class="gr"/><line x1="842" y1="146" x2="938" y2="146" class="gr"/><line x1="842" y1="158" x2="938" y2="158" class="gr"/><line x1="842" y1="170" x2="938" y2="170" class="gr"/><line x1="842" y1="182" x2="938" y2="182" class="gr"/><line x1="842" y1="194" x2="938" y2="194" class="gr"/><line x1="842" y1="206" x2="938" y2="206" class="gr"/><line x1="842" y1="218" x2="938" y2="218" class="gr"/><line x1="842" y1="230" x2="938" y2="230" class="lt"/><text x="890" y="247" class="t sm keep" text-anchor="middle">앞 줄을 읽고</text><text x="890" y="263" class="t sm keep" text-anchor="middle">1줄 더 적음</text><line x1="826" y1="140" x2="764" y2="140" class="ln" marker-end="url(#a3)"/><text x="795" y="130" class="t sm keep" text-anchor="middle">읽기</text><line x1="764" y1="192" x2="826" y2="192" class="ln" marker-end="url(#a3)"/><text x="795" y="182" class="t sm keep" text-anchor="middle">적기</text><line x1="685" y1="272" x2="685" y2="300" class="ln" marker-end="url(#a3)"/><rect x="610" y="304" width="150" height="40" rx="8" class="bxh"/><text x="685" y="329" class="t sm keep" text-anchor="middle">확률표 → 다음 조각</text><polyline class="lt" points="608,324 568,324 568,276" marker-end="url(#a3)"/><text x="500" y="362" class="t sm" text-anchor="start">끝에 붙여 다시 넣기 (73번 — 첫 번은 왼쪽이 뽑은 첫 조각)</text></svg></div><figcaption>왼쪽 질문 읽기는 한 번, 오른쪽 이어 쓰기는 조각마다 한 번 돈다. 층마다 어텐션이 메모장 (KV 캐시) 을 읽고 써서, 앞 조각을 다시 계산하지 않는다. 메모장이 없으면 조각 하나를 쓸 때마다 앞 글 전체를 처음부터 다시 계산해야 한다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>첫 조각은 질문 읽기 끝에 나오고, 이어 쓰기는 73바퀴다. 한 바퀴는 서버가 센 평균으로 26.8 ms 다 (내 계산).</li><li>vLLM 의 앞글 캐시는 묶음 (블록) 단위로만 맞고, 마지막 조각 하나는 늘 새로 계산한다. 그래서 69조각 중 많아야 68, 묶음 경계로는 앞 64조각이 맞았다. 0.046초는 끝의 5조각을 계산한 시간이다.</li><li>층은 36개이고, 조각 하나는 층마다 전문가 128 가운데 4 를 거친다 (조각마다 고르므로 5조각을 읽을 때는 층마다 많아야 20).</li><li>gpt-oss 는 한 층씩 걸러 앞 전체를 보는 층과 바로 앞 128조각만 보는 층을 둔다 (36층 중 18층). 이번 대화는 메모장 142칸이라 그 차이가 작다 (해석).</li></ul></details>
+</section>
+<section id="dice" aria-labelledby="h-dice"><h2 id="h-dice">4. 한 조각 고르기: 확률표에서 주사위</h2>
+<figure class="plate"><div class="bars-pair"><div class="bars" role="img" aria-label="생각 글 첫 낱말 후보 (후보 요청): The 71.57%가 뽑혔다. We 15.97%, User 12.44%, Need 0.02%, We&#x27;re &lt;0.01%. 같은 자리에서 1회차는 We 를 뽑았다."><h3>생각 글의 첫 낱말</h3><div class="ctx">…&lt;|channel|&gt;analysis&lt;|message|&gt; 다음</div><div class="why">후보 요청에서는 The, 1회차 (움직이는 그림) 에서는 We 가 뽑힘</div><div class="bar picked"><span class="tok">The</span><span class="track"><span class="fill" style="width:71.57%"></span></span><span class="val">71.57% <span class="mark">← 뽑힘</span></span></div><div class="bar"><span class="tok">We</span><span class="track"><span class="fill" style="width:15.97%"></span></span><span class="val">15.97%</span></div><div class="bar"><span class="tok">User</span><span class="track"><span class="fill" style="width:12.44%"></span></span><span class="val">12.44%</span></div><div class="bar"><span class="tok">Need</span><span class="track"><span class="fill" style="width:0.02%"></span></span><span class="val">0.02%</span></div><div class="bar"><span class="tok">We&#x27;re</span><span class="track"><span class="fill" style="width:0.00%"></span></span><span class="val"><0.01%</span></div></div><div class="bars" role="img" aria-label="생각 글 중간 한 자리 후보 (후보 요청): 위 넷은 Possibly 36.55%, Keep 25.12%, Probably 17.27%, Maybe 8.16%. 뽑힌 것은 그 넷 밖 (5등 이하) 의 Perhaps 1.42%. 받은 목록에 없는 나머지 후보들의 합은 11.48%."><h3>생각 글 중간의 한 자리</h3><div class="ctx">"… greet back." 다음</div><div class="why">받은 목록 = 뽑힌 조각 + 위 넷 (vLLM 이 뽑힌 조각을 맨 앞에 넣고 요청한 5개에서 자름)</div><div class="bar"><span class="tok"> Possibly</span><span class="track"><span class="fill" style="width:36.55%"></span></span><span class="val">36.55%</span></div><div class="bar"><span class="tok"> Keep</span><span class="track"><span class="fill" style="width:25.12%"></span></span><span class="val">25.12%</span></div><div class="bar"><span class="tok"> Probably</span><span class="track"><span class="fill" style="width:17.27%"></span></span><span class="val">17.27%</span></div><div class="bar"><span class="tok"> Maybe</span><span class="track"><span class="fill" style="width:8.16%"></span></span><span class="val">8.16%</span></div><div class="sep">위 넷 밖 (5등 이하)</div><div class="bar picked"><span class="tok"> Perhaps</span><span class="track"><span class="fill" style="width:1.42%"></span></span><span class="val">1.42% <span class="mark">← 뽑힘</span></span></div><div class="bar rest"><span class="tok">목록에 없음</span><span class="track"><span class="fill" style="width:11.48%"></span></span><span class="val">11.48%</span></div></div></div><figcaption>막대 길이가 확률이다. 대개 높은 후보가 뽑히지만 주사위라서 1.42% 짜리 Perhaps 도 뽑혔다. 같은 첫 자리에서 1회차 (움직이는 그림) 는 The 가 아닌 We 를 뽑았다. 같은 질문에 답이 달라지는 까닭이다.</figcaption></figure>
+<details class="exact fold"><summary>표로 보기</summary><div class="tbl-scroll"><table><thead><tr><th scope="col">자리</th><th scope="col">후보</th><th scope="col">비고</th><th scope="col" class="r">확률</th></tr></thead><tbody><tr><th scope="row">첫 낱말</th><td>The</td><td>뽑힘 (후보 요청)</td><td class="r">71.57%</td></tr><tr><th scope="row">첫 낱말</th><td>We</td><td>1회차가 뽑은 낱말 (확률은 이 후보 요청의 값)</td><td class="r">15.97%</td></tr><tr><th scope="row">첫 낱말</th><td>User</td><td></td><td class="r">12.44%</td></tr><tr><th scope="row">첫 낱말</th><td>Need</td><td></td><td class="r">0.02%</td></tr><tr><th scope="row">첫 낱말</th><td>We&#x27;re</td><td>다섯째 (넷째 자리까지 0)</td><td class="r">&lt;0.01%</td></tr><tr><th scope="row">중간 자리</th><td>Possibly</td><td></td><td class="r">36.55%</td></tr><tr><th scope="row">중간 자리</th><td>Keep</td><td></td><td class="r">25.12%</td></tr><tr><th scope="row">중간 자리</th><td>Probably</td><td></td><td class="r">17.27%</td></tr><tr><th scope="row">중간 자리</th><td>Maybe</td><td></td><td class="r">8.16%</td></tr><tr><th scope="row">중간 자리</th><td>Perhaps</td><td>뽑힘 · 위 넷 밖</td><td class="r">1.42%</td></tr><tr><th scope="row">중간 자리</th><td>목록에 없음</td><td>나머지 합, 약 (내 계산)</td><td class="r">11.48%</td></tr></tbody></table></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>두 그림 모두 조각마다 후보 5개를 받은 요청 (후보 요청, 57조각) 에서 잰 확률이다. 1회차의 We 에 붙인 15.97% 는 앞 글이 같으니 같은 확률표라고 본 것이다 (해석).</li><li>오른쪽에서 Perhaps 가 몇 등인지는 모른다. vLLM 은 뽑힌 조각을 후보 목록 맨 앞에 넣고 요청한 5개에서 자르므로, 목록은 &#x27;뽑힌 것 + 위 넷&#x27; 이 된다. 목록 밖 후보들의 합은 약 11.48% 다 (내 계산).</li><li>vLLM 기본 설정이면 (raw_logprobs) 이 확률은 뽑기 설정을 거치기 전의 값이다. 요청과 모델의 generation_config 에 temperature · top_p 같은 뽑기 설정이 없으니, 서버가 그 설정과 logit 처리를 바꾸지 않았다면 실제로 뽑는 확률과 같다 (해석).</li><li>대본 형식 조각 (&lt;|channel|&gt;, analysis, &lt;|message|&gt;) 은 넷째 자리까지 1.0 이었다.</li></ul></details>
+</section>
+<section id="times" aria-labelledby="h-times"><h2 id="h-times">5. 화면에 도착한 시각</h2>
+<figure class="plate"><div class="legend"><span><i class="sw-t"></i>생각 글 조각</span><span><i class="sw-a"></i>답 조각 (화면에 도착)</span><span><i class="sw-f"></i>글자 없는 조각 (형식 · 끝 · &#x27;눠&#x27; 앞 조각)</span></div><div class="fig-scroll"><svg viewBox="0 0 960 196" role="img" aria-label="2초 동안의 조각 도착 시각. 서버가 0.049초에 첫 조각을 내고, 형식 조각 3개 뒤 0.134초에 첫 글자, 생각 글 33조각, 형식 조각 6개로 생긴 빈칸, 1.177초에 답 첫 글자, 답 31조각 (그중 하나는 &#x27;눠&#x27; 의 앞 두 바이트라 화면 도착은 30번), 끝 조각 하나, 2.009초에 끝." style="min-width:720px"><defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs><line x1="40" y1="150" x2="922" y2="150" class="gr"/><line x1="40" y1="146" x2="40" y2="154" class="gr"/><line x1="250.0" y1="146" x2="250.0" y2="154" class="gr"/><line x1="460.0" y1="146" x2="460.0" y2="154" class="gr"/><line x1="670.0" y1="146" x2="670.0" y2="154" class="gr"/><line x1="880.0" y1="146" x2="880.0" y2="154" class="gr"/><text x="40" y="172" class="tm sm keep" text-anchor="middle">0초</text><text x="250" y="172" class="tm sm keep" text-anchor="middle">0.5</text><text x="460" y="172" class="tm sm keep" text-anchor="middle">1.0</text><text x="670" y="172" class="tm sm keep" text-anchor="middle">1.5</text><text x="880" y="172" class="tm sm keep" text-anchor="middle">2.0초</text><rect class="fm" x="40" y="92" width="19.3" height="28" rx="2" opacity="0.5"/><text x="40" y="48" class="t sm" text-anchor="start">질문 읽기 0.046초</text><g class="kf"><line x1="60.7" y1="92" x2="60.7" y2="120"/><line x1="71.9" y1="92" x2="71.9" y2="120"/><line x1="83.1" y1="92" x2="83.1" y2="120"/></g><text x="71" y="72" class="tm sm" text-anchor="middle">형식 3</text><g class="kt"><line x1="96.4" y1="92" x2="96.4" y2="120"/><line x1="107.7" y1="92" x2="107.7" y2="120"/><line x1="118.9" y1="92" x2="118.9" y2="120"/><line x1="130.1" y1="92" x2="130.1" y2="120"/><line x1="141.3" y1="92" x2="141.3" y2="120"/><line x1="152.5" y1="92" x2="152.5" y2="120"/><line x1="163.7" y1="92" x2="163.7" y2="120"/><line x1="174.9" y1="92" x2="174.9" y2="120"/><line x1="186.1" y1="92" x2="186.1" y2="120"/><line x1="197.3" y1="92" x2="197.3" y2="120"/><line x1="208.5" y1="92" x2="208.5" y2="120"/><line x1="219.7" y1="92" x2="219.7" y2="120"/><line x1="230.9" y1="92" x2="230.9" y2="120"/><line x1="242.1" y1="92" x2="242.1" y2="120"/><line x1="253.3" y1="92" x2="253.3" y2="120"/><line x1="264.5" y1="92" x2="264.5" y2="120"/><line x1="275.7" y1="92" x2="275.7" y2="120"/><line x1="286.9" y1="92" x2="286.9" y2="120"/><line x1="298.1" y1="92" x2="298.1" y2="120"/><line x1="309.4" y1="92" x2="309.4" y2="120"/><line x1="320.6" y1="92" x2="320.6" y2="120"/><line x1="331.8" y1="92" x2="331.8" y2="120"/><line x1="343.0" y1="92" x2="343.0" y2="120"/><line x1="354.2" y1="92" x2="354.2" y2="120"/><line x1="365.4" y1="92" x2="365.4" y2="120"/><line x1="376.6" y1="92" x2="376.6" y2="120"/><line x1="387.8" y1="92" x2="387.8" y2="120"/><line x1="399.0" y1="92" x2="399.0" y2="120"/><line x1="410.2" y1="92" x2="410.2" y2="120"/><line x1="421.4" y1="92" x2="421.4" y2="120"/><line x1="432.6" y1="92" x2="432.6" y2="120"/><line x1="443.8" y1="92" x2="443.8" y2="120"/><line x1="455.0" y1="92" x2="455.0" y2="120"/></g><text x="276" y="72" class="t sm tb" text-anchor="middle">생각 글 33조각</text><g class="kf"><line x1="466.2" y1="92" x2="466.2" y2="120"/><line x1="477.4" y1="92" x2="477.4" y2="120"/><line x1="488.6" y1="92" x2="488.6" y2="120"/><line x1="499.8" y1="92" x2="499.8" y2="120"/><line x1="511.1" y1="92" x2="511.1" y2="120"/><line x1="522.3" y1="92" x2="522.3" y2="120"/></g><text x="494" y="48" class="t sm" text-anchor="middle">형식 6 + 첫 답 = 7바퀴 빈칸</text><line x1="494" y1="54" x2="494" y2="86" class="gr"/><g class="ka"><line x1="534.5" y1="92" x2="534.5" y2="120"/><line x1="545.7" y1="92" x2="545.7" y2="120"/><line x1="556.9" y1="92" x2="556.9" y2="120"/><line x1="568.1" y1="92" x2="568.1" y2="120"/><line x1="579.3" y1="92" x2="579.3" y2="120"/><line x1="590.5" y1="92" x2="590.5" y2="120"/><line x1="601.7" y1="92" x2="601.7" y2="120"/><line x1="612.9" y1="92" x2="612.9" y2="120"/><line x1="624.1" y1="92" x2="624.1" y2="120"/><line x1="635.3" y1="92" x2="635.3" y2="120"/><line x1="646.5" y1="92" x2="646.5" y2="120"/><line x1="657.7" y1="92" x2="657.7" y2="120"/><line x1="668.9" y1="92" x2="668.9" y2="120"/><line x1="680.1" y1="92" x2="680.1" y2="120"/><line x1="691.3" y1="92" x2="691.3" y2="120"/><line x1="702.6" y1="92" x2="702.6" y2="120"/><line x1="713.8" y1="92" x2="713.8" y2="120"/><line x1="725.0" y1="92" x2="725.0" y2="120"/><line x1="747.4" y1="92" x2="747.4" y2="120"/><line x1="758.6" y1="92" x2="758.6" y2="120"/><line x1="769.8" y1="92" x2="769.8" y2="120"/><line x1="781.0" y1="92" x2="781.0" y2="120"/><line x1="792.2" y1="92" x2="792.2" y2="120"/><line x1="803.4" y1="92" x2="803.4" y2="120"/><line x1="814.6" y1="92" x2="814.6" y2="120"/><line x1="825.8" y1="92" x2="825.8" y2="120"/><line x1="837.0" y1="92" x2="837.0" y2="120"/><line x1="848.2" y1="92" x2="848.2" y2="120"/><line x1="859.4" y1="92" x2="859.4" y2="120"/><line x1="870.6" y1="92" x2="870.6" y2="120"/></g><g class="kf"><line x1="736.2" y1="92" x2="736.2" y2="120"/></g><text x="697" y="72" class="t sm tb" text-anchor="middle">답 31조각 · 도착 30번</text><g class="kf"><line x1="883.7" y1="92" x2="883.7" y2="120"/></g><text x="884" y="72" class="tm sm keep" text-anchor="middle">끝</text><text x="96" y="138" class="t sm" text-anchor="start">0.134 첫 글자</text><text x="534" y="138" class="t sm" text-anchor="start">1.177 답 첫 글자</text><text x="884" y="138" class="t sm" text-anchor="middle">2.009 끝</text></svg></div><figcaption>실선은 화면에 글자가 도착한 조각, 점선은 글자가 없는 조각이다. 첫 글자는 0.134초에 왔다 — 처음 세 조각이 형식 표시라서다. 가운데 빈칸은 생각이 끝나고 답이 시작되는 자리다 — 화면에 안 나오는 형식 표시 6조각이 이 사이에 지나간다.</figcaption></figure>
+<details class="exact fold"><summary>표로 보기 (잰 값)</summary><div class="tbl-scroll"><table><thead><tr><th scope="col">순간 (1회차)</th><th scope="col">잰 곳</th><th scope="col" class="r">초</th></tr></thead><tbody><tr><th scope="row">새 5조각 읽기 (질문 읽기)</th><td>서버</td><td class="r">0.046</td></tr><tr><th scope="row">첫 조각을 냄</th><td>서버</td><td class="r">0.049</td></tr><tr><th scope="row">화면에 첫 글자 (생각 글)</th><td>받는 쪽</td><td class="r">0.134</td></tr><tr><th scope="row">답 첫 글자</th><td>받는 쪽</td><td class="r">1.177</td></tr><tr><th scope="row">끝</th><td>받는 쪽</td><td class="r">2.009</td></tr><tr><th scope="row">조각 간격 중앙값</th><td>받는 쪽</td><td class="r">0.0267</td></tr><tr><th scope="row">조각 사이 평균 (내 계산)</th><td>서버</td><td class="r">0.0268</td></tr><tr><th scope="row">요청 전체</th><td>서버</td><td class="r">2.004</td></tr><tr><th scope="row">가장 긴 간격</th><td>받는 쪽</td><td class="r">0.189</td></tr></tbody></table></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>표의 값만 직접 잰 것이다. 그 사이 눈금은 받는 쪽 도착 간격의 중앙값 26.7 ms 로 채워 그렸다.</li><li>처음 세 조각 가운데 하나는 질문 읽기 끝에, 둘은 이어 쓰기에서 나왔다.</li><li>가운데 빈칸은 형식 조각 6개 (&lt;|end|&gt;&lt;|start|&gt;assistant&lt;|channel|&gt;final&lt;|message|&gt;) 와 첫 답 조각, 7바퀴다 (26.8 × 7 ≈ 188 ms, 내 계산). 측정한 가장 긴 간격 189 ms 가 이 자리로 본다 — 다른 자리는 많아야 2바퀴다 (해석).</li><li>점선 하나는 답 19번째 조각이다 — &#x27;눠&#x27; (UTF-8 3바이트) 가 2바이트 조각과 1바이트 조각으로 나뉘어, 둘째가 와야 글자가 된다 (다시 쪼갠 조각으로 본 자리).</li><li>끝 눈금은 받는 쪽에서 스트림이 끝난 시각이다 (서버가 센 요청 전체 2.004초). 서버가 센 한 바퀴 평균은 26.8 ms 다 (내 계산).</li></ul></details>
+</section>
+<section id="answers" aria-labelledby="h-answers"><h2 id="h-answers">6. 같은 &#x27;안녕&#x27; 에 나온 답</h2>
+<p>같은 질문을 네 번 보냈다. 뽑은 조각 수는 매번 달랐고, 화면에 나온 답도 갈렸다. 위 4 의 주사위 때문이다.</p>
+<div class="tbl-scroll"><table><thead><tr><th scope="col">요청</th><th scope="col">답 (화면에 나온 글)</th><th scope="col" class="r">뽑은 조각</th></tr></thead><tbody><tr><th scope="row">1회</th><td>안녕하세요! 😊 무엇을 도와드릴까요? 궁금한 점이나 나눠보고 싶은 이야기가 있으면 언제든 말씀해주세요.</td><td class="r">74</td></tr><tr><th scope="row">2회</th><td>안녕하세요! 😊 무엇을 도와드릴까요?</td><td class="r">78</td></tr><tr><th scope="row">3회</th><td>안녕하세요! 무엇을 도와드릴까요? 😊</td><td class="r">60</td></tr><tr><th scope="row">후보 요청</th><td>안녕하세요! 😊 무엇을 도와드릴까요?␀</td><td class="r">57</td></tr></tbody></table></div>
+<p>후보 요청 끝의 ␀ 는 글자 없는 조각 (U+0000) 이다 — 그 자리에서 81.03% 짜리 끝 조각 대신 4.03% 짜리가 뽑혔고, 다음 조각에서 끝났다.</p>
+<details class="exact fold"><summary>생각 글 보기 (1·3회)</summary><p class="note">1회의 생각 글 (움직이는 그림): <span lang="en">We need to respond in Korean likely. The user says &quot;<span lang="ko">안녕</span>&quot; (hello). We should greet back and perhaps ask how can help. Keep tone friendly.</span></p><p class="note">3회의 생각 글: <span lang="en">The user says &quot;<span lang="ko">안녕</span>&quot; which is Korean for &quot;Hi&quot;. The assistant should respond appropriately. Probably greet back, ask how can help. Should respond in Korean. Provide friendly reply.</span></p><p>harmony 문서는 생각 글을 사용자에게 보이지 말라고 권한다. 여기서는 공부하려고 그대로 보인다. <a href="https://github.com/openai/harmony/blob/abd677f7ac962629c808197caa1feb9e3e95d2b0/docs/format.md#L28" target="_blank" rel="noopener">harmony 문서 (채널)</a></p></details>
+</section>
+<section id="method" aria-labelledby="h-method"><h2 id="h-method">잰 방법</h2>
+<ul class="plain"><li>2026-11-25 14:18 CST (UTC−6), 내 측정. 장비는 NVIDIA DGX Spark 한 대 (GB10), 서버는 vLLM 0.31.0 의 OpenAI 호환 API, 모델은 gpt-oss-120b (공개 가중치, Apache 2.0).</li><li>요청: 같은 &#x27;안녕&#x27; 을 스트리밍으로 3번 (뽑은 조각 74·78·60), 이어서 조각마다 후보 5개를 받는 요청 (logprobs, top_logprobs 5) 1번 (57조각). 요청마다 한 번씩 잰 값이고 여러 요청을 평균하지 않았다 (한 요청 안의 중앙값 · 평균은 그렇다고 적었다). 그림과 숫자는 1회차, 후보 확률은 후보 요청, 생각 글 예는 3회차다.</li><li>설정: max_tokens 4096 만 주었다. temperature · top_p · 생각 깊이는 주지 않았다 — 대본 머리말의 Reasoning: medium 은 내가 주지 않았으니 기본값으로 본다. 모델의 대화 틀은 생각 깊이가 없으면 medium 을 넣고, 2 절의 대본은 이 틀로 다시 만든 것이다. 서버가 실제로 넣은 값은 확인하지 않았다 — 조각 수 69 가 같다는 것으로는 low · medium · high 를 가를 수 없다 (모두 한 조각, 해석).</li><li>서버 쪽 값 (질문 읽기 시간, 첫 조각 시간, 앞글 캐시가 맞은 조각, 새로 계산한 조각) 은 요청 앞뒤 vLLM /metrics 의 차이다. 첫 글자 · 간격 · 끝 시간은 서버와 같은 장비에서 돈 내 스크립트가 받는 쪽에서 잰 것이다.</li><li>측정 중 GPU 클럭 1,995 MHz (평균과 최댓값이 같음).</li><li>조각 순서와 글은 1회차의 생각 글과 답을 gpt-oss 토크나이저로 다시 쪼갠 것이다 (74조각, 서버가 센 수와 같음).</li><li>코드는 vLLM 커밋 d7964f9 (2026-12) 로 읽었다. 측정한 서버 (0.31.0, 2026-10) 와 판이 다르지만, 후보 목록의 모양 (뽑힌 것이 맨 앞, 나머지는 큰 순) 은 측정값에서도 같다.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">숫자 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">이번 질문 읽기는 왜 5조각만 새로 계산했나?</span><span class="a" id="ca0">앞 64조각의 메모가 남아 있어서 (앞글 캐시)</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">이어 쓰기에서 앞 조각을 다시 계산하지 않아도 되는 까닭은?</span><span class="a" id="ca1">층마다 남긴 메모 (KV 캐시) 를 읽으니까</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">같은 &#x27;안녕&#x27; 에 답이 달라지는 까닭은?</span><span class="a" id="ca2">다음 조각을 확률표에서 주사위로 뽑으니까</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">생각 글과 답 사이에 빈칸이 생긴 까닭은?</span><span class="a" id="ca3">화면에 안 나오는 형식 표시 6조각을 뽑는 동안이라서</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">대본 69조각 중 내가 쓴 조각은?</span><span class="a" id="ca4">2 (안 · 녕)</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">이번 질문 읽기에서 새로 계산한 조각은?</span><span class="a" id="ca5">5 — 앞 64 는 남은 메모</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">새 5조각을 읽는 데 걸린 시간 (서버)</span><span class="a" id="ca6">0.046초</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">서버가 센 한 바퀴 (조각 하나) 의 평균</span><span class="a" id="ca7">26.8 ms</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">gpt-oss-120b 의 층 수</span><span class="a" id="ca8">36</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">조각 하나가 층마다 거치는 전문가</span><span class="a" id="ca9">128 중 4</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">바로 앞 128조각만 보는 층</span><span class="a" id="ca10">36 중 18 (한 층씩 걸러)</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">뽑은 74조각의 나눔</span><span class="a" id="ca11">생각 33 + 답 31 + 형식 10</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">생각 글 첫 낱말 후보의 1등 (후보 요청)</span><span class="a" id="ca12">The 71.57%</span><button type="button" class="cbtn" aria-controls="ca12" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">1회차가 고른 생각 글 첫 낱말</span><span class="a" id="ca13">We</span><button type="button" class="cbtn" aria-controls="ca13" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">보내고 마지막 조각을 받기까지</span><span class="a" id="ca14">2.009초</span><button type="button" class="cbtn" aria-controls="ca14" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">사전의 조각 수</span><span class="a" id="ca15">201,088</span><button type="button" class="cbtn" aria-controls="ca15" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">끝났을 때 메모장 칸</span><span class="a" id="ca16">142 (69 + 73)</span><button type="button" class="cbtn" aria-controls="ca16" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>gpt-oss-120b 설정: <a href="https://huggingface.co/openai/gpt-oss-120b/blob/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/config.json" target="_blank" rel="noopener">config.json (Hugging Face, b5c939d)</a> — 36층, 조각마다 전문가 128 중 4, 바로 앞 128조각만 보는 층과 전체를 보는 층의 교대 (layer_types), 사전 201,088 · <a href="https://huggingface.co/openai/gpt-oss-120b/blob/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/generation_config.json" target="_blank" rel="noopener">generation_config.json</a> · <a href="https://huggingface.co/openai/gpt-oss-120b/blob/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/README.md" target="_blank" rel="noopener">모델 소개 글 (harmony 형식으로만)</a> · <a href="https://huggingface.co/openai/gpt-oss-120b/blob/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/chat_template.jinja#L203-L206" target="_blank" rel="noopener">대화 틀 (생각 깊이 기본값 medium)</a></span><span>gpt-oss 모델 카드: <a href="https://arxiv.org/abs/2508.10925" target="_blank" rel="noopener">arXiv 2508.10925 (2025-08)</a></span><span>harmony 대본 형식: <a href="https://github.com/openai/harmony/blob/abd677f7ac962629c808197caa1feb9e3e95d2b0/docs/format.md" target="_blank" rel="noopener">openai/harmony docs/format.md (abd677f)</a></span><span>vLLM 코드 (d7964f9): <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/v1/engine/core_client.py#L543-L549" target="_blank" rel="noopener">창구 ↔ 엔진 ZMQ</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/v1/engine/logprobs.py#L89" target="_blank" rel="noopener">뽑힌 조각이 맨 앞</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/entrypoints/openai/chat_completion/serving.py#L1211-L1233" target="_blank" rel="noopener">앞에서 요청한 수만</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/entrypoints/generate/base/serving.py#L359-L369" target="_blank" rel="noopener">chat_top_logprobs_limit</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/v1/core/kv_cache_manager.py#L295" target="_blank" rel="noopener">마지막 조각은 늘 계산</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/v1/core/kv_cache_manager.py#L345-L350" target="_blank" rel="noopener">맞는 길이 상한 = 질문 − 1</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/v1/metrics/loggers.py#L687" target="_blank" rel="noopener">prefix_cache_hits</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/v1/metrics/loggers.py#L1035" target="_blank" rel="noopener">request_prefill_kv_computed_tokens</a> · <a href="https://github.com/vllm-project/vllm/blob/d7964f956acf9e871cd763fcac22d269647f820f/vllm/config/model.py#L313" target="_blank" rel="noopener">logprobs_mode = raw_logprobs</a></span><span>측정한 vLLM 판: <a href="https://github.com/vllm-project/vllm/releases/tag/v0.31.0" target="_blank" rel="noopener">v0.31.0 (2026-10-05)</a></span><span>내 측정: 2026-11-25 14:18 CST, DGX Spark 한 대 — 측정 방법은 위 &#x27;잰 방법&#x27;. 쪽의 숫자는 측정 파일에서 다시 셈해 맞췄다 (2026-12-04).</span><span>출처는 2026-12-04 에 직접 열어 확인했다. &#x27;내 측정&#x27; 은 직접 잰 값, &#x27;내 계산&#x27; 은 그 값으로 셈한 것, &#x27;해석&#x27; 은 내 읽기다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·숫자 띠의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 쪽의 절", "cards": "숫자 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="hello-trace-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>(function(){
+  // memorise mode: the probability bars are HTML, so their values and notes are masked here (tap to show one; Enter on the
+  // figure shows all through the shared module's block toggle)
+  var root=document.documentElement;
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest('.bar .val, .bars .why'):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')) return;
+    k.classList.toggle('shown');
+  });
+})();</script>
+<footer class="site-foot"><div>고친 이력</div><ul><li>2026-12-04 — 처음 올림</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
