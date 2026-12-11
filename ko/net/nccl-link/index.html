@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NCCL 이 케이블을 건널 때: 장비 두 대, 200G 링크 하나</title>
+<meta name="description" content="장비 두 대를 200G 케이블 하나로 잇고 실제 NCCL 로 all-reduce 를 주고받는다. 두 프로세스가 ID 하나로 만나는 과정, RoCE 와 TCP 의 차이, pause 설정이 어긋났을 때 생기는 손실을 로그와 NIC 카운터로 읽는다."><meta property="og:title" content="NCCL 이 케이블을 건널 때: 장비 두 대, 200G 링크 하나"><meta property="og:description" content="장비 두 대를 200G 케이블 하나로 잇고 실제 NCCL 로 all-reduce 를 주고받는다. 두 프로세스가 ID 하나로 만나는 과정, RoCE 와 TCP 의 차이, pause 설정이 어긋났을 때 생기는 손실을 로그와 NIC 카운터로 읽는다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/nccl-link/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/nccl-link/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/nccl-link/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .pr.np{color:var(--muted)} pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.cell{fill:none;stroke:var(--rule);stroke-width:1} .cell.on{fill:var(--faint)} .cell.new{fill:var(--faint);stroke:var(--node);stroke-width:2.5}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.cable{stroke-width:3} .ar.ctl{stroke:var(--ctl);stroke-width:1.8} .ahf{fill:var(--muted)}
+.lead{stroke:var(--muted);stroke-width:1;fill:none;opacity:.75} .lead.dash{stroke-dasharray:4 4}
+.sm{font-size:11.5px}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/nccl-link/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("nccl-link-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">AI 인프라 · 망 · 직접 실행한 기록</span>
+<h1>NCCL 이 케이블을 건널 때: 장비 두 대, 200G 링크 하나</h1>
+<p class="lede">앞 글에서는 GPU 하나 안에서 rank 와 ring 을 봤다. 이 글에서는 rank 둘을 장비 두 대에 하나씩 두고, 200G 케이블 하나로 all-reduce 를 주고받는다. NCCL 2.32.7 이 장비 사이에서 무엇으로 데이터를 보내는지, 두 프로세스가 어떻게 서로를 찾는지, 패킷을 어디서 잃고 어떻게 하면 잃지 않는지를 NCCL 의 로그와 NIC 의 카운터에서 읽는다. 파일 둘과 명령이 그대로 실려 있다.</p>
+<div class="qbox"><span class="q">핵심 세 가지</span><ol class="keep3">
+<li>다른 장비의 rank 는 ID 하나로 만난다. rank 0 이 만든 ID 안에 rank 0 의 주소가 들어 있고, 다른 rank 는 그 ID 를 받아 그 주소로 연결한다.</li>
+<li>데이터는 NCCL 이 고른 transport 로 간다. 쓸 수 있는 RDMA 포트를 찾으면 RoCE (<code translate="no">NET/IB</code>), 아니면 TCP 소켓이다. 같은 케이블에서 1 GiB all-reduce 가 RoCE 로 13.0 GB/s, TCP 로 2.0 GB/s 였다.</li>
+<li>이 링크에서는 pause 를 양 끝에 모두 켜야 손실이 없어졌다. 한쪽에만 켜져 있을 때는 케이블 하나짜리 직결에서도 장비 A 가 패킷 50,626개를 잃었고, 양쪽에 켜자 0개가 됐다. 잃은 곳은 NIC 카운터에 남는다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">2 · 2</b><span>rank 수 · 장비 수</span></div><div><b class="k">200G</b><span>직결 링크</span></div><div><b class="k">13.0 GB/s</b><span>RoCE, 1 GiB all-reduce</span></div><div><b class="k">2.0 GB/s</b><span>TCP, 같은 케이블</span></div><div><b class="k">50,626 → 0</b><span>장비 A 가 잃은 패킷 (pause 를 맞추기 전 → 뒤)</span></div><div><b class="k">1024 · 4096</b><span>RoCE MTU (인터페이스 MTU 1500 · 9000)</span></div><div><b class="k">24회</b><span>설정 여덟 가지 × 세 번 측정</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#what">무엇이 달라지나</a></li><li><a href="#kit">파일과 이미지</a></li><li><a href="#link">링크와 컨테이너</a></li><li><a href="#run">실행과 ID</a></li><li><a href="#log">로그</a></li><li><a href="#loss">카운터와 pause</a></li><li><a href="#size">패킷 크기와 TCP</a></li><li><a href="#notes">특이사항</a></li><li><a href="#open">확인하지 못한 것</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="what" aria-labelledby="h-what"><h2 id="h-what">1. 장비가 둘이 되면 달라지는 것</h2>
+<p>GPU 하나 안에서는 rank 사이의 데이터가 GPU 메모리 안에서 움직였다. rank 가 다른 장비에 있으면 데이터는 NIC 와 케이블을 지나야 한다. 그러면 세 가지를 새로 봐야 한다. 두 프로세스가 서로를 찾는 절차, 망을 지나는 transport, 그리고 링크의 설정이다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="장비 A 와 B 각각에 GPU, 호스트 메모리, NIC 가 있고 두 NIC 가 200G 케이블 하나로 이어져 있다. 데이터는 GPU, 호스트 메모리, NIC, 케이블, NIC, 호스트 메모리, GPU 순서로 지나고, GPU 와 NIC 를 바로 잇는 길은 없다" style="min-width:720px"><defs><marker id="ah-path" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="20.0" y="34.0" width="360.0" height="196.0" rx="6" class="bx"/><text x="34.0" y="54.0" class="t tb keep" text-anchor="start">장비 A</text><rect x="40.0" y="70.0" width="110.0" height="52.0" rx="6" class="bx ctl"/><text x="95.0" y="92.0" class="t tb keep" text-anchor="middle">GPU</text><text x="95.0" y="110.0" class="tm tn" text-anchor="middle">rank 0</text><rect x="40.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx"/><text x="95.0" y="182.0" class="t keep" text-anchor="middle">호스트 메모리</text><text x="95.0" y="200.0" class="tm sm" text-anchor="middle">NCCL 의 버퍼</text><rect x="250.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx node"/><text x="305.0" y="182.0" class="t tb keep" text-anchor="middle">NIC</text><text x="305.0" y="200.0" class="tm tn sm" text-anchor="middle">RoCE</text><line x1="95.0" y1="122.0" x2="95.0" y2="160.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><line x1="150.0" y1="186.0" x2="250.0" y2="186.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><path d="M150,96 L290,96 L290,158" class="lead dash"/><text x="228.0" y="88.0" class="tm sm" text-anchor="middle">GPU Direct RDMA: 없음</text><rect x="560.0" y="34.0" width="360.0" height="196.0" rx="6" class="bx"/><text x="574.0" y="54.0" class="t tb keep" text-anchor="start">장비 B</text><rect x="790.0" y="70.0" width="110.0" height="52.0" rx="6" class="bx ctl"/><text x="845.0" y="92.0" class="t tb keep" text-anchor="middle">GPU</text><text x="845.0" y="110.0" class="tm tn" text-anchor="middle">rank 1</text><rect x="790.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx"/><text x="845.0" y="182.0" class="t keep" text-anchor="middle">호스트 메모리</text><text x="845.0" y="200.0" class="tm sm" text-anchor="middle">NCCL 의 버퍼</text><rect x="580.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx node"/><text x="635.0" y="182.0" class="t tb keep" text-anchor="middle">NIC</text><text x="635.0" y="200.0" class="tm tn sm" text-anchor="middle">RoCE</text><line x1="845.0" y1="122.0" x2="845.0" y2="160.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><line x1="790.0" y1="186.0" x2="690.0" y2="186.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><path d="M790,96 L650,96 L650,158" class="lead dash"/><text x="712.0" y="88.0" class="tm sm" text-anchor="middle">GPU Direct RDMA: 없음</text><line x1="380.0" y1="186.0" x2="560.0" y2="186.0" class="ar cable" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><text x="470.0" y="176.0" class="t tb keep" text-anchor="middle">케이블 하나</text><text x="470.0" y="206.0" class="tm tn" text-anchor="middle">200G</text><text x="470.0" y="20.0" class="tm" text-anchor="middle">all-reduce 의 데이터는 양방향으로 같은 길을 지난다</text></svg></div><figcaption>그림 1. 장비 사이에서 데이터가 지나는 길. GPU 메모리의 데이터는 호스트 메모리를 거쳐 NIC 로 나가고, 수신 측에서는 그 반대다. 이 실습의 GPU 는 NIC 가 GPU 메모리를 직접 읽고 쓰는 GPU Direct RDMA 를 지원하지 않는다.</figcaption></figure>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">망에서 익숙한 것</th><th scope="col">이 글에서</th></tr></thead><tbody><tr><th scope="row">제어 평면: 세션을 맺는 절차</th><td>bootstrap. 각 rank 가 ID 에 든 주소로 먼저 연결해 자기를 알리고, 그 뒤 rank 끼리 TCP 로 정보를 교환한다</td></tr><tr><th scope="row">데이터 평면</th><td>transport. RoCE (로그에는 NET/IB) 또는 TCP 소켓 (NET/Socket)</td></tr><tr><th scope="row">흐름 제어 (PAUSE 프레임)</th><td>NIC 의 pause 설정. 수신 버퍼가 차면 상대에게 멈추라고 보낸다</td></tr><tr><th scope="row">경로 MTU</th><td>RoCE 연결의 MTU. 연결할 때 양 끝 가운데 작은 쪽에 맞춘다</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>RDMA 는 NIC 가 커널의 네트워크 스택을 거치지 않고 메모리의 데이터를 직접 보내고 받는 방식이고, RoCE 는 RDMA 를 이더넷 위에서 하는 것이다. NCCL 의 README 에는 NCCL 이 InfiniBand Verbs 나 TCP/IP 소켓을 쓰는 네트워크에서 높은 대역폭을 내도록 최적화됐다고 적혀 있다.</li><li>GPU Direct RDMA 는 NIC 가 GPU 메모리를 직접 읽고 쓰는 것이다. 이 실습의 GPU (NVIDIA GB10) 는 이 기능을 지원하지 않는다 (두 장비 모두 CUDA 속성 <code translate="no">cudaDevAttrGPUDirectRDMASupported</code> 가 0 이다). 그래서 데이터가 호스트 메모리를 한 번 거친다. discrete GPU 에서 이 기능을 켠 경우와 끈 경우는 비교하지 못했다.</li><li>이 GPU 는 integrated GPU 다 (조회 결과 integrated=1). GPU 와 호스트가 같은 물리 메모리를 쓴다. 그림과 본문의 &#x27;호스트 메모리를 거친다&#x27; 는 NCCL 이 NIC 로 보낼 데이터를 호스트 쪽 버퍼에 한 번 복사한다는 뜻으로 썼다 (해석).</li><li>표의 왼쪽 열은 설명을 위한 비유다. NCCL 문서에 제어 평면이나 데이터 평면이라는 말은 없다.</li></ul></details>
+</section>
+<section id="kit" aria-labelledby="h-kit"><h2 id="h-kit">2. 준비: 파일 둘과 이미지</h2>
+<div class="lab">
+<h3>준비</h3>
+<ul class="plain">
+<li>Linux 장비 두 대. 각각 NVIDIA GPU 하나와 RDMA 가 되는 NIC 가 있고, 두 NIC 사이에 링크가 있어야 한다. GPU 와 드라이버의 조건은 앞 글과 같다 (compute capability 7.5 이상, CUDA 13.0 을 지원하는 드라이버).</li>
+<li>두 장비 모두에 Docker 와 NVIDIA Container Toolkit, 그리고 링크의 주소⁠·MTU⁠·pause 를 바꿀 수 있는 권한 (<code translate="no">sudo</code>).</li>
+<li>두 장비 사이에 ssh 는 필요 없다. 프로세스는 장비마다 손으로 시작한다.</li>
+<li>이 글의 명령은 arm64 장비 두 대 (GPU 는 NVIDIA GB10) 를 200G 케이블 하나로 직접 이은 구성에서 실행했다. 스위치를 거치는 구성과 다른 NIC 에서는 확인하지 않았다.</li>
+</ul>
+<h3>파일 둘</h3>
+<p><code translate="no">nccl-link</code> 라는 폴더에 파일 둘을 만든다. <code translate="no">Dockerfile</code> 은 NCCL 을 소스에서 빌드하고 RDMA 라이브러리를 넣는다. <code translate="no">two.cc</code> 는 all-reduce 를 실행하는 작은 프로그램이다. 아래 내용을 복사해 저장해도 되고, 그 아래의 블록을 bash 터미널에 붙여 넣어도 된다 (같은 이름의 파일이 있으면 덮어쓰고, 다 쓰면 <code translate="no">2 files written to nccl-link</code> 를 출력한다).</p>
+<details class="exact fold"><summary><code translate="no">Dockerfile</code> — NCCL 과 RDMA 라이브러리, 그리고 <code translate="no">two</code> 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-dockerfile" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-dockerfile" translate="no"><code># NCCL built from source on the CUDA development image, with the RDMA user-space libraries and one small test program
+# (two.cc), for running a collective between two machines. Build the same image on both machines.
+FROM nvidia/cuda:13.0.3-devel-ubuntu24.04
+RUN apt-get update \
+ &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git python3 libibverbs1 ibverbs-providers ibverbs-utils \
+ &amp;&amp; rm -rf /var/lib/apt/lists/*
+ARG NCCL=v2.32.7-1
+RUN git clone -q -c advice.detachedHead=false --depth 1 --branch &quot;$NCCL&quot; https://github.com/NVIDIA/nccl.git /opt/nccl \
+ &amp;&amp; cd /opt/nccl \
+ &amp;&amp; (make -j&quot;$(nproc)&quot; src.build CUDA_HOME=/usr/local/cuda &gt; /tmp/nccl_make.log 2&gt;&amp;1 || (tail -40 /tmp/nccl_make.log; exit 1))
+COPY two.cc /opt/two/two.cc
+RUN g++ -O2 -std=c++17 /opt/two/two.cc -I/opt/nccl/build/include -I/usr/local/cuda/include \
+      -L/opt/nccl/build/lib -lnccl -L/usr/local/cuda/lib64 -lcudart -o /usr/local/bin/two
+RUN useradd -m -d /lab -s /bin/bash lab
+ENV LD_LIBRARY_PATH=/opt/nccl/build/lib:$LD_LIBRARY_PATH
+USER lab
+WORKDIR /lab
+CMD [&quot;sleep&quot;, &quot;infinity&quot;]
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">two.cc</code> — MPI 없이 손으로 시작하는 all-reduce</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-twocc" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-twocc" translate="no"><code>// two.cc: an NCCL all-reduce between processes that are started by hand, one per machine, without MPI.
+// Rank 0 creates the communicator ID and prints it as hex. Every other rank gets that hex as its last argument.
+// usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]        (each process uses GPU 0 of its machine)
+// Exit status: 0 = every sum checked was right, 1 = a CUDA or NCCL call failed, 2 = bad arguments, 3 = a sum was wrong.
+#include &lt;cuda_runtime.h&gt;
+#include &lt;nccl.h&gt;
+#include &lt;chrono&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;vector&gt;
+
+#define CK(x) do { auto _r = (x); if (_r != 0) { fprintf(stderr, &quot;FAILED %s -&gt; %d (%s:%d)\n&quot;, #x, (int)_r, __FILE__, __LINE__); return 1; } } while (0)
+
+static int hexval(char c) { return (c &gt;= &#x27;0&#x27; &amp;&amp; c &lt;= &#x27;9&#x27;) ? c - &#x27;0&#x27; : (c &gt;= &#x27;a&#x27; &amp;&amp; c &lt;= &#x27;f&#x27;) ? c - &#x27;a&#x27; + 10 : (c &gt;= &#x27;A&#x27; &amp;&amp; c &lt;= &#x27;F&#x27;) ? c - &#x27;A&#x27; + 10 : -1; }
+
+int main(int argc, char** argv) {
+  if (argc &lt; 4) { fprintf(stderr, &quot;usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]\n&quot;); return 2; }
+  int rank = atoi(argv[1]), n = atoi(argv[2]);
+  if (n &lt; 1 || rank &lt; 0 || rank &gt;= n) { fprintf(stderr, &quot;the rank must be from 0 to nranks - 1\n&quot;); return 2; }
+  std::vector&lt;size_t&gt; sizes;
+  for (char* t = strtok(argv[3], &quot;,&quot;); t; t = strtok(nullptr, &quot;,&quot;)) {
+    char* end;
+    long mib = strtol(t, &amp;end, 10);
+    if (*end != 0 || mib &lt; 1 || mib &gt; 65536) { fprintf(stderr, &quot;a size must be a whole number of MiB from 1 to 65536, not &#x27;%s&#x27;\n&quot;, t); return 2; }
+    sizes.push_back((size_t)mib &lt;&lt; 20);
+  }
+  if (sizes.empty()) { fprintf(stderr, &quot;give at least one size in MiB\n&quot;); return 2; }
+  ncclUniqueId id;
+  if (rank == 0) {
+    CK(ncclGetUniqueId(&amp;id));                       // the ID every rank of this communicator must have
+    printf(&quot;ID &quot;);
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) printf(&quot;%02x&quot;, (unsigned char)id.internal[i]);
+    printf(&quot;\n&quot;);
+    fflush(stdout);
+  } else {
+    if (argc &lt; 5 || strlen(argv[4]) != 2 * NCCL_UNIQUE_ID_BYTES) { fprintf(stderr, &quot;rank %d needs the %d-character ID that rank 0 printed\n&quot;, rank, 2 * NCCL_UNIQUE_ID_BYTES); return 2; }
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) {
+      int hi = hexval(argv[4][2 * i]), lo = hexval(argv[4][2 * i + 1]);
+      if (hi &lt; 0 || lo &lt; 0) { fprintf(stderr, &quot;rank %d: the ID must be hex digits only\n&quot;, rank); return 2; }
+      id.internal[i] = (char)(hi * 16 + lo);
+    }
+  }
+  CK(cudaSetDevice(0));
+  size_t maxb = 0;
+  for (size_t s : sizes) if (s &gt; maxb) maxb = s;
+  float *send, *recv;
+  CK(cudaMalloc(&amp;send, maxb));
+  CK(cudaMalloc(&amp;recv, maxb));
+  std::vector&lt;float&gt; h(maxb / sizeof(float), (float)(rank + 1));          // every element of rank r is r + 1
+  CK(cudaMemcpy(send, h.data(), maxb, cudaMemcpyHostToDevice));
+  cudaStream_t st;
+  CK(cudaStreamCreate(&amp;st));
+  ncclComm_t comm;
+  auto t0 = std::chrono::steady_clock::now();
+  CK(ncclCommInitRank(&amp;comm, n, id, rank));                               // returns when all n ranks have joined
+  printf(&quot;rank %d of %d: communicator ready after %.2f s\n&quot;, rank, n, std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - t0).count());
+  const int warm = 5, iters = 20;
+  bool wrong = false;
+  for (size_t s : sizes) {
+    size_t count = s / sizeof(float);
+    for (int i = 0; i &lt; warm; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    auto a = std::chrono::steady_clock::now();
+    for (int i = 0; i &lt; iters; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    double t = std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - a).count() / iters;
+    float first = 0, last = 0;
+    CK(cudaMemcpy(&amp;first, recv, sizeof(float), cudaMemcpyDeviceToHost));
+    CK(cudaMemcpy(&amp;last, recv + count - 1, sizeof(float), cudaMemcpyDeviceToHost));
+    double want = n * (n + 1) / 2.0;                                      // 1 + 2 + ... + n
+    bool ok = first == want &amp;&amp; last == want;                              // only the first and the last element are checked
+    if (!ok) wrong = true;
+    printf(&quot;rank %d: all-reduce %5zu MiB  time %9.3f ms  %6.2f GB/s  sum %s\n&quot;, rank, s &gt;&gt; 20, t * 1e3, s / t / 1e9, ok ? &quot;OK&quot; : &quot;WRONG&quot;);
+    fflush(stdout);
+  }
+  CK(ncclCommDestroy(comm));
+  CK(cudaFree(send));
+  CK(cudaFree(recv));
+  printf(&quot;rank %d: done\n&quot;, rank);
+  return wrong ? 3 : 0;
+}
+</code></pre></div></details>
+<details class="exact fold"><summary>한 번에 만들기 (터미널에 붙여 넣는 블록)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-oneshot" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-oneshot" translate="no"><code>mkdir -p nccl-link &amp;&amp;
+cat &gt; nccl-link/Dockerfile &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# NCCL built from source on the CUDA development image, with the RDMA user-space libraries and one small test program
+# (two.cc), for running a collective between two machines. Build the same image on both machines.
+FROM nvidia/cuda:13.0.3-devel-ubuntu24.04
+RUN apt-get update \
+ &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git python3 libibverbs1 ibverbs-providers ibverbs-utils \
+ &amp;&amp; rm -rf /var/lib/apt/lists/*
+ARG NCCL=v2.32.7-1
+RUN git clone -q -c advice.detachedHead=false --depth 1 --branch &quot;$NCCL&quot; https://github.com/NVIDIA/nccl.git /opt/nccl \
+ &amp;&amp; cd /opt/nccl \
+ &amp;&amp; (make -j&quot;$(nproc)&quot; src.build CUDA_HOME=/usr/local/cuda &gt; /tmp/nccl_make.log 2&gt;&amp;1 || (tail -40 /tmp/nccl_make.log; exit 1))
+COPY two.cc /opt/two/two.cc
+RUN g++ -O2 -std=c++17 /opt/two/two.cc -I/opt/nccl/build/include -I/usr/local/cuda/include \
+      -L/opt/nccl/build/lib -lnccl -L/usr/local/cuda/lib64 -lcudart -o /usr/local/bin/two
+RUN useradd -m -d /lab -s /bin/bash lab
+ENV LD_LIBRARY_PATH=/opt/nccl/build/lib:$LD_LIBRARY_PATH
+USER lab
+WORKDIR /lab
+CMD [&quot;sleep&quot;, &quot;infinity&quot;]
+KIT_EOF
+cat &gt; nccl-link/two.cc &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+// two.cc: an NCCL all-reduce between processes that are started by hand, one per machine, without MPI.
+// Rank 0 creates the communicator ID and prints it as hex. Every other rank gets that hex as its last argument.
+// usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]        (each process uses GPU 0 of its machine)
+// Exit status: 0 = every sum checked was right, 1 = a CUDA or NCCL call failed, 2 = bad arguments, 3 = a sum was wrong.
+#include &lt;cuda_runtime.h&gt;
+#include &lt;nccl.h&gt;
+#include &lt;chrono&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;vector&gt;
+
+#define CK(x) do { auto _r = (x); if (_r != 0) { fprintf(stderr, &quot;FAILED %s -&gt; %d (%s:%d)\n&quot;, #x, (int)_r, __FILE__, __LINE__); return 1; } } while (0)
+
+static int hexval(char c) { return (c &gt;= &#x27;0&#x27; &amp;&amp; c &lt;= &#x27;9&#x27;) ? c - &#x27;0&#x27; : (c &gt;= &#x27;a&#x27; &amp;&amp; c &lt;= &#x27;f&#x27;) ? c - &#x27;a&#x27; + 10 : (c &gt;= &#x27;A&#x27; &amp;&amp; c &lt;= &#x27;F&#x27;) ? c - &#x27;A&#x27; + 10 : -1; }
+
+int main(int argc, char** argv) {
+  if (argc &lt; 4) { fprintf(stderr, &quot;usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]\n&quot;); return 2; }
+  int rank = atoi(argv[1]), n = atoi(argv[2]);
+  if (n &lt; 1 || rank &lt; 0 || rank &gt;= n) { fprintf(stderr, &quot;the rank must be from 0 to nranks - 1\n&quot;); return 2; }
+  std::vector&lt;size_t&gt; sizes;
+  for (char* t = strtok(argv[3], &quot;,&quot;); t; t = strtok(nullptr, &quot;,&quot;)) {
+    char* end;
+    long mib = strtol(t, &amp;end, 10);
+    if (*end != 0 || mib &lt; 1 || mib &gt; 65536) { fprintf(stderr, &quot;a size must be a whole number of MiB from 1 to 65536, not &#x27;%s&#x27;\n&quot;, t); return 2; }
+    sizes.push_back((size_t)mib &lt;&lt; 20);
+  }
+  if (sizes.empty()) { fprintf(stderr, &quot;give at least one size in MiB\n&quot;); return 2; }
+  ncclUniqueId id;
+  if (rank == 0) {
+    CK(ncclGetUniqueId(&amp;id));                       // the ID every rank of this communicator must have
+    printf(&quot;ID &quot;);
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) printf(&quot;%02x&quot;, (unsigned char)id.internal[i]);
+    printf(&quot;\n&quot;);
+    fflush(stdout);
+  } else {
+    if (argc &lt; 5 || strlen(argv[4]) != 2 * NCCL_UNIQUE_ID_BYTES) { fprintf(stderr, &quot;rank %d needs the %d-character ID that rank 0 printed\n&quot;, rank, 2 * NCCL_UNIQUE_ID_BYTES); return 2; }
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) {
+      int hi = hexval(argv[4][2 * i]), lo = hexval(argv[4][2 * i + 1]);
+      if (hi &lt; 0 || lo &lt; 0) { fprintf(stderr, &quot;rank %d: the ID must be hex digits only\n&quot;, rank); return 2; }
+      id.internal[i] = (char)(hi * 16 + lo);
+    }
+  }
+  CK(cudaSetDevice(0));
+  size_t maxb = 0;
+  for (size_t s : sizes) if (s &gt; maxb) maxb = s;
+  float *send, *recv;
+  CK(cudaMalloc(&amp;send, maxb));
+  CK(cudaMalloc(&amp;recv, maxb));
+  std::vector&lt;float&gt; h(maxb / sizeof(float), (float)(rank + 1));          // every element of rank r is r + 1
+  CK(cudaMemcpy(send, h.data(), maxb, cudaMemcpyHostToDevice));
+  cudaStream_t st;
+  CK(cudaStreamCreate(&amp;st));
+  ncclComm_t comm;
+  auto t0 = std::chrono::steady_clock::now();
+  CK(ncclCommInitRank(&amp;comm, n, id, rank));                               // returns when all n ranks have joined
+  printf(&quot;rank %d of %d: communicator ready after %.2f s\n&quot;, rank, n, std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - t0).count());
+  const int warm = 5, iters = 20;
+  bool wrong = false;
+  for (size_t s : sizes) {
+    size_t count = s / sizeof(float);
+    for (int i = 0; i &lt; warm; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    auto a = std::chrono::steady_clock::now();
+    for (int i = 0; i &lt; iters; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    double t = std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - a).count() / iters;
+    float first = 0, last = 0;
+    CK(cudaMemcpy(&amp;first, recv, sizeof(float), cudaMemcpyDeviceToHost));
+    CK(cudaMemcpy(&amp;last, recv + count - 1, sizeof(float), cudaMemcpyDeviceToHost));
+    double want = n * (n + 1) / 2.0;                                      // 1 + 2 + ... + n
+    bool ok = first == want &amp;&amp; last == want;                              // only the first and the last element are checked
+    if (!ok) wrong = true;
+    printf(&quot;rank %d: all-reduce %5zu MiB  time %9.3f ms  %6.2f GB/s  sum %s\n&quot;, rank, s &gt;&gt; 20, t * 1e3, s / t / 1e9, ok ? &quot;OK&quot; : &quot;WRONG&quot;);
+    fflush(stdout);
+  }
+  CK(ncclCommDestroy(comm));
+  CK(cudaFree(send));
+  CK(cudaFree(recv));
+  printf(&quot;rank %d: done\n&quot;, rank);
+  return wrong ? 3 : 0;
+}
+KIT_EOF
+echo &quot;2 files written to nccl-link&quot;
+</code></pre></div></details>
+<p><code translate="no">two</code> 는 인수 셋을 받는다: 자기 rank, rank 의 수, 보낼 크기 (MiB, 쉼표로 여러 개). rank 0 은 ID 를 만들어 출력하고, 다른 rank 는 그 ID 를 넷째 인수로 받는다. 두 rank 에는 같은 rank 수와 같은 크기 목록을 준다.</p>
+<h3>빌드</h3>
+<p>장비 A 에서 빌드한다. 20코어 장비에서 10분 25초 걸렸고, 대부분은 NCCL 을 빌드하는 단계다. <code translate="no">A$</code> 로 시작하는 줄은 장비 A 의 셸에, <code translate="no">B$</code> 로 시작하는 줄은 장비 B 의 셸에 입력한다.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>docker build -t nccl-link:2.32.7 nccl-link</b></pre>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>빌드 시간은 2026-12-11 에 <code translate="no">--no-cache</code> 로 한 번 측정한 값이다 (패키지 12초, NCCL 593초). CUDA 개발 이미지는 장비에 이미 있었다. 이미지 크기는 11.9 GB 다.</li><li>앞 글의 이미지와 다른 점은 셋이다. RDMA 사용자 공간 라이브러리 (<code translate="no">libibverbs1</code>, <code translate="no">ibverbs-providers</code>, <code translate="no">ibverbs-utils</code>) 를 넣었고, nccl-tests 와 MPI 를 뺐고, <code translate="no">two</code> 를 컴파일해 넣었다. NCCL 은 같은 tag (v2.32.7-1) 다.</li><li><code translate="no">two</code> 는 크기마다 warmup 5회 뒤 20회를 실행해 한 번에 걸린 시간의 평균을 출력하고, 결과 벡터의 첫 원소와 끝 원소가 1 + 2 인지 검사한다 (<code translate="no">sum OK</code>). 가운데 원소는 검사하지 않는다. 틀리면 <code translate="no">sum WRONG</code> 을 출력하고 종료 상태 3 으로 끝난다. 크기, rank 의 범위, ID 의 길이와 글자가 잘못되면 NCCL 을 시작하기 전에 종료 상태 2 로 끝난다. rank 와 rank 수가 숫자인지는 검사하지 않고 (숫자가 아니면 0 으로 읽는다), 형식은 맞지만 다른 실행의 ID 를 주면 rank 1 은 기다리기만 한다. 속도는 크기를 그 시간으로 나눈 값이다 (GB 는 10⁹바이트).</li><li><code translate="no">Dockerfile</code> 첫머리의 주석은 두 장비에서 각각 빌드하는 경우를 말한다. 이 글은 한 대에서 빌드해 옮긴다 (3절).</li></ul></details>
+</div></section>
+<section id="link" aria-labelledby="h-link"><h2 id="h-link">3. 링크에 주소를 주고 컨테이너를 시작한다</h2>
+<div class="lab">
+<p>먼저 링크의 이름을 찾는다. <code translate="no">rdma link show</code> 는 RDMA 장치와 그 장치가 속한 네트워크 인터페이스를 짝지어 보여 준다. 아래에서 <code translate="no">$IF</code> 는 두 장비를 잇는 링크의 인터페이스 이름, <code translate="no">$HCA</code> 는 그 포트의 RDMA 장치 이름이다. 장비마다 다르므로 각 장비의 셸에서 변수에 넣어 둔다.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>rdma link show</b>
+link rocep1s0f0/1 state ACTIVE physical_state LINK_UP netdev enp1s0f0np0 
+link rocep1s0f1/1 state ACTIVE physical_state LINK_UP netdev enp1s0f1np1 
+link roceP2p1s0f0/1 state ACTIVE physical_state LINK_UP netdev enP2p1s0f0np0 
+link roceP2p1s0f1/1 state ACTIVE physical_state LINK_UP netdev enP2p1s0f1np1 </pre>
+<p>케이블이 꽂힌 포트의 줄을 고른다. 장비 A 에서는 둘째 줄이었다. 두 변수를 넣고, 링크의 양 끝에 실습용 주소를 하나씩 준다. 장비 B 에서는 B 의 <code translate="no">rdma link show</code> 에서 찾은 이름을 넣는다. 아래 <code translate="no">ping</code> 에 응답이 없으면 링크 상태와 양쪽 주소를 확인하고, 줄을 잘못 골랐는지 본다.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>IF=enp1s0f1np1 HCA=rocep1s0f1</b>
+<span class="pr np">B$ </span><b>IF=&lt;B 의 인터페이스&gt; HCA=&lt;B 의 RDMA 장치&gt;</b>
+<span class="pr">A$ </span><b>sudo ip addr add 198.51.100.1/30 dev $IF</b>
+<span class="pr">B$ </span><b>sudo ip addr add 198.51.100.2/30 dev $IF</b>
+<span class="pr">A$ </span><b>ping -c 2 198.51.100.2 | tail -2</b>
+2 packets transmitted, 2 received, 0% packet loss, time 1035ms
+rtt min/avg/max/mdev = 0.033/0.119/0.205/0.086 ms</pre>
+<p>이미지를 장비 B 로 옮긴다 (두 장비의 CPU 아키텍처가 같을 때. 다르면 각각 빌드한다). B 에서 받을 준비를 먼저 하고 A 에서 보낸다. B 의 명령은 A 가 보낼 때까지 기다리고, <code translate="no">Loaded image</code> 는 전송이 끝난 뒤에 나온다. 11.9 GB 를 이 링크로 보내는 데 39초 걸렸다.</p>
+<pre class="term" translate="no"><span class="pr">B$ </span><b>nc -l 198.51.100.2 9000 | docker load</b>
+Loaded image: nccl-link:2.32.7
+<span class="pr">A$ </span><b>docker save nccl-link:2.32.7 | nc -N 198.51.100.2 9000</b></pre>
+<p>두 장비에서 컨테이너를 시작한다. <code translate="no">--network host</code> 는 장비의 네트워크를 그대로 쓰게 하고, <code translate="no">--device /dev/infiniband</code> 는 RDMA 장치를 컨테이너에 넘긴다. <code translate="no">--ulimit memlock=-1</code> 과 <code translate="no">--shm-size=1g</code> 는 NCCL 이 메모리를 고정하고 공유 메모리를 만들 수 있게 한다.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>docker run -d --name nccl-link --hostname a --gpus all --network host --device /dev/infiniband --ulimit memlock=-1 --shm-size=1g nccl-link:2.32.7</b>
+<span class="cut">… (1)</span>
+<span class="pr">B$ </span><b>docker run -d --name nccl-link --hostname b --gpus all --network host --device /dev/infiniband --ulimit memlock=-1 --shm-size=1g nccl-link:2.32.7</b>
+<span class="cut">… (1)</span></pre>
+<p>각 장비에서 컨테이너 안의 셸을 연다. NCCL 이 쓸 인터페이스와 RDMA 장치를 변수로 넘긴다. 값 앞의 <code translate="no">=</code> 는 그 이름과 정확히 같은 것만 쓰라는 뜻이다. 아래에서 <code translate="no">A·lab$</code>, <code translate="no">B·lab$</code> 로 시작하는 줄은 이 셸에 입력한다. 장비의 셸도 계속 쓰므로 터미널을 하나 더 열어 두면 편하다 (새 터미널에서는 <code translate="no">IF</code> 와 <code translate="no">HCA</code> 를 다시 넣는다). 컨테이너 안에서도 RDMA 장치가 보이는지 확인한다.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>docker exec -it -e NCCL_SOCKET_IFNAME==$IF -e NCCL_IB_HCA==$HCA nccl-link bash</b>
+<span class="pr np">B$ </span><b>docker exec -it -e NCCL_SOCKET_IFNAME==$IF -e NCCL_IB_HCA==$HCA nccl-link bash</b>
+<span class="pr">A·lab$ </span><b>ibv_devices | awk &#x27;NR &gt; 2 {print $1}&#x27;</b>
+rocep1s0f0
+rocep1s0f1
+roceP2p1s0f0
+roceP2p1s0f1</pre>
+<details class="exact fold"><summary>막히면</summary><ul><li><code translate="no">two</code> 가 <code translate="no">FAILED ncclAllReduce(…) -&gt; 2</code> 를 출력하고 끝나면 NCCL 이 시스템 오류 (<code translate="no">ncclSystemError</code>) 를 낸 것이다. 이유는 <code translate="no">two.log</code> 의 WARN 줄에 있다 (로그를 파일로 받지 않는 실행이면 <code translate="no">NCCL_DEBUG=WARN</code> 을 붙여 다시 실행한다). <code translate="no">--shm-size</code> 없이 시작한 컨테이너에서는 <code translate="no">/dev/shm</code> 이 모자라 <code translate="no">No space left on device</code> 가 나왔다.</li><li>로그에 <code translate="no">NET/IB : No device found.</code> 가 나오고 <code translate="no">Using network Socket</code> 이면 NCCL 이 쓸 수 있는 RDMA 포트를 찾지 못한 것이다. <code translate="no">--device /dev/infiniband</code> 를 넘겼는지, <code translate="no">ibv_devices</code> 에 장치가 나오는지, <code translate="no">NCCL_IB_HCA</code> 에 넣은 이름이 맞는지 본다.</li><li>rank 1 이 연결하지 못하고 기다리기만 하면 ID 를 잘못 옮겼거나, B 에서 ID 에 든 주소와 포트로 연결이 되지 않는 것이다. <code translate="no">NCCL_SOCKET_IFNAME</code> 이 그 링크의 인터페이스인지, 방화벽이 막지 않는지 본다. 두 rank 를 Ctrl+C 로 중단하고 rank 0 부터 다시 시작한다 (ID 는 실행마다 새로 나온다).</li><li>장비에 RDMA 장치가 여럿이면 <code translate="no">NCCL_IB_HCA</code> 로 그 링크의 장치를 지정한다. 다른 망에 연결된 포트로는 상대 장비에 닿지 않는다. 이 변수 없이는 실행해 보지 않았다.</li><li><code translate="no">docker run</code> 에서 이름이 이미 쓰이고 있다는 오류가 나오면 <code translate="no">nccl-link</code> 라는 컨테이너가 이미 있는 것이다. 이 실습에서 만든 것이면 <code translate="no">docker rm -f nccl-link</code> 로 지우고 다시 시작한다.</li><li><code translate="no">ping</code> 에 응답이 없으면 링크 상태 (<code translate="no">rdma link show</code> 의 <code translate="no">ACTIVE</code>), 양쪽에 붙인 주소, ICMP 를 막는 설정이 있는지 본다. 줄을 잘못 골랐으면 붙인 주소를 지우고 (<code translate="no">sudo ip addr del &lt;주소&gt; dev $IF</code>) 다른 줄의 이름으로 <code translate="no">IF</code> 와 <code translate="no">HCA</code> 를 다시 넣는다.</li></ul></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>기록할 때는 root 권한으로 실행했다. <code translate="no">docker</code> 를 <code translate="no">sudo</code> 없이 실행하려면 사용자가 docker 그룹에 있어야 한다. <code translate="no">rdma link show</code>, <code translate="no">ethtool -S</code>, <code translate="no">ethtool -a</code> 는 일반 사용자로도 실행됐다.</li><li><code translate="no">nc</code> 는 Ubuntu 의 netcat (OpenBSD 판) 이다. <code translate="no">-N</code> 은 입력이 끝나면 연결을 닫는 옵션이고, 다른 netcat 에는 없을 수 있다.</li><li>이 글의 인터페이스에는 다른 IPv4 주소가 없었다. 주소가 더 있는 인터페이스에서 NCCL 이 어느 주소를 ID 에 넣는지는 확인하지 않았다 (쓴 주소는 5절의 <code translate="no">Bootstrap</code> 줄에 나온다).</li><li>주소 198.51.100.0/30 은 문서용으로 예약된 대역이다. 실습하는 동안만 붙이고 끝나면 지운다 (8절).</li><li>이미지를 옮기는 시간은 한 번 측정한 값이다 (송신 측 39초, 수신 측이 <code translate="no">docker load</code> 를 마칠 때까지 45초).</li><li><code translate="no">--ulimit memlock=-1</code> 없이는 실행해 보지 않았다. <code translate="no">--shm-size</code> 가 없을 때의 오류는 &#x27;막히면&#x27; 에 있다.</li><li>&#x27;막히면&#x27; 의 여섯 가운데 첫째는 이 실습에서 직접 겪었고, 둘째는 장치 이름을 틀리게 넣어 재현했다. 다섯째는 앞 글의 실습에서 봤다. 셋째, 넷째, 여섯째는 재현하지 않았다.</li><li><code translate="no">docker run</code> 의 출력 (컨테이너 ID 한 줄) 은 생략했다. NCCL 문서에 따르면 <code translate="no">NCCL_SOCKET_IFNAME</code> 은 통신에 쓸 IP 인터페이스를, <code translate="no">NCCL_IB_HCA</code> 는 통신에 쓸 RDMA 인터페이스를 지정한다. <code translate="no">=</code> 가 없으면 NCCL 은 값을 이름의 앞부분으로 보고, 그렇게 시작하는 것을 모두 쓴다 (<code translate="no">mlx5_1</code> 이면 <code translate="no">mlx5_10</code> 도). 포트가 여럿인 장치는 <code translate="no">&lt;장치&gt;:&lt;포트&gt;</code> 로 포트까지 지정할 수 있다.</li></ul></details>
+</div></section>
+<section id="run" aria-labelledby="h-run"><h2 id="h-run">4. 실행: ID 를 넘겨 rank 둘이 만난다</h2>
+<div class="lab">
+<p>실행하기 전에 두 장비에서 NIC 카운터의 현재 값을 현재 폴더의 <code translate="no">before.txt</code> 에 적어 둔다. 6절에서 실행 뒤의 값과 비교한다.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b></pre>
+<p>장비 A 에서 rank 0 을 시작한다. 로그를 파일로 받도록 변수를 붙였다. rank 0 은 <code translate="no">ID</code> 줄만 출력하고 상대를 기다린다. 장비 B 에서 rank 1 을 시작할 때 <code translate="no">&lt;ID&gt;</code> 자리에 그 256자를 붙여 넣는다. rank 0 의 나머지 출력은 그 뒤에 나온다.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,BOOTSTRAP,NET NCCL_DEBUG_FILE=two.log two 0 2 16,256,1024</b>
+ID 658f81db35619f5e0200898fc633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.76 s
+rank 0: all-reduce    16 MiB  time     1.481 ms   11.33 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    47.255 ms    5.68 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    97.615 ms   11.00 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.26 s
+rank 1: all-reduce    16 MiB  time     1.480 ms   11.33 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    47.271 ms    5.68 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    97.572 ms   11.00 GB/s  sum OK
+rank 1: done</pre>
+<p>두 rank 가 출력한 시간은 거의 같다. 1 GiB 를 주고받는 데 98 ms, 초당 11.0 GB 다. 검사한 합도 맞다 (<code translate="no">sum OK</code>). 256 MiB 의 속도가 다른 둘의 절반인 것 말고는 문제가 없어 보인다. 잃은 패킷은 6절의 카운터에서 보인다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 260" role="img" aria-label="ID 128바이트의 구성: magic 값 8바이트, 주소 종류 2바이트, 포트 2바이트 (35215), rank 0 의 주소 4바이트 (198.51.100.1), 나머지 0. 그 아래에 네 단계: rank 0 이 ID 를 만들고 기다림, ID 를 장비 B 로 옮김, rank 1 이 그 주소로 TCP 연결, 데이터용 RoCE 연결을 만들고 all-reduce" style="min-width:720px"><defs><marker id="ah-id" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="20.0" y="18.0" class="t tb keep" text-anchor="start">rank 0 이 출력한 ID (128바이트를 16진수로)</text><rect x="20.0" y="28.0" width="242.0" height="44.0" rx="6" class="bx"/><text x="141.0" y="47.0" class="t tb tn" text-anchor="middle">658f81db35619f5e</text><text x="141.0" y="64.0" class="tm sm" text-anchor="middle">8바이트</text><text x="141.0" y="90.0" class="tm sm" text-anchor="middle">magic 값 (실행마다 다름)</text><rect x="270.0" y="28.0" width="142.0" height="44.0" rx="6" class="bx"/><text x="341.0" y="47.0" class="t tb tn" text-anchor="middle">0200</text><text x="341.0" y="64.0" class="tm sm" text-anchor="middle">2바이트</text><text x="341.0" y="90.0" class="tm sm" text-anchor="middle">주소 종류: IPv4</text><rect x="420.0" y="28.0" width="102.0" height="44.0" rx="6" class="bx"/><text x="471.0" y="47.0" class="t tb tn" text-anchor="middle">898f</text><text x="471.0" y="64.0" class="tm sm" text-anchor="middle">2바이트</text><text x="471.0" y="90.0" class="tm sm" text-anchor="middle">포트 35215</text><rect x="530.0" y="28.0" width="202.0" height="44.0" rx="6" class="bx ctl"/><text x="631.0" y="47.0" class="t tb tn" text-anchor="middle">c6336401</text><text x="631.0" y="64.0" class="tm sm" text-anchor="middle">4바이트</text><text x="631.0" y="90.0" class="tm sm" text-anchor="middle">rank 0 의 주소 198.51.100.1</text><rect x="740.0" y="28.0" width="122.0" height="44.0" rx="6" class="bx"/><text x="801.0" y="47.0" class="t tb tn" text-anchor="middle">00 … 00</text><text x="801.0" y="64.0" class="tm sm" text-anchor="middle">112바이트</text><text x="801.0" y="90.0" class="tm sm" text-anchor="middle">나머지는 0</text><rect x="20.0" y="112.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="34.0" y="138.0" class="t tb tn keep" text-anchor="start">1</text><text x="452.0" y="138.0" class="tm tn sm" text-anchor="end">A</text><text x="58.0" y="138.0" class="t keep" text-anchor="start">rank 0 이 ID 를 만든다</text><text x="58.0" y="159.0" class="tm sm" text-anchor="start">그 주소와 포트에서 기다린다</text><rect x="478.0" y="112.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="492.0" y="138.0" class="t tb tn keep" text-anchor="start">2</text><text x="910.0" y="138.0" class="tm tn sm" text-anchor="end">A → B</text><text x="516.0" y="138.0" class="t keep" text-anchor="start">ID 를 장비 B 로 옮긴다</text><text x="516.0" y="159.0" class="tm sm" text-anchor="start">이 실습에서는 사람이 붙여 넣는다</text><rect x="20.0" y="186.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="34.0" y="212.0" class="t tb tn keep" text-anchor="start">3</text><text x="452.0" y="212.0" class="tm tn sm" text-anchor="end">B → A</text><text x="58.0" y="212.0" class="t keep" text-anchor="start">rank 1 이 그 주소로 연결한다</text><text x="58.0" y="233.0" class="tm sm" text-anchor="start">자기를 알리고, 그 뒤 rank 끼리 TCP 로 정보를 교환한다</text><rect x="478.0" y="186.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="492.0" y="212.0" class="t tb tn keep" text-anchor="start">4</text><text x="910.0" y="212.0" class="tm tn sm" text-anchor="end">A ↔ B</text><text x="516.0" y="212.0" class="t keep" text-anchor="start">데이터용 연결을 만든다</text><text x="516.0" y="233.0" class="tm sm" text-anchor="start">RoCE 연결 위로 all-reduce 가 오간다</text></svg></div><figcaption>그림 2. ID 의 내용과 rank 둘이 만나는 순서. ID 는 기록한 실행에서 rank 0 이 출력한 값이고, 9번째 바이트부터 rank 0 의 소켓 주소 (포트 35215, 주소 198.51.100.1) 가 들어 있다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>NCCL 문서에 따르면 <code translate="no">ncclGetUniqueId()</code> 가 돌려준 ID 는 CPU 쪽 통신 수단으로 참가하는 모든 스레드와 프로세스에 전달해야 한다. MPI 프로그램은 MPI 로 전달하고, 이 실습에서는 사람이 옮긴다.</li><li>ID 의 구성은 소스의 <code translate="no">ncclBootstrapHandle</code> 구조체에서 읽었다 (<code translate="no">src/include/bootstrap.h</code>): 64비트 값 하나 (<code translate="no">magic</code>), 소켓 주소, 기존 rank 의 수. 기록한 네 번의 실행 모두 9 ~ 16번째 바이트가 IPv4 주소 종류, 포트, 198.51.100.1 이었고 그 뒤는 모두 0 이었다. 포트와 앞의 8바이트는 실행마다 달랐다.</li><li>두 장비가 홈 폴더를 공유하면 <code translate="no">before.txt</code> 가 겹치므로 장비마다 다른 폴더에서 실행한다. 카운터는 포트 전체의 값이다. 두 번 읽는 사이에 이 포트로 다른 트래픽이 지나가면 (같은 포트의 둘째 RDMA 장치 포함) 그것도 함께 세어진다.</li><li>rank 0 이 <code translate="no">communicator ready</code> 까지 걸린 시간 (1.76초) 에는 rank 1 을 기다린 시간이 들어 있다. 기록에서는 스크립트가 ID 를 바로 넘겼다.</li><li>256 MiB 의 속도 (5.7 GB/s) 가 다른 두 크기보다 낮다. 같은 설정으로 따로 측정한 세 번에서는 256 MiB 가 8.9 / 10.8 / 11.2 GB/s 였고, pause 를 양쪽에 켠 세 번은 11.5 / 11.0 / 11.0 GB/s 였다 (6절의 표). 속도가 떨어진 정도는 실행마다 달랐다.</li></ul></details>
+</div></section>
+<section id="log" aria-labelledby="h-log"><h2 id="h-log">5. 로그: 무엇으로 보냈나</h2>
+<div class="lab">
+<p>rank 0 의 로그 파일 <code translate="no">two.log</code> 를 읽는다. bootstrap 은 그 링크의 주소에서 TCP 로 기다렸다.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Bootstrap: Using.*&#x27; two.log</b>
+Bootstrap: Using enp1s0f1np1:198.51.100.1&lt;0&gt;</pre>
+<p>데이터를 보낼 transport 로는 IB 가 선택됐다 (<code translate="no">Using network IB</code>). 장치 줄의 <code translate="no">/RoCE</code> 는 그 포트가 InfiniBand 가 아니라 RoCE 라는 표시다.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;NET/IB : Using.*\|Using network.*&#x27; two.log</b>
+NET/IB : Using [0]rocep1s0f1:1/RoCE [RO]; OOB enp1s0f1np1:198.51.100.1&lt;0&gt;
+Using network IB</pre>
+<p>GPU Direct RDMA 는 쓰이지 않았다 (<code translate="no">GDR 0</code>).</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;NET/IB : GPU Direct RDMA.*\|Connected all rings.*&#x27; two.log</b>
+NET/IB : GPU Direct RDMA Disabled for HCA 0 &#x27;rocep1s0f1&#x27;
+Connected all rings, use ring PXN 0 GDR 0</pre>
+<p><code translate="no">Channel</code> 줄은 앞 글에서 <code translate="no">via P2P/CUMEM</code> 이었던 자리가 <code translate="no">via NET/IB/0</code> 으로 바뀌었다. rank 가 둘이라 ring 은 서로 주고받는 한 쌍이다.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Channel 00/0 : .*&#x27; two.log</b>
+Channel 00/0 : 1[0] -&gt; 0[0] [receive] via NET/IB/0
+Channel 00/0 : 0[0] -&gt; 1[0] [send] via NET/IB/0</pre>
+<p>로그에 찍힌 MTU 는 3 이다. 1024바이트를 뜻하는 번호다.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;mtu [0-9]&#x27; two.log | sort | uniq -c</b>
+     64 mtu 3</pre>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>MTU 번호는 RDMA 라이브러리에 정의돼 있다 (<code translate="no">libibverbs/verbs.h</code>): 1 = 256, 2 = 512, 3 = 1024, 4 = 2048, 5 = 4096바이트. 로그의 <code translate="no">mtu</code> 는 rank 0 쪽 포트의 MTU 다. 연결에는 상대 포트의 MTU 와 자기 포트의 MTU 가운데 작은 값을 쓴다 (<code translate="no">src/transport/net_ib/connect.cc</code>). 장비 A 의 인터페이스 MTU 가 1500 이라 그 포트의 MTU 가 1024 였고, 그 값이 연결의 MTU 가 됐다.</li><li><code translate="no">NET/IB</code> 줄의 <code translate="no">OOB</code> 는 InfiniBand transport 가 자기 연결을 준비할 때 쓰는 인터페이스다. <code translate="no">[RO]</code> 와 <code translate="no">PXN</code> 은 이 글에서 다루지 않는다.</li><li><code translate="no">mtu</code> 가 들어간 줄은 64개였다. 소스에서 이 줄은 queue pair 마다 하나씩 찍힌다 (줄마다 <code translate="no">qp_num</code> 이 다르다).</li><li><code translate="no">GPU Direct RDMA Disabled</code> 줄은 RDMA 장치마다 하나씩 찍힌다. 소스에서는 peer-memory 커널 모듈 (<code translate="no">nvidia_peermem</code> 등) 이 올라와 있거나, GPU 가 DMA-BUF 를 지원하고 NIC 가 DMA-BUF 등록을 할 수 있을 때 (NCCL 에서 DMA-BUF 를 꺼 두지 않았다면) Enabled 다 (<code translate="no">src/transport/net_ib/gdr.cc</code>, <code translate="no">src/transport/net_ib/init.cc</code>, <code translate="no">src/init.cc</code>, <code translate="no">src/graph/topo.cc</code>). 이 줄이 Enabled 여도 실제로 쓰려면 GPU 의 속성 (<code translate="no">cudaDevAttrGPUDirectRDMASupported</code>) 이 1 이어야 한다 (<code translate="no">src/graph/paths.cc</code> 에서 NIC 와 GPU 양쪽을 확인하고, GPU 쪽 값은 <code translate="no">src/plugin/net.cc</code> 에서 읽는다).</li></ul></details>
+</div></section>
+<section id="loss" aria-labelledby="h-loss"><h2 id="h-loss">6. 카운터: 어디서 잃었나</h2>
+<div class="lab">
+<p>실행 뒤의 카운터에서 4절에 적어 둔 값을 뺀다.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34183461
+rx_pause_ctrl_phy: 0
+tx_pause_ctrl_phy: 145
+rx_discards_phy: 50626
+rx_prio0_buf_discard: 0
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34299269
+rx_pause_ctrl_phy: 145
+tx_pause_ctrl_phy: 0
+rx_discards_phy: 0
+rx_prio0_buf_discard: 499</pre>
+<p>장비 A 는 받은 패킷 50,626개를, 장비 B 는 499개를 버렸다. 둘 다 수신 버퍼가 모자라 버린 패킷을 세는 카운터다. A 는 PAUSE 프레임을 145개 보냈고 B 는 하나도 보내지 않았다. 두 끝의 설정을 본다.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>cat /sys/class/net/$IF/mtu; ethtool -a $IF | sed 1d</b>
+1500
+Autonegotiate:	off
+RX:		on
+TX:		on
+<span class="pr">B$ </span><b>cat /sys/class/net/$IF/mtu; ethtool -a $IF | sed 1d</b>
+9000
+Autonegotiate:	off
+RX:		off
+TX:		off</pre>
+<p>MTU 도 pause 도 다르다. A 는 pause 가 켜져 있고 B 는 꺼져 있다. A 는 버퍼가 차면 멈춰 달라고 보내는데, B 는 그 요청을 따르지 않고 자기도 보내지 않는다. pause 가 꺼져 있는 쪽을 켠다. 여기서는 B 다.</p>
+<pre class="term" translate="no"><span class="pr">B$ </span><b>sudo ethtool -A $IF rx on tx on</b></pre>
+<p>카운터를 다시 적어 두고 같은 실행을 한 번 더 한다.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>two 0 2 16,256,1024</b>
+ID 84ab99066cf7485f02008cb5c633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.21 s
+rank 0: all-reduce    16 MiB  time     1.477 ms   11.36 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    23.359 ms   11.49 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    85.353 ms   12.58 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.24 s
+rank 1: all-reduce    16 MiB  time     1.474 ms   11.38 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    23.304 ms   11.52 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    85.359 ms   12.58 GB/s  sum OK
+rank 1: done
+<span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34134175
+rx_pause_ctrl_phy: 363
+tx_pause_ctrl_phy: 93
+rx_discards_phy: 0
+rx_prio0_buf_discard: 0
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34125253
+rx_pause_ctrl_phy: 93
+tx_pause_ctrl_phy: 363
+rx_discards_phy: 0
+rx_prio0_buf_discard: 0</pre>
+<p>버린 패킷이 양쪽 모두 0 이다. PAUSE 는 이제 양쪽에서 나간다 (A 93개, B 363개).</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 184" role="img" aria-label="왼쪽: pause 가 A 에만 켜져 있을 때 A 가 PAUSE 를 145개 보냈지만 B 는 따르지 않았다. A 는 받은 패킷 50,626개를 버렸다. 반대 방향에서 B 는 PAUSE 를 보내지 않았고 499개를 버렸다. 오른쪽: 양쪽에 켜니 A 가 93개, B 가 363개의 PAUSE 를 보냈고 버린 패킷은 양쪽 모두 0개다" style="min-width:720px"><defs><marker id="ah-pause" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="20.0" y="18.0" class="t tb keep" text-anchor="start">pause 가 한쪽만 켜져 있을 때 (처음 상태)</text><rect x="20.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="95.0" y="50.0" class="t keep" text-anchor="middle">장비 A 의 NIC</text><rect x="300.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="375.0" y="50.0" class="t keep" text-anchor="middle">장비 B 의 NIC</text><rect x="46" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="66" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="86" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="106" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="126" y="62" width="16" height="22" rx="3" class="cell new"/><text x="95.0" y="102.0" class="tm sm" text-anchor="middle">수신 버퍼가 찬다</text><line x1="300.0" y1="64.0" x2="172.0" y2="64.0" class="ar" marker-end="url(#ah-pause)"/><text x="235.0" y="56.0" class="tm sm" text-anchor="middle">데이터</text><line x1="170.0" y1="96.0" x2="298.0" y2="96.0" class="ar ctl" marker-end="url(#ah-pause)"/><text x="235.0" y="114.0" class="tm tn sm" text-anchor="middle">PAUSE × 145</text><text x="375.0" y="76.0" class="tm sm" text-anchor="middle">B 는 PAUSE 를 따르지 않는다</text><text x="20.0" y="152.0" class="t tb" text-anchor="start">A 가 버린 패킷 50,626개, B 가 버린 패킷 499개</text><text x="20.0" y="172.0" class="tm sm" text-anchor="start">B 가 보낸 PAUSE 0개</text><text x="490.0" y="18.0" class="t tb keep" text-anchor="start">pause 를 양쪽에 켰을 때</text><rect x="490.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="565.0" y="50.0" class="t keep" text-anchor="middle">장비 A 의 NIC</text><rect x="770.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="845.0" y="50.0" class="t keep" text-anchor="middle">장비 B 의 NIC</text><rect x="516" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="536" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="556" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="576" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="596" y="62" width="16" height="22" rx="3" class="cell on"/><text x="565.0" y="102.0" class="tm sm" text-anchor="middle">수신 버퍼가 찬다</text><line x1="770.0" y1="64.0" x2="642.0" y2="64.0" class="ar" marker-end="url(#ah-pause)"/><text x="705.0" y="56.0" class="tm sm" text-anchor="middle">데이터</text><line x1="640.0" y1="96.0" x2="768.0" y2="96.0" class="ar ctl" marker-end="url(#ah-pause)"/><text x="705.0" y="114.0" class="tm tn sm" text-anchor="middle">PAUSE × 93</text><text x="845.0" y="76.0" class="tm sm" text-anchor="middle">B 가 멈췄다가 다시 보낸다</text><text x="490.0" y="152.0" class="t tb" text-anchor="start">A 가 버린 패킷 0개, B 가 버린 패킷 0개</text><text x="490.0" y="172.0" class="tm sm" text-anchor="start">B 가 보낸 PAUSE 363개</text></svg></div><figcaption>그림 3. pause 설정과 손실. 수는 기록한 두 실행의 NIC 카운터다. 그림은 B 에서 A 로 가는 방향만 그렸다. 반대 방향에서는 왼쪽의 경우 B 가 PAUSE 를 보내지 않아 B 의 버퍼가 넘쳤다.</figcaption></figure>
+<p>한 번의 실행으로는 우연과 구별하기 어렵다. 같은 전송을 설정 여섯 가지로 세 번씩 실행해 잃은 패킷을 셌다. 잃은 패킷 수는 한쪽이 보낸 RDMA 패킷 수에서 상대가 받은 수를 뺀 값이다.</p>
+<div class="tbl-scroll pin"><table style="--tw:34.7em"><caption>잃은 패킷 수 (A, B 는 잃은 장비)</caption><colgroup><col style="--w:8.7em"><col style="--w:5.3em"><col style="--w:5.3em"><col style="--w:5.3em"><col style="--w:3.5em"><col style="--w:3.5em"><col style="--w:3.0em"></colgroup><thead><tr><th scope="col">pause, RoCE MTU</th><th scope="col" class="r">A 1회</th><th scope="col" class="r">A 2회</th><th scope="col" class="r">A 3회</th><th scope="col" class="r">B 1회</th><th scope="col" class="r">B 2회</th><th scope="col" class="r">B 3회</th></tr></thead><tbody><tr><th scope="row">한쪽만 on, RoCE MTU 1024 (처음 상태)</th><td class="r">12,263</td><td class="r">18,406</td><td class="r">12,372</td><td class="r">305</td><td class="r">3</td><td class="r">5</td></tr><tr><th scope="row">양쪽 on, RoCE MTU 1024</th><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td></tr><tr><th scope="row">양쪽 off, RoCE MTU 1024</th><td class="r">24,239</td><td class="r">18,915</td><td class="r">22,669</td><td class="r">102</td><td class="r">119</td><td class="r">66</td></tr><tr><th scope="row">한쪽만 on, RoCE MTU 4096</th><td class="r">687</td><td class="r">435</td><td class="r">647</td><td class="r">118</td><td class="r">0</td><td class="r">12</td></tr><tr><th scope="row">양쪽 on, RoCE MTU 4096</th><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td></tr><tr><th scope="row">양쪽 off, RoCE MTU 4096</th><td class="r">1,751</td><td class="r">1,468</td><td class="r">2,960</td><td class="r">7</td><td class="r">0</td><td class="r">38</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table style="--tw:33.4em"><caption>같은 실행의 속도, GB/s</caption><colgroup><col style="--w:8.7em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"></colgroup><thead><tr><th scope="col">pause, RoCE MTU</th><th scope="col" class="r">256 MiB 1회</th><th scope="col" class="r">2회</th><th scope="col" class="r">3회</th><th scope="col" class="r">1 GiB 1회</th><th scope="col" class="r">2회</th><th scope="col" class="r">3회</th></tr></thead><tbody><tr><th scope="row">한쪽만 on, RoCE MTU 1024 (처음 상태)</th><td class="r">8.9</td><td class="r">10.8</td><td class="r">11.2</td><td class="r">13.2</td><td class="r">12.3</td><td class="r">12.5</td></tr><tr><th scope="row">양쪽 on, RoCE MTU 1024</th><td class="r">11.5</td><td class="r">11.0</td><td class="r">11.0</td><td class="r">13.1</td><td class="r">12.8</td><td class="r">13.0</td></tr><tr><th scope="row">양쪽 off, RoCE MTU 1024</th><td class="r">11.0</td><td class="r">10.6</td><td class="r">10.8</td><td class="r">12.8</td><td class="r">12.7</td><td class="r">12.8</td></tr><tr><th scope="row">한쪽만 on, RoCE MTU 4096</th><td class="r">10.8</td><td class="r">11.1</td><td class="r">11.2</td><td class="r">13.3</td><td class="r">12.9</td><td class="r">13.2</td></tr><tr><th scope="row">양쪽 on, RoCE MTU 4096</th><td class="r">11.8</td><td class="r">11.3</td><td class="r">11.3</td><td class="r">13.0</td><td class="r">13.0</td><td class="r">13.4</td></tr><tr><th scope="row">양쪽 off, RoCE MTU 4096</th><td class="r">10.9</td><td class="r">10.9</td><td class="r">9.9</td><td class="r">12.2</td><td class="r">13.3</td><td class="r">13.0</td></tr></tbody></table></div>
+<p>pause 를 양쪽에 켠 여섯 번은 어느 방향에서도 잃은 패킷이 없었다. 한쪽만 켜거나 양쪽 다 껐을 때는 매번 잃었다. 잃은 패킷 수는 수신 측 NIC 가 버퍼가 모자라 버렸다고 센 수와 같았다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>카운터의 뜻은 Linux 커널의 mlx5 드라이버 문서에서 읽었다. <code translate="no">rx_discards_phy</code> 는 물리 포트에서 버퍼가 모자라 버린 수신 패킷의 수, <code translate="no">rx_prio[p]_buf_discard</code> 는 host 별 수신 버퍼가 모자라 장치가 버린 패킷의 수, <code translate="no">tx_pause_ctrl_phy</code> 와 <code translate="no">rx_pause_ctrl_phy</code> 는 보내고 받은 pause 프레임의 수다. 다른 NIC 에서는 카운터 이름이 다르다.</li><li><code translate="no">ethtool -a</code> 의 TX 는 PAUSE 를 보내는 설정, RX 는 받은 PAUSE 를 따르는 설정으로 읽었다. 모든 실행에서 PAUSE 를 보낸 것은 TX 가 켜진 포트뿐이었다. RX 와 TX 를 하나씩 따로 켜는 실험은 하지 않았다.</li><li>이 글의 순서는 처음 상태가 서로 다른 두 장비 (A 는 MTU 1500 에 pause on, B 는 MTU 9000 에 pause off) 에 맞춰져 있다. 양 끝의 pause 가 처음부터 둘 다 켜져 있으면 첫 실행에서 손실이 나오지 않는다. 손실을 보려면 첫 실행 전에 한쪽을 끄고 (<code translate="no">sudo ethtool -A $IF rx off tx off</code>), 끝난 뒤 그것도 되돌린다. 7절의 비교는 양쪽 인터페이스의 MTU 가 모두 9000 이 됐을 때 성립한다. 로그의 <code translate="no">mtu</code> 는 자기 쪽 값이므로 양쪽 MTU 를 모두 확인한다.</li><li>측정한 24회 가운데 18회가 이 표에 있다 (나머지는 7절의 TCP 3회와 8절의 장치 둘 3회. 장치 둘의 실행도 손실이 없었다). 두 표에서 같은 번호의 열은 같은 실행이다. 잃은 패킷 수는 <code translate="no">ethtool -S</code> 의 <code translate="no">tx_vport_rdma_unicast_packets</code> (송신 측) 에서 <code translate="no">rx_vport_rdma_unicast_packets</code> (수신 측) 를 뺀 값이고, 실행 전후의 차이라서 세 크기를 합친 수다. RoCE 로 실행한 모든 경우에 이 수는 수신 측 NIC 가 버렸다고 센 수 (<code translate="no">rx_discards_phy</code> + <code translate="no">rx_prio0_buf_discard</code>) 와 같았다. 양 끝의 물리 포트가 센 송신⁠·수신 프레임 수의 차이는 실행마다 4 이하였다. TCP 로 실행한 세 번은 RDMA 카운터로 셀 수 없어, 버린 패킷의 카운터가 0 인 것만 확인했다.</li><li>pause 가 켜진 포트는 버린 패킷을 <code translate="no">rx_discards_phy</code> 에, 꺼진 포트는 <code translate="no">rx_prio0_buf_discard</code> 에 셌다 (이 NIC 와 드라이버에서 본 것).</li><li>손실이 있어도 <code translate="no">sum OK</code> 였다. NCCL 이 여는 연결 (RC) 은 잃은 패킷을 다시 보낼 수 있고, 손실이 있던 수신 측에서는 RDMA 장치의 카운터 <code translate="no">out_of_sequence</code> (<code translate="no">/sys/class/infiniband/$HCA/ports/1/hw_counters/</code> 에 있다) 가 함께 올라갔다. 다시 보낸 패킷 자체를 세지는 않았다. 손실률은 패킷의 0.2 % 이하였다. 글에 실은 실행에서 A 가 잃은 50,626개는 같은 설정으로 따로 측정한 세 번 (12,263 ~ 18,406개) 보다 많다. 손실의 크기도 실행마다 달랐다.</li><li>여기서 켠 것은 포트 전체에 적용되는 pause 다. 우선순위별로 멈추는 PFC 는 두 장비 모두 꺼진 채였고 이 글에서 다루지 않았다.</li></ul></details>
+</div></section>
+<section id="size" aria-labelledby="h-size"><h2 id="h-size">7. 패킷 크기, 그리고 TCP</h2>
+<div class="lab">
+<p>양쪽 인터페이스의 MTU 를 9000 으로 맞추고 다시 실행한다. 여기서는 A 만 올리면 된다.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>sudo ip link set dev $IF mtu 9000</b>
+<span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,BOOTSTRAP,NET NCCL_DEBUG_FILE=two9k.log two 0 2 16,256,1024</b>
+ID d42a5a8c573a8cb90200c5b1c633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.25 s
+rank 0: all-reduce    16 MiB  time     1.486 ms   11.29 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    24.020 ms   11.18 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    82.712 ms   12.98 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.24 s
+rank 1: all-reduce    16 MiB  time     1.486 ms   11.29 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    23.993 ms   11.19 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    82.713 ms   12.98 GB/s  sum OK
+rank 1: done
+<span class="pr">A·lab$ </span><b>grep -o &#x27;mtu [0-9]&#x27; two9k.log | sort | uniq -c</b>
+     64 mtu 5
+<span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 9150653
+rx_pause_ctrl_phy: 129
+tx_pause_ctrl_phy: 12
+rx_discards_phy: 0
+rx_prio0_buf_discard: 0</pre>
+<p>로그의 MTU 가 5 (4096바이트) 가 됐다. 같은 양을 보내는데 A 가 보낸 프레임이 3,413만 개에서 915만 개로 줄었고, 1 GiB 의 속도는 13.0 GB/s 다. 패킷이 작으면 같은 속도에서도 수신 측이 처리할 패킷 수가 늘어난다. 6절의 표에서도 패킷이 작을 때 손실이 여러 배 많았다.</p>
+<p>마지막으로 RoCE 를 끄고 같은 케이블에서 TCP 로 보낸다.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>NCCL_IB_DISABLE=1 NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,BOOTSTRAP,NET NCCL_DEBUG_FILE=tcp.log two 0 2 16,256,1024</b>
+ID c09762f41bd5f22f0200d66bc633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.80 s
+rank 0: all-reduce    16 MiB  time    20.084 ms    0.84 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time   135.928 ms    1.97 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time   535.881 ms    2.00 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>NCCL_IB_DISABLE=1 two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.22 s
+rank 1: all-reduce    16 MiB  time    20.044 ms    0.84 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time   135.886 ms    1.98 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time   535.807 ms    2.00 GB/s  sum OK
+rank 1: done
+<span class="pr">A·lab$ </span><b>grep -o &#x27;Using network.*\|Channel 00/0 : .*&#x27; tcp.log</b>
+Using network Socket
+Channel 00/0 : 1[0] -&gt; 0[0] [receive] via NET/Socket/0
+Channel 00/0 : 0[0] -&gt; 1[0] [send] via NET/Socket/0</pre>
+<div class="tbl-scroll pin"><table><caption>이 글에 실린 네 번의 실행, GB/s</caption><thead><tr><th scope="col">실행</th><th scope="col" class="r">16 MiB</th><th scope="col" class="r">256 MiB</th><th scope="col" class="r">1 GiB</th></tr></thead><tbody><tr><th scope="row">RoCE, 처음 상태</th><td class="r">11.3</td><td class="r">5.7</td><td class="r">11.0</td></tr><tr><th scope="row">RoCE, pause 양쪽</th><td class="r">11.4</td><td class="r">11.5</td><td class="r">12.6</td></tr><tr><th scope="row">RoCE, pause 양쪽, MTU 9000</th><td class="r">11.3</td><td class="r">11.2</td><td class="r">13.0</td></tr><tr><th scope="row">TCP, 같은 설정</th><td class="r">0.8</td><td class="r">2.0</td><td class="r">2.0</td></tr></tbody></table></div>
+<div class="tbl-scroll"><table><thead><tr><th scope="col">옵션⁠·변수⁠·명령</th><th scope="col">뜻</th></tr></thead><tbody><tr><th scope="row">NCCL_SOCKET_IFNAME</th><td>NCCL 이 통신에 쓸 IP 인터페이스 (bootstrap 과 TCP transport)</td></tr><tr><th scope="row">NCCL_IB_HCA</th><td>NCCL 이 통신에 쓸 RDMA 장치</td></tr><tr><th scope="row">NCCL_IB_DISABLE=1</th><td>RoCE⁠·InfiniBand transport 를 쓰지 않는다. 다른 transport (IP 소켓) 로 넘어간다</td></tr><tr><th scope="row">NCCL_DEBUG_FILE</th><td>NCCL 의 로그를 받을 파일</td></tr><tr><th scope="row">rdma link show</th><td>RDMA 장치와 그 장치의 네트워크 인터페이스</td></tr><tr><th scope="row">ethtool -S</th><td>NIC 의 카운터</td></tr><tr><th scope="row">ethtool -a, ethtool -A</th><td>pause 설정을 보고, 바꾼다</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>TCP 의 값은 한 번의 실행이다. 따로 세 번 측정한 값은 1 GiB 에서 2.0 / 1.9 / 2.0 GB/s, RoCE (pause 양쪽, RoCE MTU 4096) 는 13.0 / 13.0 / 13.4 GB/s 였다.</li><li>TCP 의 값은 NCCL 소켓 transport 의 기본 설정에서 나온 값이다. NCCL 문서에 따르면 연결마다 쓰는 helper 스레드의 수 (<code translate="no">NCCL_SOCKET_NTHREADS</code>) 와 스레드마다 여는 소켓의 수 (<code translate="no">NCCL_NSOCKS_PERTHREAD</code>) 는 이런 환경에서 기본값이 1 이고, 늘리면 소켓 transport 의 성능이 오를 수 있다. 이 글에서는 바꾸지 않았다.</li><li>rank 가 둘인 all-reduce 에서 한 rank 는 S 만큼 보낸다 (앞 글의 계수 2(n−1)/n 이 1 이다). 그래서 이 글의 GB/s 는 한 방향으로 보낸 데이터의 속도다. 13.0 GB/s 는 초당 104 Gb 이고, 이 링크 속도의 절반쯤이다. 헤더와 다시 보낸 패킷은 이 수에 들어 있지 않다. 8절에 적은 대로 이 글은 포트의 RDMA 장치 둘 가운데 하나만 썼다. 이 글의 절차와 별도로, 호스트에서 RDMA 측정 도구 <code translate="no">ib_write_bw</code> 로 같은 장치에 연결 하나로 65,536바이트 메시지를 보냈을 때도 109 Gb/s 였다 (한 번 측정, MTU 9000, pause 를 맞추기 전의 설정).</li><li>변수의 뜻은 NCCL 문서의 것이다. TCP 로 실행할 때 양쪽 rank 모두에 <code translate="no">NCCL_IB_DISABLE=1</code> 을 줬다.</li></ul></details>
+</div></section>
+<section id="notes" aria-labelledby="h-notes"><h2 id="h-notes">8. 특이사항</h2>
+<div class="lab">
+<ol class="find">
+<li><b>결과가 맞아도 손실은 있을 수 있다</b>처음 실행은 <code translate="no">sum OK</code> 로 끝났다. 잃은 패킷은 NIC 카운터를 봐야 보였다. 프로그램의 출력만으로는 링크의 상태를 알 수 없다.</li>
+<li><b>케이블 하나에서도 설정은 어긋날 수 있다</b>스위치가 없는 직결인데도 양 끝의 pause 와 MTU 가 달랐다. 장비를 따로 설치하면 생길 수 있는 일이다. 링크를 쓰기 전에 양 끝의 설정을 나란히 놓고 본다.</li>
+<li><b>처음 설정에서는 속도가 고르지 않았다</b>글에 실은 첫 실행에서는 256 MiB 가 5.7 GB/s 로, pause 를 맞춘 뒤 (11.5 GB/s) 의 절반이었다. 같은 설정으로 따로 측정한 세 번은 8.9 / 10.8 / 11.2 GB/s 였다. pause 를 양쪽에 켠 실행은 매번 비슷했다.</li>
+<li><b>이 장비는 포트 하나가 RDMA 장치 둘로 보인다</b><code translate="no">rdma link show</code> 의 둘째 줄과 넷째 줄이 같은 포트다. 이 글은 그 가운데 하나만 썼고, 1 GiB 의 속도 13.0 GB/s 는 링크 속도의 절반쯤이다. 둘을 함께 쓴 측정에서는 23.0 / 22.9 / 22.7 GB/s 였다.</li>
+</ol>
+<h3>되돌리기</h3>
+<p>컨테이너 안의 셸에서 <code translate="no">exit</code> 로 나온 뒤, 바꾼 설정을 실습을 시작하기 전의 값으로 되돌리고 주소와 컨테이너를 지운다. 이 글의 장비에서는 B 의 pause 를 off 로, A 의 MTU 를 1500 으로 되돌린다.</p>
+<pre class="term" translate="no"><span class="pr">B$ </span><b>sudo ethtool -A $IF rx off tx off</b>
+<span class="pr">A$ </span><b>sudo ip link set dev $IF mtu 1500</b>
+<span class="pr">A$ </span><b>sudo ip addr del 198.51.100.1/30 dev $IF</b>
+<span class="pr">B$ </span><b>sudo ip addr del 198.51.100.2/30 dev $IF</b>
+<span class="pr">A$ </span><b>docker rm -f nccl-link</b>
+nccl-link
+<span class="pr">B$ </span><b>docker rm -f nccl-link</b>
+nccl-link</pre>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">이 실습</th><th scope="col">실제 클러스터</th></tr></thead><tbody><tr><th scope="row">장비 두 대, 케이블 하나</th><td>장비 사이에 스위치가 있고 경로가 여럿이다</td></tr><tr><th scope="row">ID 를 사람이 옮긴다</th><td>프로그램이 MPI 등으로 전달한다</td></tr><tr><th scope="row">포트 전체의 pause</th><td>우선순위별 PFC 와 혼잡 제어를 함께 쓴다</td></tr><tr><th scope="row">데이터가 호스트 메모리를 거친다</th><td>GPU Direct RDMA 를 쓸 수 있다</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>되돌리는 명령 둘은 이 글에서 바꾼 것만 되돌린다: B 의 pause (처음 값 off) 와 A 의 MTU (처음 값 1500). A 의 pause (on) 와 B 의 MTU (9000) 는 바꾸지 않았다. 자기 장비에서는 실습 전의 값으로 되돌린다. 6절의 출력이 그 값이다. 다만 손실을 보려고 첫 실행 전에 pause 를 껐다면 그쪽은 다시 켠다. 이미지와 <code translate="no">before.txt</code> 는 남는다 (이미지는 <code translate="no">docker rmi nccl-link:2.32.7</code> 로 지운다).</li><li>표의 &#x27;실제 클러스터&#x27; 열은 NCCL 문서와 이 사이트의 다른 글을 읽고 정리한 것이다 (해석). 이 글에서 실행해 본 것이 아니다.</li><li>셋째 항목의 수: 처음 상태로 따로 측정한 세 번은 1 GiB 가 13.2 / 12.3 / 12.5 GB/s, pause 를 양쪽에 켠 세 번은 13.1 / 12.8 / 13.0 GB/s 였다. pause 를 양쪽 다 끈 세 번은 256 MiB 가 11.0 / 10.6 / 10.8 GB/s, 1 GiB 가 12.8 / 12.7 / 12.8 GB/s 였고, A 가 잃은 패킷은 처음 상태의 153 % 였다. 카운터는 세 크기를 합친 값이라 크기별 손실은 알 수 없다. 속도가 왜 실행마다 달랐는지는 확인하지 않았다.</li><li>넷째 항목: 장비 A 에서 둘째 줄과 넷째 줄의 인터페이스는 포트 이름 (<code translate="no">phys_port_name</code>) 과 트랜시버 일련번호가 같고 PCI 장치만 다르다. PCI 장치 하나의 링크는 32 GT/s × 4 lane 이다 (<code translate="no">lspci</code>). 계산하면 약 126 Gb/s (32 × 4 × 128/130) 라서 장치 하나로는 200G 를 다 쓸 수 없다 (내 계산). 둘을 함께 쓴 측정은 두 인터페이스 모두에 주소를 주고 MTU 를 9000 으로 맞춘 뒤 <code translate="no">NCCL_IB_HCA</code> 에 장치 둘을 쉼표로 이어 지정했다 (pause 양쪽 on, 세 번). 로그에는 <code translate="no">[0]rocep1s0f1:1/RoCE [1]roceP2p1s0f1:1/RoCE</code> 로 찍혔다. 이 글의 단계에는 넣지 않았다.</li><li>두 장비의 NIC 펌웨어는 같지만 (28.50.1002), 장비 A 는 커널에 들어 있는 mlx5 드라이버를, 장비 B 는 따로 설치한 드라이버 (25.10-1.7.1) 를 쓴다. 이 글에서는 설정만 맞췄다. 드라이버가 다르다는 것이 결과에 영향을 줬는지는 확인하지 않았다. pause 가 꺼진 설정에서 장비 A 가 B 보다 많이 잃었지만, 두 장비는 커널과 GPU 드라이버의 버전도 다르다.</li></ul></details>
+</div></section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">9. 확인하지 못한 것</h2>
+<ul class="plain">
+<li>스위치를 거치는 구성, 다른 NIC, x86_64 장비에서는 실행하지 않았다. 카운터 이름과 pause 의 기본값은 NIC 와 드라이버에 따라 다르다.</li>
+<li>GPU Direct RDMA 를 쓰는 실행은 하지 못했다. 이 GPU 가 지원하지 않는다.</li>
+<li>PFC, ECN 과 혼잡 제어, 버퍼 크기 설정은 다루지 않았다. 손실이 수신 측의 어느 단계에서 생기는지도 더 조사하지 않았다.</li>
+<li>장치 하나의 속도가 PCIe 링크 때문에 제한된다는 것은 계산과 장치 둘의 측정에서 추정한 것이다. 직접 확인하지는 않았다.</li>
+<li>측정은 설정마다 세 번이고, 글에 실은 실행은 한 번씩이다. rank 는 둘뿐이다. 셋 이상의 장비는 해 보지 않았다.</li>
+<li>붙여 넣는 블록은 bash 에서 확인했다. zsh 에서는 확인하지 못했다.</li>
+</ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">다른 장비의 rank 는 무엇으로 만나나?</span><span class="a" id="ca0">rank 0 이 만든 ID. rank 0 의 주소가 들어 있다</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">NCCL 로그에서 RoCE 로 보낸다는 것은 어디서 보나?</span><span class="a" id="ca1">Using network IB 와 장치 줄의 /RoCE</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">TCP 로 보내게 하는 변수는?</span><span class="a" id="ca2">NCCL_IB_DISABLE=1</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">RoCE MTU 3 과 5 는 몇 바이트인가?</span><span class="a" id="ca3">1024, 4096바이트</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">pause 를 양쪽에 켰을 때 잃은 패킷은?</span><span class="a" id="ca4">0개 (RoCE 아홉 번 모두)</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">pause 가 켜진 포트가 버린 패킷을 세는 카운터는?</span><span class="a" id="ca5">rx_discards_phy</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">같은 케이블에서 RoCE 와 TCP 의 1 GiB 속도는?</span><span class="a" id="ca6">13.0 · 2.0 GB/s</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">컨테이너에 RDMA 장치를 넘기는 옵션은?</span><span class="a" id="ca7">--device /dev/infiniband</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">결과가 sum OK 면 손실이 없었던 것인가?</span><span class="a" id="ca8">아니다. 손실이 있어도 sum OK 였다. 카운터를 본다</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">rank 가 둘일 때 all-reduce 의 계수 2(n−1)/n 은?</span><span class="a" id="ca9">1</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>NCCL 문서: <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/communicators.html" target="_blank" rel="noopener">Creating a Communicator</a> · <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">Environment Variables</a></span><span>NCCL 소스 (tag v2.32.7-1): <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/README.md" target="_blank" rel="noopener">README.md</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/include/bootstrap.h" target="_blank" rel="noopener">src/include/bootstrap.h</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/bootstrap.cc" target="_blank" rel="noopener">src/bootstrap.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/connect.cc" target="_blank" rel="noopener">src/transport/net_ib/connect.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/gdr.cc" target="_blank" rel="noopener">src/transport/net_ib/gdr.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/graph/topo.cc" target="_blank" rel="noopener">src/graph/topo.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/graph/paths.cc" target="_blank" rel="noopener">src/graph/paths.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/plugin/net.cc" target="_blank" rel="noopener">src/plugin/net.cc</a></span><span>Linux 와 RDMA 라이브러리: <a href="https://github.com/torvalds/linux/blob/v6.12/Documentation/networking/device_drivers/ethernet/mellanox/mlx5/counters.rst" target="_blank" rel="noopener">mlx5 counters (Linux v6.12)</a> · <a href="https://github.com/linux-rdma/rdma-core/blob/v50.0/libibverbs/verbs.h" target="_blank" rel="noopener">libibverbs/verbs.h (rdma-core v50.0)</a></span><span>이어지는 글: <a href="/ko/ai-infra/nccl/">NCCL 해부도</a> · <a href="/ko/net/switch-burst/">스위치 버스트</a> · <a href="/ko/net/link-anatomy/">링크 해부도</a> · <a href="/ko/ai-infra/step-traffic/">학습 한 스텝</a></span><span>내 실행: 2026-12-11, arm64 장비 두 대 (DGX Spark, GPU 는 NVIDIA GB10) 를 200G 케이블 하나로 직접 이은 구성, CUDA 13.0 컨테이너, NCCL 2.32.7. 글에 실린 명령을 실린 순서대로 두 장비에서 실행해 출력을 기록했고, 설정 여덟 가지를 세 번씩 따로 측정했다.</span><span>문서와 소스는 2026-12-10, 2026-12-11 에 직접 열어 확인했다. 프롬프트가 붙은 명령과 그 출력, 표와 그림의 수는 내 실행에서 나온 것이다. 장비 B 의 인터페이스 이름은 싣지 않았고, 흐린 프롬프트의 줄은 출력을 기록하지 않은 명령이다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="nccl-link-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-11 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

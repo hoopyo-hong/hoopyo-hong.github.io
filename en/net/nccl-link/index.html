@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>When NCCL crosses a cable: two machines, one 200G link</title>
+<meta name="description" content="Two machines on one 200G cable exchange an all-reduce with real NCCL: how the two processes meet through one ID, RoCE against TCP, and the loss that appears when the pause settings of the two ends disagree, read in the log and the NIC counters."><meta property="og:title" content="When NCCL crosses a cable: two machines, one 200G link"><meta property="og:description" content="Two machines on one 200G cable exchange an all-reduce with real NCCL: how the two processes meet through one ID, RoCE against TCP, and the loss that appears when the pause settings of the two ends disagree, read in the log and the NIC counters."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/nccl-link/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/nccl-link/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/nccl-link/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .pr.np{color:var(--muted)} pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.cell{fill:none;stroke:var(--rule);stroke-width:1} .cell.on{fill:var(--faint)} .cell.new{fill:var(--faint);stroke:var(--node);stroke-width:2.5}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.cable{stroke-width:3} .ar.ctl{stroke:var(--ctl);stroke-width:1.8} .ahf{fill:var(--muted)}
+.lead{stroke:var(--muted);stroke-width:1;fill:none;opacity:.75} .lead.dash{stroke-dasharray:4 4}
+.sm{font-size:11.5px}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/nccl-link/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("nccl-link-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">AI infrastructure · network · run by hand</span>
+<h1>When NCCL crosses a cable: two machines, one 200G link</h1>
+<p class="lede">The page before this one looked at ranks and rings inside one GPU. Here two ranks sit on two machines, one each, and exchange an all-reduce over one 200G cable. What NCCL 2.32.7 sends the data with between machines, how the two processes find each other, where packets are lost and what makes the loss go away are read in NCCL&#x27;s log and in the NIC counters. The two files and every command are on the page.</p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>Ranks on different machines meet through one ID. The ID rank 0 creates holds rank 0&#x27;s address; the other rank is given the ID and connects to that address.</li>
+<li>The data travels on the transport NCCL picks: RoCE (<code translate="no">NET/IB</code>) when it finds an RDMA port it can use, TCP sockets otherwise. On the same cable a 1 GiB all-reduce ran at 13.0 GB/s over RoCE and at 2.0 GB/s over TCP.</li>
+<li>On this link the loss went away only with pause on at both ends. With pause on at one end only, machine A lost 50,626 packets on a single direct cable; with pause on at both ends the loss was 0. The NIC counters show where packets are lost.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">2 · 2</b><span>ranks · machines</span></div><div><b class="k">200G</b><span>direct link</span></div><div><b class="k">13.0 GB/s</b><span>RoCE, 1 GiB all-reduce</span></div><div><b class="k">2.0 GB/s</b><span>TCP, same cable</span></div><div><b class="k">50,626 → 0</b><span>packets lost at machine A (before → after aligning pause)</span></div><div><b class="k">1024 · 4096</b><span>RoCE MTU (interface MTU 1500 · 9000)</span></div><div><b class="k">24 runs</b><span>eight settings × three measured runs</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#what">What changes</a></li><li><a href="#kit">Files and image</a></li><li><a href="#link">Link and containers</a></li><li><a href="#run">Run and the ID</a></li><li><a href="#log">The log</a></li><li><a href="#loss">Counters and pause</a></li><li><a href="#size">Packet size and TCP</a></li><li><a href="#notes">Worth knowing</a></li><li><a href="#open">Not checked</a></li><li><a href="#cards">Number cards</a></li><li><a href="#src">Sources</a></li></ul></nav>
+<section id="what" aria-labelledby="h-what"><h2 id="h-what">1. What changes with two machines</h2>
+<p>Inside one GPU the data between ranks moved within GPU memory. With the ranks on different machines it has to go through NICs and a cable. Three things now matter that did not before: how the two processes find each other, a transport that crosses the network, and the settings of the link.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="Machines A and B each have a GPU, host memory and a NIC, and one 200G cable joins the two NICs. Data goes GPU, host memory, NIC, cable, NIC, host memory, GPU; there is no direct road between GPU and NIC" style="min-width:720px"><defs><marker id="ah-path" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="20.0" y="34.0" width="360.0" height="196.0" rx="6" class="bx"/><text x="34.0" y="54.0" class="t tb keep" text-anchor="start">machine A</text><rect x="40.0" y="70.0" width="110.0" height="52.0" rx="6" class="bx ctl"/><text x="95.0" y="92.0" class="t tb keep" text-anchor="middle">GPU</text><text x="95.0" y="110.0" class="tm tn" text-anchor="middle">rank 0</text><rect x="40.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx"/><text x="95.0" y="182.0" class="t keep" text-anchor="middle">host memory</text><text x="95.0" y="200.0" class="tm sm" text-anchor="middle">NCCL&#x27;s buffers</text><rect x="250.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx node"/><text x="305.0" y="182.0" class="t tb keep" text-anchor="middle">NIC</text><text x="305.0" y="200.0" class="tm tn sm" text-anchor="middle">RoCE</text><line x1="95.0" y1="122.0" x2="95.0" y2="160.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><line x1="150.0" y1="186.0" x2="250.0" y2="186.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><path d="M150,96 L290,96 L290,158" class="lead dash"/><text x="228.0" y="88.0" class="tm sm" text-anchor="middle">GPU Direct RDMA: none</text><rect x="560.0" y="34.0" width="360.0" height="196.0" rx="6" class="bx"/><text x="574.0" y="54.0" class="t tb keep" text-anchor="start">machine B</text><rect x="790.0" y="70.0" width="110.0" height="52.0" rx="6" class="bx ctl"/><text x="845.0" y="92.0" class="t tb keep" text-anchor="middle">GPU</text><text x="845.0" y="110.0" class="tm tn" text-anchor="middle">rank 1</text><rect x="790.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx"/><text x="845.0" y="182.0" class="t keep" text-anchor="middle">host memory</text><text x="845.0" y="200.0" class="tm sm" text-anchor="middle">NCCL&#x27;s buffers</text><rect x="580.0" y="160.0" width="110.0" height="52.0" rx="6" class="bx node"/><text x="635.0" y="182.0" class="t tb keep" text-anchor="middle">NIC</text><text x="635.0" y="200.0" class="tm tn sm" text-anchor="middle">RoCE</text><line x1="845.0" y1="122.0" x2="845.0" y2="160.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><line x1="790.0" y1="186.0" x2="690.0" y2="186.0" class="ar" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><path d="M790,96 L650,96 L650,158" class="lead dash"/><text x="712.0" y="88.0" class="tm sm" text-anchor="middle">GPU Direct RDMA: none</text><line x1="380.0" y1="186.0" x2="560.0" y2="186.0" class="ar cable" marker-end="url(#ah-path)" marker-start="url(#ah-path)"/><text x="470.0" y="176.0" class="t tb keep" text-anchor="middle">one cable</text><text x="470.0" y="206.0" class="tm tn" text-anchor="middle">200G</text><text x="470.0" y="20.0" class="tm" text-anchor="middle">the data of an all-reduce takes the same road in both directions</text></svg></div><figcaption>Figure 1. The road the data takes between the machines. Data in GPU memory goes through host memory to the NIC, and the other way on the receiving side. The GPU of this lab does not support GPU Direct RDMA, in which the NIC reads and writes GPU memory directly.</figcaption></figure>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Familiar from networking</th><th scope="col">On this page</th></tr></thead><tbody><tr><th scope="row">Control plane: setting a session up</th><td>bootstrap: each rank first connects to the address in the ID to announce itself; then the ranks exchange their information over TCP</td></tr><tr><th scope="row">Data plane</th><td>the transport: RoCE (NET/IB in the log) or TCP sockets (NET/Socket)</td></tr><tr><th scope="row">Flow control (PAUSE frames)</th><td>the NIC&#x27;s pause setting: when the receive buffer fills, the NIC tells the other end to stop</td></tr><tr><th scope="row">Path MTU</th><td>the MTU of a RoCE connection, set to the smaller of the two ends when it is made</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>RDMA lets the NIC send and receive data in memory without going through the kernel&#x27;s network stack; RoCE is RDMA over Ethernet. NCCL&#x27;s README says NCCL has been optimized to achieve high bandwidth on networking using InfiniBand Verbs or TCP/IP sockets.</li><li>With GPU Direct RDMA the NIC reads and writes GPU memory directly. The GPU of this lab (NVIDIA GB10) does not support it (on both machines the CUDA attribute <code translate="no">cudaDevAttrGPUDirectRDMASupported</code> is 0), so the data passes through host memory once. A discrete GPU with the feature on and off was not compared.</li><li>This GPU is an integrated one (the query program answered integrated=1): GPU and host use the same physical memory. &#x27;Through host memory&#x27; in the figure and the text means that NCCL copies the data once into a buffer on the host side for the NIC (my reading).</li><li>The left column of the table is an analogy for explanation; the NCCL documentation does not speak of a control plane or a data plane.</li></ul></details>
+</section>
+<section id="kit" aria-labelledby="h-kit"><h2 id="h-kit">2. Getting ready: two files and an image</h2>
+<div class="lab">
+<h3>What you need</h3>
+<ul class="plain">
+<li>Two Linux machines, each with one NVIDIA GPU and an RDMA-capable NIC, and a link between the two NICs. The GPU and driver requirements are those of the page before (compute capability 7.5 or higher, a driver that supports CUDA 13.0).</li>
+<li>Docker and the NVIDIA Container Toolkit on both machines, and the right to change the link&#x27;s address, MTU and pause setting (<code translate="no">sudo</code>).</li>
+<li>No ssh between the two machines is needed; the processes are started by hand on each.</li>
+<li>The commands of this page were run on two arm64 machines (GPU: NVIDIA GB10) joined directly by one 200G cable. A set-up with a switch in between, and other NICs, were not checked.</li>
+</ul>
+<h3>Two files</h3>
+<p>Make two files in a folder called <code translate="no">nccl-link</code>. The <code translate="no">Dockerfile</code> builds NCCL from source and adds the RDMA libraries; <code translate="no">two.cc</code> is a small program that runs an all-reduce. Copy the texts below into the files, or paste the block under them into a bash terminal (it replaces files of the same name and prints <code translate="no">2 files written to nccl-link</code> when both are there).</p>
+<details class="exact fold"><summary><code translate="no">Dockerfile</code> — NCCL, the RDMA libraries and the program <code translate="no">two</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-dockerfile" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-dockerfile" translate="no"><code># NCCL built from source on the CUDA development image, with the RDMA user-space libraries and one small test program
+# (two.cc), for running a collective between two machines. Build the same image on both machines.
+FROM nvidia/cuda:13.0.3-devel-ubuntu24.04
+RUN apt-get update \
+ &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git python3 libibverbs1 ibverbs-providers ibverbs-utils \
+ &amp;&amp; rm -rf /var/lib/apt/lists/*
+ARG NCCL=v2.32.7-1
+RUN git clone -q -c advice.detachedHead=false --depth 1 --branch &quot;$NCCL&quot; https://github.com/NVIDIA/nccl.git /opt/nccl \
+ &amp;&amp; cd /opt/nccl \
+ &amp;&amp; (make -j&quot;$(nproc)&quot; src.build CUDA_HOME=/usr/local/cuda &gt; /tmp/nccl_make.log 2&gt;&amp;1 || (tail -40 /tmp/nccl_make.log; exit 1))
+COPY two.cc /opt/two/two.cc
+RUN g++ -O2 -std=c++17 /opt/two/two.cc -I/opt/nccl/build/include -I/usr/local/cuda/include \
+      -L/opt/nccl/build/lib -lnccl -L/usr/local/cuda/lib64 -lcudart -o /usr/local/bin/two
+RUN useradd -m -d /lab -s /bin/bash lab
+ENV LD_LIBRARY_PATH=/opt/nccl/build/lib:$LD_LIBRARY_PATH
+USER lab
+WORKDIR /lab
+CMD [&quot;sleep&quot;, &quot;infinity&quot;]
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">two.cc</code> — an all-reduce started by hand, without MPI</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-twocc" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-twocc" translate="no"><code>// two.cc: an NCCL all-reduce between processes that are started by hand, one per machine, without MPI.
+// Rank 0 creates the communicator ID and prints it as hex. Every other rank gets that hex as its last argument.
+// usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]        (each process uses GPU 0 of its machine)
+// Exit status: 0 = every sum checked was right, 1 = a CUDA or NCCL call failed, 2 = bad arguments, 3 = a sum was wrong.
+#include &lt;cuda_runtime.h&gt;
+#include &lt;nccl.h&gt;
+#include &lt;chrono&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;vector&gt;
+
+#define CK(x) do { auto _r = (x); if (_r != 0) { fprintf(stderr, &quot;FAILED %s -&gt; %d (%s:%d)\n&quot;, #x, (int)_r, __FILE__, __LINE__); return 1; } } while (0)
+
+static int hexval(char c) { return (c &gt;= &#x27;0&#x27; &amp;&amp; c &lt;= &#x27;9&#x27;) ? c - &#x27;0&#x27; : (c &gt;= &#x27;a&#x27; &amp;&amp; c &lt;= &#x27;f&#x27;) ? c - &#x27;a&#x27; + 10 : (c &gt;= &#x27;A&#x27; &amp;&amp; c &lt;= &#x27;F&#x27;) ? c - &#x27;A&#x27; + 10 : -1; }
+
+int main(int argc, char** argv) {
+  if (argc &lt; 4) { fprintf(stderr, &quot;usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]\n&quot;); return 2; }
+  int rank = atoi(argv[1]), n = atoi(argv[2]);
+  if (n &lt; 1 || rank &lt; 0 || rank &gt;= n) { fprintf(stderr, &quot;the rank must be from 0 to nranks - 1\n&quot;); return 2; }
+  std::vector&lt;size_t&gt; sizes;
+  for (char* t = strtok(argv[3], &quot;,&quot;); t; t = strtok(nullptr, &quot;,&quot;)) {
+    char* end;
+    long mib = strtol(t, &amp;end, 10);
+    if (*end != 0 || mib &lt; 1 || mib &gt; 65536) { fprintf(stderr, &quot;a size must be a whole number of MiB from 1 to 65536, not &#x27;%s&#x27;\n&quot;, t); return 2; }
+    sizes.push_back((size_t)mib &lt;&lt; 20);
+  }
+  if (sizes.empty()) { fprintf(stderr, &quot;give at least one size in MiB\n&quot;); return 2; }
+  ncclUniqueId id;
+  if (rank == 0) {
+    CK(ncclGetUniqueId(&amp;id));                       // the ID every rank of this communicator must have
+    printf(&quot;ID &quot;);
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) printf(&quot;%02x&quot;, (unsigned char)id.internal[i]);
+    printf(&quot;\n&quot;);
+    fflush(stdout);
+  } else {
+    if (argc &lt; 5 || strlen(argv[4]) != 2 * NCCL_UNIQUE_ID_BYTES) { fprintf(stderr, &quot;rank %d needs the %d-character ID that rank 0 printed\n&quot;, rank, 2 * NCCL_UNIQUE_ID_BYTES); return 2; }
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) {
+      int hi = hexval(argv[4][2 * i]), lo = hexval(argv[4][2 * i + 1]);
+      if (hi &lt; 0 || lo &lt; 0) { fprintf(stderr, &quot;rank %d: the ID must be hex digits only\n&quot;, rank); return 2; }
+      id.internal[i] = (char)(hi * 16 + lo);
+    }
+  }
+  CK(cudaSetDevice(0));
+  size_t maxb = 0;
+  for (size_t s : sizes) if (s &gt; maxb) maxb = s;
+  float *send, *recv;
+  CK(cudaMalloc(&amp;send, maxb));
+  CK(cudaMalloc(&amp;recv, maxb));
+  std::vector&lt;float&gt; h(maxb / sizeof(float), (float)(rank + 1));          // every element of rank r is r + 1
+  CK(cudaMemcpy(send, h.data(), maxb, cudaMemcpyHostToDevice));
+  cudaStream_t st;
+  CK(cudaStreamCreate(&amp;st));
+  ncclComm_t comm;
+  auto t0 = std::chrono::steady_clock::now();
+  CK(ncclCommInitRank(&amp;comm, n, id, rank));                               // returns when all n ranks have joined
+  printf(&quot;rank %d of %d: communicator ready after %.2f s\n&quot;, rank, n, std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - t0).count());
+  const int warm = 5, iters = 20;
+  bool wrong = false;
+  for (size_t s : sizes) {
+    size_t count = s / sizeof(float);
+    for (int i = 0; i &lt; warm; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    auto a = std::chrono::steady_clock::now();
+    for (int i = 0; i &lt; iters; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    double t = std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - a).count() / iters;
+    float first = 0, last = 0;
+    CK(cudaMemcpy(&amp;first, recv, sizeof(float), cudaMemcpyDeviceToHost));
+    CK(cudaMemcpy(&amp;last, recv + count - 1, sizeof(float), cudaMemcpyDeviceToHost));
+    double want = n * (n + 1) / 2.0;                                      // 1 + 2 + ... + n
+    bool ok = first == want &amp;&amp; last == want;                              // only the first and the last element are checked
+    if (!ok) wrong = true;
+    printf(&quot;rank %d: all-reduce %5zu MiB  time %9.3f ms  %6.2f GB/s  sum %s\n&quot;, rank, s &gt;&gt; 20, t * 1e3, s / t / 1e9, ok ? &quot;OK&quot; : &quot;WRONG&quot;);
+    fflush(stdout);
+  }
+  CK(ncclCommDestroy(comm));
+  CK(cudaFree(send));
+  CK(cudaFree(recv));
+  printf(&quot;rank %d: done\n&quot;, rank);
+  return wrong ? 3 : 0;
+}
+</code></pre></div></details>
+<details class="exact fold"><summary>All at once (a block to paste into a terminal)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-oneshot" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-oneshot" translate="no"><code>mkdir -p nccl-link &amp;&amp;
+cat &gt; nccl-link/Dockerfile &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# NCCL built from source on the CUDA development image, with the RDMA user-space libraries and one small test program
+# (two.cc), for running a collective between two machines. Build the same image on both machines.
+FROM nvidia/cuda:13.0.3-devel-ubuntu24.04
+RUN apt-get update \
+ &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git python3 libibverbs1 ibverbs-providers ibverbs-utils \
+ &amp;&amp; rm -rf /var/lib/apt/lists/*
+ARG NCCL=v2.32.7-1
+RUN git clone -q -c advice.detachedHead=false --depth 1 --branch &quot;$NCCL&quot; https://github.com/NVIDIA/nccl.git /opt/nccl \
+ &amp;&amp; cd /opt/nccl \
+ &amp;&amp; (make -j&quot;$(nproc)&quot; src.build CUDA_HOME=/usr/local/cuda &gt; /tmp/nccl_make.log 2&gt;&amp;1 || (tail -40 /tmp/nccl_make.log; exit 1))
+COPY two.cc /opt/two/two.cc
+RUN g++ -O2 -std=c++17 /opt/two/two.cc -I/opt/nccl/build/include -I/usr/local/cuda/include \
+      -L/opt/nccl/build/lib -lnccl -L/usr/local/cuda/lib64 -lcudart -o /usr/local/bin/two
+RUN useradd -m -d /lab -s /bin/bash lab
+ENV LD_LIBRARY_PATH=/opt/nccl/build/lib:$LD_LIBRARY_PATH
+USER lab
+WORKDIR /lab
+CMD [&quot;sleep&quot;, &quot;infinity&quot;]
+KIT_EOF
+cat &gt; nccl-link/two.cc &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+// two.cc: an NCCL all-reduce between processes that are started by hand, one per machine, without MPI.
+// Rank 0 creates the communicator ID and prints it as hex. Every other rank gets that hex as its last argument.
+// usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]        (each process uses GPU 0 of its machine)
+// Exit status: 0 = every sum checked was right, 1 = a CUDA or NCCL call failed, 2 = bad arguments, 3 = a sum was wrong.
+#include &lt;cuda_runtime.h&gt;
+#include &lt;nccl.h&gt;
+#include &lt;chrono&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;vector&gt;
+
+#define CK(x) do { auto _r = (x); if (_r != 0) { fprintf(stderr, &quot;FAILED %s -&gt; %d (%s:%d)\n&quot;, #x, (int)_r, __FILE__, __LINE__); return 1; } } while (0)
+
+static int hexval(char c) { return (c &gt;= &#x27;0&#x27; &amp;&amp; c &lt;= &#x27;9&#x27;) ? c - &#x27;0&#x27; : (c &gt;= &#x27;a&#x27; &amp;&amp; c &lt;= &#x27;f&#x27;) ? c - &#x27;a&#x27; + 10 : (c &gt;= &#x27;A&#x27; &amp;&amp; c &lt;= &#x27;F&#x27;) ? c - &#x27;A&#x27; + 10 : -1; }
+
+int main(int argc, char** argv) {
+  if (argc &lt; 4) { fprintf(stderr, &quot;usage: two &lt;rank&gt; &lt;nranks&gt; &lt;MiB,MiB,...&gt; [id-hex]\n&quot;); return 2; }
+  int rank = atoi(argv[1]), n = atoi(argv[2]);
+  if (n &lt; 1 || rank &lt; 0 || rank &gt;= n) { fprintf(stderr, &quot;the rank must be from 0 to nranks - 1\n&quot;); return 2; }
+  std::vector&lt;size_t&gt; sizes;
+  for (char* t = strtok(argv[3], &quot;,&quot;); t; t = strtok(nullptr, &quot;,&quot;)) {
+    char* end;
+    long mib = strtol(t, &amp;end, 10);
+    if (*end != 0 || mib &lt; 1 || mib &gt; 65536) { fprintf(stderr, &quot;a size must be a whole number of MiB from 1 to 65536, not &#x27;%s&#x27;\n&quot;, t); return 2; }
+    sizes.push_back((size_t)mib &lt;&lt; 20);
+  }
+  if (sizes.empty()) { fprintf(stderr, &quot;give at least one size in MiB\n&quot;); return 2; }
+  ncclUniqueId id;
+  if (rank == 0) {
+    CK(ncclGetUniqueId(&amp;id));                       // the ID every rank of this communicator must have
+    printf(&quot;ID &quot;);
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) printf(&quot;%02x&quot;, (unsigned char)id.internal[i]);
+    printf(&quot;\n&quot;);
+    fflush(stdout);
+  } else {
+    if (argc &lt; 5 || strlen(argv[4]) != 2 * NCCL_UNIQUE_ID_BYTES) { fprintf(stderr, &quot;rank %d needs the %d-character ID that rank 0 printed\n&quot;, rank, 2 * NCCL_UNIQUE_ID_BYTES); return 2; }
+    for (int i = 0; i &lt; NCCL_UNIQUE_ID_BYTES; i++) {
+      int hi = hexval(argv[4][2 * i]), lo = hexval(argv[4][2 * i + 1]);
+      if (hi &lt; 0 || lo &lt; 0) { fprintf(stderr, &quot;rank %d: the ID must be hex digits only\n&quot;, rank); return 2; }
+      id.internal[i] = (char)(hi * 16 + lo);
+    }
+  }
+  CK(cudaSetDevice(0));
+  size_t maxb = 0;
+  for (size_t s : sizes) if (s &gt; maxb) maxb = s;
+  float *send, *recv;
+  CK(cudaMalloc(&amp;send, maxb));
+  CK(cudaMalloc(&amp;recv, maxb));
+  std::vector&lt;float&gt; h(maxb / sizeof(float), (float)(rank + 1));          // every element of rank r is r + 1
+  CK(cudaMemcpy(send, h.data(), maxb, cudaMemcpyHostToDevice));
+  cudaStream_t st;
+  CK(cudaStreamCreate(&amp;st));
+  ncclComm_t comm;
+  auto t0 = std::chrono::steady_clock::now();
+  CK(ncclCommInitRank(&amp;comm, n, id, rank));                               // returns when all n ranks have joined
+  printf(&quot;rank %d of %d: communicator ready after %.2f s\n&quot;, rank, n, std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - t0).count());
+  const int warm = 5, iters = 20;
+  bool wrong = false;
+  for (size_t s : sizes) {
+    size_t count = s / sizeof(float);
+    for (int i = 0; i &lt; warm; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    auto a = std::chrono::steady_clock::now();
+    for (int i = 0; i &lt; iters; i++) { CK(ncclAllReduce(send, recv, count, ncclFloat, ncclSum, comm, st)); CK(cudaStreamSynchronize(st)); }
+    double t = std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - a).count() / iters;
+    float first = 0, last = 0;
+    CK(cudaMemcpy(&amp;first, recv, sizeof(float), cudaMemcpyDeviceToHost));
+    CK(cudaMemcpy(&amp;last, recv + count - 1, sizeof(float), cudaMemcpyDeviceToHost));
+    double want = n * (n + 1) / 2.0;                                      // 1 + 2 + ... + n
+    bool ok = first == want &amp;&amp; last == want;                              // only the first and the last element are checked
+    if (!ok) wrong = true;
+    printf(&quot;rank %d: all-reduce %5zu MiB  time %9.3f ms  %6.2f GB/s  sum %s\n&quot;, rank, s &gt;&gt; 20, t * 1e3, s / t / 1e9, ok ? &quot;OK&quot; : &quot;WRONG&quot;);
+    fflush(stdout);
+  }
+  CK(ncclCommDestroy(comm));
+  CK(cudaFree(send));
+  CK(cudaFree(recv));
+  printf(&quot;rank %d: done\n&quot;, rank);
+  return wrong ? 3 : 0;
+}
+KIT_EOF
+echo &quot;2 files written to nccl-link&quot;
+</code></pre></div></details>
+<p><code translate="no">two</code> takes three arguments: its rank, the number of ranks, and the sizes to send (MiB, several separated by commas). Rank 0 creates the ID and prints it; any other rank takes that ID as a fourth argument. Give both ranks the same number of ranks and the same list of sizes.</p>
+<h3>Build</h3>
+<p>Build on machine A. It took 10 min 25 s on a 20-core machine, most of it the stage that builds NCCL. Lines starting with <code translate="no">A$</code> are typed into the shell of machine A, lines starting with <code translate="no">B$</code> into that of machine B.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>docker build -t nccl-link:2.32.7 nccl-link</b></pre>
+<details class="exact"><summary>To be exact</summary><ul><li>The build time is one measurement with <code translate="no">--no-cache</code> on 2026-12-11 (packages 12 s, NCCL 593 s). The CUDA development image was already on the machine. The image is 11.9 GB.</li><li>The image differs from that of the page before in three ways: it adds the RDMA user-space libraries (<code translate="no">libibverbs1</code>, <code translate="no">ibverbs-providers</code>, <code translate="no">ibverbs-utils</code>), leaves out nccl-tests and MPI, and compiles <code translate="no">two</code> into it. NCCL is the same tag (v2.32.7-1).</li><li>For every size <code translate="no">two</code> runs 5 warm-up calls and then 20 calls, prints the mean time of one call, and checks that the first and the last element of the result are 1 + 2 (<code translate="no">sum OK</code>); the elements in between are not checked. When one is wrong it prints <code translate="no">sum WRONG</code> and ends with status 3. With a bad size, a rank out of range or an ID of the wrong length or with other characters it ends with status 2 before starting NCCL. It does not check that the rank and the number of ranks are numbers (anything else is read as 0), and with a well-formed ID from another run rank 1 only waits. The speed is the size divided by that time (a GB is 10⁹ bytes).</li><li>The comment at the top of the <code translate="no">Dockerfile</code> speaks of building on both machines; this page builds on one and moves the image (section 3).</li></ul></details>
+</div></section>
+<section id="link" aria-labelledby="h-link"><h2 id="h-link">3. Addresses on the link, and the containers</h2>
+<div class="lab">
+<p>First find the names of the link. <code translate="no">rdma link show</code> pairs every RDMA device with the network interface it belongs to. Below, <code translate="no">$IF</code> is the interface name of the link between the two machines and <code translate="no">$HCA</code> the RDMA device of that port. They differ from machine to machine, so set the two variables in the shell of each.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>rdma link show</b>
+link rocep1s0f0/1 state ACTIVE physical_state LINK_UP netdev enp1s0f0np0 
+link rocep1s0f1/1 state ACTIVE physical_state LINK_UP netdev enp1s0f1np1 
+link roceP2p1s0f0/1 state ACTIVE physical_state LINK_UP netdev enP2p1s0f0np0 
+link roceP2p1s0f1/1 state ACTIVE physical_state LINK_UP netdev enP2p1s0f1np1 </pre>
+<p>Pick the line of the port the cable is plugged into; on machine A it was the second line. Set the two variables, then give each end of the link a test address. On machine B use the names found in B&#x27;s <code translate="no">rdma link show</code>. If the <code translate="no">ping</code> below gets no answer, check the link state and both addresses, and whether the wrong line was picked.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>IF=enp1s0f1np1 HCA=rocep1s0f1</b>
+<span class="pr np">B$ </span><b>IF=&lt;interface of B&gt; HCA=&lt;RDMA device of B&gt;</b>
+<span class="pr">A$ </span><b>sudo ip addr add 198.51.100.1/30 dev $IF</b>
+<span class="pr">B$ </span><b>sudo ip addr add 198.51.100.2/30 dev $IF</b>
+<span class="pr">A$ </span><b>ping -c 2 198.51.100.2 | tail -2</b>
+2 packets transmitted, 2 received, 0% packet loss, time 1035ms
+rtt min/avg/max/mdev = 0.033/0.119/0.205/0.086 ms</pre>
+<p>Move the image to machine B (when both machines have the same CPU architecture; otherwise build on each). Start the receiving side on B first, then send from A. B&#x27;s command waits until A sends, and <code translate="no">Loaded image</code> appears when the transfer is over. Sending the 11.9 GB over this link took 39 s.</p>
+<pre class="term" translate="no"><span class="pr">B$ </span><b>nc -l 198.51.100.2 9000 | docker load</b>
+Loaded image: nccl-link:2.32.7
+<span class="pr">A$ </span><b>docker save nccl-link:2.32.7 | nc -N 198.51.100.2 9000</b></pre>
+<p>Start a container on each machine. <code translate="no">--network host</code> gives it the machine&#x27;s network as it is, and <code translate="no">--device /dev/infiniband</code> hands it the RDMA devices. <code translate="no">--ulimit memlock=-1</code> and <code translate="no">--shm-size=1g</code> let NCCL pin memory and create its shared memory.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>docker run -d --name nccl-link --hostname a --gpus all --network host --device /dev/infiniband --ulimit memlock=-1 --shm-size=1g nccl-link:2.32.7</b>
+<span class="cut">… (1)</span>
+<span class="pr">B$ </span><b>docker run -d --name nccl-link --hostname b --gpus all --network host --device /dev/infiniband --ulimit memlock=-1 --shm-size=1g nccl-link:2.32.7</b>
+<span class="cut">… (1)</span></pre>
+<p>Open a shell inside the container on each machine, handing over the interface and the RDMA device NCCL is to use. The <code translate="no">=</code> in front of a value means: only the one with exactly this name. Below, lines starting with <code translate="no">A·lab$</code> and <code translate="no">B·lab$</code> are typed into these shells. The machine&#x27;s own shell is still needed, so a second terminal per machine helps (set <code translate="no">IF</code> and <code translate="no">HCA</code> again in a new terminal). Check that the RDMA devices are visible inside the container too.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>docker exec -it -e NCCL_SOCKET_IFNAME==$IF -e NCCL_IB_HCA==$HCA nccl-link bash</b>
+<span class="pr np">B$ </span><b>docker exec -it -e NCCL_SOCKET_IFNAME==$IF -e NCCL_IB_HCA==$HCA nccl-link bash</b>
+<span class="pr">A·lab$ </span><b>ibv_devices | awk &#x27;NR &gt; 2 {print $1}&#x27;</b>
+rocep1s0f0
+rocep1s0f1
+roceP2p1s0f0
+roceP2p1s0f1</pre>
+<details class="exact fold"><summary>If something goes wrong</summary><ul><li>If <code translate="no">two</code> prints <code translate="no">FAILED ncclAllReduce(…) -&gt; 2</code> and ends, NCCL returned a system error (<code translate="no">ncclSystemError</code>); the reason is in the WARN lines of <code translate="no">two.log</code> (for a run that does not log to a file, run it again with <code translate="no">NCCL_DEBUG=WARN</code>). In a container started without <code translate="no">--shm-size</code>, <code translate="no">/dev/shm</code> was too small and the message was <code translate="no">No space left on device</code>.</li><li>If the log says <code translate="no">NET/IB : No device found.</code> and <code translate="no">Using network Socket</code>, NCCL found no RDMA port it can use: check that <code translate="no">--device /dev/infiniband</code> was given, that <code translate="no">ibv_devices</code> lists the devices, and that the name given in <code translate="no">NCCL_IB_HCA</code> is right.</li><li>If rank 1 cannot connect and only waits, the ID was not carried over correctly or B cannot reach the address and port in the ID: check that <code translate="no">NCCL_SOCKET_IFNAME</code> is the interface of that link and that no firewall is in the way. Stop both ranks with Ctrl+C and start again from rank 0 (every run prints a new ID).</li><li>On a machine with several RDMA devices, name the device of that link with <code translate="no">NCCL_IB_HCA</code>: a port on another network does not reach the other machine. Nothing was run without this variable.</li><li>If <code translate="no">docker run</code> says the name is already in use, a container called <code translate="no">nccl-link</code> exists. If it is from this lab, remove it with <code translate="no">docker rm -f nccl-link</code> and start again.</li><li>If the <code translate="no">ping</code> gets no answer, check the link state (<code translate="no">ACTIVE</code> in <code translate="no">rdma link show</code>), the addresses on both ends and whether something blocks ICMP. If the wrong line was picked, remove the address (<code translate="no">sudo ip addr del &lt;address&gt; dev $IF</code>) and set <code translate="no">IF</code> and <code translate="no">HCA</code> from another line.</li></ul></details>
+<details class="exact"><summary>To be exact</summary><ul><li>The record was made in a shell with root rights. Running <code translate="no">docker</code> without <code translate="no">sudo</code> needs a user in the docker group. <code translate="no">rdma link show</code>, <code translate="no">ethtool -S</code> and <code translate="no">ethtool -a</code> also ran as an ordinary user.</li><li><code translate="no">nc</code> is Ubuntu&#x27;s netcat (the OpenBSD variant). <code translate="no">-N</code> closes the connection when the input ends; other netcat variants may not have it.</li><li>The interfaces of this page had no other IPv4 address. Which address NCCL puts into the ID on an interface with more than one was not checked (the address it used is in the <code translate="no">Bootstrap</code> line of section 5).</li><li>198.51.100.0/30 is from a block reserved for documentation. The addresses are there only for the lab and are removed at the end (section 8).</li><li>The time to move the image is a single measurement (39 s on the sending side, 45 s until <code translate="no">docker load</code> finished on the receiving side).</li><li>Nothing was run without <code translate="no">--ulimit memlock=-1</code>. The error without <code translate="no">--shm-size</code> is in the list of things that can go wrong.</li><li>Of the six entries of that list, the first happened in this lab and the second was reproduced by giving a wrong device name; the fifth was seen in the lab of the page before; the third, the fourth and the sixth were not reproduced.</li><li>The output of <code translate="no">docker run</code> (one line, the container&#x27;s ID) is left out. According to the NCCL documentation <code translate="no">NCCL_SOCKET_IFNAME</code> specifies which IP interfaces to use for communication and <code translate="no">NCCL_IB_HCA</code> which RDMA interfaces. Without the <code translate="no">=</code> NCCL takes a value as the beginning of a name and uses everything that starts with it (<code translate="no">mlx5_1</code> also selects <code translate="no">mlx5_10</code>). For a device with several ports, <code translate="no">&lt;device&gt;:&lt;port&gt;</code> names the port as well.</li></ul></details>
+</div></section>
+<section id="run" aria-labelledby="h-run"><h2 id="h-run">4. Run it: the two ranks meet through the ID</h2>
+<div class="lab">
+<p>Before the run, save the present values of the NIC counters to <code translate="no">before.txt</code> in the current folder on both machines; section 6 compares them with the values after the run.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b></pre>
+<p>Start rank 0 on machine A, with variables that send its log to a file. Rank 0 prints only the <code translate="no">ID</code> line and waits for the other rank. When starting rank 1 on machine B, paste those 256 characters in place of <code translate="no">&lt;ID&gt;</code>. The rest of rank 0&#x27;s output appears after that.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,BOOTSTRAP,NET NCCL_DEBUG_FILE=two.log two 0 2 16,256,1024</b>
+ID 658f81db35619f5e0200898fc633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.76 s
+rank 0: all-reduce    16 MiB  time     1.481 ms   11.33 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    47.255 ms    5.68 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    97.615 ms   11.00 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.26 s
+rank 1: all-reduce    16 MiB  time     1.480 ms   11.33 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    47.271 ms    5.68 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    97.572 ms   11.00 GB/s  sum OK
+rank 1: done</pre>
+<p>The two ranks print nearly the same times: 98 ms to exchange 1 GiB, 11.0 GB per second, and the sums checked are right (<code translate="no">sum OK</code>). Apart from 256 MiB running at half the speed of the other two, nothing looks wrong; the lost packets show in the counters of section 6.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 260" role="img" aria-label="The 128 bytes of the ID: a magic value of 8 bytes, the address family in 2, the port in 2 (35215), rank 0&#x27;s address in 4 (198.51.100.1), zeros after that. Below, four moments: rank 0 creates the ID and listens, the ID is carried to machine B, rank 1 connects to that address over TCP, the RoCE connections for data are made and the all-reduce runs" style="min-width:720px"><defs><marker id="ah-id" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="20.0" y="18.0" class="t tb keep" text-anchor="start">the ID rank 0 printed (128 bytes as hex)</text><rect x="20.0" y="28.0" width="242.0" height="44.0" rx="6" class="bx"/><text x="141.0" y="47.0" class="t tb tn" text-anchor="middle">658f81db35619f5e</text><text x="141.0" y="64.0" class="tm sm" text-anchor="middle">8 bytes</text><text x="141.0" y="90.0" class="tm sm" text-anchor="middle">a magic value (new for every run)</text><rect x="270.0" y="28.0" width="142.0" height="44.0" rx="6" class="bx"/><text x="341.0" y="47.0" class="t tb tn" text-anchor="middle">0200</text><text x="341.0" y="64.0" class="tm sm" text-anchor="middle">2 bytes</text><text x="341.0" y="90.0" class="tm sm" text-anchor="middle">address family: IPv4</text><rect x="420.0" y="28.0" width="102.0" height="44.0" rx="6" class="bx"/><text x="471.0" y="47.0" class="t tb tn" text-anchor="middle">898f</text><text x="471.0" y="64.0" class="tm sm" text-anchor="middle">2 bytes</text><text x="471.0" y="90.0" class="tm sm" text-anchor="middle">port 35215</text><rect x="530.0" y="28.0" width="202.0" height="44.0" rx="6" class="bx ctl"/><text x="631.0" y="47.0" class="t tb tn" text-anchor="middle">c6336401</text><text x="631.0" y="64.0" class="tm sm" text-anchor="middle">4 bytes</text><text x="631.0" y="90.0" class="tm sm" text-anchor="middle">rank 0&#x27;s address 198.51.100.1</text><rect x="740.0" y="28.0" width="122.0" height="44.0" rx="6" class="bx"/><text x="801.0" y="47.0" class="t tb tn" text-anchor="middle">00 … 00</text><text x="801.0" y="64.0" class="tm sm" text-anchor="middle">112 bytes</text><text x="801.0" y="90.0" class="tm sm" text-anchor="middle">the rest is 0</text><rect x="20.0" y="112.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="34.0" y="138.0" class="t tb tn keep" text-anchor="start">1</text><text x="452.0" y="138.0" class="tm tn sm" text-anchor="end">A</text><text x="58.0" y="138.0" class="t keep" text-anchor="start">rank 0 creates the ID</text><text x="58.0" y="159.0" class="tm sm" text-anchor="start">and listens on that address and port</text><rect x="478.0" y="112.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="492.0" y="138.0" class="t tb tn keep" text-anchor="start">2</text><text x="910.0" y="138.0" class="tm tn sm" text-anchor="end">A → B</text><text x="516.0" y="138.0" class="t keep" text-anchor="start">the ID is carried to machine B</text><text x="516.0" y="159.0" class="tm sm" text-anchor="start">in this lab a person pastes it</text><rect x="20.0" y="186.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="34.0" y="212.0" class="t tb tn keep" text-anchor="start">3</text><text x="452.0" y="212.0" class="tm tn sm" text-anchor="end">B → A</text><text x="58.0" y="212.0" class="t keep" text-anchor="start">rank 1 connects to that address</text><text x="58.0" y="233.0" class="tm sm" text-anchor="start">it announces itself; then the ranks exchange information over TCP</text><rect x="478.0" y="186.0" width="446.0" height="64.0" rx="6" class="bx"/><text x="492.0" y="212.0" class="t tb tn keep" text-anchor="start">4</text><text x="910.0" y="212.0" class="tm tn sm" text-anchor="end">A ↔ B</text><text x="516.0" y="212.0" class="t keep" text-anchor="start">the connections for data are made</text><text x="516.0" y="233.0" class="tm sm" text-anchor="start">the all-reduce travels over RoCE connections</text></svg></div><figcaption>Figure 2. What is in the ID, and the order in which the two ranks meet. The ID is the one rank 0 printed in the recorded run; from byte 9 on it holds rank 0&#x27;s socket address (port 35215, address 198.51.100.1).</figcaption></figure>
+<details class="exact"><summary>To be exact</summary><ul><li>According to the NCCL documentation the ID returned by <code translate="no">ncclGetUniqueId()</code> has to be broadcast to all participating threads and processes using any CPU communication system. An MPI program passes it with MPI; in this lab a person carries it.</li><li>The layout of the ID is read from the <code translate="no">ncclBootstrapHandle</code> structure in the source (<code translate="no">src/include/bootstrap.h</code>): one 64-bit value (<code translate="no">magic</code>), a socket address and the number of existing ranks. In all four recorded runs bytes 9 to 16 were the IPv4 family, a port and 198.51.100.1, and everything after them was 0; the port and the first 8 bytes differed from run to run.</li><li>If the two machines share a home folder, <code translate="no">before.txt</code> would collide: run the commands in a different folder on each. The counters belong to the whole port; other traffic through this port between the two readings (the port&#x27;s second RDMA device included) is counted too.</li><li>The time rank 0 reports until <code translate="no">communicator ready</code> (1.76 s) includes waiting for rank 1; in the record a script handed the ID over at once.</li><li>The speed at 256 MiB (5.7 GB/s) is lower than at the other two sizes. Three separately measured runs with the same settings gave 8.9 / 10.8 / 11.2 GB/s at 256 MiB, and the three with pause on at both ends 11.5 / 11.0 / 11.0 GB/s (table of section 6). The slowdown differed from run to run.</li></ul></details>
+</div></section>
+<section id="log" aria-labelledby="h-log"><h2 id="h-log">5. The log: what the data was sent with</h2>
+<div class="lab">
+<p>Read rank 0&#x27;s log file <code translate="no">two.log</code>. The bootstrap listened with TCP on the address of that link.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Bootstrap: Using.*&#x27; two.log</b>
+Bootstrap: Using enp1s0f1np1:198.51.100.1&lt;0&gt;</pre>
+<p>For the data NCCL picked its IB transport (<code translate="no">Using network IB</code>). <code translate="no">/RoCE</code> in the device line says that the port is RoCE, not InfiniBand.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;NET/IB : Using.*\|Using network.*&#x27; two.log</b>
+NET/IB : Using [0]rocep1s0f1:1/RoCE [RO]; OOB enp1s0f1np1:198.51.100.1&lt;0&gt;
+Using network IB</pre>
+<p>GPU Direct RDMA was not used (<code translate="no">GDR 0</code>).</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;NET/IB : GPU Direct RDMA.*\|Connected all rings.*&#x27; two.log</b>
+NET/IB : GPU Direct RDMA Disabled for HCA 0 &#x27;rocep1s0f1&#x27;
+Connected all rings, use ring PXN 0 GDR 0</pre>
+<p>In the <code translate="no">Channel</code> lines, what was <code translate="no">via P2P/CUMEM</code> on the page before is now <code translate="no">via NET/IB/0</code>. With two ranks the ring is one pair that sends to each other.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Channel 00/0 : .*&#x27; two.log</b>
+Channel 00/0 : 1[0] -&gt; 0[0] [receive] via NET/IB/0
+Channel 00/0 : 0[0] -&gt; 1[0] [send] via NET/IB/0</pre>
+<p>The MTU in the log is 3, the number that stands for 1024 bytes.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;mtu [0-9]&#x27; two.log | sort | uniq -c</b>
+     64 mtu 3</pre>
+<details class="exact"><summary>To be exact</summary><ul><li>The MTU numbers are defined by the RDMA library (<code translate="no">libibverbs/verbs.h</code>): 1 = 256, 2 = 512, 3 = 1024, 4 = 2048, 5 = 4096 bytes. The <code translate="no">mtu</code> in the log is that of rank 0&#x27;s own port. A connection uses the smaller of the peer port&#x27;s MTU and its own port&#x27;s (<code translate="no">src/transport/net_ib/connect.cc</code>). The interface MTU of machine A was 1500, which made the MTU of that port 1024, and that became the MTU of the connections.</li><li><code translate="no">OOB</code> in the <code translate="no">NET/IB</code> line is the interface the InfiniBand transport uses to set up its own connections. <code translate="no">[RO]</code> and <code translate="no">PXN</code> are not covered on this page.</li><li>There were 64 lines with <code translate="no">mtu</code>. In the source this line is printed once per queue pair (each line has its own <code translate="no">qp_num</code>).</li><li>The <code translate="no">GPU Direct RDMA Disabled</code> line is printed once per RDMA device. In the source it says Enabled when a peer-memory kernel module (such as <code translate="no">nvidia_peermem</code>) is loaded, or when the GPU supports DMA-BUF and the NIC can register DMA-BUF memory (unless DMA-BUF is switched off in NCCL) (<code translate="no">src/transport/net_ib/gdr.cc</code>, <code translate="no">src/transport/net_ib/init.cc</code>, <code translate="no">src/init.cc</code>, <code translate="no">src/graph/topo.cc</code>). Even when it says Enabled, the GPU&#x27;s attribute (<code translate="no">cudaDevAttrGPUDirectRDMASupported</code>) has to be 1 for it to be used (<code translate="no">src/graph/paths.cc</code> checks both the NIC and the GPU; <code translate="no">src/plugin/net.cc</code> reads the GPU&#x27;s value).</li></ul></details>
+</div></section>
+<section id="loss" aria-labelledby="h-loss"><h2 id="h-loss">6. The counters: where packets were lost</h2>
+<div class="lab">
+<p>Subtract the values saved in section 4 from the counters after the run.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34183461
+rx_pause_ctrl_phy: 0
+tx_pause_ctrl_phy: 145
+rx_discards_phy: 50626
+rx_prio0_buf_discard: 0
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34299269
+rx_pause_ctrl_phy: 145
+tx_pause_ctrl_phy: 0
+rx_discards_phy: 0
+rx_prio0_buf_discard: 499</pre>
+<p>Machine A dropped 50,626 of the packets it received and machine B 499; these counters count packets dropped for lack of receive buffers. A sent 145 PAUSE frames and B none. Look at the settings of the two ends.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>cat /sys/class/net/$IF/mtu; ethtool -a $IF | sed 1d</b>
+1500
+Autonegotiate:	off
+RX:		on
+TX:		on
+<span class="pr">B$ </span><b>cat /sys/class/net/$IF/mtu; ethtool -a $IF | sed 1d</b>
+9000
+Autonegotiate:	off
+RX:		off
+TX:		off</pre>
+<p>Both the MTU and the pause setting differ. Pause is on at A and off at B: A asks the other end to stop when its buffer fills, and B neither obeys that request nor sends one of its own. Turn pause on at the end where it is off: here, B.</p>
+<pre class="term" translate="no"><span class="pr">B$ </span><b>sudo ethtool -A $IF rx on tx on</b></pre>
+<p>Save the counters again and repeat the same run.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>two 0 2 16,256,1024</b>
+ID 84ab99066cf7485f02008cb5c633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.21 s
+rank 0: all-reduce    16 MiB  time     1.477 ms   11.36 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    23.359 ms   11.49 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    85.353 ms   12.58 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.24 s
+rank 1: all-reduce    16 MiB  time     1.474 ms   11.38 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    23.304 ms   11.52 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    85.359 ms   12.58 GB/s  sum OK
+rank 1: done
+<span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34134175
+rx_pause_ctrl_phy: 363
+tx_pause_ctrl_phy: 93
+rx_discards_phy: 0
+rx_prio0_buf_discard: 0
+<span class="pr">B$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 34125253
+rx_pause_ctrl_phy: 93
+tx_pause_ctrl_phy: 363
+rx_discards_phy: 0
+rx_prio0_buf_discard: 0</pre>
+<p>Dropped packets are 0 at both ends. PAUSE frames now go both ways (93 from A, 363 from B).</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 184" role="img" aria-label="Left: with pause on at A only, A sent 145 PAUSE frames that B did not obey, and A dropped 50,626 of the packets it received. In the other direction B sent no PAUSE and dropped 499. Right: with pause on at both ends A sent 93 PAUSE frames and B 363, and neither end dropped a packet" style="min-width:720px"><defs><marker id="ah-pause" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="20.0" y="18.0" class="t tb keep" text-anchor="start">pause on at one end only (as found)</text><rect x="20.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="95.0" y="50.0" class="t keep" text-anchor="middle">NIC of machine A</text><rect x="300.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="375.0" y="50.0" class="t keep" text-anchor="middle">NIC of machine B</text><rect x="46" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="66" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="86" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="106" y="62" width="16" height="22" rx="3" class="cell new"/><rect x="126" y="62" width="16" height="22" rx="3" class="cell new"/><text x="95.0" y="102.0" class="tm sm" text-anchor="middle">the receive buffer fills</text><line x1="300.0" y1="64.0" x2="172.0" y2="64.0" class="ar" marker-end="url(#ah-pause)"/><text x="235.0" y="56.0" class="tm sm" text-anchor="middle">data</text><line x1="170.0" y1="96.0" x2="298.0" y2="96.0" class="ar ctl" marker-end="url(#ah-pause)"/><text x="235.0" y="114.0" class="tm tn sm" text-anchor="middle">PAUSE × 145</text><text x="375.0" y="76.0" class="tm sm" text-anchor="middle">B does not obey PAUSE</text><text x="20.0" y="152.0" class="t tb" text-anchor="start">A dropped 50,626 packets, B dropped 499</text><text x="20.0" y="172.0" class="tm sm" text-anchor="start">PAUSE frames sent by B: 0</text><text x="490.0" y="18.0" class="t tb keep" text-anchor="start">pause on at both ends</text><rect x="490.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="565.0" y="50.0" class="t keep" text-anchor="middle">NIC of machine A</text><rect x="770.0" y="30.0" width="150.0" height="96.0" rx="6" class="bx"/><text x="845.0" y="50.0" class="t keep" text-anchor="middle">NIC of machine B</text><rect x="516" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="536" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="556" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="576" y="62" width="16" height="22" rx="3" class="cell on"/><rect x="596" y="62" width="16" height="22" rx="3" class="cell on"/><text x="565.0" y="102.0" class="tm sm" text-anchor="middle">the receive buffer fills</text><line x1="770.0" y1="64.0" x2="642.0" y2="64.0" class="ar" marker-end="url(#ah-pause)"/><text x="705.0" y="56.0" class="tm sm" text-anchor="middle">data</text><line x1="640.0" y1="96.0" x2="768.0" y2="96.0" class="ar ctl" marker-end="url(#ah-pause)"/><text x="705.0" y="114.0" class="tm tn sm" text-anchor="middle">PAUSE × 93</text><text x="845.0" y="76.0" class="tm sm" text-anchor="middle">B stops, then sends again</text><text x="490.0" y="152.0" class="t tb" text-anchor="start">A dropped 0 packets, B dropped 0</text><text x="490.0" y="172.0" class="tm sm" text-anchor="start">PAUSE frames sent by B: 363</text></svg></div><figcaption>Figure 3. The pause setting and the loss. The numbers are the NIC counters of the two recorded runs. Only the direction from B to A is drawn. In the other direction, in the case on the left, B sent no PAUSE and its own buffer overflowed.</figcaption></figure>
+<p>One run cannot be told from chance. The same transfer was run three times under each of six settings and the lost packets counted: the RDMA packets one end sent minus those the other end received.</p>
+<div class="tbl-scroll pin"><table style="--tw:34.8em"><caption>packets lost (A, B: the machine that lost them)</caption><colgroup><col style="--w:8.7em"><col style="--w:5.3em"><col style="--w:5.3em"><col style="--w:5.3em"><col style="--w:3.5em"><col style="--w:3.5em"><col style="--w:3.1em"></colgroup><thead><tr><th scope="col">pause, RoCE MTU</th><th scope="col" class="r">A run 1</th><th scope="col" class="r">A run 2</th><th scope="col" class="r">A run 3</th><th scope="col" class="r">B run 1</th><th scope="col" class="r">B run 2</th><th scope="col" class="r">B run 3</th></tr></thead><tbody><tr><th scope="row">on at one end, RoCE MTU 1024 (as found)</th><td class="r">12,263</td><td class="r">18,406</td><td class="r">12,372</td><td class="r">305</td><td class="r">3</td><td class="r">5</td></tr><tr><th scope="row">on at both ends, RoCE MTU 1024</th><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td></tr><tr><th scope="row">off at both ends, RoCE MTU 1024</th><td class="r">24,239</td><td class="r">18,915</td><td class="r">22,669</td><td class="r">102</td><td class="r">119</td><td class="r">66</td></tr><tr><th scope="row">on at one end, RoCE MTU 4096</th><td class="r">687</td><td class="r">435</td><td class="r">647</td><td class="r">118</td><td class="r">0</td><td class="r">12</td></tr><tr><th scope="row">on at both ends, RoCE MTU 4096</th><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td></tr><tr><th scope="row">off at both ends, RoCE MTU 4096</th><td class="r">1,751</td><td class="r">1,468</td><td class="r">2,960</td><td class="r">7</td><td class="r">0</td><td class="r">38</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table style="--tw:33.4em"><caption>speed of the same runs, GB/s</caption><colgroup><col style="--w:8.7em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"></colgroup><thead><tr><th scope="col">pause, RoCE MTU</th><th scope="col" class="r">256 MiB run 1</th><th scope="col" class="r">run 2</th><th scope="col" class="r">run 3</th><th scope="col" class="r">1 GiB run 1</th><th scope="col" class="r">run 2</th><th scope="col" class="r">run 3</th></tr></thead><tbody><tr><th scope="row">on at one end, RoCE MTU 1024 (as found)</th><td class="r">8.9</td><td class="r">10.8</td><td class="r">11.2</td><td class="r">13.2</td><td class="r">12.3</td><td class="r">12.5</td></tr><tr><th scope="row">on at both ends, RoCE MTU 1024</th><td class="r">11.5</td><td class="r">11.0</td><td class="r">11.0</td><td class="r">13.1</td><td class="r">12.8</td><td class="r">13.0</td></tr><tr><th scope="row">off at both ends, RoCE MTU 1024</th><td class="r">11.0</td><td class="r">10.6</td><td class="r">10.8</td><td class="r">12.8</td><td class="r">12.7</td><td class="r">12.8</td></tr><tr><th scope="row">on at one end, RoCE MTU 4096</th><td class="r">10.8</td><td class="r">11.1</td><td class="r">11.2</td><td class="r">13.3</td><td class="r">12.9</td><td class="r">13.2</td></tr><tr><th scope="row">on at both ends, RoCE MTU 4096</th><td class="r">11.8</td><td class="r">11.3</td><td class="r">11.3</td><td class="r">13.0</td><td class="r">13.0</td><td class="r">13.4</td></tr><tr><th scope="row">off at both ends, RoCE MTU 4096</th><td class="r">10.9</td><td class="r">10.9</td><td class="r">9.9</td><td class="r">12.2</td><td class="r">13.3</td><td class="r">13.0</td></tr></tbody></table></div>
+<p>In the six runs with pause on at both ends no packet was lost in either direction. With pause on at one end only, or off at both, every run lost packets. The number lost equalled the number the receiving NIC counted as dropped for lack of buffers.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The meaning of the counters is read from the Linux kernel&#x27;s documentation of the mlx5 driver: <code translate="no">rx_discards_phy</code> is the number of received packets dropped for lack of buffers on a physical port, <code translate="no">rx_prio[p]_buf_discard</code> the number of packets the device discarded for lack of per-host receive buffers, and <code translate="no">tx_pause_ctrl_phy</code> and <code translate="no">rx_pause_ctrl_phy</code> the pause frames sent and received. Other NICs use other counter names.</li><li>TX in <code translate="no">ethtool -a</code> is read here as the setting for sending PAUSE and RX as the one for obeying received PAUSE. In every run only a port with TX on sent PAUSE frames. RX and TX were not turned on one at a time.</li><li>The order of this page fits two machines found with different settings (A with MTU 1500 and pause on, B with MTU 9000 and pause off). If pause is on at both ends from the start, the first run loses nothing: to see the loss, turn pause off at one end before the first run (<code translate="no">sudo ethtool -A $IF rx off tx off</code>) and put that back too at the end. The comparison of section 7 holds once the MTU of both interfaces is 9000; the <code translate="no">mtu</code> in the log is the local value, so check the MTU of both ends.</li><li>Of the 24 measured runs 18 are in this table (the others are the 3 TCP runs of section 7 and the 3 runs with two devices of section 8, which lost nothing either). Columns with the same run number in the two tables are the same run. The number lost is <code translate="no">tx_vport_rdma_unicast_packets</code> of <code translate="no">ethtool -S</code> on the sending side minus <code translate="no">rx_vport_rdma_unicast_packets</code> on the receiving side, after the run minus before it, so it covers the three sizes together. In every RoCE run it equalled the number the receiving NIC counted as dropped (<code translate="no">rx_discards_phy</code> + <code translate="no">rx_prio0_buf_discard</code>). The frames the two physical ports counted as sent and received differed by 4 or less per run. The three TCP runs cannot be counted with the RDMA counters; for them only the drop counters were checked to be 0.</li><li>A port with pause on counted its drops in <code translate="no">rx_discards_phy</code>, a port with pause off in <code translate="no">rx_prio0_buf_discard</code> (as seen with this NIC and these drivers).</li><li>The result was still <code translate="no">sum OK</code> with loss. The connections NCCL opens (RC) can send lost packets again, and on a receiver that lost packets the RDMA device&#x27;s counter <code translate="no">out_of_sequence</code> (under <code translate="no">/sys/class/infiniband/$HCA/ports/1/hw_counters/</code>) rose as well; the resent packets themselves were not counted. The loss was 0.2 % of the packets or less. The 50,626 that A lost in the run shown on this page is more than in the three separately measured runs with the same settings (12,263 to 18,406): the size of the loss differed from run to run too.</li><li>What was turned on here is the pause that applies to the whole port. PFC, which pauses per priority, stayed off on both machines and is not covered on this page.</li></ul></details>
+</div></section>
+<section id="size" aria-labelledby="h-size"><h2 id="h-size">7. Packet size, and TCP</h2>
+<div class="lab">
+<p>Set the MTU of both interfaces to 9000 and run again; here only A needs raising.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>sudo ip link set dev $IF mtu 9000</b>
+<span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,BOOTSTRAP,NET NCCL_DEBUG_FILE=two9k.log two 0 2 16,256,1024</b>
+ID d42a5a8c573a8cb90200c5b1c633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.25 s
+rank 0: all-reduce    16 MiB  time     1.486 ms   11.29 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    24.020 ms   11.18 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    82.712 ms   12.98 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.24 s
+rank 1: all-reduce    16 MiB  time     1.486 ms   11.29 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    23.993 ms   11.19 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    82.713 ms   12.98 GB/s  sum OK
+rank 1: done
+<span class="pr">A·lab$ </span><b>grep -o &#x27;mtu [0-9]&#x27; two9k.log | sort | uniq -c</b>
+     64 mtu 5
+<span class="pr">A$ </span><b>ethtool -S $IF | grep -E &#x27;rx_discards_phy|rx_prio0_buf_discard|x_pause_ctrl_phy|tx_packets_phy&#x27; | paste before.txt - | awk &#x27;{print $1, $4 - $2}&#x27;</b>
+tx_packets_phy: 9150653
+rx_pause_ctrl_phy: 129
+tx_pause_ctrl_phy: 12
+rx_discards_phy: 0
+rx_prio0_buf_discard: 0</pre>
+<p>The MTU in the log is now 5 (4096 bytes). For the same amount of data the frames A sent fell from 34.1 million to 9.2 million, and the speed at 1 GiB is 13.0 GB/s. At the same speed, smaller packets mean more packets for the receiving side to handle; the table of section 6 also shows several times the loss with small packets.</p>
+<p>Last, turn RoCE off and send over TCP on the same cable.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>NCCL_IB_DISABLE=1 NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,BOOTSTRAP,NET NCCL_DEBUG_FILE=tcp.log two 0 2 16,256,1024</b>
+ID c09762f41bd5f22f0200d66bc633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.80 s
+rank 0: all-reduce    16 MiB  time    20.084 ms    0.84 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time   135.928 ms    1.97 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time   535.881 ms    2.00 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>NCCL_IB_DISABLE=1 two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.22 s
+rank 1: all-reduce    16 MiB  time    20.044 ms    0.84 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time   135.886 ms    1.98 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time   535.807 ms    2.00 GB/s  sum OK
+rank 1: done
+<span class="pr">A·lab$ </span><b>grep -o &#x27;Using network.*\|Channel 00/0 : .*&#x27; tcp.log</b>
+Using network Socket
+Channel 00/0 : 1[0] -&gt; 0[0] [receive] via NET/Socket/0
+Channel 00/0 : 0[0] -&gt; 1[0] [send] via NET/Socket/0</pre>
+<div class="tbl-scroll pin"><table><caption>the four runs shown on this page, GB/s</caption><thead><tr><th scope="col">Run</th><th scope="col" class="r">16 MiB</th><th scope="col" class="r">256 MiB</th><th scope="col" class="r">1 GiB</th></tr></thead><tbody><tr><th scope="row">RoCE, as found</th><td class="r">11.3</td><td class="r">5.7</td><td class="r">11.0</td></tr><tr><th scope="row">RoCE, pause at both ends</th><td class="r">11.4</td><td class="r">11.5</td><td class="r">12.6</td></tr><tr><th scope="row">RoCE, pause at both ends, MTU 9000</th><td class="r">11.3</td><td class="r">11.2</td><td class="r">13.0</td></tr><tr><th scope="row">TCP, same settings</th><td class="r">0.8</td><td class="r">2.0</td><td class="r">2.0</td></tr></tbody></table></div>
+<div class="tbl-scroll"><table style="--tw:26.1em"><colgroup><col style="--w:12.6em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Option, variable or command</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">NCCL_SOCKET_IFNAME</th><td>the IP interface NCCL uses for communication (bootstrap and the TCP transport)</td></tr><tr><th scope="row">NCCL_IB_HCA</th><td>the RDMA device NCCL uses for communication</td></tr><tr><th scope="row">NCCL_IB_DISABLE=1</th><td>do not use the RoCE/InfiniBand transport; NCCL falls back to another one (IP sockets)</td></tr><tr><th scope="row">NCCL_DEBUG_FILE</th><td>the file that receives NCCL&#x27;s log</td></tr><tr><th scope="row">rdma link show</th><td>the RDMA devices and the network interface of each</td></tr><tr><th scope="row">ethtool -S</th><td>the NIC&#x27;s counters</td></tr><tr><th scope="row">ethtool -a, ethtool -A</th><td>show and change the pause setting</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The TCP values are one run. Three separately measured runs gave 2.0 / 1.9 / 2.0 GB/s at 1 GiB, and RoCE (pause at both ends, RoCE MTU 4096) 13.0 / 13.0 / 13.4 GB/s.</li><li>The TCP values are those of NCCL&#x27;s socket transport with its default settings. According to the NCCL documentation the number of helper threads per connection (<code translate="no">NCCL_SOCKET_NTHREADS</code>) and of sockets each thread opens (<code translate="no">NCCL_NSOCKS_PERTHREAD</code>) default to 1 in an environment like this one, and raising them may increase the socket transport&#x27;s performance. They were not changed on this page.</li><li>In an all-reduce of two ranks each rank sends S (the factor 2(n−1)/n of the page before is 1), so the GB/s on this page are the rate of the data sent in one direction. 13.0 GB/s is 104 Gb per second, about half of this link&#x27;s speed; headers and packets sent again are not in that number. As section 8 says, this page used one of the port&#x27;s two RDMA devices. Apart from the steps of this page, the RDMA measuring tool <code translate="no">ib_write_bw</code>, run on the hosts on the same device with one connection and 65,536-byte messages, also gave 109 Gb/s (one measurement, MTU 9000, with the settings as they were before pause was aligned).</li><li>The meaning of the variables is that of the NCCL documentation. For the TCP run <code translate="no">NCCL_IB_DISABLE=1</code> was given to both ranks.</li></ul></details>
+</div></section>
+<section id="notes" aria-labelledby="h-notes"><h2 id="h-notes">8. Worth knowing</h2>
+<div class="lab">
+<ol class="find">
+<li><b>A right result does not mean no loss</b>The first run ended with <code translate="no">sum OK</code>. The lost packets showed only in the NIC counters. The output of the program alone does not tell the state of the link.</li>
+<li><b>Settings can disagree even on one cable</b>There is no switch on this direct link, and still the pause setting and the MTU of the two ends differed. Machines installed separately can end up like this. Before using a link, put the settings of its two ends side by side.</li>
+<li><b>As found, the speed was uneven</b>In the first run shown on this page 256 MiB ran at 5.7 GB/s, half of what it did once pause was aligned (11.5 GB/s). Three separately measured runs with the same settings gave 8.9 / 10.8 / 11.2 GB/s. The runs with pause on at both ends came out alike every time.</li>
+<li><b>On this machine one port shows up as two RDMA devices</b>The second and the fourth line of <code translate="no">rdma link show</code> are the same port. This page used one of the two, and its 13.0 GB/s at 1 GiB is about half of the link speed. Measured with both together, it was 23.0 / 22.9 / 22.7 GB/s.</li>
+</ol>
+<h3>Putting the link back</h3>
+<p>Leave the shells inside the containers with <code translate="no">exit</code>; then put the changed settings back to what they were before the lab and remove the addresses and the containers. On the machines of this page that means pause off at B and MTU 1500 at A.</p>
+<pre class="term" translate="no"><span class="pr">B$ </span><b>sudo ethtool -A $IF rx off tx off</b>
+<span class="pr">A$ </span><b>sudo ip link set dev $IF mtu 1500</b>
+<span class="pr">A$ </span><b>sudo ip addr del 198.51.100.1/30 dev $IF</b>
+<span class="pr">B$ </span><b>sudo ip addr del 198.51.100.2/30 dev $IF</b>
+<span class="pr">A$ </span><b>docker rm -f nccl-link</b>
+nccl-link
+<span class="pr">B$ </span><b>docker rm -f nccl-link</b>
+nccl-link</pre>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">This lab</th><th scope="col">A real cluster</th></tr></thead><tbody><tr><th scope="row">Two machines, one cable</th><td>Switches between the machines, and several paths</td></tr><tr><th scope="row">A person carries the ID</th><td>The program passes it, with MPI for example</td></tr><tr><th scope="row">Pause for the whole port</th><td>PFC per priority, together with congestion control</td></tr><tr><th scope="row">The data passes through host memory</th><td>GPU Direct RDMA can be used</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The two restore commands undo only what this page changed: pause at B (off at the start) and the MTU of A (1500 at the start). Pause at A (on) and the MTU of B (9000) were not changed. On your own machines put back the values from before the lab: section 6 printed them, except that an end where you turned pause off before the first run to see the loss is turned on again. The image and <code translate="no">before.txt</code> stay (remove the image with <code translate="no">docker rmi nccl-link:2.32.7</code>).</li><li>The column about a real cluster is my summary of the NCCL documentation and of other pages of this site (my reading); none of it was run for this page.</li><li>The numbers behind the third item: the three separately measured runs with the link as found gave 13.2 / 12.3 / 12.5 GB/s at 1 GiB, the three with pause on at both ends 13.1 / 12.8 / 13.0 GB/s. The three with pause off at both ends gave 11.0 / 10.6 / 10.8 GB/s at 256 MiB and 12.8 / 12.7 / 12.8 GB/s at 1 GiB, and machine A lost 153 % of what it lost as found. The counters cover the three sizes together, so the loss per size is not known. Why the speed differed from run to run was not checked.</li><li>The fourth item: on machine A the interfaces of the second and the fourth line have the same port name (<code translate="no">phys_port_name</code>) and the same transceiver serial number; only the PCI device differs. The link of one PCI device is 32 GT/s × 4 lanes (<code translate="no">lspci</code>), which works out at about 126 Gb/s (32 × 4 × 128/130), so one device cannot carry the whole 200G (my arithmetic). For the measurement with both, both interfaces were given addresses and MTU 9000, and <code translate="no">NCCL_IB_HCA</code> named the two devices separated by a comma (pause on at both ends, three runs). The log line was <code translate="no">[0]rocep1s0f1:1/RoCE [1]roceP2p1s0f1:1/RoCE</code>. It is not among the steps of this page.</li><li>The NIC firmware of the two machines is the same (28.50.1002), but machine A runs the mlx5 driver that comes with the kernel and machine B a separately installed driver (25.10-1.7.1). This page aligned the settings only. Whether the different drivers affected the results was not checked. With pause off machine A lost more than B, but the two machines also differ in kernel and GPU driver versions.</li></ul></details>
+</div></section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">9. What was not checked</h2>
+<ul class="plain">
+<li>Nothing was run through a switch, with another NIC or on an x86_64 machine. Counter names and the default pause setting differ between NICs and drivers.</li>
+<li>No run used GPU Direct RDMA; this GPU does not support it.</li>
+<li>PFC, ECN and congestion control, and buffer size settings are not covered. Which stage of the receiving side the loss comes from was not looked into further.</li>
+<li>That one device is held back by its PCIe link is inferred from the arithmetic and from the measurement with two devices; it was not checked directly.</li>
+<li>Every setting was measured three times and the runs shown on the page once each. There are only two ranks; three or more machines were not tried.</li>
+<li>The paste block was checked in bash, not in zsh.</li>
+</ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">What lets ranks on different machines meet?</span><span class="a" id="ca0">the ID rank 0 creates; it holds rank 0&#x27;s address</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Where does the NCCL log show that the data goes over RoCE?</span><span class="a" id="ca1">Using network IB, and /RoCE in the device line</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which variable makes NCCL send over TCP?</span><span class="a" id="ca2">NCCL_IB_DISABLE=1</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How many bytes are RoCE MTU 3 and 5?</span><span class="a" id="ca3">1024 and 4096 bytes</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Packets lost with pause on at both ends?</span><span class="a" id="ca4">0 (in all nine RoCE runs)</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which counter counts the drops of a port with pause on?</span><span class="a" id="ca5">rx_discards_phy</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Speed at 1 GiB over RoCE and over TCP on the same cable?</span><span class="a" id="ca6">13.0 · 2.0 GB/s</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which option hands the RDMA devices to the container?</span><span class="a" id="ca7">--device /dev/infiniband</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Does sum OK mean nothing was lost?</span><span class="a" id="ca8">No: it was sum OK with loss too. Look at the counters</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">The all-reduce factor 2(n−1)/n for two ranks?</span><span class="a" id="ca9">1</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>NCCL documentation: <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/communicators.html" target="_blank" rel="noopener">Creating a Communicator</a> · <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">Environment Variables</a></span><span>NCCL source (tag v2.32.7-1): <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/README.md" target="_blank" rel="noopener">README.md</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/include/bootstrap.h" target="_blank" rel="noopener">src/include/bootstrap.h</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/bootstrap.cc" target="_blank" rel="noopener">src/bootstrap.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/connect.cc" target="_blank" rel="noopener">src/transport/net_ib/connect.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/gdr.cc" target="_blank" rel="noopener">src/transport/net_ib/gdr.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/graph/topo.cc" target="_blank" rel="noopener">src/graph/topo.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/graph/paths.cc" target="_blank" rel="noopener">src/graph/paths.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/plugin/net.cc" target="_blank" rel="noopener">src/plugin/net.cc</a></span><span>Linux and the RDMA library: <a href="https://github.com/torvalds/linux/blob/v6.12/Documentation/networking/device_drivers/ethernet/mellanox/mlx5/counters.rst" target="_blank" rel="noopener">mlx5 counters (Linux v6.12)</a> · <a href="https://github.com/linux-rdma/rdma-core/blob/v50.0/libibverbs/verbs.h" target="_blank" rel="noopener">libibverbs/verbs.h (rdma-core v50.0)</a></span><span>Related pages: <a href="/en/ai-infra/nccl/">Anatomy of NCCL</a> · <a href="/en/net/switch-burst/">The switch burst</a> · <a href="/en/net/link-anatomy/">Anatomy of a link</a> · <a href="/en/ai-infra/step-traffic/">One training step</a></span><span>My runs: 2026-12-11, two arm64 machines (DGX Spark, GPU: NVIDIA GB10) joined directly by one 200G cable, CUDA 13.0 containers, NCCL 2.32.7. The commands shown were run on the two machines in the order shown and their output recorded; eight settings were measured separately, three runs each.</span><span>The documentation and source were opened and checked on 2026-12-10, 2026-12-11. The commands with a prompt, their output and the numbers of the tables and figures come from my runs. The interface names of machine B are not shown, and lines with a dimmed prompt are commands whose output was not recorded.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="nccl-link-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-11 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
