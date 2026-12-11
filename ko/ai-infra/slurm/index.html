@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slurm 해부도: 한 대에서 해 보는 72노드 실습</title>
+<meta name="description" content="클러스터의 workload manager Slurm 을 소스에서 빌드하고, 노드 72개짜리 가상 클러스터를 컨테이너 하나에서 실행해 본다. 설치된 것, 프로세스와 포트, 기동 순서, job 하나가 실행되는 메시지 순서, 운영자가 하는 일, 도구 24개. 파일 여섯 개와 명령이 그대로 실려 있어 따라 할 수 있다."><meta property="og:title" content="Slurm 해부도: 한 대에서 해 보는 72노드 실습"><meta property="og:description" content="클러스터의 workload manager Slurm 을 소스에서 빌드하고, 노드 72개짜리 가상 클러스터를 컨테이너 하나에서 실행해 본다. 설치된 것, 프로세스와 포트, 기동 순서, job 하나가 실행되는 메시지 순서, 운영자가 하는 일, 도구 24개. 파일 여섯 개와 명령이 그대로 실려 있어 따라 할 수 있다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-infra/slurm/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-infra/slurm/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-infra/slurm/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .lead{stroke:var(--rule);stroke-width:1;fill:none}
+.sm{font-size:11.5px}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-infra/">AI 인프라</a><span class="sp"></span><a href="/en/ai-infra/slurm/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("slurm-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">AI 인프라 · workload manager · 직접 빌드하고 실행한 기록</span>
+<h1>Slurm 해부도: 한 대에서 해 보는 72노드 실습</h1>
+<p class="lede">여러 사람이 함께 쓰는 클러스터에서 누가 어느 노드를 언제 쓸지 정하는 프로그램이 Slurm 이다. Slurm 26.11.0 을 소스에서 빌드하고 노드 72개짜리 가상 클러스터를 컨테이너 하나에서 실행해, 설치된 것, 프로세스와 포트, 기동 순서, job 하나가 실행되는 과정을 로그와 함께 본다. 파일 여섯 개와 명령이 그대로 실려 있어서 따라 할 수 있다. GPU 는 필요 없다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
+<div class="qbox"><span class="q">핵심 세 가지</span><ol class="keep3">
+<li>Slurm 이 하는 일은 셋이다. 사용자에게 노드를 일정 시간 할당하고, 그 노드에서 작업을 시작하고 감시하며, 대기 중인 작업의 큐를 관리한다.</li>
+<li>핵심 데몬은 둘이다. 클러스터에 하나 있는 <code translate="no">slurmctld</code> 가 결정하고, 노드마다 하나씩 있는 <code translate="no">slurmd</code> 가 실행한다. 명령은 대부분 <code translate="no">slurmctld</code> 에 요청을 보내는 클라이언트다.</li>
+<li>사용자가 먼저 쓰는 명령은 셋이다. <code translate="no">sbatch</code> 로 제출하고, <code translate="no">squeue</code> 로 조회하고, <code translate="no">scancel</code> 로 취소한다. 스크립트 안의 <code translate="no">srun</code> 이 할당받은 노드에서 task 를 실행한다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">26.11.0</b><span>빌드한 Slurm 버전</span></div><div><b class="k">99 s</b><span>configure + make + install (20코어)</span></div><div><b class="k">19 + 5</b><span>명령과 데몬</span></div><div><b class="k">88</b><span>plugin (40종)</span></div><div><b class="k">75</b><span>기동 직후 MUNGE 와 Slurm 프로세스</span></div><div><b class="k">0.5 s</b><span>기동부터 ready 줄까지</span></div><div><b class="k">6817</b><span>slurmctld 의 TCP 포트</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#what">Slurm 이란</a></li><li><a href="#build">빌드와 설치</a></li><li><a href="#procs">프로세스와 기동</a></li><li><a href="#use">사용법</a></li><li><a href="#ops">운영</a></li><li><a href="#tools">도구</a></li><li><a href="#notes">특이사항</a></li><li><a href="#open">확인하지 못한 것</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="what" aria-labelledby="h-what"><h2 id="h-what">1. Slurm 이란</h2>
+<p>Slurm 은 클러스터의 workload manager 다. 서버 수백, 수천 대를 여러 사람이 나눠 쓸 때 누가 어느 노드를 언제부터 언제까지 쓰는지를 정하고, 그 노드에서 프로그램을 실제로 실행한다.</p>
+<p>네트워크 장비에 비유하면 <code translate="no">slurmctld</code> 는 control plane 이고, 노드마다 있는 <code translate="no">slurmd</code> 는 그 지시를 수행하는 agent 다. 사용자가 입력하는 명령은 control plane 에 요청을 보내는 CLI 다.</p>
+<p>용어는 여섯 개면 된다. 그림 1 은 이 글의 실습에서 실제로 실행한 첫 job 이다.</p>
+<figure class="plate"><div class="legend"><span><i class="node"></i>job 1 이 받은 노드</span><span><i class="ctl"></i>batch step</span></div><div class="fig-scroll"><svg viewBox="0 0 940 334" role="img" aria-label="노드 72개가 랙 네 개로 나뉜 클러스터와, 그 가운데 두 노드에서 실행된 job 1 의 step 과 task" style="min-width:720px"><text x="30.0" y="16.0" class="t tb" text-anchor="start">클러스터 toy · partition main = 노드 72개 (랙 4개 × 18노드)</text><text x="132.5" y="40.0" class="tm tn keep" text-anchor="middle">rackA · n001 – n018</text><rect x="30.0" y="48.0" width="205.0" height="60.0" rx="6" class="bx"/><rect x="38.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="59.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="81.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="102.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="124.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="145.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="167.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="188.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="210.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="38.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="59.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="81.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="102.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="124.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="145.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="167.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="188.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="210.0" y="80" width="17" height="17" rx="3" class="nd"/><text x="357.5" y="40.0" class="tm tn keep" text-anchor="middle">rackB · n019 – n036</text><rect x="255.0" y="48.0" width="205.0" height="60.0" rx="6" class="bx"/><rect x="263.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="284.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="306.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="327.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="349.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="370.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="392.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="413.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="435.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="263.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="284.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="306.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="327.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="349.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="370.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="392.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="413.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="435.0" y="80" width="17" height="17" rx="3" class="nd"/><text x="582.5" y="40.0" class="tm tn keep" text-anchor="middle">rackC · n037 – n054</text><rect x="480.0" y="48.0" width="205.0" height="60.0" rx="6" class="bx"/><rect x="488.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="509.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="531.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="552.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="574.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="595.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="617.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="638.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="660.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="488.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="509.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="531.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="552.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="574.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="595.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="617.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="638.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="660.0" y="80" width="17" height="17" rx="3" class="nd"/><text x="807.5" y="40.0" class="tm tn keep" text-anchor="middle">rackD · n055 – n072</text><rect x="705.0" y="48.0" width="205.0" height="60.0" rx="6" class="bx"/><rect x="713.0" y="56" width="17" height="17" rx="3" class="nd hot"/><rect x="734.5" y="56" width="17" height="17" rx="3" class="nd hot"/><rect x="756.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="777.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="799.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="820.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="842.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="863.5" y="56" width="17" height="17" rx="3" class="nd"/><rect x="885.0" y="56" width="17" height="17" rx="3" class="nd"/><rect x="713.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="734.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="756.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="777.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="799.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="820.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="842.0" y="80" width="17" height="17" rx="3" class="nd"/><rect x="863.5" y="80" width="17" height="17" rx="3" class="nd"/><rect x="885.0" y="80" width="17" height="17" rx="3" class="nd"/><path d="M740.8,73 V140" class="lead"/><rect x="30.0" y="140.0" width="880.0" height="184.0" rx="6" class="bx"/><text x="46.0" y="164.0" class="t tb" text-anchor="start">job 1 — 노드 2개, 최대 5분</text><text x="46.0" y="194.0" class="t" text-anchor="start">job = 사용자의 자원 요청</text><text x="46.0" y="218.0" class="t" text-anchor="start">step = job 안의 실행 단위</text><text x="46.0" y="242.0" class="t" text-anchor="start">task = step 이 실행한 프로세스</text><text x="46.0" y="266.0" class="t" text-anchor="start">srun 한 번이 step 하나다</text><rect x="340.0" y="154.0" width="270.0" height="158.0" rx="6" class="bx node"/><text x="352.0" y="174.0" class="t tb tn keep" text-anchor="start">n055 (batch host)</text><rect x="352.0" y="186.0" width="246.0" height="44.0" rx="6" class="bar ctl"/><text x="364.0" y="205.0" class="t tb tn" text-anchor="start">step 1.batch</text><text x="364.0" y="222.0" class="t" text-anchor="start">job.sh 를 실행</text><rect x="352.0" y="244.0" width="246.0" height="56.0" rx="6" class="bar nodefill"/><text x="364.0" y="264.0" class="t tb tn" text-anchor="start">step 1.0</text><text x="364.0" y="284.0" class="t tn" text-anchor="start">task 0</text><rect x="630.0" y="154.0" width="270.0" height="158.0" rx="6" class="bx node"/><text x="642.0" y="174.0" class="t tb tn keep" text-anchor="start">n056</text><text x="642.0" y="213.0" class="tm" text-anchor="start">batch step 은 첫 노드에만 있다</text><rect x="642.0" y="244.0" width="246.0" height="56.0" rx="6" class="bar nodefill"/><text x="654.0" y="264.0" class="t tb tn" text-anchor="start">step 1.0</text><text x="654.0" y="284.0" class="t tn" text-anchor="start">task 1</text></svg></div><figcaption>그림 1. 이 글에서 쓰는 가상 클러스터와 첫 job. 주황색 두 칸이 job 1 이 받은 노드 n055, n056 이다.</figcaption></figure>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">용어</th><th scope="col">뜻</th><th scope="col">이 실습에서</th></tr></thead><tbody><tr><th scope="row">cluster</th><td>slurmctld 하나가 관리하는 전체</td><td>toy</td></tr><tr><th scope="row">node</th><td>서버 한 대</td><td>n001 ~ n072 (한 호스트의 slurmd 프로세스 하나씩)</td></tr><tr><th scope="row">partition</th><td>노드의 집합이자 큐. job 은 partition 에 제출한다</td><td>main, flat</td></tr><tr><th scope="row">job</th><td>사용자의 자원 요청. 할당을 받으면 그 노드에서 실행된다</td><td>job 1 = 노드 2개, 최대 5분</td></tr><tr><th scope="row">step</th><td>job 안의 실행 단위. srun 한 번이 step 하나</td><td>1.batch, 1.0</td></tr><tr><th scope="row">task</th><td>step 이 실행한 프로세스</td><td>task 0 (n055), task 1 (n056)</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>공식 문서의 정의: Slurm 은 노드 접근 권한을 일정 시간 사용자에게 할당하고, 할당한 노드에서 작업을 시작⁠·실행⁠·감시하는 프레임워크를 제공하고, 대기 중인 작업의 큐를 관리해 자원 경합을 조정한다.</li><li>소스의 DISCLAIMER 에는 Slurm 이 Lawrence Livermore National Laboratory 에서 여러 기관과 함께 만들어졌다고 적혀 있다. 라이선스는 GNU General Public License 이고 OpenSSL 링크 예외가 붙어 있다 (소스의 COPYING).</li><li>Slurm 을 개발해 온 SchedMD 는 2025-12-15 에 NVIDIA 에 인수됐다. NVIDIA 는 Slurm 을 오픈소스이자 vendor-neutral 소프트웨어로 계속 개발⁠·배포하겠다고 발표했다 (업체 발표).</li><li>control plane 과 agent 는 설명을 위한 비유다. Slurm 문서에는 없는 말이다.</li></ul></details>
+</section>
+<section id="build" aria-labelledby="h-build"><h2 id="h-build">2. 빌드와 설치, 설치 후 형상</h2>
+<h3>준비</h3>
+<ul class="plain">
+<li>Docker 가 있는 Linux 장비 한 대. 이 글의 명령은 arm64 장비 한 대에서 실행했다. x86_64 에서는 확인하지 않았다.</li>
+<li>디스크: 남는 이미지는 1.29 GB 다. 빌드 단계는 소스와 빌드 산출물로 1.5 GB 를 더 쓰고, 끝날 때 지운다. 인터넷 연결도 필요하다 (Ubuntu 패키지와 Slurm tarball 7.5 MB).</li>
+<li>메모리는 빌드할 때 가장 많이 쓴다 (20코어 병렬 컴파일에서 최대 2.7 GB). 실행 중에는 slurmd 72개가 약 7.8 MB 씩 쓴다.</li>
+<li>GPU 와 서버 여러 대는 필요 없다. 전부 컨테이너 하나 안에서 실행된다.</li>
+</ul>
+<h3>파일 여섯 개</h3>
+<p><code translate="no">slurm-toy</code> 라는 폴더에 아래 파일 여섯 개를 만든다. 하나씩 펼쳐 복사해도 되고, 맨 아래의 한 블록을 bash 터미널에 붙여 넣어도 된다. 그 블록은 현재 폴더 아래에 <code translate="no">slurm-toy</code> 를 만들어 파일을 쓰고 (같은 이름의 파일이 있으면 덮어쓴다), 다 쓰면 <code translate="no">six files written to slurm-toy</code> 를 출력한다.</p>
+<details class="exact fold"><summary><code translate="no">Dockerfile</code> — Ubuntu 24.04 에 Slurm 을 소스에서 빌드</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-dockerfile" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-dockerfile" translate="no"><code># Slurm built from source, with 72 emulated nodes in one container.
+# Inputs: Ubuntu packages and the Slurm release tarball from SchedMD (checksum checked).
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends \
+      build-essential bzip2 ca-certificates curl file pkg-config \
+      munge libmunge-dev libyaml-dev procps iproute2 \
+    &amp;&amp; rm -rf /var/lib/apt/lists/* /etc/munge/munge.key
+ARG SLURM=26.11.0
+ARG SHA1=6d35276718044eabacfc4f86ec0d3c816f040b97
+# download -&gt; check -&gt; configure -&gt; make -&gt; make install   (logs stay in /tmp/*.log)
+RUN curl -fsSL -o /tmp/slurm.tar.bz2 https://download.schedmd.com/slurm/slurm-${SLURM}.tar.bz2 \
+    &amp;&amp; echo &quot;${SHA1}  /tmp/slurm.tar.bz2&quot; | sha1sum -c - \
+    &amp;&amp; mkdir /src &amp;&amp; tar -xjf /tmp/slurm.tar.bz2 -C /src --strip-components=1 &amp;&amp; cd /src \
+    &amp;&amp; (./configure --prefix=/opt/slurm --sysconfdir=/etc/slurm --enable-multiple-slurmd \
+          &gt; /tmp/configure.log 2&gt;&amp;1 || (tail -40 /tmp/configure.log; exit 1)) \
+    &amp;&amp; (make -j&quot;$(nproc)&quot; &gt; /tmp/make.log 2&gt;&amp;1 || (tail -40 /tmp/make.log; exit 1)) \
+    &amp;&amp; (make install &gt; /tmp/install.log 2&gt;&amp;1 || (tail -40 /tmp/install.log; exit 1)) \
+    &amp;&amp; cd / &amp;&amp; rm -rf /src /tmp/slurm.tar.bz2
+# two accounts: slurm runs the controller, alice submits jobs from /lab
+RUN useradd -r -M -s /usr/sbin/nologin slurm &amp;&amp; useradd -m -s /bin/bash alice \
+    &amp;&amp; install -d -o alice -g alice /lab \
+    &amp;&amp; echo &#x27;export PATH=/opt/slurm/bin:/opt/slurm/sbin:$PATH&#x27; &gt; /etc/profile.d/slurm.sh
+ENV PATH=/opt/slurm/bin:/opt/slurm/sbin:$PATH
+COPY slurm.conf cgroup.conf topology.yaml /etc/slurm/
+COPY start.sh /start.sh
+COPY --chown=alice:alice job.sh /lab/job.sh
+# readable by every account whatever the umask of the folder they came from
+RUN chmod 644 /etc/slurm/slurm.conf /etc/slurm/cgroup.conf /etc/slurm/topology.yaml /lab/job.sh &amp;&amp; chmod 755 /start.sh
+CMD [&quot;/bin/bash&quot;, &quot;-c&quot;, &quot;/start.sh &amp;&amp; sleep infinity&quot;]
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">slurm.conf</code> — 클러스터의 주 설정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-slurmconf" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-slurmconf" translate="no"><code># Toy cluster: 72 emulated nodes on one host. One rack = 18 nodes (topology.yaml).
+ClusterName=toy
+SlurmctldHost=toy
+
+# who runs what
+SlurmUser=slurm
+SlurmdUser=root
+AuthType=auth/munge
+
+# ports, state, logs
+SlurmctldPort=6817
+StateSaveLocation=/var/spool/slurmctld
+SlurmdSpoolDir=/var/spool/slurmd/%n
+SlurmctldPidFile=/run/slurm/slurmctld.pid
+SlurmdPidFile=/run/slurmd-%n.pid
+SlurmctldLogFile=/var/log/slurm/slurmctld.log
+SlurmdLogFile=/var/log/slurm/slurmd-%n.log
+
+# plugins: how resources are chosen, jobs ordered and processes tracked
+SelectType=select/cons_tres
+SelectTypeParameters=CR_Core
+SchedulerType=sched/backfill
+ProctrackType=proctrack/linuxproc
+TaskPlugin=task/none
+JobAcctGatherType=jobacct_gather/none
+MpiDefault=none
+
+# timers (SlurmdTimeout is 300 by default; 30 keeps the node-down exercise short)
+SlurmdTimeout=30
+KillWait=5
+ReturnToService=2
+
+# emulation: the node sizes below are taken as written, whatever the host really has
+SlurmdParameters=config_overrides
+
+# 72 node names, one slurmd each on its own port
+NodeName=n[001-072] NodeHostname=toy NodeAddr=127.0.0.1 Port=[17001-17072] CPUs=4 RealMemory=1000 State=UNKNOWN
+
+# the same nodes seen two ways: with the racks, and as one flat row
+PartitionName=main Nodes=n[001-072] Default=YES MaxTime=INFINITE State=UP OverSubscribe=EXCLUSIVE Topology=racks
+PartitionName=flat Nodes=n[001-072] Default=NO  MaxTime=INFINITE State=UP OverSubscribe=EXCLUSIVE Topology=flat
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">topology.yaml</code> — 랙 네 개를 block 으로 선언</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-topologyyaml" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-topologyyaml" translate="no"><code>---
+- topology: racks
+  cluster_default: true
+  block:
+    block_sizes:
+      - 18
+    blocks:
+      - block: rackA
+        nodes: n[001-018]
+      - block: rackB
+        nodes: n[019-036]
+      - block: rackC
+        nodes: n[037-054]
+      - block: rackD
+        nodes: n[055-072]
+- topology: flat
+  cluster_default: false
+  flat: true
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">cgroup.conf</code> — cgroup 을 쓰지 않는다는 한 줄</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cgroupconf" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-cgroupconf" translate="no"><code>CgroupPlugin=disabled
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">start.sh</code> — munged, slurmctld, slurmd 72개를 차례로 시작</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-startsh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-startsh" translate="no"><code>#!/bin/bash
+# Starts the toy cluster: munged -&gt; slurmctld -&gt; 72 slurmd, then waits until every node is up.
+set -u
+install -d -o munge -g munge -m 0755 /run/munge /var/log/munge /var/lib/munge
+install -d -o slurm -g slurm /var/spool/slurmctld /var/log/slurm /run/slurm
+install -d /var/spool/slurmd
+
+# 1. munge: one shared key, made on the first start. Every Slurm message carries a credential made with it.
+[ -s /etc/munge/munge.key ] || dd if=/dev/urandom of=/etc/munge/munge.key bs=1024 count=1 2&gt;/dev/null
+chown -R munge:munge /etc/munge &amp;&amp; chmod 400 /etc/munge/munge.key
+runuser -u munge -- /usr/sbin/munged
+
+# 2. the controller: started as root, it switches to SlurmUser
+slurmctld
+for t in $(seq 1 50); do
+  scontrol ping 2&gt;/dev/null | grep -q &quot;is UP&quot; &amp;&amp; break
+  pgrep -x slurmctld &gt;/dev/null || break
+  sleep 0.2
+done
+if ! scontrol ping 2&gt;/dev/null | grep -q &quot;is UP&quot;; then
+  echo &quot;slurmctld did not start. The end of its log:&quot;; tail -3 /var/log/slurm/slurmctld.log; exit 1
+fi
+
+# 3. one slurmd per emulated node (on a real cluster: one per machine, started by systemd)
+fail=0
+for n in $(seq -f &quot;n%03g&quot; 1 72); do slurmd -N &quot;$n&quot; || { echo &quot;slurmd for $n did not start&quot;; fail=1; }; done
+[ &quot;$fail&quot; = 0 ] || { echo &quot;NOT ready: a slurmd did not start&quot;; exit 1; }
+
+# 4. wait until all 72 slurmd run and every node is up: idle, allocated or drained, and answering (no &quot;*&quot; after the state)
+up=&#x27;^(idle|alloc|mix|comp|drain|drng)$&#x27;
+for t in $(seq 1 120); do
+  if [ &quot;$(pgrep -xc slurmd)&quot; = 72 ] &amp;&amp; [ &quot;$(sinfo -h -N -p main -o %t | grep -c -E &quot;$up&quot;)&quot; = 72 ]; then
+    echo &quot;ready: 72 nodes up&quot;; exit 0
+  fi
+  sleep 0.5
+done
+echo &quot;NOT ready. slurmd running: $(pgrep -xc slurmd) of 72. Nodes that are not up:&quot;
+sinfo -h -N -p main -o &quot;%N %t %E&quot; | awk &#x27;$2 !~ /^(idle|alloc|mix|comp|drain|drng)$/&#x27; | head -20; exit 1
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">job.sh</code> — 첫 batch job</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-jobsh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-jobsh" translate="no"><code>#!/bin/bash
+#SBATCH --job-name=hello
+#SBATCH --nodes=2
+#SBATCH --time=00:05:00
+#SBATCH --output=hello-%j.out
+set -e   # stop at the first command that fails, so a failed srun fails the job
+echo &quot;job $SLURM_JOB_ID on $SLURM_JOB_NODELIST ($SLURM_JOB_NUM_NODES nodes)&quot;
+srun bash -c &#x27;echo &quot;task $SLURM_PROCID of $SLURM_NTASKS on $SLURMD_NODENAME&quot;&#x27;
+sleep 60
+</code></pre></div></details>
+<details class="exact fold"><summary>한 번에 만들기 (터미널에 붙여 넣는 블록)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-oneshot" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-oneshot" translate="no"><code>mkdir -p slurm-toy &amp;&amp;
+cat &gt; slurm-toy/Dockerfile &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# Slurm built from source, with 72 emulated nodes in one container.
+# Inputs: Ubuntu packages and the Slurm release tarball from SchedMD (checksum checked).
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends \
+      build-essential bzip2 ca-certificates curl file pkg-config \
+      munge libmunge-dev libyaml-dev procps iproute2 \
+    &amp;&amp; rm -rf /var/lib/apt/lists/* /etc/munge/munge.key
+ARG SLURM=26.11.0
+ARG SHA1=6d35276718044eabacfc4f86ec0d3c816f040b97
+# download -&gt; check -&gt; configure -&gt; make -&gt; make install   (logs stay in /tmp/*.log)
+RUN curl -fsSL -o /tmp/slurm.tar.bz2 https://download.schedmd.com/slurm/slurm-${SLURM}.tar.bz2 \
+    &amp;&amp; echo &quot;${SHA1}  /tmp/slurm.tar.bz2&quot; | sha1sum -c - \
+    &amp;&amp; mkdir /src &amp;&amp; tar -xjf /tmp/slurm.tar.bz2 -C /src --strip-components=1 &amp;&amp; cd /src \
+    &amp;&amp; (./configure --prefix=/opt/slurm --sysconfdir=/etc/slurm --enable-multiple-slurmd \
+          &gt; /tmp/configure.log 2&gt;&amp;1 || (tail -40 /tmp/configure.log; exit 1)) \
+    &amp;&amp; (make -j&quot;$(nproc)&quot; &gt; /tmp/make.log 2&gt;&amp;1 || (tail -40 /tmp/make.log; exit 1)) \
+    &amp;&amp; (make install &gt; /tmp/install.log 2&gt;&amp;1 || (tail -40 /tmp/install.log; exit 1)) \
+    &amp;&amp; cd / &amp;&amp; rm -rf /src /tmp/slurm.tar.bz2
+# two accounts: slurm runs the controller, alice submits jobs from /lab
+RUN useradd -r -M -s /usr/sbin/nologin slurm &amp;&amp; useradd -m -s /bin/bash alice \
+    &amp;&amp; install -d -o alice -g alice /lab \
+    &amp;&amp; echo &#x27;export PATH=/opt/slurm/bin:/opt/slurm/sbin:$PATH&#x27; &gt; /etc/profile.d/slurm.sh
+ENV PATH=/opt/slurm/bin:/opt/slurm/sbin:$PATH
+COPY slurm.conf cgroup.conf topology.yaml /etc/slurm/
+COPY start.sh /start.sh
+COPY --chown=alice:alice job.sh /lab/job.sh
+# readable by every account whatever the umask of the folder they came from
+RUN chmod 644 /etc/slurm/slurm.conf /etc/slurm/cgroup.conf /etc/slurm/topology.yaml /lab/job.sh &amp;&amp; chmod 755 /start.sh
+CMD [&quot;/bin/bash&quot;, &quot;-c&quot;, &quot;/start.sh &amp;&amp; sleep infinity&quot;]
+KIT_EOF
+cat &gt; slurm-toy/slurm.conf &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# Toy cluster: 72 emulated nodes on one host. One rack = 18 nodes (topology.yaml).
+ClusterName=toy
+SlurmctldHost=toy
+
+# who runs what
+SlurmUser=slurm
+SlurmdUser=root
+AuthType=auth/munge
+
+# ports, state, logs
+SlurmctldPort=6817
+StateSaveLocation=/var/spool/slurmctld
+SlurmdSpoolDir=/var/spool/slurmd/%n
+SlurmctldPidFile=/run/slurm/slurmctld.pid
+SlurmdPidFile=/run/slurmd-%n.pid
+SlurmctldLogFile=/var/log/slurm/slurmctld.log
+SlurmdLogFile=/var/log/slurm/slurmd-%n.log
+
+# plugins: how resources are chosen, jobs ordered and processes tracked
+SelectType=select/cons_tres
+SelectTypeParameters=CR_Core
+SchedulerType=sched/backfill
+ProctrackType=proctrack/linuxproc
+TaskPlugin=task/none
+JobAcctGatherType=jobacct_gather/none
+MpiDefault=none
+
+# timers (SlurmdTimeout is 300 by default; 30 keeps the node-down exercise short)
+SlurmdTimeout=30
+KillWait=5
+ReturnToService=2
+
+# emulation: the node sizes below are taken as written, whatever the host really has
+SlurmdParameters=config_overrides
+
+# 72 node names, one slurmd each on its own port
+NodeName=n[001-072] NodeHostname=toy NodeAddr=127.0.0.1 Port=[17001-17072] CPUs=4 RealMemory=1000 State=UNKNOWN
+
+# the same nodes seen two ways: with the racks, and as one flat row
+PartitionName=main Nodes=n[001-072] Default=YES MaxTime=INFINITE State=UP OverSubscribe=EXCLUSIVE Topology=racks
+PartitionName=flat Nodes=n[001-072] Default=NO  MaxTime=INFINITE State=UP OverSubscribe=EXCLUSIVE Topology=flat
+KIT_EOF
+cat &gt; slurm-toy/topology.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+---
+- topology: racks
+  cluster_default: true
+  block:
+    block_sizes:
+      - 18
+    blocks:
+      - block: rackA
+        nodes: n[001-018]
+      - block: rackB
+        nodes: n[019-036]
+      - block: rackC
+        nodes: n[037-054]
+      - block: rackD
+        nodes: n[055-072]
+- topology: flat
+  cluster_default: false
+  flat: true
+KIT_EOF
+cat &gt; slurm-toy/cgroup.conf &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+CgroupPlugin=disabled
+KIT_EOF
+cat &gt; slurm-toy/start.sh &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+#!/bin/bash
+# Starts the toy cluster: munged -&gt; slurmctld -&gt; 72 slurmd, then waits until every node is up.
+set -u
+install -d -o munge -g munge -m 0755 /run/munge /var/log/munge /var/lib/munge
+install -d -o slurm -g slurm /var/spool/slurmctld /var/log/slurm /run/slurm
+install -d /var/spool/slurmd
+
+# 1. munge: one shared key, made on the first start. Every Slurm message carries a credential made with it.
+[ -s /etc/munge/munge.key ] || dd if=/dev/urandom of=/etc/munge/munge.key bs=1024 count=1 2&gt;/dev/null
+chown -R munge:munge /etc/munge &amp;&amp; chmod 400 /etc/munge/munge.key
+runuser -u munge -- /usr/sbin/munged
+
+# 2. the controller: started as root, it switches to SlurmUser
+slurmctld
+for t in $(seq 1 50); do
+  scontrol ping 2&gt;/dev/null | grep -q &quot;is UP&quot; &amp;&amp; break
+  pgrep -x slurmctld &gt;/dev/null || break
+  sleep 0.2
+done
+if ! scontrol ping 2&gt;/dev/null | grep -q &quot;is UP&quot;; then
+  echo &quot;slurmctld did not start. The end of its log:&quot;; tail -3 /var/log/slurm/slurmctld.log; exit 1
+fi
+
+# 3. one slurmd per emulated node (on a real cluster: one per machine, started by systemd)
+fail=0
+for n in $(seq -f &quot;n%03g&quot; 1 72); do slurmd -N &quot;$n&quot; || { echo &quot;slurmd for $n did not start&quot;; fail=1; }; done
+[ &quot;$fail&quot; = 0 ] || { echo &quot;NOT ready: a slurmd did not start&quot;; exit 1; }
+
+# 4. wait until all 72 slurmd run and every node is up: idle, allocated or drained, and answering (no &quot;*&quot; after the state)
+up=&#x27;^(idle|alloc|mix|comp|drain|drng)$&#x27;
+for t in $(seq 1 120); do
+  if [ &quot;$(pgrep -xc slurmd)&quot; = 72 ] &amp;&amp; [ &quot;$(sinfo -h -N -p main -o %t | grep -c -E &quot;$up&quot;)&quot; = 72 ]; then
+    echo &quot;ready: 72 nodes up&quot;; exit 0
+  fi
+  sleep 0.5
+done
+echo &quot;NOT ready. slurmd running: $(pgrep -xc slurmd) of 72. Nodes that are not up:&quot;
+sinfo -h -N -p main -o &quot;%N %t %E&quot; | awk &#x27;$2 !~ /^(idle|alloc|mix|comp|drain|drng)$/&#x27; | head -20; exit 1
+KIT_EOF
+cat &gt; slurm-toy/job.sh &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+#!/bin/bash
+#SBATCH --job-name=hello
+#SBATCH --nodes=2
+#SBATCH --time=00:05:00
+#SBATCH --output=hello-%j.out
+set -e   # stop at the first command that fails, so a failed srun fails the job
+echo &quot;job $SLURM_JOB_ID on $SLURM_JOB_NODELIST ($SLURM_JOB_NUM_NODES nodes)&quot;
+srun bash -c &#x27;echo &quot;task $SLURM_PROCID of $SLURM_NTASKS on $SLURMD_NODENAME&quot;&#x27;
+sleep 60
+KIT_EOF
+echo &quot;six files written to slurm-toy&quot;
+</code></pre></div></details>
+<h3>빌드</h3>
+<pre class="term" translate="no"><span class="pr">host$ </span><b>docker build -t slurm-toy:26.11.0 slurm-toy</b></pre>
+<p><code translate="no">slurm-toy</code> 폴더가 있는 곳에서 실행한다. 20코어 장비에서 2분 21초 걸렸다. Dockerfile 의 빌드 부분은 다섯 단계다. 필요한 패키지를 설치하고, SchedMD 에서 tarball 을 받아 SHA-1 을 확인하고, <code translate="no">configure</code>, <code translate="no">make</code>, <code translate="no">make install</code> 을 차례로 실행한다. 아래 표는 단계별 시간을 측정한 실행의 결과다.</p>
+<div class="tbl-scroll pin"><table style="--tw:26.4em"><colgroup><col style="--w:7.6em"><col style="--w:13.5em"><col style="--w:5.3em"></colgroup><thead><tr><th scope="col">단계</th><th scope="col">하는 일</th><th scope="col" class="r">시간</th></tr></thead><tbody><tr><th scope="row">패키지 설치</th><td>컴파일러, MUNGE 와 YAML 개발 라이브러리 등</td><td class="r">17.4 s</td></tr><tr><th scope="row">다운로드</th><td>slurm-26.11.0.tar.bz2, 7,512,766바이트. 풀면 파일 2,279개, C 소스 816개, 766,117 라인</td><td class="r">1.6 s</td></tr><tr><th scope="row">configure</th><td>설치 위치와 설정 위치를 정하고, 장비에 있는 라이브러리를 찾는다</td><td class="r">13.5 s</td></tr><tr><th scope="row">make -j20</th><td>컴파일</td><td class="r">68.4 s</td></tr><tr><th scope="row">make install</th><td>/opt/slurm 에 파일 351개를 설치</td><td class="r">16.8 s</td></tr></tbody></table></div>
+<p><code translate="no">configure</code> 의 옵션은 셋이다. <code translate="no">--prefix=/opt/slurm</code> 은 설치 위치, <code translate="no">--sysconfdir=/etc/slurm</code> 은 설정 파일 위치다. <code translate="no">--enable-multiple-slurmd</code> 는 한 장비에서 <code translate="no">slurmd</code> 를 여러 개 실행하게 하는 옵션으로, 이 실습처럼 노드를 에뮬레이션할 때만 쓴다.</p>
+<h3>기동과 셸 두 개</h3>
+<p>컨테이너를 시작한다. ready 줄은 1 ~ 2초 뒤에 나오니, 보이지 않으면 <code translate="no">docker logs</code> 를 다시 실행한다. 그다음 터미널 두 개에서 셸을 하나씩 연다. 첫째는 운영자 (root) 의 셸이고 둘째는 사용자 alice 의 셸이다.</p>
+<pre class="term" translate="no"><span class="pr">host$ </span><b>docker run -d --init --name slurm-toy --hostname toy slurm-toy:26.11.0</b>
+<span class="pr">host$ </span><b>docker logs slurm-toy</b>
+ready: 72 nodes up
+<span class="pr">host$ </span><b>docker exec -it slurm-toy bash</b>
+<span class="pr">host$ </span><b>docker exec -it -u alice -w /lab slurm-toy bash -l</b></pre>
+<p>아래에서 <code translate="no">root#</code> 로 시작하는 줄은 운영자의 셸에, <code translate="no">alice$</code> 로 시작하는 줄은 사용자의 셸에 입력한다. <code translate="no">host$</code> 는 컨테이너 밖이다.</p>
+<details class="exact fold"><summary>막히면</summary><ul><li><code translate="no">docker logs slurm-toy</code> 에 ready 대신 아래 네 줄이 보이면 <code translate="no">--hostname toy</code> 를 빠뜨린 것이다. <code translate="no">slurm.conf</code> 의 <code translate="no">SlurmctldHost</code> 와 컨테이너의 호스트 이름이 달라서 slurmctld 가 시작하지 않았고, 컨테이너는 0.16초 만에 끝났다.</li><li><code translate="no">docker run</code> 이 이름이 이미 쓰이고 있다는 오류 (already in use) 를 내면 <code translate="no">slurm-toy</code> 라는 컨테이너가 이미 있는 것이다. 이 실습에서 만든 것이면 <code translate="no">docker rm -f slurm-toy</code> 로 지우고 다시 실행한다.</li><li>컨테이너를 <code translate="no">docker stop</code> 했다가 <code translate="no">docker start</code> 하면 클러스터가 다시 기동한다 (1초. <code translate="no">docker logs</code> 는 누적되므로 마지막 줄을 본다). drain 해 둔 노드는 이 실행에서 drain 그대로였다. 실행 중이던 job 의 프로세스는 컨테이너와 함께 끝나는데, <code translate="no">squeue</code> 에는 그 job 이 한동안 R 로 보인다. 한 실행에서는 23초 뒤 slurmctld 가 batch 노드에 job 이 없는 것을 확인하고 큐로 되돌렸고, 다른 실행에서는 45초 뒤에도 R 이었다.</li><li>ready 대신 <code translate="no">NOT ready: a slurmd did not start</code> 가 보이면 컨테이너의 PID 한도가 낮은 것일 수 있다. 한도에는 thread 도 포함되고, 기동 직후의 thread 는 665개다. <code translate="no">--pids-limit 300</code> 을 주고 시작했을 때 그 줄이 나왔다.</li><li><code translate="no">--init</code> 을 빼도 동작하지만, 종료된 프로세스가 <code translate="no">&lt;defunct&gt;</code> 로 남는다. job 둘을 실행한 뒤 6개가 남았다.</li><li>빌드가 <code translate="no">configure</code>, <code translate="no">make</code>, <code translate="no">make install</code> 에서 실패하면 그 단계 로그의 끝부분 40라인이 출력된다. 다운로드에서 멈추면 그 버전의 주소가 바뀐 것일 수 있다. 버전과 SHA-1 은 같은 빌드 명령에 <code translate="no">--build-arg SLURM=… --build-arg SHA1=…</code> 를 붙여 지정할 수 있지만, 이 글의 출력은 26.11.0 의 것이다.</li><li>처음부터 다시 하려면 <code translate="no">docker rm -f slurm-toy</code> 로 컨테이너를 지우고 <code translate="no">docker run</code> 부터 다시 한다.</li></ul><pre class="term" translate="no">slurmctld did not start. The end of its log:
+[2026-12-11T02:41:42.413] error: cannot create http_parser context for http_parser/llhttp_parser, http_parser/libhttp_parser
+[2026-12-11T02:41:42.417] slurmctld version 26.11.0 started on cluster toy(0)
+[2026-12-11T02:41:42.417] error: This host (2969301e94b3/2969301e94b3) not a valid controller</pre></details>
+<h3>빌드에서 빠진 것</h3>
+<p><code translate="no">configure</code> 는 찾지 못한 라이브러리를 경고로 남기고 그 기능을 빼고 빌드한다. 이 빌드의 경고는 27개다. GPU 를 자동으로 찾는 NVML, accounting 에 쓰는 MySQL, REST API 데몬 <code translate="no">slurmrestd</code> 가 여기서 빠졌다.</p>
+<pre class="term" translate="no"><span class="pr">root# </span><b>grep -c &#x27;WARNING&#x27; /tmp/configure.log</b>
+27
+<span class="pr">root# </span><b>grep -E &#x27;WARNING.*(nvml|mysql|hwloc|slurmrestd)&#x27; /tmp/configure.log</b>
+configure: WARNING: *** mysql_config not found. Evidently no MySQL development libs installed on system.
+configure: WARNING: unable to locate hwloc installation
+configure: WARNING: unable to locate libnvidia-ml.so and/or nvml.h
+checking whether to compile slurmrestd... configure: WARNING: unable to build slurmrestd without http-parser and json libraries</pre>
+<h3>설치된 것</h3>
+<pre class="term" translate="no"><span class="pr">root# </span><b>sinfo -V</b>
+slurm 26.11.0
+<span class="pr">root# </span><b>ls /opt/slurm</b>
+bin
+include
+lib
+sbin
+share
+<span class="pr">root# </span><b>ls -C -w 80 /opt/slurm/bin /opt/slurm/sbin</b>
+/opt/slurm/bin:
+sacct	  sattach  scancel   sdiag  squeue   sshare    swait
+sacctmgr  sbatch   scontrol  sinfo  sreport  sstat
+salloc	  sbcast   scrontab  sprio  srun     strigger
+
+/opt/slurm/sbin:
+sackd  slurmctld  slurmd  slurmdbd  slurmstepd
+<span class="pr">root# </span><b>du -sh /opt/slurm/*</b>
+11M	/opt/slurm/bin
+404K	/opt/slurm/include
+483M	/opt/slurm/lib
+9.9M	/opt/slurm/sbin
+1.9M	/opt/slurm/share
+<span class="pr">root# </span><b>ls /opt/slurm/lib/slurm | grep -c &#x27;\.so$&#x27;</b>
+90
+<span class="pr">root# </span><b>ls /opt/slurm/lib/slurm | grep -E &#x27;^(select|sched|topology)_.*\.so$&#x27;</b>
+sched_backfill.so
+sched_builtin.so
+select_cons_tres.so
+select_linear.so
+topology_block.so
+topology_flat.so
+topology_ring.so
+topology_torus3d.so
+topology_tree.so
+<span class="pr">root# </span><b>ls /etc/slurm</b>
+cgroup.conf
+slurm.conf
+topology.yaml</pre>
+<div class="tbl-scroll"><table style="--tw:25.9em"><colgroup><col style="--w:11.6em"><col style="--w:10.2em"><col style="--w:4.1em"></colgroup><thead><tr><th scope="col">위치</th><th scope="col">들어 있는 것</th><th scope="col" class="r">크기</th></tr></thead><tbody><tr><th scope="row">/opt/slurm/bin</th><td>사용자와 운영자가 쓰는 명령 19개</td><td class="r">11M</td></tr><tr><th scope="row">/opt/slurm/sbin</th><td>데몬 5개</td><td class="r">9.9M</td></tr><tr><th scope="row">/opt/slurm/lib</th><td>API 라이브러리 libslurm 과 plugin 88개 (lib/slurm/*.so)</td><td class="r">483M</td></tr><tr><th scope="row">/opt/slurm/include</th><td>API 헤더</td><td class="r">404K</td></tr><tr><th scope="row">/opt/slurm/share</th><td>man page 44개</td><td class="r">1.9M</td></tr><tr><th scope="row">/etc/slurm</th><td>설정 파일 셋. make install 이 만들지 않아 직접 넣는다</td><td class="r">–</td></tr><tr><th scope="row">/var/spool/slurmctld</th><td>slurmctld 가 state 를 저장하는 곳</td><td class="r">–</td></tr><tr><th scope="row">/var/log/slurm</th><td>로그. slurmctld 하나, slurmd 마다 하나</td><td class="r">–</td></tr></tbody></table></div>
+<p><code translate="no">make install</code> 은 설정 파일, state 폴더, 로그 폴더를 만들지 않는다. 이 실습에서는 Dockerfile 이 설정 파일을 넣고 <code translate="no">start.sh</code> 가 폴더를 만든다.</p>
+<details class="exact fold"><summary><code translate="no">slurm.conf</code> 를 줄 단위로 읽기</summary><div class="tbl-scroll"><table style="--tw:32.1em"><colgroup><col style="--w:18.6em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">줄</th><th scope="col">뜻</th></tr></thead><tbody><tr><th scope="row">ClusterName, SlurmctldHost</th><td>클러스터 이름과 slurmctld 가 있는 호스트. 컨테이너의 호스트 이름이 이 값과 같아야 한다</td></tr><tr><th scope="row">SlurmUser, SlurmdUser</th><td>slurmctld 는 slurm 계정으로, slurmd 는 root 로 실행한다. slurmd 가 root 여야 job 을 제출한 사용자의 계정으로 실행할 수 있다</td></tr><tr><th scope="row">AuthType=auth/munge</th><td>메시지 인증에 MUNGE 를 쓴다</td></tr><tr><th scope="row">SlurmctldPort=6817</th><td>slurmctld 가 요청을 받는 TCP 포트 (기본값)</td></tr><tr><th scope="row">StateSaveLocation</th><td>slurmctld 가 job 과 노드의 state 를 저장하는 폴더</td></tr><tr><th scope="row">SelectType, SchedulerType</th><td>자원을 고르는 plugin 과, 대기 중인 job 을 언제 시작할지 정하는 plugin (backfill)</td></tr><tr><th scope="row">ProctrackType, TaskPlugin</th><td>job 의 프로세스를 추적하는 plugin 과 task 를 CPU 에 bind 하는 plugin. 여기서는 bind 하지 않는다 (task/none)</td></tr><tr><th scope="row">SlurmdTimeout=30</th><td>slurmd 가 이 시간 동안 응답하지 않으면 노드를 DOWN 으로 바꾼다. 기본값은 300초</td></tr><tr><th scope="row">SlurmdParameters=config_overrides</th><td>노드의 CPU 와 메모리를 장비에서 읽지 않고 이 파일에 쓴 값으로 본다</td></tr><tr><th scope="row">NodeName=n[001-072] … Port=[17001-17072]</th><td>노드 72개를 한 줄로 선언. 모두 같은 호스트에 있어서 slurmd 마다 포트를 따로 준다</td></tr><tr><th scope="row">PartitionName=main, flat</th><td>같은 72노드를 가리키는 partition 둘. main 은 랙 구조를 알고, flat 은 모른다</td></tr></tbody></table></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>빌드 시간과 메모리는 2026-12-10 에 arm64 20코어 장비 한 대의 새 컨테이너 (Ubuntu 24.04, gcc 13.3.0) 에서 한 번 측정한 값이다. 메모리는 그 컨테이너의 cgroup 이 기록한 최대값이다. 같은 날 같은 장비에서 Dockerfile 로 이미지를 빌드했을 때는 다운로드부터 install 까지의 단계가 100초였다.</li><li>설치된 약 530 MB 가운데 약 320 MB 는 plugin 의 정적 라이브러리 (.a) 이고, .so 파일은 합쳐 약 60 MB 다. .so 는 90개인데 그 가운데 둘 (libslurm_pmi.so, libslurmfull.so) 은 plugin 이 아니라 공용 라이브러리다.</li><li>SchedMD 의 설치 문서는 운영 환경에서는 RPM 이나 DEB 패키지를 만들어 설치하기를 권하고, 소스에서 직접 빌드하는 방법은 개발자와 숙련된 사용자용이라고 설명한다. 배포판이 따로 제공하는 Slurm 패키지는 SchedMD 가 관리하지 않는다는 내용도 있다.</li><li>같은 문서는 실제 클러스터에서 먼저 맞출 것으로 모든 노드의 시계, 사용자와 그룹 (UID, GID), 같은 <code translate="no">munge.key</code>, 같은 <code translate="no">slurm.conf</code> 를 든다.</li><li>이 글의 출력은 스크립트가 기록한 것이다. 시간, PID, 두 task 가 출력되는 순서는 실행할 때마다 다르고, <code translate="no">ls</code> 의 열 배치처럼 터미널에서는 다르게 보이는 곳도 있다. 컨테이너의 시계가 UTC 라서 로그의 날짜는 2026-12-11 로 찍혔다. 표의 크기는 <code translate="no">du</code> 가 출력한 그대로이고 (M 은 1,048,576바이트), 글에서 계산한 MB 와 GB 는 십진 단위다.</li><li><code translate="no">docker run</code> 의 <code translate="no">--init</code> 은 종료된 프로세스를 정리하는 작은 init 을 컨테이너에 넣는 옵션이다. MUNGE key 는 이미지에 들어 있지 않고 컨테이너가 처음 시작할 때 만든다.</li></ul></details>
+</section>
+<section id="procs" aria-labelledby="h-procs"><h2 id="h-procs">3. 프로세스 구조와 기동 순서</h2>
+<h3>프로세스와 포트</h3>
+<pre class="term" translate="no"><span class="pr">root# </span><b>ps -eo user:8,pid,ppid,nlwp,rss,args --sort=pid | head -8</b>
+USER         PID    PPID NLWP   RSS COMMAND
+root           1       0    1   608 /sbin/docker-init -- /bin/bash -c /start.sh &amp;&amp; sleep infinity
+root           7       1    1  1228 sleep infinity
+munge         18       1    4  3008 /usr/sbin/munged
+slurm         24       1   45 13000 slurmctld
+slurm         63      24   34  5084 : slurmscriptd
+root         116       1    8  7616 slurmd -N n001
+root         118       1    8  7616 slurmd -N n002
+<span class="pr">root# </span><b>ps -eo comm= | sort | uniq -c | grep -E &#x27;munged|slurm&#x27;</b>
+      1 munged
+      1 slurmctld
+     72 slurmd
+      1 slurmscriptd
+<span class="pr">root# </span><b>ss -ltn | grep -E &#x27;:(6817|17001|17072) &#x27;</b>
+LISTEN 0      4096         0.0.0.0:6817       0.0.0.0:*          
+LISTEN 0      4096         0.0.0.0:17072      0.0.0.0:*          
+LISTEN 0      4096         0.0.0.0:17001      0.0.0.0:*          
+<span class="pr">root# </span><b>ss -ltnH | wc -l</b>
+73
+<span class="pr">root# </span><b>scontrol ping</b>
+Slurmctld(primary) at toy is UP
+<span class="pr">root# </span><b>scontrol show config | grep -E &#x27;^(ClusterName|SlurmUser|SlurmctldPort|SlurmdPort|AuthType|SelectType |SchedulerType|StateSaveLocation|SlurmdTimeout) &#x27;</b>
+AuthType                = auth/munge
+ClusterName             = toy
+SchedulerType           = sched/backfill
+SelectType              = select/cons_tres
+SlurmUser               = slurm(999)
+SlurmctldPort           = 6817
+SlurmdPort              = 6818
+SlurmdTimeout           = 30 sec
+StateSaveLocation       = /var/spool/slurmctld
+<span class="pr">root# </span><b>scontrol show config | wc -l</b>
+226</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>slurmctld</span><span><i class="node"></i>노드 쪽 (slurmd, slurmstepd)</span><span><i class="task"></i>사용자의 프로세스</span></div><div class="fig-scroll"><svg viewBox="0 0 940 404" role="img" aria-label="명령, slurmctld, slurmd, slurmstepd, task, munged, slurmdbd 의 관계와 포트" style="min-width:760px"><defs><marker id="ah-proc" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><path d="M125,48 V22 H810 V44" class="ar" marker-end="url(#ah-proc)"/><text x="470.0" y="15.0" class="t" text-anchor="middle">srun → slurmd: task 실행 요청 (slurmctld 를 거치지 않는다)</text><rect x="20.0" y="48.0" width="210.0" height="150.0" rx="6" class="bx"/><text x="34.0" y="70.0" class="t tb keep" text-anchor="start">명령 (클라이언트)</text><text x="34.0" y="96.0" class="t tn" text-anchor="start">sbatch · salloc · srun</text><text x="34.0" y="118.0" class="t tn" text-anchor="start">squeue · sinfo · scancel</text><text x="34.0" y="140.0" class="t tn" text-anchor="start">scontrol · sdiag</text><text x="34.0" y="178.0" class="tm" text-anchor="start">사용자 계정 (여기서는 alice)</text><rect x="330.0" y="48.0" width="270.0" height="170.0" rx="6" class="bx ctl"/><text x="344.0" y="70.0" class="t tb tn keep" text-anchor="start">slurmctld</text><text x="344.0" y="94.0" class="t" text-anchor="start">계정 slurm · thread 45개 · TCP 6817</text><text x="344.0" y="116.0" class="t" text-anchor="start">큐 · 스케줄러 · 노드와 job 의 state</text><text x="344.0" y="138.0" class="t" text-anchor="start">state 저장: /var/spool/slurmctld</text><rect x="344.0" y="152.0" width="242.0" height="54.0" rx="6" class="bx inner"/><text x="356.0" y="173.0" class="t tn keep" text-anchor="start">slurmscriptd</text><text x="356.0" y="193.0" class="tm" text-anchor="start">slurmctld 대신 스크립트를 실행</text><rect x="710.0" y="54.0" width="210.0" height="116.0" rx="6" class="bx node"/><rect x="705.0" y="49.0" width="210.0" height="116.0" rx="6" class="bx node"/><rect x="700.0" y="44.0" width="210.0" height="116.0" rx="6" class="bx node"/><text x="714.0" y="68.0" class="t tb tn keep" text-anchor="start">slurmd × 72</text><text x="714.0" y="92.0" class="t" text-anchor="start">계정 root · thread 8개</text><text x="714.0" y="114.0" class="t tn" text-anchor="start">TCP 17001 – 17072</text><text x="714.0" y="136.0" class="tm" text-anchor="start">실제 클러스터: 기본값 6818</text><rect x="700.0" y="214.0" width="210.0" height="62.0" rx="6" class="bx node"/><text x="714.0" y="236.0" class="t tb tn keep" text-anchor="start">slurmstepd</text><text x="714.0" y="258.0" class="t" text-anchor="start">step 마다, 노드마다 하나 · root</text><rect x="700.0" y="330.0" width="210.0" height="62.0" rx="6" class="bx task"/><text x="714.0" y="352.0" class="t tb tn keep" text-anchor="start">task</text><text x="714.0" y="374.0" class="t" text-anchor="start">사용자 계정으로 실행 (alice)</text><line x1="805.0" y1="160.0" x2="805.0" y2="212.0" class="ar" marker-end="url(#ah-proc)"/><text x="815.0" y="192.0" class="tm tn" text-anchor="start">fork</text><line x1="805.0" y1="276.0" x2="805.0" y2="328.0" class="ar" marker-end="url(#ah-proc)"/><text x="815.0" y="308.0" class="tm" text-anchor="start">계정 전환</text><rect x="20.0" y="330.0" width="210.0" height="62.0" rx="6" class="bx"/><text x="34.0" y="352.0" class="t tb tn keep" text-anchor="start">munged</text><text x="34.0" y="374.0" class="t" text-anchor="start">계정 munge · credential 서명</text><text x="125.0" y="318.0" class="tm" text-anchor="middle">명령과 데몬이 모두 사용</text><rect x="330.0" y="330.0" width="270.0" height="62.0" rx="6" class="bx opt"/><text x="344.0" y="352.0" class="t tb tn keep" text-anchor="start">slurmdbd + MySQL</text><text x="344.0" y="374.0" class="tm" text-anchor="start">accounting · TCP 6819 · 이 실습에는 없음</text><line x1="465.0" y1="218.0" x2="465.0" y2="328.0" class="ar dash" marker-end="url(#ah-proc)"/><text x="475.0" y="280.0" class="tm" text-anchor="start">job 기록</text><line x1="230.0" y1="100.0" x2="328.0" y2="100.0" class="ar" marker-end="url(#ah-proc)"/><text x="280.0" y="92.0" class="t tn" text-anchor="middle">RPC</text><line x1="600.0" y1="84.0" x2="698.0" y2="84.0" class="ar" marker-end="url(#ah-proc)"/><text x="649.0" y="76.0" class="t sm" text-anchor="middle">시작 · 종료 · ping</text><line x1="700.0" y1="128.0" x2="602.0" y2="128.0" class="ar" marker-end="url(#ah-proc)"/><text x="649.0" y="146.0" class="t sm" text-anchor="middle">등록 · 완료</text></svg></div><figcaption>그림 2. 프로세스 구조. 이 실습에서 기동 직후 MUNGE 와 Slurm 의 프로세스는 munged 1, slurmctld 1, slurmscriptd 1, slurmd 72 로 75개이고, slurmstepd 는 step 이 실행되는 동안만 있다.</figcaption></figure>
+<div class="tbl-scroll pin"><table style="--tw:38.9em"><colgroup><col style="--w:7.8em"><col style="--w:4.3em"><col style="--w:13.5em"><col style="--w:2.9em"><col style="--w:4.4em"><col style="--w:5.9em"></colgroup><thead><tr><th scope="col">프로세스</th><th scope="col">계정</th><th scope="col">하는 일</th><th scope="col" class="r">수</th><th scope="col" class="r">thread</th><th scope="col" class="r">메모리 (RSS)</th></tr></thead><tbody><tr><th scope="row">munged</th><td>munge</td><td>메시지에 붙는 credential 을 만들고 검증한다. 모든 노드가 같은 key 를 쓴다</td><td class="r">1</td><td class="r">4</td><td class="r">3.1 MB</td></tr><tr><th scope="row">slurmctld</th><td>slurm</td><td>큐, 스케줄링, 노드와 job 의 state. TCP 6817</td><td class="r">1</td><td class="r">45</td><td class="r">13.3 MB</td></tr><tr><th scope="row">slurmscriptd</th><td>slurm</td><td>slurmctld 가 요청한 스크립트를 대신 실행한다</td><td class="r">1</td><td class="r">34</td><td class="r">5.2 MB</td></tr><tr><th scope="row">slurmd</th><td>root</td><td>노드에서 job 을 시작⁠·종료하고 상태를 보고한다. 여기서는 TCP 17001 ~ 17072</td><td class="r">72</td><td class="r">8</td><td class="r">7.8 MB</td></tr><tr><th scope="row">slurmstepd</th><td>root</td><td>step 의 task 를 사용자 계정으로 실행하고 감시한다. step 마다, 그 step 이 실행되는 노드마다 하나</td><td class="r">–</td><td class="r">–</td><td class="r">–</td></tr></tbody></table></div>
+<h3>기동 순서</h3>
+<p><code translate="no">start.sh</code> 는 세 단계로 실행된다. <code translate="no">munged</code> 를 먼저 시작하고, <code translate="no">slurmctld</code> 를 시작해 응답을 확인한 뒤, 노드마다 <code translate="no">slurmd</code> 를 시작한다. <code translate="no">slurmd</code> 는 시작하면 <code translate="no">slurmctld</code> 에 자신을 등록한다. 첫 기동에서는 그때 노드가 UNKNOWN 에서 idle 이 된다.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>slurmctld</span><span><i class="node"></i>slurmd</span></div><div class="fig-scroll"><svg viewBox="0 0 940 424" role="img" aria-label="munged, slurmctld, slurmd 가 차례로 시작하고 slurmd 72개가 slurmctld 에 등록하는 순서와 시간" style="min-width:760px"><defs><marker id="ah-start" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="250.0" y="20.0" class="t tb tn keep" text-anchor="middle">munged</text><line x1="250" y1="30" x2="250" y2="400" class="life"/><text x="500.0" y="20.0" class="t tb tn keep" text-anchor="middle">slurmctld</text><line x1="500" y1="30" x2="500" y2="400" class="life"/><text x="780.0" y="20.0" class="t tb tn keep" text-anchor="middle">slurmd × 72</text><line x1="780" y1="30" x2="780" y2="400" class="life"/><text x="20.0" y="20.0" class="tm keep" text-anchor="start">시간</text><text x="20.0" y="66.0" class="tm tn" text-anchor="start">먼저</text><rect x="155.0" y="40.0" width="190.0" height="44.0" rx="6" class="bx "/><text x="165.0" y="59.0" class="t tb" text-anchor="start">munged 시작</text><text x="165.0" y="77.0" class="t" text-anchor="start">key 하나를 읽는다</text><text x="20.0" y="132.0" class="t tn" text-anchor="start">0 ms</text><rect x="375.0" y="98.0" width="250.0" height="62.0" rx="6" class="bx ctl"/><text x="385.0" y="117.0" class="t tb" text-anchor="start">slurm.conf 읽기 · plugin 로드</text><text x="385.0" y="135.0" class="t" text-anchor="start">TCP 6817 열기</text><text x="385.0" y="153.0" class="tm tn sm" text-anchor="start">slurmctld version … started</text><text x="20.0" y="206.0" class="t tn" text-anchor="start">+9 ms</text><rect x="375.0" y="172.0" width="250.0" height="62.0" rx="6" class="bx ctl"/><text x="385.0" y="191.0" class="t tb" text-anchor="start">저장된 state 복구</text><text x="385.0" y="209.0" class="t" text-anchor="start">첫 기동이라 파일이 없다</text><text x="385.0" y="227.0" class="tm tn sm" text-anchor="start">Running as primary controller</text><text x="20.0" y="280.0" class="t tn" text-anchor="start">+218 ms</text><rect x="655.0" y="246.0" width="250.0" height="62.0" rx="6" class="bx node"/><text x="665.0" y="265.0" class="t tb" text-anchor="start">첫 slurmd 시작 (n001)</text><text x="665.0" y="283.0" class="t" text-anchor="start">slurm.conf · 장비 확인 · 포트</text><text x="665.0" y="301.0" class="tm tn sm" text-anchor="start">slurmd version … started</text><text x="20.0" y="344.0" class="t tn" text-anchor="start">+220 ~ 301 ms</text><line x1="778.0" y1="340.0" x2="627.0" y2="340.0" class="ar" marker-end="url(#ah-start)"/><text x="636.0" y="332.0" class="t tn sm" text-anchor="start">MESSAGE_NODE_REGISTRATION_STATUS</text><rect x="375.0" y="318.0" width="250.0" height="44.0" rx="6" class="bx ctl"/><text x="385.0" y="337.0" class="t tb" text-anchor="start">노드 72개 등록</text><text x="385.0" y="355.0" class="t tn" text-anchor="start">UNKNOWN → IDLE</text><rect x="120.0" y="378.0" width="790.0" height="34.0" rx="6" class="bx inner"/><text x="515.0" y="400.0" class="t tb" text-anchor="middle">별도 실행 (debug 로그 없이): docker run 부터 ready 줄까지 0.5초</text></svg></div><figcaption>그림 3. 기동 순서. 시간은 slurmctld 가 시작 로그를 쓴 때를 0 으로 둔 값이다 (debug 로그를 켠 실행). slurmd 72개는 start.sh 가 slurmctld 의 응답을 확인한 뒤 차례로 시작한다. 맨 아래 띠는 호스트에서 측정한 별도 실행이다.</figcaption></figure>
+<p>로그로 같은 순서를 본다. 첫 기동이라 복구할 state 파일이 없다는 줄이 나온다. <code translate="no">error:</code> 로 시작하는 줄 셋은 이 실습에서는 문제가 아니다 (7절).</p>
+<pre class="term" translate="no"><span class="pr">root# </span><b>cat /var/log/slurm/slurmctld.log</b>
+[2026-12-11T02:36:54.308] error: cannot create http_parser context for http_parser/llhttp_parser, http_parser/libhttp_parser
+[2026-12-11T02:36:54.310] slurmctld version 26.11.0 started on cluster toy(0)
+[2026-12-11T02:36:54.312] creating clustername file: ClusterName=toy ClusterID=1596
+[2026-12-11T02:36:54.313] error: Configured MailProg is invalid, disabling mail: /bin/mail: No such file or directory
+[2026-12-11T02:36:54.313] No memory enforcing mechanism configured.
+[2026-12-11T02:36:54.322] No node state file (/var/spool/slurmctld/node_state) to recover
+[2026-12-11T02:36:54.323] No job state file (/var/spool/slurmctld/job_state) to recover
+[2026-12-11T02:36:54.323] select/cons_tres: part_data_create_array: select/cons_tres: preparing for 2 partitions
+[2026-12-11T02:36:54.323] power: automatic power save mode disabled
+[2026-12-11T02:36:54.323] No reservation state file (/var/spool/slurmctld/resv_state) to recover
+[2026-12-11T02:36:54.323] No trigger state file (/var/spool/slurmctld/trigger_state) to recover
+[2026-12-11T02:36:54.323] read_slurm_conf: backup_controller not specified
+[2026-12-11T02:36:54.323] select/cons_tres: select_p_reconfigure: select/cons_tres: reconfigure
+[2026-12-11T02:36:54.323] select/cons_tres: part_data_create_array: select/cons_tres: preparing for 2 partitions
+[2026-12-11T02:36:54.323] Running as primary controller
+<span class="pr">root# </span><b>head -5 /var/log/slurm/slurmd-n001.log</b>
+[2026-12-11T02:36:54.518] error: Domain socket directory /var/spool/slurmd/n001: No such file or directory
+[2026-12-11T02:36:54.518] Forcing IgnoreSystemd=yes as this system does not have systemd
+[2026-12-11T02:36:54.520] Node configuration differs from hardware: CPUs=4:20(hw) Boards=1:1(hw) SocketsPerBoard=4:20(hw) CoresPerSocket=1:1(hw) ThreadsPerCore=1:1(hw)
+[2026-12-11T02:36:54.526] slurmd version 26.11.0 started
+[2026-12-11T02:36:54.527] slurmd started on Fri, 11 Dec 2026 02:36:54 +0000
+<span class="pr">root# </span><b>ls /var/spool/slurmctld</b>
+clustername
+last_config_lite
+priority_last_decay_ran</pre>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>그림 3 의 시간은 debug 로그를 켠 별도 실행에서 읽었다: slurmctld 시작부터 primary 가 되기까지 9 ms, 첫 slurmd (n001) 의 시작 로그가 +218 ms, 노드 72개의 등록이 +220 ms 에서 +301 ms 사이. slurmd 가 200 ms 쯤 뒤에 시작하는 것은 <code translate="no">start.sh</code> 가 0.2초 간격으로 slurmctld 의 응답을 확인하기 때문이다.</li><li>기동부터 ready 줄까지 0.51초는 <code translate="no">docker run</code> 을 실행한 때부터 컨테이너 로그에 ready 줄이 보일 때까지 호스트에서 측정한 값이다 (2026-12-10, 한 번, debug 로그 없이). <code translate="no">start.sh</code> 는 72노드가 모두 응답하는 상태 (idle, alloc, drain 등) 일 때 ready 를 출력한다. 두 번째 기동부터는 복구한 state 때문에 이 조건이 slurmd 의 등록보다 먼저 충족될 수 있다.</li><li>thread 수와 메모리는 기동 직후 <code translate="no">ps</code> 로 확인한 값이다. slurmd 의 값은 첫 노드 것이다. 컨테이너에는 이 밖에 init 과 <code translate="no">sleep</code> 이 하나씩 있다.</li><li>state 폴더에는 기동 직후 파일이 셋뿐이다. job_state, node_state 같은 파일은 slurmctld 가 state 를 저장한 뒤에 생긴다 (5절에서 다시 본다).</li><li>설치 문서에는 MUNGE 데몬을 Slurm 데몬보다 먼저 시작하라고 적혀 있다. slurmctld 와 slurmd 는 어느 쪽을 먼저 시작해도 되고, 둘 다 초기화를 마치면 통신이 시작된다고 한다.</li><li>설치 문서의 방법으로는 systemd 가 이 일을 한다 (<code translate="no">systemctl enable slurmctld</code>, 노드마다 <code translate="no">systemctl enable slurmd</code>). 이 실습의 컨테이너에는 systemd 가 없어서 <code translate="no">start.sh</code> 가 대신한다.</li><li>slurmscriptd 에 대한 설명은 Slurm 의 burst buffer 문서에서 가져왔다: slurmctld 가 요청하면 slurmscriptd 가 fork 해서 스크립트를 실행한다. task 의 표준 입출력은 slurmstepd 가 관리한다 (slurmstepd 의 man page).</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">4. 사용법</h2>
+<h3>첫 job</h3>
+<p><code translate="no">sinfo</code> 로 클러스터를 보고, 스크립트를 <code translate="no">sbatch</code> 로 제출하고, <code translate="no">squeue</code> 로 확인한다. <code translate="no">#SBATCH</code> 로 시작하는 줄이 요청이다: 노드 2개, 최대 5분, 출력 파일 이름 (<code translate="no">%j</code> 는 job 번호로 바뀐다). 이 글의 job 번호는 명령을 한 번씩 순서대로 실행했을 때의 번호다. 번호가 다르면 <code translate="no">sbatch</code> 가 출력한 번호로 바꿔 읽는다.</p>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>sinfo</b>
+PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
+main*        up   infinite     72   idle n[001-072]
+flat         up   infinite     72   idle n[001-072]
+<span class="pr">alice$ </span><b>scontrol show node n001 | grep -oE &#x27;(NodeName|CPUTot|RealMemory|State|Partitions)=[^ ]+&#x27;</b>
+NodeName=n001
+CPUTot=4
+RealMemory=1000
+State=IDLE
+Partitions=main,flat
+<span class="pr">alice$ </span><b>cat job.sh</b>
+#!/bin/bash
+#SBATCH --job-name=hello
+#SBATCH --nodes=2
+#SBATCH --time=00:05:00
+#SBATCH --output=hello-%j.out
+set -e   # stop at the first command that fails, so a failed srun fails the job
+echo &quot;job $SLURM_JOB_ID on $SLURM_JOB_NODELIST ($SLURM_JOB_NUM_NODES nodes)&quot;
+srun bash -c &#x27;echo &quot;task $SLURM_PROCID of $SLURM_NTASKS on $SLURMD_NODENAME&quot;&#x27;
+sleep 60
+<span class="pr">alice$ </span><b>sbatch job.sh</b>
+Submitted batch job 1
+<span class="cut">… job 이 R 이 될 때까지 squeue 를 다시 실행한다</span>
+<span class="pr">alice$ </span><b>squeue</b>
+             JOBID PARTITION     NAME     USER ST       TIME  NODES NODELIST(REASON)
+                 1      main    hello    alice  R       0:00      2 n[055-056]
+<span class="cut">… sleep 60 이 보일 때까지 다시 실행한다</span></pre>
+<p>job 이 실행되는 60초 동안 운영자의 셸에서 프로세스를 본다. root 로 실행되는 <code translate="no">slurmstepd</code> 아래에서 스크립트가 alice 의 계정으로 실행되고 있다.</p>
+<pre class="term" translate="no"><span class="pr">root# </span><b>ps -eo user:8,pid,ppid,args --sort=pid | grep -E &#x27;slurmstepd|slurm_script|sleep 60&#x27; | grep -v grep</b>
+root        1129       1 slurmstepd: [1.batch]
+alice       1137    1129 /bin/bash /var/spool/slurmd/n055/job00001/slurm_script
+alice       1174    1137 sleep 60
+<span class="pr">alice$ </span><b>scontrol show job 1 | grep -E &#x27;JobState|SubmitTime|StartTime|NodeList|BatchHost|NumNodes|Command|StdOut&#x27;</b>
+   JobState=RUNNING Reason=None Dependency=(null)
+   SubmitTime=2026-12-11T02:36:55 EligibleTime=2026-12-11T02:36:55
+   StartTime=2026-12-11T02:36:57 EndTime=2026-12-11T02:41:57 Deadline=N/A
+   ReqNodeList=(null) ExcNodeList=(null)
+   NodeList=n[055-056]
+   BatchHost=n055
+   NumNodes=2 NumCPUs=8 NumTasks=2 CPUs/Task=1 ReqB:S:C:T=0:0:*:*
+   Command=/lab/job.sh
+   StdOut=/lab/hello-1.out
+<span class="cut">… job 이 끝날 때까지 기다린다 (60초)</span></pre>
+<p>job 이 끝나면 출력 파일을 본다. 스크립트 안의 <code translate="no">srun</code> 이 두 노드에 task 를 하나씩 실행했다.</p>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>cat hello-1.out</b>
+job 1 on n[055-056] (2 nodes)
+task 1 of 2 on n056
+task 0 of 2 on n055</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>slurmctld</span><span><i class="node"></i>노드 쪽 (slurmd, slurmstepd)</span></div><div class="fig-scroll"><svg viewBox="0 0 940 608" role="img" aria-label="sbatch 제출부터 할당, batch step 시작, srun 의 step 실행, 완료 보고, job 종료까지 주고받는 메시지의 순서. 같은 내용이 그림 아래의 표에 글로 있다" style="min-width:780px"><defs><marker id="ah-job" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="190.0" y="20.0" class="t tb tn keep" text-anchor="middle">alice 의 셸</text><line x1="190" y1="30" x2="190" y2="600" class="life"/><text x="430.0" y="20.0" class="t tb tn keep" text-anchor="middle">slurmctld</text><line x1="430" y1="30" x2="430" y2="600" class="life"/><text x="670.0" y="20.0" class="t tb tn keep" text-anchor="middle">노드 n055</text><line x1="670" y1="30" x2="670" y2="600" class="life"/><text x="860.0" y="20.0" class="t tb tn keep" text-anchor="middle">노드 n056</text><line x1="860" y1="30" x2="860" y2="600" class="life"/><text x="14.0" y="20.0" class="tm keep" text-anchor="start">시간</text><rect x="115.0" y="36.0" width="150.0" height="29.0" rx="6" class="bx "/><text x="190.0" y="52.0" class="t tn tb" text-anchor="middle">sbatch job.sh</text><text x="14.0" y="88.0" class="t tn sm" text-anchor="start">+7 ms</text><line x1="190.0" y1="84.0" x2="428.0" y2="84.0" class="ar" marker-end="url(#ah-job)"/><text x="309.0" y="78.0" class="t tn sm" text-anchor="middle">REQUEST_SUBMIT_BATCH_JOB</text><text x="14.0" y="116.0" class="t tn sm" text-anchor="start">+9 ms</text><line x1="430.0" y1="112.0" x2="192.0" y2="112.0" class="ar dash" marker-end="url(#ah-job)"/><text x="311.0" y="106.0" class="t tn sm" text-anchor="middle">응답: job 번호 1</text><rect x="345.0" y="126.0" width="170.0" height="29.0" rx="6" class="bx ctl"/><text x="430.0" y="142.0" class="t tn" text-anchor="middle">job 1 = PENDING</text><text x="14.0" y="192.0" class="t tn sm" text-anchor="start">+1.53 s</text><rect x="312.0" y="168.0" width="236.0" height="46.0" rx="6" class="bx ctl"/><text x="430.0" y="184.0" class="t tb" text-anchor="middle">스케줄러: n055, n056 할당</text><text x="430.0" y="201.0" class="t tn" text-anchor="middle">job 1 = RUNNING</text><text x="14.0" y="240.0" class="t tn sm" text-anchor="start">+1.53 s</text><line x1="430.0" y1="236.0" x2="668.0" y2="236.0" class="ar" marker-end="url(#ah-job)"/><text x="549.0" y="230.0" class="t tn sm" text-anchor="middle">REQUEST_BATCH_JOB_LAUNCH</text><text x="14.0" y="274.0" class="t tn sm" text-anchor="start">+1.54 s</text><rect x="582.0" y="252.0" width="176.0" height="46.0" rx="6" class="bx node"/><text x="670.0" y="268.0" class="t tn tb" text-anchor="middle">slurmstepd [1.batch]</text><text x="670.0" y="285.0" class="t tn" text-anchor="middle">job.sh (alice)</text><text x="14.0" y="328.0" class="t tn sm" text-anchor="start">+1.54 s</text><line x1="670.0" y1="324.0" x2="432.0" y2="324.0" class="ar" marker-end="url(#ah-job)"/><text x="551.0" y="318.0" class="t tn sm" text-anchor="middle">REQUEST_JOB_STEP_CREATE</text><text x="550.0" y="340.0" class="tm sm" text-anchor="middle">job.sh 안의 srun 이 보냄</text><text x="14.0" y="376.0" class="t tn sm" text-anchor="start">+1.55 s</text><path d="M670,362 h-30 v14 h28" class="ar" marker-end="url(#ah-job)"/><line x1="670.0" y1="372.0" x2="858.0" y2="372.0" class="ar" marker-end="url(#ah-job)"/><text x="764.0" y="366.0" class="t tn sm" text-anchor="middle">REQUEST_LAUNCH_TASKS</text><rect x="570.0" y="384.0" width="200.0" height="29.0" rx="6" class="bx node"/><text x="670.0" y="400.0" class="t tn sm" text-anchor="middle">slurmstepd [1.0] · task 0</text><rect x="800.0" y="384.0" width="120.0" height="29.0" rx="6" class="bx node"/><text x="860.0" y="400.0" class="t tn sm" text-anchor="middle">[1.0] · task 1</text><text x="14.0" y="442.0" class="t tn sm" text-anchor="start">+1.56 s</text><line x1="670.0" y1="438.0" x2="432.0" y2="438.0" class="ar" marker-end="url(#ah-job)"/><text x="551.0" y="432.0" class="t tn sm" text-anchor="middle">REQUEST_STEP_COMPLETE × 2</text><line x1="860.0" y1="448.0" x2="432.0" y2="448.0" class="ar" marker-end="url(#ah-job)"/><text x="680.0" y="474.0" class="tm tn sm" text-anchor="start">job.sh: sleep 60</text><text x="14.0" y="508.0" class="t tn sm" text-anchor="start">+61.57 s</text><line x1="670.0" y1="504.0" x2="432.0" y2="504.0" class="ar" marker-end="url(#ah-job)"/><text x="551.0" y="498.0" class="t tn sm" text-anchor="middle">REQUEST_COMPLETE_BATCH_SCRIPT</text><rect x="330.0" y="520.0" width="200.0" height="29.0" rx="6" class="bx ctl"/><text x="430.0" y="536.0" class="t" text-anchor="middle">job 1 종료 (exit code 0)</text><text x="14.0" y="578.0" class="t tn sm" text-anchor="start">+61.57 s</text><line x1="430.0" y1="574.0" x2="668.0" y2="574.0" class="ar" marker-end="url(#ah-job)"/><text x="549.0" y="568.0" class="t tn sm" text-anchor="middle">REQUEST_TERMINATE_JOB</text><line x1="430.0" y1="584.0" x2="858.0" y2="584.0" class="ar" marker-end="url(#ah-job)"/></svg></div><figcaption>그림 4. job 하나가 실행되는 순서. 메시지 이름과 시간은 debug 로그에 찍힌 그대로이고, 시간은 sbatch 를 실행한 때부터 측정한 값이다. step 생성 요청과 n055 의 slurmd 가 받은 task 실행 요청은 job.sh 안의 srun 이 보낸 것이고, n056 의 slurmd 도 같은 ms 에 그 요청을 받았다.</figcaption></figure>
+<details class="exact fold"><summary>그림 4 의 순서를 글로</summary><div class="tbl-scroll"><table style="--tw:45.2em"><colgroup><col style="--w:19.3em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:6.5em"></colgroup><thead><tr><th scope="col">메시지 또는 일어난 일</th><th scope="col">송신 측</th><th scope="col">수신 측</th><th scope="col" class="r">시간</th></tr></thead><tbody><tr><th scope="row">REQUEST_SUBMIT_BATCH_JOB</th><td>sbatch</td><td>slurmctld</td><td class="r">+7 ms</td></tr><tr><th scope="row">응답. sbatch 가 Submitted batch job 1 을 출력하고 끝난다</th><td>slurmctld</td><td>sbatch</td><td class="r">+9 ms</td></tr><tr><th scope="row">스케줄러가 n055, n056 을 할당</th><td>slurmctld</td><td>–</td><td class="r">+1.53 s</td></tr><tr><th scope="row">REQUEST_BATCH_JOB_LAUNCH</th><td>slurmctld</td><td>slurmd n055</td><td class="r">+1.53 s</td></tr><tr><th scope="row">slurmstepd [1.batch] 가 job.sh 를 alice 로 실행</th><td>slurmd n055</td><td>–</td><td class="r">+1.54 s</td></tr><tr><th scope="row">REQUEST_JOB_STEP_CREATE</th><td>srun (job.sh 안, n055)</td><td>slurmctld</td><td class="r">+1.54 s</td></tr><tr><th scope="row">REQUEST_LAUNCH_TASKS</th><td>srun (job.sh 안, n055)</td><td>slurmd n055. n056 의 slurmd 도 같은 ms 에 받았다</td><td class="r">+1.55 s</td></tr><tr><th scope="row">slurmstepd [1.0] 가 task 0, task 1 을 실행</th><td>slurmd n055, n056</td><td>–</td><td class="r">+1.55 s</td></tr><tr><th scope="row">REQUEST_STEP_COMPLETE, 노드마다 하나 (둘째가 도착한 시각)</th><td>slurmstepd n055, n056</td><td>slurmctld</td><td class="r">+1.56 s</td></tr><tr><th scope="row">REQUEST_COMPLETE_BATCH_SCRIPT</th><td>slurmstepd n055</td><td>slurmctld</td><td class="r">+61.57 s</td></tr><tr><th scope="row">job 1 종료 (exit code 0)</th><td>slurmctld</td><td>–</td><td class="r">+61.57 s</td></tr><tr><th scope="row">REQUEST_TERMINATE_JOB</th><td>slurmctld</td><td>slurmd n055, slurmd n056</td><td class="r">+61.57 s</td></tr></tbody></table></div></details>
+<p><code translate="no">sbatch</code> 는 9 ms 만에 끝났고, job 은 1.5초 뒤 스케줄러가 실행될 때 시작됐다. task 를 실행하라는 요청은 <code translate="no">srun</code> 이 <code translate="no">slurmd</code> 에 직접 보낸다. <code translate="no">slurmctld</code> 는 step 을 만들 때와 끝났다는 보고를 받을 때만 관여한다.</p>
+<h3>srun 과 salloc</h3>
+<p><code translate="no">srun</code> 을 job 밖에서 실행하면 할당을 받고, step 을 실행하고, 끝나면 할당을 반납한다. 출력은 화면에 나온다. <code translate="no">salloc</code> 은 할당을 받은 뒤, 지정한 명령을 <code translate="no">salloc</code> 을 입력한 곳에서 실행한다. 노드에서 실행하려면 그 명령 안에서 <code translate="no">srun</code> 을 쓴다. <code translate="no">srun</code> 과 <code translate="no">salloc</code> 도 job 을 하나씩 만든다.</p>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>srun -N 4 bash -c &#x27;echo &quot;task $SLURM_PROCID on $SLURMD_NODENAME&quot;&#x27; | sort</b>
+task 0 on n055
+task 1 on n056
+task 2 on n057
+task 3 on n058
+<span class="pr">alice$ </span><b>salloc -N 2 bash -c &#x27;echo &quot;my nodes: $SLURM_JOB_NODELIST&quot;; srun bash -c &quot;echo step on \$SLURMD_NODENAME&quot; | sort&#x27;</b>
+salloc: Granted job allocation 3
+salloc: Nodes n[055-056] are ready for job
+my nodes: n[055-056]
+step on n055
+step on n056
+salloc: Relinquishing job allocation 3
+<span class="pr">alice$ </span><b>srun -N 1 env | grep -E &#x27;^SLURM_(JOB_ID|JOB_NODELIST|NTASKS|CPUS_ON_NODE|SUBMIT_DIR|JOB_PARTITION)=&#x27; | sort</b>
+SLURM_CPUS_ON_NODE=4
+SLURM_JOB_ID=4
+SLURM_JOB_NODELIST=n055
+SLURM_JOB_PARTITION=main
+SLURM_NTASKS=1
+SLURM_SUBMIT_DIR=/lab</pre>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">명령</th><th scope="col">하는 일</th><th scope="col">언제 쓰나</th></tr></thead><tbody><tr><th scope="row">sbatch</th><td>스크립트를 큐에 제출하고 바로 끝난다. 출력은 파일에 기록된다</td><td>오래 걸리는 작업 (예: 학습)</td></tr><tr><th scope="row">srun</th><td>step 을 실행한다. 할당 밖에서는 할당부터 받는다</td><td>스크립트 안에서 task 실행, 짧은 확인</td></tr><tr><th scope="row">salloc</th><td>할당을 받고, 지정한 명령을 입력한 곳에서 실행한다</td><td>할당을 잡아 두고 여러 번 시험할 때</td></tr></tbody></table></div>
+<h3>대기, 취소, 실패</h3>
+<p><code translate="no">--wrap</code> 은 한 줄 명령을 스크립트 대신 제출하는 옵션이다. 노드 72개를 모두 쓰는 job 을 제출하고, 이어서 둘을 더 제출한다. 둘째는 자원이 없어서 대기하고, 셋째는 partition 의 노드 수보다 많이 요청해서 실행될 수 없다. 마지막 열이 그 이유다. <code translate="no">scancel -u alice</code> 는 alice 의 job 을 모두 취소한다.</p>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>sbatch -N 72 --wrap &#x27;sleep 300&#x27;</b>
+Submitted batch job 5
+<span class="pr">alice$ </span><b>sbatch -N 4 --wrap &#x27;sleep 300&#x27;</b>
+Submitted batch job 6
+<span class="pr">alice$ </span><b>sbatch -N 100 --wrap &#x27;sleep 300&#x27;</b>
+Submitted batch job 7
+<span class="cut">… job 5 가 RUNNING 이 될 때까지 기다린다</span>
+<span class="pr">alice$ </span><b>squeue -o &#x27;%.5i %.8j %.8T %.6D %R&#x27;</b>
+JOBID     NAME    STATE  NODES NODELIST(REASON)
+    7     wrap  PENDING    100 (PartitionNodeLimit)
+    6     wrap  PENDING      4 (Resources)
+    5     wrap  RUNNING     72 n[001-072]
+<span class="pr">alice$ </span><b>scancel -u alice</b>
+<span class="cut">… 노드가 모두 idle 이 될 때까지 기다린다</span>
+<span class="pr">alice$ </span><b>squeue</b>
+             JOBID PARTITION     NAME     USER ST       TIME  NODES NODELIST(REASON)</pre>
+<p>exit code 가 0 이 아닌 job 은 FAILED 가 된다. 시간 한도가 1분인 job 은 Slurm 이 강제 종료하고 TIMEOUT 이 된다 (이 실행에서는 제출하고 87초 뒤). GPU 요청은 거부된다. 이 클러스터에는 GRES 를 설정하지 않았기 때문이다.</p>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>sbatch --wrap &#x27;exit 3&#x27;</b>
+Submitted batch job 8
+<span class="pr">alice$ </span><b>sbatch -t 1 --wrap &#x27;sleep 600&#x27;</b>
+Submitted batch job 9
+<span class="pr">alice$ </span><b>sbatch --gres=gpu:1 --wrap hostname</b>
+sbatch: error: Invalid generic resource (gres) specification
+<span class="cut">… job 8 이 FAILED 가 될 때까지 기다린다 (몇 초)</span>
+<span class="pr">alice$ </span><b>scontrol show job 8 | grep -E &#x27;JobState|ExitCode&#x27;</b>
+   JobState=FAILED Reason=NonZeroExitCode Dependency=(null)
+   Requeue=1 Restarts=0 BatchFlag=1 Reboot=0 ExitCode=3:0
+<span class="cut">… job 9 가 TIMEOUT 이 될 때까지 기다린다 (1분 30초쯤)</span>
+<span class="pr">alice$ </span><b>scontrol show job 9 | grep -E &#x27;JobState|RunTime&#x27;</b>
+   JobState=TIMEOUT Reason=TimeLimit Dependency=(null)
+   RunTime=00:01:24 TimeLimit=00:01:00 TimeMin=N/A
+<span class="pr">alice$ </span><b>cat slurm-9.out</b>
+[2026-12-11T02:39:25.001] error: *** JOB 9 ON n056 CANCELLED AT 2026-12-11T02:39:24 DUE TO TIME LIMIT ***
+<span class="pr">alice$ </span><b>sacct</b>
+Slurm accounting storage is disabled
+<span class="pr">root# </span><b>sdiag | sed -n &#x27;/Jobs submitted/,/Jobs failed/p;/Main schedule statistics/,/Mean cycle/p&#x27;</b>
+Jobs submitted: 9
+Jobs started:   7
+Jobs completed: 5
+Jobs canceled:  3
+Jobs failed:    0
+Main schedule statistics (microseconds):
+	Last cycle:   7
+	Max cycle:    678
+	Total cycles: 8
+	Mean cycle:   211</pre>
+<div class="tbl-scroll pin"><table style="--tw:33.6em"><colgroup><col style="--w:7.4em"><col style="--w:4.4em"><col style="--w:9.7em"><col style="--w:12.1em"></colgroup><thead><tr><th scope="col">상태</th><th scope="col">squeue 의 약자</th><th scope="col">뜻</th><th scope="col">이 실습에서</th></tr></thead><tbody><tr><th scope="row">PENDING</th><td>PD</td><td>대기 중. 이유가 함께 표시된다</td><td>job 6 (Resources), job 7 (PartitionNodeLimit)</td></tr><tr><th scope="row">RUNNING</th><td>R</td><td>할당을 받은 상태다</td><td>job 1, job 5</td></tr><tr><th scope="row">COMPLETED</th><td>CD</td><td>exit code 0 으로 끝남</td><td>job 1</td></tr><tr><th scope="row">FAILED</th><td>F</td><td>exit code 가 0 이 아니거나 다른 실패로 끝남</td><td>job 8 (exit 3)</td></tr><tr><th scope="row">TIMEOUT</th><td>TO</td><td>시간 한도를 넘겨 Slurm 이 강제 종료함</td><td>job 9 (한도 1분, 실행 00:01:24)</td></tr><tr><th scope="row">CANCELLED</th><td>CA</td><td>사용자나 운영자가 취소함</td><td>job 5, 6, 7</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>그림 4 의 시간은 debug 로그를 켠 별도 실행에서 읽었다. 요청이 slurmctld 에 도착한 것이 +7 ms, <code translate="no">sbatch</code> 가 끝난 것이 +9 ms, 할당이 +1.53 s, 스크립트 시작이 +1.54 s, step 의 task 시작이 +1.55 s, job 종료가 +61.57 s 다.</li><li>batch job 이 바로 시작하지 않는 것은 설정 때문이다. <code translate="no">slurm.conf</code> 문서에는 <code translate="no">batch_sched_delay</code> 가 batch job 의 스케줄링을 미룰 수 있는 시간이라고 적혀 있고, 기본값은 3초다. 위의 실행에서 <code translate="no">srun -N 4</code> 명령은 입력부터 종료까지 37 ms 였다 (셸이 시작되는 시간 포함).</li><li>그림 4 의 n055 에서 나가는 두 요청 (step 을 만들고, task 를 실행하라는 요청) 은 job.sh 안의 srun 이 보낸 것이다. 문서에는 srun 이 task 실행 요청을 step 의 첫 노드에 있는 slurmd 에 보내고 그 slurmd 가 다른 노드로 전달한다고 적혀 있다. 이 실습은 모든 노드가 한 호스트라, n056 에 온 요청이 srun 에서 바로 왔는지 n055 를 거쳤는지 확인하지 못했다. 두 slurmd 의 로그에 적힌 요청의 출발지 포트는 서로 달랐다.</li><li><code translate="no">salloc</code> 을 명령 없이 쓰면 사용자의 기본 셸을 실행한다. <code translate="no">slurm.conf</code> 에 <code translate="no">LaunchParameters=use_interactive_step</code> 이 있으면 그 셸은 할당받은 노드에서 열린다 (salloc 의 man page). 상태의 뜻은 squeue 의 man page 에서 가져왔다.</li><li>batch 스크립트가 끝난 직후의 job 은 squeue 에 COMPLETING (CG) 으로 보일 수 있다. 노드의 프로세스가 정리되는 동안의 상태다 (squeue 의 man page).</li><li>끝난 job 이 <code translate="no">scontrol show job</code> 에 계속 보이는 것은 slurmctld 가 끝난 job 의 기록을 최소 <code translate="no">MinJobAge</code> (기본 300초) 동안 메모리에 두기 때문이다.</li><li><code translate="no">sdiag</code> 의 <code translate="no">Jobs failed</code> 는 slurmd 나 내부 문제로 실패한 job 의 수다 (sdiag 의 man page). exit code 가 0 이 아니어서 FAILED 가 된 job 8 은 여기에 포함되지 않는다.</li><li>PENDING 이유의 뜻은 공식 목록에서 가져왔다: Resources 는 요청한 자원이 지금 없다는 것, PartitionNodeLimit 은 요청한 노드 수가 partition 의 한도 밖이라는 것이다 (필요한 노드가 DOWN 이나 DRAINED 일 때도 나올 수 있다). GRES 는 <code translate="no">slurm.conf</code> 에서 관리할 종류를 정해야 쓸 수 있다 (GRES 문서).</li></ul></details>
+</section>
+<section id="ops" aria-labelledby="h-ops"><h2 id="h-ops">5. 운영</h2>
+<p>운영자가 하는 일 넷을 해 본다. 노드의 제외와 복귀, 응답 없는 노드, <code translate="no">slurmctld</code> 재시작, 설정 바꾸기다.</p>
+<h3>노드의 제외와 복귀</h3>
+<p>점검할 노드는 drain 상태로 바꾼다. 실행 중인 job 은 끝까지 실행되고 새 job 은 배정되지 않는다. 사용자는 이 명령을 쓸 수 없다. 점검이 끝나면 undrain 으로 되돌린다. 직후에는 <code translate="no">idle*</code> 로 보일 수 있다. 별표는 slurmctld 가 그 노드의 응답을 아직 확인하지 못했다는 표시다.</p>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>scontrol update nodename=n011 state=drain reason=&#x27;fan check&#x27;</b>
+slurm_update error: Invalid user id
+<span class="pr">root# </span><b>scontrol update nodename=n011 state=drain reason=&#x27;fan check&#x27;</b>
+<span class="pr">root# </span><b>sinfo -R</b>
+REASON               USER      TIMESTAMP           NODELIST
+fan check            root      2026-12-11T02:39:25 n011
+<span class="pr">root# </span><b>sinfo -p main</b>
+PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
+main*        up   infinite      1  drain n011
+main*        up   infinite     71   idle n[001-010,012-072]
+<span class="pr">root# </span><b>scontrol update nodename=n011 state=undrain</b>
+<span class="pr">root# </span><b>sinfo -p main</b>
+PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
+main*        up   infinite      1  idle* n011
+main*        up   infinite     71   idle n[001-010,012-072]
+<span class="cut">… idle* 가 idle 이 될 때까지 기다린다</span>
+<span class="pr">root# </span><b>sinfo -p main</b>
+PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
+main*        up   infinite     72   idle n[001-072]</pre>
+<h3>응답 없는 노드</h3>
+<p>노드 하나의 <code translate="no">slurmd</code> 를 종료한다. <code translate="no">slurmctld</code> 는 주기적으로 ping 을 보내다가 <code translate="no">SlurmdTimeout</code> (이 실습에서는 30초) 이 지나면 노드를 DOWN 으로 바꾼다. 이 실행에서는 41초 뒤였다. <code translate="no">slurmd</code> 를 다시 시작하면 등록하고 idle 로 복귀한다.</p>
+<pre class="term" translate="no"><span class="pr">root# </span><b>pkill -f &#x27;slurmd -N n010$&#x27;</b>
+<span class="cut">… sinfo -R 에 n010 이 보일 때까지 기다린다 (40초쯤)</span>
+<span class="pr">root# </span><b>sinfo -R</b>
+REASON               USER      TIMESTAMP           NODELIST
+Not responding       slurm     2026-12-11T02:40:06 n010
+<span class="pr">root# </span><b>grep n010 /var/log/slurm/slurmctld.log | tail -2</b>
+[2026-12-11T02:40:07.000] error: Nodes n010 not responding, setting DOWN
+<span class="pr">root# </span><b>slurmd -N n010</b>
+<span class="cut">… n010 이 idle 이 될 때까지 기다린다</span>
+<span class="pr">root# </span><b>sinfo -p main</b>
+PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
+main*        up   infinite     72   idle n[001-072]</pre>
+<h3>slurmctld 의 중지와 재시작</h3>
+<p>job 을 하나 제출하고, 실행되는 동안 <code translate="no">slurmctld</code> 만 중지한다. 그 전에 state 폴더를 보면 job_state, node_state 같은 파일이 생겨 있다. slurmctld 가 없으면 명령은 응답을 받지 못하지만 job 의 프로세스는 계속 실행된다. <code translate="no">slurmctld</code> 를 다시 시작하면, 저장해 둔 state 를 읽어 같은 job 을 같은 시작 시각으로 보여 준다.</p>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>sbatch -N 2 --wrap &#x27;sleep 300&#x27;</b>
+Submitted batch job 10
+<span class="cut">… job 이 RUNNING 이 될 때까지 기다린다</span>
+<span class="pr">alice$ </span><b>squeue -o &#x27;%.5i %.8T %.20S %N&#x27;</b>
+JOBID    STATE           START_TIME NODELIST
+   10  RUNNING  2026-12-11T02:40:07 n[055-056]
+<span class="pr">root# </span><b>ls /var/spool/slurmctld</b>
+clustername
+hash.0
+hash.1
+hash.5
+hash.6
+hash.7
+hash.8
+hash.9
+job_state
+job_state.old
+last_config_lite
+node_state
+node_state.old
+priority_last_decay_ran
+<span class="pr">root# </span><b>scontrol shutdown slurmctld</b>
+<span class="cut">… slurmctld 가 종료될 때까지 기다린다</span>
+<span class="pr">alice$ </span><b>squeue</b>
+slurm_load_jobs error: Unable to contact slurm controller (connect failure)
+<span class="pr">root# </span><b>pgrep -a sleep | grep &#x27;sleep 300&#x27;</b>
+5936 sleep 300
+<span class="pr">root# </span><b>slurmctld</b>
+<span class="cut">… slurmctld 가 응답할 때까지 몇 초 기다린다</span>
+<span class="pr">alice$ </span><b>squeue -o &#x27;%.5i %.8T %.20S %N&#x27;</b>
+JOBID    STATE           START_TIME NODELIST
+   10  RUNNING  2026-12-11T02:40:07 n[055-056]
+<span class="pr">root# </span><b>grep -E &#x27;Saving all|started on cluster|Recovered (state of 72|information)&#x27; /var/log/slurm/slurmctld.log | tail -4</b>
+[2026-12-11T02:40:08.176] Saving all slurm state
+[2026-12-11T02:40:18.421] slurmctld version 26.11.0 started on cluster toy(1596)
+[2026-12-11T02:40:18.440] Recovered state of 72 nodes
+[2026-12-11T02:40:18.441] Recovered information about 10 jobs
+<span class="pr">alice$ </span><b>scancel -u alice</b>
+<span class="cut">… 노드가 모두 idle 이 될 때까지 기다린다</span></pre>
+<h3>설정 바꾸기</h3>
+<p><code translate="no">slurm.conf</code> 를 고치고 <code translate="no">scontrol reconfigure</code> 를 실행하면 실행 중인 job 을 중단하지 않고 새 설정이 적용된다. 여기서는 노드 넷으로 partition 하나를 더 만든다. 직후에는 노드가 잠깐 unk 로 보일 수 있다. <code translate="no">slurmctld</code> 의 PID 가 바뀐 것은 새 프로세스가 이어받았기 때문이다.</p>
+<pre class="term" translate="no"><span class="pr">root# </span><b>pgrep -x slurmctld</b>
+5974
+<span class="pr">root# </span><b>echo &#x27;PartitionName=debug Nodes=n[001-004] MaxTime=10 State=UP&#x27; &gt;&gt; /etc/slurm/slurm.conf</b>
+<span class="pr">root# </span><b>scontrol reconfigure</b>
+<span class="cut">… 모든 partition 이 idle 로 보일 때까지 기다린다</span>
+<span class="pr">root# </span><b>sinfo</b>
+PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
+main*        up   infinite     72   idle n[001-072]
+flat         up   infinite     72   idle n[001-072]
+debug        up      10:00      4   idle n[001-004]
+<span class="pr">root# </span><b>pgrep -x slurmctld</b>
+6291
+<span class="pr">root# </span><b>ps -eo comm= | sort | uniq -c | grep -E &#x27;munged|slurm&#x27;</b>
+      1 munged
+      1 slurmctld
+     72 slurmd
+      1 slurmscriptd</pre>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>별표: sinfo 의 man page 에는 <code translate="no">*</code> 가 &#x27;지금 응답하지 않으며 새 작업을 배정받지 않는 노드&#x27; 라고 적혀 있고, scontrol 의 man page 에는 UNDRAIN 뒤 새 job 이 배정되려면 노드가 유효하게 등록돼야 한다고 적혀 있다. 이 실행에서는 1초 뒤 별표가 사라졌다. partition 이름 뒤의 별표 (<code translate="no">main*</code>) 는 다른 뜻으로, 기본 partition 표시다.</li><li>노드가 DOWN 이 되기까지 41초는 <code translate="no">pkill</code> 을 실행한 때부터 <code translate="no">sinfo</code> 에 down 이 보일 때까지다 (2026-12-10, 한 번). 복귀한 것은 <code translate="no">ReturnToService=2</code> 로 설정했기 때문이다. 기본값 0 에서는 운영자가 직접 상태를 바꿀 때까지 DOWN 으로 남는다.</li><li><code translate="no">slurmctld</code> 가 없을 때 <code translate="no">squeue</code> 는 10초 뒤에 오류로 끝났다. 다시 시작한 <code translate="no">slurmctld</code> 는 이 실행에서 job 10개의 기록을 복구했다 (끝난 job 포함. 끝난 job 의 기록은 <code translate="no">MinJobAge</code> 뒤에 지워지므로 천천히 따라 하면 이 수는 다르다).</li><li><code translate="no">scontrol shutdown slurmctld</code> 는 state 를 저장하고 slurmctld 만 종료한다. 옵션 없이 쓰면 모든 slurmd 도 함께 종료한다.</li><li>문서에 따르면 <code translate="no">scontrol reconfigure</code> 는 23.11 부터 데몬의 새 프로세스를 만들고, 새 프로세스가 정상으로 시작하면 제어를 넘긴다. 설정에 문제가 있으면 이전 설정으로 계속 실행한다. 포트와 인증 방식은 이 방법으로 바꿀 수 없다.</li></ul></details>
+</section>
+<section id="tools" aria-labelledby="h-tools"><h2 id="h-tools">6. 도구</h2>
+<p>설치된 명령 19개와 데몬 5개다. 괄호의 숫자는 이 글에서 그 명령을 실행한 절이다. 데몬의 2 는 컨테이너를 시작할 때다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">이름</th><th scope="col">하는 일</th><th scope="col">이 글에서</th></tr></thead><tbody><tr><th scope="row">sbatch</th><td>스크립트를 큐에 제출한다</td><td>실행함 (4, 5, 7)</td></tr><tr><th scope="row">srun</th><td>step 을 실행한다. 할당이 없으면 할당부터 받는다</td><td>실행함 (4)</td></tr><tr><th scope="row">salloc</th><td>할당을 받고, 지정한 명령을 입력한 곳에서 실행한다</td><td>실행함 (4)</td></tr><tr><th scope="row">squeue</th><td>job 과 step 의 상태를 보여 준다</td><td>실행함 (4, 5, 7)</td></tr><tr><th scope="row">sinfo</th><td>partition 과 노드의 상태를 보여 준다</td><td>실행함 (2, 4, 5)</td></tr><tr><th scope="row">scancel</th><td>job 이나 step 을 취소하거나 시그널을 보낸다</td><td>실행함 (4, 5, 7)</td></tr><tr><th scope="row">scontrol</th><td>설정과 state 를 조회하고 변경한다</td><td>실행함 (3, 4, 5, 7)</td></tr><tr><th scope="row">sdiag</th><td>스케줄러의 통계를 보여 준다</td><td>실행함 (4)</td></tr><tr><th scope="row">sacct</th><td>실행 중이거나 끝난 job 의 accounting 기록을 보여 준다</td><td>실행함. accounting 이 꺼져 있어 거부됨 (4)</td></tr><tr><th scope="row">sattach</th><td>실행 중인 step 의 입출력에 연결한다</td><td>실행하지 않음</td></tr><tr><th scope="row">sbcast</th><td>job 에 할당된 노드로 파일을 복사한다</td><td>실행하지 않음</td></tr><tr><th scope="row">sprio</th><td>대기 중인 job 의 priority 가 어떻게 계산됐는지 보여 준다</td><td>실행하지 않음</td></tr><tr><th scope="row">sshare</th><td>fairshare 사용량을 보여 준다</td><td>실행하지 않음</td></tr><tr><th scope="row">sstat</th><td>실행 중인 job 의 CPU 와 메모리 사용량을 보여 준다</td><td>실행하지 않음</td></tr><tr><th scope="row">sacctmgr</th><td>accounting DB 의 계정과 한도를 관리한다</td><td>실행하지 않음</td></tr><tr><th scope="row">sreport</th><td>accounting 데이터로 리포트를 만든다</td><td>실행하지 않음</td></tr><tr><th scope="row">scrontab</th><td>주기적으로 실행할 batch job 을 crontab 형식으로 관리한다</td><td>실행하지 않음</td></tr><tr><th scope="row">strigger</th><td>노드 고장 같은 이벤트에 스크립트를 연결한다</td><td>실행하지 않음</td></tr><tr><th scope="row">swait</th><td>job 의 step 이 모두 끝나기를 기다린다</td><td>실행하지 않음</td></tr><tr><th scope="row">slurmctld</th><td>클러스터의 중앙 데몬</td><td>실행함 (2, 5)</td></tr><tr><th scope="row">slurmd</th><td>노드의 데몬</td><td>실행함 (2, 5)</td></tr><tr><th scope="row">slurmstepd</th><td>step 을 관리하는 프로세스. slurmd 가 실행한다</td><td>실행함 (4)</td></tr><tr><th scope="row">slurmdbd</th><td>accounting 기록을 DB 에 넣는 데몬</td><td>실행하지 않음</td></tr><tr><th scope="row">sackd</th><td>slurmd 가 없는 로그인 노드에서 인증을 담당하는 데몬</td><td>실행하지 않음</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>이 빌드에 없는 것: REST API 데몬 <code translate="no">slurmrestd</code> (HTTP parser 와 JSON 라이브러리가 없어 빌드되지 않음), 그래픽 도구 <code translate="no">sview</code> (GTK 없음), 컨테이너 런타임 프록시 <code translate="no">scrun</code>.</li><li>모든 명령에는 man page 가 있고 <code translate="no">--help</code> 로 옵션 요약을 볼 수 있다. 옵션은 대소문자를 구분한다.</li><li>실제 장비에서 <code translate="no">slurmd -C</code> 는 그 장비의 CPU 와 메모리를 <code translate="no">slurm.conf</code> 의 NodeName 줄 형식으로 출력한다.</li></ul></details>
+</section>
+<section id="notes" aria-labelledby="h-notes"><h2 id="h-notes">7. 특이사항</h2>
+<ol class="find">
+<li><b>기능 대부분이 plugin 이다</b>이 빌드에는 plugin 이 88개, 40종 있다. 자원을 고르는 방법, job 의 순서, 인증, 랙 구조가 모두 plugin 이고 설정 파일에서 고른다.</li>
+<li><b>slurmctld 가 중지돼도 실행 중인 job 은 계속 실행된다</b>5절에서 본 대로다. 다만 <code translate="no">slurmctld</code> 는 state 를 몇 초 간격으로 디스크에 쓰므로, 강제 종료되면 재시작이 매끄럽지 않을 수 있다. 직접 실행해 보니 시작한 지 1초 된 job 은 기록은 복구됐지만 재시작한 slurmctld 가 그 job 을 강제 종료했고, 10초 된 job 은 계속 실행됐다.</li>
+<li><b>sbatch 가 끝났다고 job 이 시작된 것은 아니다</b>job 은 스케줄러가 실행될 때 시작된다 (4절).</li>
+<li><b>모든 노드의 설정, key, 시계, UID 가 같아야 한다</b><code translate="no">slurm.conf</code> 와 <code translate="no">munge.key</code> 는 모든 노드에 같은 것이 있어야 한다. 이 실습은 한 호스트라 저절로 그렇지만, 실제 클러스터에서는 설치 문서가 가장 먼저 확인하라고 하는 항목이다.</li>
+<li><b>accounting 은 따로 설정한다</b>이 실습은 accounting 저장을 켜지 않아서 <code translate="no">sacct</code> 가 거부됐다. 사용자별 한도와 fairshare 는 <code translate="no">slurmdbd</code> 와 MySQL 이나 MariaDB 가 있어야 쓸 수 있다.</li>
+<li><b>GPU 는 GRES 로 다룬다</b>Slurm 에서 GPU 는 generic resource (GRES) 다. <code translate="no">slurm.conf</code> 에 GRES 종류를 설정하고 노드마다 GPU 를 선언해야 <code translate="no">--gres=gpu:1</code> 같은 요청이 받아들여진다.</li>
+<li><b>랙 구조를 알려 주면 배치가 달라진다</b>같은 요청 (<code translate="no">-N 32 --segment=16</code>) 을 두 partition 에 차례로 제출했다. 랙을 아는 main 에서는 16노드씩 두 랙에 배치됐고, 모르는 flat 에서는 앞에서부터 n001 ~ n032 를 받아 첫 랙 18노드와 둘째 랙 14노드에 걸쳤다.</li>
+</ol>
+<pre class="term" translate="no"><span class="pr">alice$ </span><b>scontrol show topology</b>
+BlockName=rackA BlockIndex=0 Nodes=n[001-018] BlockSize=18
+BlockName=rackB BlockIndex=1 Nodes=n[019-036] BlockSize=18
+BlockName=rackC BlockIndex=2 Nodes=n[037-054] BlockSize=18
+BlockName=rackD BlockIndex=3 Nodes=n[055-072] BlockSize=18
+<span class="pr">alice$ </span><b>sbatch -p main -N 32 --segment=16 --wrap &#x27;sleep 300&#x27;</b>
+Submitted batch job 11
+<span class="cut">… job 이 RUNNING 이 될 때까지 기다린다</span>
+<span class="pr">alice$ </span><b>squeue -o &#x27;%.5i %.9P %.8T %.6D %N&#x27;</b>
+JOBID PARTITION    STATE  NODES NODELIST
+   11      main  RUNNING     32 n[037-052,055-070]
+<span class="pr">alice$ </span><b>scancel -u alice</b>
+<span class="cut">… 노드가 모두 idle 이 될 때까지 기다린다</span>
+<span class="pr">alice$ </span><b>sbatch -p flat -N 32 --segment=16 --wrap &#x27;sleep 300&#x27;</b>
+Submitted batch job 12
+<span class="cut">… job 이 RUNNING 이 될 때까지 기다린다</span>
+<span class="pr">alice$ </span><b>squeue -o &#x27;%.5i %.9P %.8T %.6D %N&#x27;</b>
+JOBID PARTITION    STATE  NODES NODELIST
+   12      flat  RUNNING     32 n[001-032]
+<span class="pr">alice$ </span><b>scancel -u alice</b></pre>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">이 실습</th><th scope="col">실제 클러스터</th></tr></thead><tbody><tr><th scope="row">노드 72개가 한 호스트의 프로세스다. 커널도 하나다</th><td>노드마다 서버 한 대</td></tr><tr><th scope="row">노드의 주소가 모두 127.0.0.1 이다. 한 컨테이너 안에서 TCP 로 통신한다</th><td>slurmctld 와 slurmd 가 네트워크로 통신한다</td></tr><tr><th scope="row">task 는 모두 같은 장비에서 실행된다. 노드의 CPU 4개는 설정에 쓴 숫자일 뿐이다</th><td>task 는 할당받은 노드의 CPU 와 GPU 에서 실행된다</td></tr><tr><th scope="row">slurmd 마다 포트가 다르다 (17001 ~ 17072)</th><td>모든 노드가 같은 포트 (기본값 6818)</td></tr><tr><th scope="row">cgroup, GPU, accounting 이 없다</th><td>cgroup 으로 job 의 자원을 제한하고, GRES 로 GPU 를 할당하고, slurmdbd 로 기록할 수 있다</td></tr><tr><th scope="row">start.sh 가 데몬을 시작한다</th><td>설치 문서의 방법으로는 systemd 가 시작한다</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>plugin 의 종류와 개수 (이 빌드): select 2, sched 2, topology 5, gres 5, auth 2, priority 2 등. 소스에는 plugin 폴더가 43개 있고, 라이브러리가 없어 빌드되지 않은 것이 있다. 이 실습에서 랙 구조는 <code translate="no">topology.yaml</code> 에 적었다.</li><li>state 저장: 소스의 <code translate="no">src/slurmctld/state_save.c</code> 에는 저장 대기 중인 변경이 처리되기까지의 최대 지연이 5초로 정의돼 있다 (<code translate="no">SAVE_MAX_WAIT</code>). 세 번 실행한 결과: 정상 종료 (<code translate="no">SIGTERM</code>) 뒤에는 job 이 계속 실행됐다. job 이 RUNNING 인 것을 확인하고 1초 뒤 <code translate="no">SIGKILL</code> 로 강제 종료하자, 재시작한 slurmctld 는 그 job 의 기록은 복구했지만 job 을 강제 종료했다 (로그: Killing non-startable batch JobId). 10초 뒤에 강제 종료했을 때는 job 이 계속 실행됐다. 2026-12-10, 경우마다 한 번.</li><li>accounting: 문서에 따르면 accounting 기록은 텍스트 파일이나 DB 에 쓸 수 있다. 이 빌드에 들어 있는 accounting 저장 plugin 은 slurmdbd 를 쓰는 것이고, 끝난 job 을 텍스트 파일에 남기는 job completion plugin (jobcomp/filetxt) 은 따로 있다. 둘 다 이 실습에서는 켜지 않았다.</li><li>GPU: GRES 문서에 따르면 기본으로는 GRES 가 하나도 켜져 있지 않고, 관리할 GRES 를 <code translate="no">slurm.conf</code> 에 명시해야 한다. NVIDIA GPU 는 NVML 라이브러리가 있을 때 자동으로 찾게 할 수 있다 (<code translate="no">AutoDetect=nvml</code>). 이 빌드는 NVML 없이 빌드됐다.</li><li>랙: main 의 job 은 n[037-052,055-070], flat 의 job 은 n[001-032] 를 받았다. 두 job 은 비어 있는 클러스터에 하나씩 제출했다. sbatch 의 man page 에는 <code translate="no">--segment</code> 가 block, ring, torus3d topology 에서 할당을 만드는 segment 의 크기라고 적혀 있다. flat 에 대한 설명은 없다. 랙 구조를 알려 주는 방법과 그 규칙은 다른 글에서 다룬다.</li><li>설정 파일을 노드마다 두지 않는 방법도 있다. 문서에서 configless 라고 부르는 방식에서는 slurmd 와 명령이 설정을 slurmctld 에서 받아 온다.</li><li>릴리스: 24.05 부터 major 릴리스가 6개월마다 나오고 릴리스마다 18개월 지원된다. 버전 번호의 앞 두 수가 연도와 월이다 (26.11 = 2026년 11월).</li><li>문제가 아닌 <code translate="no">error:</code> 줄 (이 실습): <code translate="no">http_parser</code> 는 빌드할 때 HTTP parser 라이브러리가 없어 그 plugin 이 만들어지지 않아서 (같은 이유로 slurmrestd 도 빠졌다), <code translate="no">MailProg</code> 는 컨테이너에 메일 프로그램이 없어서, <code translate="no">Domain socket directory</code> 는 slurmd 의 작업 폴더가 첫 기동에 아직 없어서 나온다. <code translate="no">Node configuration differs from hardware</code> 는 노드를 CPU 4개로 선언했는데 장비의 CPU 수가 달라서 나오고, <code translate="no">config_overrides</code> 가 이 차이를 허용한다.</li></ul></details>
+<h3>정리</h3>
+<pre class="term" translate="no"><span class="pr">host$ </span><b>docker rm -f slurm-toy</b>
+<span class="pr">host$ </span><b>docker rmi slurm-toy:26.11.0</b></pre>
+<p>컨테이너와 이미지를 지운다. Docker 의 빌드 캐시 (이 빌드의 레이어) 와 파일 여섯 개가 든 폴더는 남는다.</p>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">8. 확인하지 못한 것</h2>
+<ul class="plain">
+<li>x86_64 장비에서는 실행하지 않았다. 이 글의 실행은 모두 arm64 장비 한 대에서 했다.</li>
+<li>한 번에 만드는 블록은 bash 에 붙여 넣어 확인했다. zsh 에서는 확인하지 못했다. zsh 는 <code translate="no">#!/bin/bash</code> 줄의 <code translate="no">!</code> 를 history 확장으로 해석해 멈출 수 있다 (내 지식). 그때는 <code translate="no">bash</code> 를 먼저 실행하고 붙여 넣는다.</li>
+<li>서버 여러 대로 된 실제 클러스터, GPU 와 GRES, accounting, backup controller 는 실행하지 않았다. 이 글에서 그 부분은 문서에서 읽은 것이다.</li>
+<li>규모와 성능은 측정하지 않았다. 가상 노드 72개와 job 십여 개로는 스케줄러의 부하를 알 수 없다.</li>
+<li>시간과 메모리는 모두 한 번 측정한 값이다. 장비와 부하에 따라 달라진다. 코어 수가 다른 장비에서 빌드에 필요한 메모리는 측정하지 않았다.</li>
+</ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">Slurm 이 하는 일 셋은?</span><span class="a" id="ca0">노드 할당, 작업 시작과 감시, 큐 관리</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">클러스터에 하나 있는 데몬은?</span><span class="a" id="ca1">slurmctld</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">노드마다 하나 있는 데몬은?</span><span class="a" id="ca2">slurmd</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">slurmctld 의 기본 TCP 포트는?</span><span class="a" id="ca3">6817</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">slurmd 의 기본 TCP 포트는?</span><span class="a" id="ca4">6818</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">step 의 task 를 실행하는 프로세스는?</span><span class="a" id="ca5">slurmstepd</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">제출, 조회, 취소 명령은?</span><span class="a" id="ca6">sbatch, squeue, scancel</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">srun 한 번은 무엇 하나를 만드나?</span><span class="a" id="ca7">step 하나</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">이 빌드의 명령과 데몬은 몇 개인가?</span><span class="a" id="ca8">명령 19개, 데몬 5개</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">SlurmdTimeout 의 기본값은?</span><span class="a" id="ca9">300초</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">메시지 인증에 쓰는 데몬은?</span><span class="a" id="ca10">munged</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">accounting 기록을 DB 에 넣는 데몬은?</span><span class="a" id="ca11">slurmdbd</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>Slurm 문서 (26.11): <a href="https://slurm.schedmd.com/overview.html" target="_blank" rel="noopener">Overview</a> · <a href="https://slurm.schedmd.com/quickstart.html" target="_blank" rel="noopener">Quick Start User Guide</a> · <a href="https://slurm.schedmd.com/quickstart_admin.html" target="_blank" rel="noopener">Quick Start Administrator Guide</a> · <a href="https://slurm.schedmd.com/network.html" target="_blank" rel="noopener">Network Configuration Guide</a> · <a href="https://slurm.schedmd.com/job_launch.html" target="_blank" rel="noopener">Job Launch Design Guide</a> · <a href="https://slurm.schedmd.com/slurm.conf.html" target="_blank" rel="noopener">slurm.conf</a> · <a href="https://slurm.schedmd.com/scontrol.html" target="_blank" rel="noopener">scontrol</a> · <a href="https://slurm.schedmd.com/sbatch.html" target="_blank" rel="noopener">sbatch</a> · <a href="https://slurm.schedmd.com/sinfo.html" target="_blank" rel="noopener">sinfo</a> · <a href="https://slurm.schedmd.com/squeue.html" target="_blank" rel="noopener">squeue</a> · <a href="https://slurm.schedmd.com/salloc.html" target="_blank" rel="noopener">salloc</a> · <a href="https://slurm.schedmd.com/job_reason_codes.html" target="_blank" rel="noopener">Job Reason Codes</a> · <a href="https://slurm.schedmd.com/authentication.html" target="_blank" rel="noopener">Authentication Plugins</a> · <a href="https://slurm.schedmd.com/gres.html" target="_blank" rel="noopener">Generic Resource (GRES) Scheduling</a> · <a href="https://slurm.schedmd.com/accounting.html" target="_blank" rel="noopener">Accounting and Resource Limits</a> · <a href="https://slurm.schedmd.com/configless_slurm.html" target="_blank" rel="noopener">Configless Slurm</a> · <a href="https://slurm.schedmd.com/burst_buffer.html" target="_blank" rel="noopener">Burst Buffer Guide</a> · <a href="https://slurm.schedmd.com/upgrades.html" target="_blank" rel="noopener">Upgrade Guide</a> · <a href="https://slurm.schedmd.com/faq.html" target="_blank" rel="noopener">FAQ</a></span><span>Slurm 소스: <a href="https://download.schedmd.com/slurm/slurm-26.11.0.tar.bz2" target="_blank" rel="noopener">slurm-26.11.0.tar.bz2</a> (SHA-1 6d35276718044eabacfc4f86ec0d3c816f040b97) — COPYING, DISCLAIMER, src/slurmctld/state_save.c, doc/man (sdiag, slurmstepd)</span><span>인수 발표: <a href="https://blogs.nvidia.com/blog/nvidia-acquires-schedmd/" target="_blank" rel="noopener">NVIDIA Blog, NVIDIA Acquires Open-Source Workload Management Provider SchedMD (2025-12-15)</a></span><span>내 실행: 2026-12-10, arm64 20코어 장비 한 대 (DGX Spark), Ubuntu 24.04 컨테이너, Slurm 26.11.0. 빈 폴더에서 이 글의 블록으로 파일 여섯 개를 만들어 이미지를 빌드하고, 글에 실린 명령을 실린 순서대로 실행해 출력을 기록했다.</span><span>문서와 소스는 2026-12-10 에 직접 열어 확인했다. 프롬프트가 붙은 명령과 그 출력, 그림의 시간은 내 실행에서 나온 것이고, &#x27;업체 발표&#x27; 는 그 회사가 발표한 내용이다. 가상 노드로 한 실습이라 실제 클러스터의 동작과 다른 점은 7절의 표에 적었다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="slurm-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-10 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
