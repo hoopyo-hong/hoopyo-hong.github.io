@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Two rails on one cable: NCCL multi-rail on real hardware</title>
+<meta name="description" content="On two machines where one 200G port shows up as two RDMA devices, NCCL runs on one device, on two and on the two fused into one: how channels are spread over devices, the packets per device, and what happens when one rail has another MTU or one device is down, read in the log and the counters."><meta property="og:title" content="Two rails on one cable: NCCL multi-rail on real hardware"><meta property="og:description" content="On two machines where one 200G port shows up as two RDMA devices, NCCL runs on one device, on two and on the two fused into one: how channels are spread over devices, the packets per device, and what happens when one rail has another MTU or one device is down, read in the log and the counters."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/nccl-rails/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/nccl-rails/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/nccl-rails/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .pr.np{color:var(--muted)} pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.cell{fill:none;stroke:var(--rule);stroke-width:1} .cell.on{fill:var(--faint)} .cell.new{fill:var(--faint);stroke:var(--node);stroke-width:2.5} .cell.c1{fill:var(--faint);stroke:var(--ctl);stroke-width:2.5}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.cable{stroke-width:3} .ar.ctl{stroke:var(--ctl);stroke-width:1.8} .ahf{fill:var(--muted)}
+.lead{stroke:var(--muted);stroke-width:1;fill:none;opacity:.75} .lead.dash{stroke-dasharray:4 4}
+.sm{font-size:11.5px}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/nccl-rails/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("nccl-rails-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">AI infrastructure · network · run by hand</span>
+<h1>Two rails on one cable: NCCL multi-rail on real hardware</h1>
+<p class="lede">On the page before this one the 1 GiB all-reduce stayed at about half of the link speed, because this machine shows one 200G port as two RDMA devices and only one of them was used. NCCL opens its connections per RDMA device. This page calls each of the two devices a rail and runs the same all-reduce on one device, on two devices and on the two fused into one. NCCL 2.32.7&#x27;s log and per-device counters show how it spreads channels over devices, and that settings such as the MTU and the state of a device go rail by rail.</p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>NCCL opens its connections per RDMA device. Given two devices it assigned its 64 channels alternately, 32 to each, and the packets went half and half. The 1 GiB all-reduce went from 13.1 to 22.7 GB/s.</li>
+<li>The two devices can also be fused into one virtual device (<code translate="no">NCCL_NET_MERGE_LEVEL</code>). Then every channel uses that device and each message is split over the two. Here that gave about the same, 22.0 GB/s. Either way the bundling is done in NCCL, not in the kernel or the switch.</li>
+<li>So settings such as the MTU, and the state of a device, go rail by rail. With MTU 1500 on one rail only, that rail carried 3.8 times the packets and the speed fell to 17.6 GB/s. With one device down on one machine, NCCL did not fail, and that machine used the device that was left (12.9 GB/s). The log lines that say so are at INFO level, so they do not show with the default setting.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">2 · 1</b><span>RDMA devices · port</span></div><div><b class="k">32 GT/s × 4</b><span>PCIe link of one device</span></div><div><b class="k">13.1 → 22.7 GB/s</b><span>one device → two (1 GiB all-reduce)</span></div><div><b class="k">32 · 32</b><span>channels per device (of 64)</span></div><div><b class="k">22.0 GB/s</b><span>the two fused into one</span></div><div><b class="k">× 3.8</b><span>packets on the rail with MTU 1500</span></div><div><b class="k">21 runs</b><span>measured: six settings × three runs, and three single runs</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#what">Devices and rails</a></li><li><a href="#prep">Getting ready</a></li><li><a href="#one">One device</a></li><li><a href="#two">Two devices</a></li><li><a href="#fused">Fused</a></li><li><a href="#apart">Rail by rail</a></li><li><a href="#table">Measured</a></li><li><a href="#notes">Worth knowing</a></li><li><a href="#open">Not checked</a></li><li><a href="#cards">Number cards</a></li><li><a href="#src">Sources</a></li></ul></nav>
+<section id="what" aria-labelledby="h-what"><h2 id="h-what">1. NCCL works per RDMA device</h2>
+<p>In network design, when each NIC of a machine is connected to a different switch, a rail is the network that belongs to one of those switches. What NCCL actually handles is the RDMA device: it opens connections per device and decides which channel uses which device. On the machines of this page one port shows up as two RDMA devices, so this can be watched on a single cable. This page calls these two devices two rails.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 252" role="img" aria-label="On each of machines A and B the host reaches RDMA devices 0 and 1 over two PCIe links (32 GT/s × 4 lanes each), and both devices end in one 200G port. One cable (2 lanes × 100G) joins the ports of the two machines" style="min-width:720px"><defs><marker id="ah-port" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="20.0" y="34.0" width="360.0" height="206.0" rx="6" class="bx"/><text x="34.0" y="54.0" class="t tb keep" text-anchor="start">machine A</text><rect x="36.0" y="96.0" width="100.0" height="96.0" rx="6" class="bx ctl"/><text x="86.0" y="138.0" class="t tb keep" text-anchor="middle">host</text><text x="86.0" y="158.0" class="tm sm" text-anchor="middle">GPU, memory</text><rect x="166.0" y="76.0" width="124.0" height="46.0" rx="6" class="bx node"/><text x="228.0" y="96.0" class="t tb keep" text-anchor="middle">RDMA device 0</text><text x="228.0" y="113.0" class="tm tn sm" text-anchor="middle">PCIe 32 GT/s × 4</text><line x1="136.0" y1="120.0" x2="166.0" y2="99.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><line x1="290.0" y1="99.0" x2="316.0" y2="130.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><rect x="166.0" y="164.0" width="124.0" height="46.0" rx="6" class="bx node"/><text x="228.0" y="184.0" class="t tb keep" text-anchor="middle">RDMA device 1</text><text x="228.0" y="201.0" class="tm tn sm" text-anchor="middle">PCIe 32 GT/s × 4</text><line x1="136.0" y1="168.0" x2="166.0" y2="187.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><line x1="290.0" y1="187.0" x2="316.0" y2="158.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><rect x="316.0" y="108.0" width="48.0" height="72.0" rx="6" class="bx"/><text x="340.0" y="140.0" class="t tb keep" text-anchor="middle">port</text><text x="340.0" y="158.0" class="tm tn sm" text-anchor="middle">200G</text><rect x="560.0" y="34.0" width="360.0" height="206.0" rx="6" class="bx"/><text x="574.0" y="54.0" class="t tb keep" text-anchor="start">machine B</text><rect x="804.0" y="96.0" width="100.0" height="96.0" rx="6" class="bx ctl"/><text x="854.0" y="138.0" class="t tb keep" text-anchor="middle">host</text><text x="854.0" y="158.0" class="tm sm" text-anchor="middle">GPU, memory</text><rect x="650.0" y="76.0" width="124.0" height="46.0" rx="6" class="bx node"/><text x="712.0" y="96.0" class="t tb keep" text-anchor="middle">RDMA device 0</text><text x="712.0" y="113.0" class="tm tn sm" text-anchor="middle">PCIe 32 GT/s × 4</text><line x1="804.0" y1="120.0" x2="774.0" y2="99.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><line x1="650.0" y1="99.0" x2="624.0" y2="130.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><rect x="650.0" y="164.0" width="124.0" height="46.0" rx="6" class="bx node"/><text x="712.0" y="184.0" class="t tb keep" text-anchor="middle">RDMA device 1</text><text x="712.0" y="201.0" class="tm tn sm" text-anchor="middle">PCIe 32 GT/s × 4</text><line x1="804.0" y1="168.0" x2="774.0" y2="187.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><line x1="650.0" y1="187.0" x2="624.0" y2="158.0" class="ar" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><rect x="576.0" y="108.0" width="48.0" height="72.0" rx="6" class="bx"/><text x="600.0" y="140.0" class="t tb keep" text-anchor="middle">port</text><text x="600.0" y="158.0" class="tm tn sm" text-anchor="middle">200G</text><line x1="384.0" y1="144.0" x2="556.0" y2="144.0" class="ar cable" marker-end="url(#ah-port)" marker-start="url(#ah-port)"/><text x="470.0" y="132.0" class="t tb keep" text-anchor="middle">one cable</text><text x="470.0" y="166.0" class="tm tn sm" text-anchor="middle">2 lanes × 100G</text><text x="470.0" y="20.0" class="tm" text-anchor="middle">one port, and two paths from the host to it</text></svg></div><figcaption>Figure 1. The machines of this lab. One 200G port shows up on the host as two RDMA devices, each with its own PCIe link (32 GT/s × 4 lanes). This page calls each of these devices a rail.</figcaption></figure>
+<div class="tbl-scroll pin"><table style="--tw:37.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col"></th><th scope="col">LAG (802.3ad bond)</th><th scope="col">NCCL, devices kept apart</th><th scope="col">NCCL, devices fused</th></tr></thead><tbody><tr><th scope="row">Where the bundling is</th><td>the kernel (bonding) and the switch</td><td>NCCL</td><td>NCCL</td></tr><tr><th scope="row">What is spread</th><td>flows</td><td>channels</td><td>one message, split over the devices</td></tr><tr><th scope="row">Where the IP address sits</th><td>the bond interface</td><td>each device (in this lab)</td><td>each device (in this lab)</td></tr><tr><th scope="row">Settings such as the MTU</th><td>the bond interface</td><td>per device</td><td>per device</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>In NCCL&#x27;s own terms a rail is a number given to a device: <code translate="no">NCCL_IB_HCA</code> takes a port, a rail and a plane number after the device name, in that order, and rail and plane are -1 (unassigned) when left out (NCCL documentation). That is the <code translate="no">rail=-1 plane=-1</code> in the logs of this page. No rail number was assigned here; &#x27;one device is one rail&#x27; is this page&#x27;s way of speaking.</li><li>The NCCL documentation, where it explains <code translate="no">NCCL_CROSS_NIC</code>, describes rails as a network design where each NIC on a node connects to a different network switch. The two devices of this page share one cable and no switch, so the rails are not separate from each other (sections 7 and 8).</li><li>That one port shows up as two devices is how this machine (DGX Spark) is built: two PCIe links go from the host to the NIC, each 32 GT/s × 4 lanes. That works out at about 126 Gb/s per link (32 × 4 × 128/130), so one device cannot carry the whole 200G (my arithmetic). On the cable side the 200G run on 2 lanes (<code translate="no">Lanes: 2</code> in <code translate="no">ethtool</code>).</li><li>The LAG column of the table is general knowledge, for comparison (an 802.3ad bond that spreads flows by hash). There is also a mode in which the NIC picks the port for RDMA traffic on a bond (RoCE LAG); this page does not cover it (my knowledge). No bonding was run for this page. The other two columns are what the runs below show.</li></ul></details>
+</section>
+<section id="prep" aria-labelledby="h-prep"><h2 id="h-prep">2. Getting ready: two addresses on one port</h2>
+<div class="lab">
+<h3>What you need</h3>
+<ul class="plain">
+<li>The state at the end of the page before: the image <code translate="no">nccl-link:2.32.7</code> on both machines, and in each shell the interface and the RDMA device of the link as <code translate="no">IF</code> and <code translate="no">HCA</code>. The two files and the build are on that page.</li>
+<li>Two machines on which one port shows up as two RDMA devices. This page was run on two arm64 machines (GPU: NVIDIA GB10) joined directly by one 200G cable. Two NIC ports joined by two cables were not checked.</li>
+<li>The right to change the link&#x27;s addresses, MTU and pause setting (<code translate="no">sudo</code>). Everything is put back at the end (section 8). Reach the two machines over another path than this link, and keep other RDMA traffic off the link during the lab.</li>
+</ul>
+<h3>Finding the second device</h3>
+<p>Of the four lines of <code translate="no">rdma link show</code>, the page before used the second. On machine A the fourth line is the second device of the same port. Put its names into <code translate="no">IF2</code> and <code translate="no">HCA2</code>. On machine B run <code translate="no">rdma link show</code> there too (B&#x27;s output is not shown). The order of the lines need not be the same, so pick the device that the check below shows with the same port name as <code translate="no">$IF</code>.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>rdma link show</b>
+link rocep1s0f0/1 state ACTIVE physical_state LINK_UP netdev enp1s0f0np0 
+link rocep1s0f1/1 state ACTIVE physical_state LINK_UP netdev enp1s0f1np1 
+link roceP2p1s0f0/1 state ACTIVE physical_state LINK_UP netdev enP2p1s0f0np0 
+link roceP2p1s0f1/1 state ACTIVE physical_state LINK_UP netdev enP2p1s0f1np1 
+<span class="pr np">A$ </span><b>IF2=enP2p1s0f1np1 HCA2=roceP2p1s0f1</b>
+<span class="pr np">B$ </span><b>IF2=&lt;second interface of B&gt; HCA2=&lt;second RDMA device of B&gt;</b></pre>
+<p>The two interfaces have the same port name on two different PCI devices. Each PCI device has its own link. Machine B shows the same shape; the port name itself can differ between machines (here p1 on A, p0 on B). That the two are one physical port shows below, where pause turned on through one appears on the other.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>cat /sys/class/net/$IF/phys_port_name /sys/class/net/$IF2/phys_port_name; readlink -f /sys/class/net/$IF/device /sys/class/net/$IF2/device</b>
+p1
+p1
+/sys/devices/pci0000:00/0000:00:00.0/0000:01:00.1
+/sys/devices/pci0002:00/0002:00:00.0/0002:01:00.1
+<span class="pr">B$ </span><b>cat /sys/class/net/$IF/phys_port_name /sys/class/net/$IF2/phys_port_name; readlink -f /sys/class/net/$IF/device /sys/class/net/$IF2/device</b>
+p0
+p0
+/sys/devices/pci0000:00/0000:00:00.0/0000:01:00.0
+/sys/devices/pci0002:00/0002:00:00.0/0002:01:00.0
+<span class="pr">A$ </span><b>for i in $IF $IF2; do sudo lspci -s $(basename $(readlink -f /sys/class/net/$i/device)) -vv | grep LnkSta:; done</b>
+		LnkSta:	Speed 32GT/s, Width x4
+		LnkSta:	Speed 32GT/s, Width x4
+<span class="pr">B$ </span><b>for i in $IF $IF2; do sudo lspci -s $(basename $(readlink -f /sys/class/net/$i/device)) -vv | grep LnkSta:; done</b>
+		LnkSta:	Speed 32GT/s, Width x4
+		LnkSta:	Speed 32GT/s, Width x4</pre>
+<h3>Addresses and settings</h3>
+<p>Here each device gets an address of its own. The first device gets the addresses of the page before; the second gets addresses in another subnet.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>sudo ip addr add 198.51.100.1/30 dev $IF</b>
+<span class="pr">A$ </span><b>sudo ip addr add 198.51.100.5/30 dev $IF2</b>
+<span class="pr">B$ </span><b>sudo ip addr add 198.51.100.2/30 dev $IF</b>
+<span class="pr">B$ </span><b>sudo ip addr add 198.51.100.6/30 dev $IF2</b>
+<span class="pr">A$ </span><b>ping -c 2 198.51.100.2 | tail -1; ping -c 2 198.51.100.6 | tail -1</b>
+rtt min/avg/max/mdev = 0.036/0.108/0.181/0.072 ms
+rtt min/avg/max/mdev = 0.042/0.101/0.160/0.059 ms</pre>
+<p>Look at the MTU and the pause setting of the two interfaces on both machines. The runs of this page start with MTU 9000 on all four interfaces and pause on at both ends. Turn pause on only where it is off: here, B. Read both machines again afterwards and check that all four interfaces show MTU 9000 and pause on.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>for i in $IF $IF2; do echo &quot;mtu $(cat /sys/class/net/$i/mtu) $(ethtool -a $i | sed 1d | tr -s &#x27;\t\n&#x27; &#x27; &#x27;)&quot;; done</b>
+mtu 1500 Autonegotiate: off RX: on TX: on 
+mtu 1500 Autonegotiate: off RX: on TX: on 
+<span class="pr">B$ </span><b>for i in $IF $IF2; do echo &quot;mtu $(cat /sys/class/net/$i/mtu) $(ethtool -a $i | sed 1d | tr -s &#x27;\t\n&#x27; &#x27; &#x27;)&quot;; done</b>
+mtu 9000 Autonegotiate: off RX: off TX: off 
+mtu 1500 Autonegotiate: off RX: off TX: off 
+<span class="pr">A$ </span><b>sudo ip link set dev $IF mtu 9000; sudo ip link set dev $IF2 mtu 9000</b>
+<span class="pr">B$ </span><b>sudo ip link set dev $IF mtu 9000; sudo ip link set dev $IF2 mtu 9000</b>
+<span class="pr">B$ </span><b>sudo ethtool -A $IF rx on tx on</b>
+<span class="pr">A$ </span><b>for i in $IF $IF2; do echo &quot;mtu $(cat /sys/class/net/$i/mtu) $(ethtool -a $i | sed 1d | tr -s &#x27;\t\n&#x27; &#x27; &#x27;)&quot;; done</b>
+mtu 9000 Autonegotiate: off RX: on TX: on 
+mtu 9000 Autonegotiate: off RX: on TX: on 
+<span class="pr">B$ </span><b>for i in $IF $IF2; do echo &quot;mtu $(cat /sys/class/net/$i/mtu) $(ethtool -a $i | sed 1d | tr -s &#x27;\t\n&#x27; &#x27; &#x27;)&quot;; done</b>
+mtu 9000 Autonegotiate: off RX: on TX: on 
+mtu 9000 Autonegotiate: off RX: on TX: on </pre>
+<p>On B pause was turned on through the first interface only, and the second shows it too: pause is a setting of the physical port, shared by the two interfaces. The MTU is separate for each interface.</p>
+<h3>Containers and shells</h3>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>docker run -d --name nccl-link --hostname a --gpus all --network host --device /dev/infiniband --ulimit memlock=-1 --shm-size=1g nccl-link:2.32.7</b>
+<span class="cut">… (1)</span>
+<span class="pr">B$ </span><b>docker run -d --name nccl-link --hostname b --gpus all --network host --device /dev/infiniband --ulimit memlock=-1 --shm-size=1g nccl-link:2.32.7</b>
+<span class="cut">… (1)</span></pre>
+<p>Use two terminals on each machine. Keep the shell used so far as the machine&#x27;s shell and define in it a function <code translate="no">cnt</code> that reads the per-device counters. Run it: it should print four lines, in which <code translate="no">if1</code> and <code translate="no">if2</code> stand for <code translate="no">$IF</code> and <code translate="no">$IF2</code>.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>cnt() { n=0; for i in $IF $IF2; do n=$((n+1)); ethtool -S $i | awk -v d=if$n &#x27;/x_vport_rdma_unicast_packets/ {print d, $1, $2}&#x27;; done; }</b>
+<span class="pr np">B$ </span><b>cnt() { n=0; for i in $IF $IF2; do n=$((n+1)); ethtool -S $i | awk -v d=if$n &#x27;/x_vport_rdma_unicast_packets/ {print d, $1, $2}&#x27;; done; }</b>
+<span class="pr">A$ </span><b>cnt</b>
+if1 rx_vport_rdma_unicast_packets: 2020188155
+if1 tx_vport_rdma_unicast_packets: 2047434555
+if2 rx_vport_rdma_unicast_packets: 698130363
+if2 tx_vport_rdma_unicast_packets: 696277234</pre>
+<p>Open the shell inside the container from a second terminal. Set <code translate="no">IF</code>, <code translate="no">IF2</code>, <code translate="no">HCA</code> and <code translate="no">HCA2</code> to the same values there first, then type the line below. Lines that start with <code translate="no">A·lab$</code> or <code translate="no">B·lab$</code> go into that shell inside the container. Except for the two lines below, every line that starts with <code translate="no">A$</code> or <code translate="no">B$</code> goes into the machine&#x27;s shell (the first terminal). This time the names of both RDMA devices are handed over as variables, and each run says which devices to use.</p>
+<pre class="term" translate="no"><span class="pr np">A$ </span><b>docker exec -it -e NCCL_SOCKET_IFNAME==$IF -e HCA=$HCA -e HCA2=$HCA2 nccl-link bash</b>
+<span class="pr np">B$ </span><b>docker exec -it -e NCCL_SOCKET_IFNAME==$IF -e HCA=$HCA -e HCA2=$HCA2 nccl-link bash</b></pre>
+<details class="exact"><summary>To be exact</summary><ul><li>The port name is read from <code translate="no">phys_port_name</code> and the PCI device from the interface&#x27;s <code translate="no">device</code> link. The same port name alone does not make two interfaces one port (the second ports of two separate NICs have the same name too). That the two interfaces report the same transceiver serial number was checked separately (<code translate="no">ethtool -m</code>). On this machine the other port has a link too, so all four lines of <code translate="no">rdma link show</code> read ACTIVE. This lab does not use that port.</li><li>What happens with no address on the second device, or with one in the same subnet as the first, was not tried. 198.51.100.0/30 and 198.51.100.4/30 are from a block reserved for documentation. The two interfaces sit on the same L2 segment. The kernel settings of these machines were <code translate="no">arp_ignore=1</code>, <code translate="no">arp_announce=2</code>, <code translate="no">rp_filter=2</code>. On machines with other values an ARP reply may leave through the other interface and cross the connections (my reading). This was not tried.</li><li>The two machines were found in different states (A: MTU 1500 on both interfaces, pause on; B: MTU 9000 and 1500, pause off). Note the values your own machines start with and put those back at the end.</li><li><code translate="no">cnt</code> picks the per-interface RDMA packet counts (<code translate="no">rx_vport_rdma_unicast_packets</code>, <code translate="no">tx_vport_rdma_unicast_packets</code>) out of <code translate="no">ethtool -S</code>. For the record, the script that ran the steps defined the same function. The output of <code translate="no">docker run</code> (the container&#x27;s ID) is left out.</li></ul></details>
+</div></section>
+<section id="one" aria-labelledby="h-one"><h2 id="h-one">3. One device: the baseline</h2>
+<div class="lab">
+<p>First run on one device, as on the page before. Save the counters on both machines before the run. Start rank 0 and, when its <code translate="no">ID</code> line appears, paste the ID in place of <code translate="no">&lt;ID&gt;</code> for rank 1.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">B$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>NCCL_IB_HCA==$HCA NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,NET NCCL_DEBUG_FILE=one.log two 0 2 16,256,1024</b>
+ID 01cbd0baefd031fd0200cc4bc633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.32 s
+rank 0: all-reduce    16 MiB  time     1.524 ms   11.01 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    23.589 ms   11.38 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    81.690 ms   13.14 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>NCCL_IB_HCA==$HCA two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.26 s
+rank 1: all-reduce    16 MiB  time     1.519 ms   11.04 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    23.496 ms   11.42 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    81.633 ms   13.15 GB/s  sum OK
+rank 1: done</pre>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Made virtual device.*\|NET/IB : Using.*&#x27; one.log</b>
+Made virtual device [0] name=rocep1s0f1 speed=200000 ndevs=1 rail=-1 plane=-1
+NET/IB : Using [0]rocep1s0f1:1/RoCE [RO]; OOB enp1s0f1np1:198.51.100.1&lt;0&gt;
+<span class="pr">A·lab$ </span><b>grep -o &#x27;via NET/IB/[0-9]&#x27; one.log | sort | uniq -c</b>
+    128 via NET/IB/0
+<span class="pr">A$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 9224810
+if1 tx_vport_rdma_unicast_packets: 9184779
+if2 rx_vport_rdma_unicast_packets: 0
+if2 tx_vport_rdma_unicast_packets: 0
+<span class="pr">B$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 9184779
+if1 tx_vport_rdma_unicast_packets: 9224810
+if2 rx_vport_rdma_unicast_packets: 0
+if2 tx_vport_rdma_unicast_packets: 0</pre>
+<p>NCCL found one device (<code translate="no">ndevs=1</code>), and all 64 channels use it (<code translate="no">via NET/IB/0</code> appears 128 times, send and receive together). All RDMA packets went through the first interface. 1 GiB ran at 13.1 GB/s.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code translate="no">Made virtual device</code> announces a logical device NCCL made out of physical ones; <code translate="no">ndevs</code> is the number of physical devices in it. The line is printed for a single device too.</li><li>The packets A sent (9,184,779) equal those B received, and the same holds the other way: no RDMA packet was lost in this run (pause is on at both ends, as on the page before).</li></ul></details>
+</div></section>
+<section id="two" aria-labelledby="h-two"><h2 id="h-two">4. Two devices: two rails</h2>
+<div class="lab">
+<p>Now give both devices: <code translate="no">NCCL_IB_HCA</code> takes the two names separated by a comma.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">B$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>NCCL_IB_HCA==$HCA,$HCA2 NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,NET NCCL_DEBUG_FILE=two.log two 0 2 16,256,1024</b>
+ID 1c47be21f85aadd50200ea6fc633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.82 s
+rank 0: all-reduce    16 MiB  time     1.034 ms   16.23 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    13.058 ms   20.56 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    47.257 ms   22.72 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>NCCL_IB_HCA==$HCA,$HCA2 two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.25 s
+rank 1: all-reduce    16 MiB  time     1.032 ms   16.25 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    13.062 ms   20.55 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    47.265 ms   22.72 GB/s  sum OK
+rank 1: done</pre>
+<p>1 GiB went from 13.1 to 22.7 GB/s. Read in the log how NCCL saw the devices.</p>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Made virtual device.*\|NET/IB : Using.*&#x27; two.log</b>
+Made virtual device [0] name=rocep1s0f1 speed=200000 ndevs=1 rail=-1 plane=-1
+Made virtual device [1] name=roceP2p1s0f1 speed=200000 ndevs=1 rail=-1 plane=-1
+NET/IB : Using [0]rocep1s0f1:1/RoCE [1]roceP2p1s0f1:1/RoCE [RO]; OOB enp1s0f1np1:198.51.100.1&lt;0&gt;
+<span class="pr">A·lab$ </span><b>grep -o &#x27;Channel 0[0-7]/0 : 0.*&#x27; two.log</b>
+Channel 00/0 : 0[0] -&gt; 1[0] [send] via NET/IB/0
+Channel 01/0 : 0[0] -&gt; 1[0] [send] via NET/IB/1
+Channel 02/0 : 0[0] -&gt; 1[0] [send] via NET/IB/0
+Channel 03/0 : 0[0] -&gt; 1[0] [send] via NET/IB/1
+Channel 04/0 : 0[0] -&gt; 1[0] [send] via NET/IB/0
+Channel 05/0 : 0[0] -&gt; 1[0] [send] via NET/IB/1
+Channel 06/0 : 0[0] -&gt; 1[0] [send] via NET/IB/0
+Channel 07/0 : 0[0] -&gt; 1[0] [send] via NET/IB/1
+<span class="pr">A·lab$ </span><b>grep -o &#x27;via NET/IB/[0-9]&#x27; two.log | sort | uniq -c</b>
+     64 via NET/IB/0
+     64 via NET/IB/1
+<span class="pr">A$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 4530670
+if1 tx_vport_rdma_unicast_packets: 4536532
+if2 rx_vport_rdma_unicast_packets: 4531993
+if2 tx_vport_rdma_unicast_packets: 4537866
+<span class="pr">B$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 4536532
+if1 tx_vport_rdma_unicast_packets: 4530670
+if2 rx_vport_rdma_unicast_packets: 4537866
+if2 tx_vport_rdma_unicast_packets: 4531993</pre>
+<p>NCCL made each of the two devices a logical device of its own (<code translate="no">ndevs=1</code> for both). Channel 00 uses device 0, 01 device 1, 02 device 0 again: the 64 are split 32 each, and the packets went half and half (4,536,532 and 4,537,866). What A&#x27;s first interface sent equals what B&#x27;s first interface received, and the same for the second: devices with the same number appear to talk to each other.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 250" role="img" aria-label="Left: with the two devices kept apart, even channels use device 0 and odd channels device 1; device 0 sent 4,536,532 packets and device 1 4,537,866. Right: fused into one virtual device, every channel uses that device and each message is split over the two; device 0 sent 4,556,531 packets and device 1 4,555,033. The 1 GiB all-reduce ran at 22.7 GB/s kept apart and at 22.0 GB/s fused" style="min-width:720px"><defs><marker id="ah-split" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="20.0" y="24.0" class="t tb keep" text-anchor="start">two devices kept apart: channels alternate</text><rect x="20" y="40" width="42" height="30" rx="4" class="cell new"/><text x="41.0" y="60.0" class="tm tn" text-anchor="middle">00</text><rect x="70" y="40" width="42" height="30" rx="4" class="cell c1"/><text x="91.0" y="60.0" class="tm tn" text-anchor="middle">01</text><rect x="120" y="40" width="42" height="30" rx="4" class="cell new"/><text x="141.0" y="60.0" class="tm tn" text-anchor="middle">02</text><rect x="170" y="40" width="42" height="30" rx="4" class="cell c1"/><text x="191.0" y="60.0" class="tm tn" text-anchor="middle">03</text><rect x="220" y="40" width="42" height="30" rx="4" class="cell new"/><text x="241.0" y="60.0" class="tm tn" text-anchor="middle">04</text><rect x="270" y="40" width="42" height="30" rx="4" class="cell c1"/><text x="291.0" y="60.0" class="tm tn" text-anchor="middle">05</text><rect x="320" y="40" width="42" height="30" rx="4" class="cell new"/><text x="341.0" y="60.0" class="tm tn" text-anchor="middle">06</text><rect x="370" y="40" width="42" height="30" rx="4" class="cell c1"/><text x="391.0" y="60.0" class="tm tn" text-anchor="middle">07</text><text x="430.0" y="60.0" class="tm" text-anchor="middle">…</text><text x="112.0" y="88.0" class="tm sm" text-anchor="start">the first 8 of the 64 channels</text><rect x="40.0" y="140.0" width="180.0" height="68.0" rx="6" class="bx node"/><text x="130.0" y="161.0" class="t tb keep" text-anchor="middle">RDMA device 0</text><text x="130.0" y="179.0" class="tm tn sm" text-anchor="middle">32 channels</text><text x="130.0" y="196.0" class="tm tn sm" text-anchor="middle">4,536,532 packets</text><rect x="250.0" y="140.0" width="180.0" height="68.0" rx="6" class="bx ctl"/><text x="340.0" y="161.0" class="t tb keep" text-anchor="middle">RDMA device 1</text><text x="340.0" y="179.0" class="tm tn sm" text-anchor="middle">32 channels</text><text x="340.0" y="196.0" class="tm tn sm" text-anchor="middle">4,537,866 packets</text><path d="M41,70 L41,112 L130,112 L130,140" class="lead"/><path d="M91,70 L91,104 L340,104 L340,140" class="lead dash"/><text x="80.0" y="128.0" class="tm sm" text-anchor="middle">even</text><text x="390.0" y="128.0" class="tm sm" text-anchor="middle">odd</text><text x="490.0" y="24.0" class="t tb keep" text-anchor="start">two devices fused into one: each message is split</text><rect x="490" y="40" width="42" height="30" rx="4" class="cell on"/><text x="511.0" y="60.0" class="tm tn" text-anchor="middle">00</text><rect x="540" y="40" width="42" height="30" rx="4" class="cell on"/><text x="561.0" y="60.0" class="tm tn" text-anchor="middle">01</text><rect x="590" y="40" width="42" height="30" rx="4" class="cell on"/><text x="611.0" y="60.0" class="tm tn" text-anchor="middle">02</text><rect x="640" y="40" width="42" height="30" rx="4" class="cell on"/><text x="661.0" y="60.0" class="tm tn" text-anchor="middle">03</text><rect x="690" y="40" width="42" height="30" rx="4" class="cell on"/><text x="711.0" y="60.0" class="tm tn" text-anchor="middle">04</text><rect x="740" y="40" width="42" height="30" rx="4" class="cell on"/><text x="761.0" y="60.0" class="tm tn" text-anchor="middle">05</text><rect x="790" y="40" width="42" height="30" rx="4" class="cell on"/><text x="811.0" y="60.0" class="tm tn" text-anchor="middle">06</text><rect x="840" y="40" width="42" height="30" rx="4" class="cell on"/><text x="861.0" y="60.0" class="tm tn" text-anchor="middle">07</text><text x="900.0" y="60.0" class="tm" text-anchor="middle">…</text><text x="490.0" y="88.0" class="tm sm" text-anchor="start">the first 8 of the 64 channels</text><rect x="590.0" y="104.0" width="230.0" height="34.0" rx="6" class="bx"/><text x="705.0" y="126.0" class="t keep" text-anchor="middle">virtual device (device 0 + device 1)</text><line x1="705.0" y1="70.0" x2="705.0" y2="104.0" class="ar" marker-end="url(#ah-split)"/><rect x="510.0" y="160.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="600.0" y="177.0" class="t tb keep" text-anchor="middle">RDMA device 0</text><text x="600.0" y="193.0" class="tm tn sm" text-anchor="middle">4,556,531 packets</text><line x1="660.0" y1="138.0" x2="600.0" y2="160.0" class="ar" marker-end="url(#ah-split)"/><rect x="720.0" y="160.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="810.0" y="177.0" class="t tb keep" text-anchor="middle">RDMA device 1</text><text x="810.0" y="193.0" class="tm tn sm" text-anchor="middle">4,555,033 packets</text><line x1="750.0" y1="138.0" x2="810.0" y2="160.0" class="ar" marker-end="url(#ah-split)"/><text x="20.0" y="236.0" class="t tb" text-anchor="start">1 GiB all-reduce at 22.7 GB/s</text><text x="490.0" y="236.0" class="t tb" text-anchor="start">1 GiB all-reduce at 22.0 GB/s</text></svg></div><figcaption>Figure 2. The two ways NCCL uses two devices. The packet counts are the RDMA packets machine A sent on each device in the recorded runs. Either way the two devices carried half each.</figcaption></figure>
+<details class="exact"><summary>To be exact</summary><ul><li>That the channels split into even and odd is what the log shows: the output above has the first 8, and in the logs of the separately measured runs all 64 did. The assignment rule for other numbers of devices or ranks was not checked. &#x27;Devices with the same number&#x27; is read from the per-interface totals being equal (my reading); the peer device of each single connection was not checked in the log.</li><li>According to the NCCL documentation the default of <code translate="no">NCCL_CROSS_NIC</code> (2) tries to use the same NIC for the same ring but allows different NICs when that performs better. The value was not changed.</li><li>The speed did not double (× 1.73). 22.7 GB/s counts only the data the all-reduce moved: 182 Gb per second in one direction, without headers and other packets. Where the difference to 200G comes from was not checked.</li></ul></details>
+</div></section>
+<section id="fused" aria-labelledby="h-fused"><h2 id="h-fused">5. Fusing the two into one</h2>
+<div class="lab">
+<p>NCCL can fuse devices that are close to each other into one virtual device. With the defaults on these machines the two devices were not fused, as section 4 showed. So widen the range with <code translate="no">NCCL_NET_MERGE_LEVEL=SYS</code>.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">B$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>NCCL_NET_MERGE_LEVEL=SYS NCCL_IB_HCA==$HCA,$HCA2 NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,NET NCCL_DEBUG_FILE=fused.log two 0 2 16,256,1024</b>
+ID 457b64b9b830e7200200887dc633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.27 s
+rank 0: all-reduce    16 MiB  time     1.044 ms   16.07 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    14.055 ms   19.10 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    48.768 ms   22.02 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>NCCL_NET_MERGE_LEVEL=SYS NCCL_IB_HCA==$HCA,$HCA2 two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.25 s
+rank 1: all-reduce    16 MiB  time     1.044 ms   16.06 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    14.058 ms   19.09 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    48.804 ms   22.00 GB/s  sum OK
+rank 1: done</pre>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Made virtual device.*&#x27; fused.log</b>
+Made virtual device [0] name=rocep1s0f1 speed=200000 ndevs=1 rail=-1 plane=-1
+Made virtual device [1] name=roceP2p1s0f1 speed=200000 ndevs=1 rail=-1 plane=-1
+Made virtual device [2] name=rocep1s0f1+roceP2p1s0f1 speed=400000 ndevs=2 rail=-1 plane=16385
+<span class="pr">A·lab$ </span><b>grep -o &#x27;via NET/IB/[0-9]&#x27; fused.log | sort | uniq -c</b>
+    128 via NET/IB/2
+<span class="pr">A·lab$ </span><b>grep -o &#x27;NCCL Dev [0-9] IbDev [0-9]&#x27; fused.log | sort | uniq -c</b>
+     64 NCCL Dev 2 IbDev 0
+     64 NCCL Dev 2 IbDev 1
+<span class="pr">A$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 4888531
+if1 tx_vport_rdma_unicast_packets: 4556531
+if2 rx_vport_rdma_unicast_packets: 4897945
+if2 tx_vport_rdma_unicast_packets: 4555033
+<span class="pr">B$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 4556531
+if1 tx_vport_rdma_unicast_packets: 4888531
+if2 rx_vport_rdma_unicast_packets: 4555033
+if2 tx_vport_rdma_unicast_packets: 4897945</pre>
+<p>A third logical device appeared: it consists of two physical devices (<code translate="no">ndevs=2</code>) and its speed is logged as the sum, 400000. Every channel uses this device (<code translate="no">NET/IB/2</code>), and the log lists 64 queue pairs on each of the two physical devices. The packets again went half and half. 1 GiB ran at 22.0 GB/s, a little below the two devices kept apart (22.7).</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The NCCL documentation says <code translate="no">NCCL_IB_MERGE_NICS</code> (default 1) lets NCCL combine dual-port NICs into a single logical network device, to aggregate the bandwidth of the two ports. On a fused device NCCL by default splits each message equally across the devices (from the entry of <code translate="no">NCCL_IB_EVENT_BASED_LB</code>).</li><li>The names of the ranges (<code translate="no">LOC</code>, <code translate="no">PORT</code>, <code translate="no">PIX</code>, <code translate="no">PXB</code>, <code translate="no">P2C</code>, <code translate="no">PXN</code>, <code translate="no">PHB</code>, <code translate="no">SYS</code>) and the default are read from the source (<code translate="no">src/graph/topo.cc</code>). The default is <code translate="no">PORT</code> on this machine; the same line gives <code translate="no">PHB</code> as the default of Vera Rubin systems. The source puts devices at the distance <code translate="no">PORT</code> when their PCI addresses differ only in the last character (the function number). The PCI addresses of these two devices are 0000:01:00.1 and 0002:01:00.1: they differ at the front (the domain). The documentation only mentions <code translate="no">NCCL_NET_MERGE_LEVEL</code> by name in the entries of other variables. No value other than <code translate="no">SYS</code> was tried.</li><li>The <code translate="no">plane=16385</code> of the fused device is, in the source, the bit that marks a virtual device (16384) plus the bit of plane index 0 (value 1) of its sub-devices (<code translate="no">src/transport/net_ib/init.cc</code>). The lines announcing queue pairs appear for half of the connections only: in the run with the devices kept apart each device has 64 connections (<code translate="no">via</code> lines) and 32 such lines. They seem to be printed for the connections on which rank 0 is the sender (my reading). That each of those connections has one queue pair per device is read from the logs of the separately measured runs, where these lines come in pairs, device 0 then device 1, 64 times (my reading).</li><li>The speed 400000 is the sum of the 200000 each device reports. Both devices are the same 200G port, so it is not a speed the link can deliver.</li><li>In the fused run B (rank 1) sent 7 % more packets than A did (9,786,476 against 9,111,564). In the three measured runs of section 7 it was 6 to 7 % more, and in the other three RoCE settings the difference stayed under 1 %. The reason was not checked.</li></ul></details>
+</div></section>
+<section id="apart" aria-labelledby="h-apart"><h2 id="h-apart">6. Settings and state go rail by rail</h2>
+<div class="lab">
+<h3>One rail with another MTU</h3>
+<p>On machine A lower the MTU of the second interface only, to 1500, and run on two devices again.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>sudo ip link set dev $IF2 mtu 1500</b>
+<span class="pr">A$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">B$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>NCCL_IB_HCA==$HCA,$HCA2 NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,NET NCCL_DEBUG_FILE=mtu.log two 0 2 16,256,1024</b>
+ID ec58ecac48c68a320200b245c633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 2.02 s
+rank 0: all-reduce    16 MiB  time     1.205 ms   13.92 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    15.822 ms   16.97 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    61.078 ms   17.58 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>NCCL_IB_HCA==$HCA,$HCA2 two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.25 s
+rank 1: all-reduce    16 MiB  time     1.206 ms   13.92 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    15.820 ms   16.97 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    61.056 ms   17.59 GB/s  sum OK
+rank 1: done</pre>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;IbDev [0-9] Port 1 qp_num [0-9]* mtu [0-9]&#x27; mtu.log | awk &#x27;{print $1, $2, $7, $8}&#x27; | sort | uniq -c</b>
+     32 IbDev 0 mtu 5
+     32 IbDev 1 mtu 3
+<span class="pr">A$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 4598623
+if1 tx_vport_rdma_unicast_packets: 4597040
+if2 rx_vport_rdma_unicast_packets: 17370817
+if2 tx_vport_rdma_unicast_packets: 17383091
+<span class="pr">B$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 4597040
+if1 tx_vport_rdma_unicast_packets: 4598623
+if2 rx_vport_rdma_unicast_packets: 17383091
+if2 tx_vport_rdma_unicast_packets: 17370817
+<span class="pr">A$ </span><b>sudo ip link set dev $IF2 mtu 9000</b></pre>
+<p>The connections of device 0 have MTU 5 (4096 bytes), those of device 1 MTU 3 (1024 bytes). The two rails serve half of the channels each, with 3.8 times the packets on the second. 1 GiB fell from 22.7 to 17.6 GB/s: one rail with a setting out of line pulled the whole speed down.</p>
+<h3>One device down on one machine</h3>
+<p>Take the second interface of machine A down and run with two devices named on both machines.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>sudo ip link set dev $IF2 down</b>
+<span class="pr">A$ </span><b>rdma link show</b>
+link rocep1s0f0/1 state ACTIVE physical_state LINK_UP netdev enp1s0f0np0 
+link rocep1s0f1/1 state ACTIVE physical_state LINK_UP netdev enp1s0f1np1 
+link roceP2p1s0f0/1 state ACTIVE physical_state LINK_UP netdev enP2p1s0f0np0 
+link roceP2p1s0f1/1 state DOWN physical_state DISABLED netdev enP2p1s0f1np1 
+<span class="pr">A$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">B$ </span><b>cnt &gt; before.txt</b>
+<span class="pr">A·lab$ </span><b>NCCL_IB_HCA==$HCA,$HCA2 NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,NET NCCL_DEBUG_FILE=down.log two 0 2 16,256,1024</b>
+ID ebcdd8eda24e7a020200e439c633640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rank 0 of 2: communicator ready after 1.38 s
+rank 0: all-reduce    16 MiB  time     2.017 ms    8.32 GB/s  sum OK
+rank 0: all-reduce   256 MiB  time    23.657 ms   11.35 GB/s  sum OK
+rank 0: all-reduce  1024 MiB  time    83.170 ms   12.91 GB/s  sum OK
+rank 0: done
+<span class="pr">B·lab$ </span><b>NCCL_IB_HCA==$HCA,$HCA2 two 1 2 16,256,1024 &lt;ID&gt;</b>
+rank 1 of 2: communicator ready after 0.25 s
+rank 1: all-reduce    16 MiB  time     2.011 ms    8.34 GB/s  sum OK
+rank 1: all-reduce   256 MiB  time    23.652 ms   11.35 GB/s  sum OK
+rank 1: all-reduce  1024 MiB  time    83.172 ms   12.91 GB/s  sum OK
+rank 1: done</pre>
+<pre class="term" translate="no"><span class="pr">A·lab$ </span><b>grep -o &#x27;Detected mixed.*\|Rank 0 has.*\|NET/IB : Using.*&#x27; down.log</b>
+NET/IB : Using [0]rocep1s0f1:1/RoCE [RO]; OOB enp1s0f1np1:198.51.100.1&lt;0&gt;
+Rank 0 has 1 local Net devices (max 2).
+Detected mixed local Net device counts across ranks (min 1, max 2). Ignoring due to NCCL_IGNORE_NET_MISMATCH.
+<span class="pr">A$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 9434872
+if1 tx_vport_rdma_unicast_packets: 9386566
+if2 rx_vport_rdma_unicast_packets: 0
+if2 tx_vport_rdma_unicast_packets: 0
+<span class="pr">B$ </span><b>cnt | paste before.txt - | awk &#x27;{print $1, $2, $6 - $3}&#x27;</b>
+if1 rx_vport_rdma_unicast_packets: 4694450
+if1 tx_vport_rdma_unicast_packets: 4718610
+if2 rx_vport_rdma_unicast_packets: 4692116
+if2 tx_vport_rdma_unicast_packets: 4716262
+<span class="pr">A$ </span><b>sudo ip link set dev $IF2 up</b></pre>
+<p>The run ended normally. NCCL on A left the device that was down out and used one device, and the log keeps a line saying the ranks have different numbers of devices. That line is at INFO level. The output of rank 1, which ran without logging, shows no notice at all. The speed is about that of one device (12.9 GB/s). B received on both devices: half of the packets that left A&#x27;s one device arrived at B&#x27;s second.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 246" role="img" aria-label="Machine A, with RDMA device 1 down, sent 9,386,566 packets on device 0 only. Machine B received 4,694,450 on device 0 and 4,692,116 on device 1. The 1 GiB all-reduce ran at 12.9 GB/s" style="min-width:720px"><defs><marker id="ah-down" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="20.0" y="24.0" class="t tb keep" text-anchor="start">started with device 1 of machine A down</text><text x="180.0" y="52.0" class="t tb keep" text-anchor="middle">machine A</text><rect x="60" y="66" width="240" height="56" rx="6" class="bx node"/><text x="180.0" y="90.0" class="t tb keep" text-anchor="middle">RDMA device 0</text><text x="180.0" y="109.0" class="tm tn sm" text-anchor="middle">sent 9,386,566 packets</text><rect x="60" y="146" width="240" height="56" rx="6" class="bx" stroke-dasharray="5 4"/><text x="180.0" y="170.0" class="t tb keep" text-anchor="middle">RDMA device 1</text><text x="180.0" y="189.0" class="tm tn sm" text-anchor="middle">state DOWN: not used by NCCL</text><text x="760.0" y="52.0" class="t tb keep" text-anchor="middle">machine B</text><rect x="640" y="66" width="240" height="56" rx="6" class="bx node"/><text x="760.0" y="90.0" class="t tb keep" text-anchor="middle">RDMA device 0</text><text x="760.0" y="109.0" class="tm tn sm" text-anchor="middle">received 4,694,450 packets</text><rect x="640" y="146" width="240" height="56" rx="6" class="bx node"/><text x="760.0" y="170.0" class="t tb keep" text-anchor="middle">RDMA device 1</text><text x="760.0" y="189.0" class="tm tn sm" text-anchor="middle">received 4,692,116 packets</text><line x1="300.0" y1="94.0" x2="640.0" y2="94.0" class="ar" marker-end="url(#ah-down)"/><line x1="300.0" y1="100.0" x2="640.0" y2="170.0" class="ar ctl" marker-end="url(#ah-down)"/><text x="470.0" y="84.0" class="tm sm" text-anchor="middle">to the device with the same number</text><text x="430.0" y="180.0" class="tm sm" text-anchor="middle">to the other device (same cable)</text><text x="20.0" y="232.0" class="t tb" text-anchor="start">1 GiB all-reduce at 12.9 GB/s — about the speed of one device</text></svg></div><figcaption>Figure 3. One device down on one machine. A sends on the one device left and B receives on both. The two devices of this lab share one cable, so devices with different numbers can connect too. The packet counts are for the direction from A to B.</figcaption></figure>
+<details class="exact"><summary>To be exact</summary><ul><li>The MTU numbers are those of the page before (3 = 1024, 5 = 4096 bytes). The <code translate="no">mtu</code> in the log is that of rank 0&#x27;s own port. B&#x27;s second interface stayed at 9000, so the connections of that rail are set to the smaller value, 1024. In the three separately measured runs the bytes A sent split 49 to 51 over the two interfaces; the second carries a little more because smaller packets mean more headers (my reading).</li><li>According to the NCCL documentation the default of <code translate="no">NCCL_IGNORE_NET_MISMATCH</code> (1) ignores a mismatch in the number of network devices across ranks; with 0 the initialisation fails. It was not run with 0. That the two lines about the mismatch are logged at INFO level is read from the source (<code translate="no">src/init.cc</code>).</li><li>That the packets arriving at B&#x27;s second device came from A&#x27;s first is known from the counters: A&#x27;s second interface sent and received 0, and what A sent on its first equals the sum of what B received on its two.</li><li>Taking the interface down leaves the link of the cable as it is: the port&#x27;s other interface is using it, and this run completed over it. <code translate="no">rdma link show</code> shows only the device taken down as <code translate="no">state DOWN</code>.</li></ul></details>
+</div></section>
+<section id="table" aria-labelledby="h-table"><h2 id="h-table">7. Measured three times each</h2>
+<p>The runs above are one each. The six settings below were run three times each, separately. The speeds are GB/s of the 1 GiB all-reduce; the packet counts are the RDMA packets machine A sent per interface in the first run.</p>
+<div class="tbl-scroll pin"><table style="--tw:35.9em"><caption>speed of the 1 GiB all-reduce (GB/s) and packets per interface</caption><colgroup><col style="--w:8.7em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:4.1em"><col style="--w:7.1em"><col style="--w:7.7em"></colgroup><thead><tr><th scope="col">Setting</th><th scope="col" class="r">run 1</th><th scope="col" class="r">run 2</th><th scope="col" class="r">run 3</th><th scope="col" class="r">if1 packets</th><th scope="col" class="r">if2 packets</th></tr></thead><tbody><tr><th scope="row">one device</th><td class="r">13.5</td><td class="r">13.7</td><td class="r">12.9</td><td class="r">9,237,894</td><td class="r">0</td></tr><tr><th scope="row">two devices</th><td class="r">22.9</td><td class="r">22.9</td><td class="r">23.1</td><td class="r">4,532,600</td><td class="r">4,531,370</td></tr><tr><th scope="row">two devices fused</th><td class="r">22.0</td><td class="r">21.8</td><td class="r">22.2</td><td class="r">4,560,462</td><td class="r">4,558,229</td></tr><tr><th scope="row">two devices, one rail at MTU 1500</th><td class="r">16.7</td><td class="r">17.2</td><td class="r">17.1</td><td class="r">4,616,511</td><td class="r">17,456,772</td></tr><tr><th scope="row">TCP, one interface</th><td class="r">1.9</td><td class="r">1.5</td><td class="r">1.4</td><td class="r">–</td><td class="r">–</td></tr><tr><th scope="row">TCP, two interfaces</th><td class="r">1.7</td><td class="r">1.9</td><td class="r">2.0</td><td class="r">–</td><td class="r">–</td></tr></tbody></table></div>
+<ol class="find">
+<li><b>TCP did not gain from two interfaces the way RoCE did</b>With sockets too NCCL split the channels over the two interfaces, 32 each. The speed went from 1.4–1.9 GB/s to 1.7–2.0 GB/s: the two ranges of three runs each overlap, so a difference cannot be claimed.</li>
+<li><b>These two rails can reach each other</b>With A using only its first device and B only its second, the connection still came up (13.4 GB/s), because the two devices sit on the same cable. In a network whose rails are not connected to each other this would not work (my reading).</li>
+<li><b>Taking an interface down or lowering its MTU during a run did not cut the connections</b>While the 1 GiB all-reduce was measured 16 times in a row on two devices, A&#x27;s second interface was taken down. The values stayed at 22.6 to 22.8 GB/s, and over the whole run the two devices sent half of the packets each. In another run of 24 measurements in a row, the MTU of B&#x27;s second interface was lowered to 1500. The connections were opened while both ends had MTU 9000 (4096 bytes), and all 24 sums were right. In that run, though, B received 25 RDMA packets fewer than A sent.</li>
+</ol>
+<details class="exact"><summary>To be exact</summary><ul><li>All runs started with MTU 9000 (in the fourth row A&#x27;s second interface had 1500) and pause on at both ends. In 20 of the 21 runs the counters of dropped packets (<code translate="no">rx_discards_phy</code> of the port, <code translate="no">rx_prio0_buf_discard</code> of both interfaces) and of out-of-sequence packets (<code translate="no">out_of_sequence</code> of the RDMA devices) did not rise. Of the 14 of those that used RoCE, in 13 the packets A sent per interface equalled those B received on the interface with the same number, and in the one run made to use different devices A&#x27;s first equalled B&#x27;s second. One measurement is one line printed by <code translate="no">two</code>: the mean of 20 calls after 5 warm-up calls. 16 measurements are 400 all-reduces.</li><li>Only the run with the MTU lowered on the way differed. B&#x27;s port dropped 25 packets (<code translate="no">rx_discards_phy</code>), as many as B received fewer than A sent. Compared interface by interface with the same number that is 13 and 12, and <code translate="no">out_of_sequence</code> rose on both of B&#x27;s RDMA devices (12 and 11). Nothing was lost the other way. Only the second interface was changed, yet both devices lost packets, apparently because the two devices share one port (my reading). Every sum was <code translate="no">sum OK</code>, so the missing packets were sent again (my reading). The counters were read only before and after the run. The lowest value (21.5 GB/s) came 1.4 seconds after the command to change the MTU was sent. Over the whole run the bytes per packet were nearly the same on the two interfaces (3,832 and 3,831 for what A sent; 3,839 and 3,838 for what B sent, the machine whose MTU was changed): that the open connections kept using 4096 bytes is read from this (my reading).</li><li>The packet cells of the TCP rows are left empty: the RDMA counters do not count TCP. Why TCP did not gain as RoCE did was not checked; as the page before says, the thread and socket counts of NCCL&#x27;s socket transport were left at their defaults.</li><li>In the run where the interface was taken down, <code translate="no">rdma link show</code> read about 2 seconds after the command was sent showed that device as <code translate="no">state DOWN</code>. 14 of the 16 values came after the command was sent, the last one 16 seconds after it. A new run cannot use that device, as section 6 showed. In the run with the MTU lowered, the MTU read back on B after the command was 1500. All times of these two runs were taken on the clock of the machine that sent the commands; a command may take about 1 second to apply.</li></ul></details>
+</section>
+<section id="notes" aria-labelledby="h-notes"><h2 id="h-notes">8. Worth knowing</h2>
+<div class="lab">
+<ol class="find">
+<li><b>More rails, more settings to keep in line</b>Addresses and the MTU were given per device. With the MTU of one rail out of line the run still worked and only the speed fell: in section 6 the MTU that was out of line showed only in the <code translate="no">mtu</code> of the log and in the per-device packet counts.</li>
+<li><b>NCCL runs on with a device missing</b>With one device down NCCL did not fail; that machine alone ran on the device that was left. NCCL itself says why only in the log at INFO level; the per-device counters show the device with 0 packets too. When the speed is lower than expected, first use <code translate="no">NCCL_DEBUG=INFO</code> to see whether all ranks have the same number of devices.</li>
+<li><b>The rails of this lab are not separate</b>The two devices use the same port and the same cable: they share the pause setting, devices with different numbers can connect, and in the run where the MTU of one interface was changed both devices lost packets. Of how a network with a switch per rail behaves, this lab shows the half that is NCCL&#x27;s.</li>
+</ol>
+<h3>Putting the port back</h3>
+<p>Leave the shells inside the containers with <code translate="no">exit</code>; then, in the machine&#x27;s shell (the first terminal), put the changed settings back to what they were before the lab and remove the addresses and the containers. The first line is for a lab stopped part-way through section 6: it brings A&#x27;s second interface up if it is still down. On the machines of this page that means MTU 1500 on A&#x27;s two interfaces and on B&#x27;s second, and pause off at B. B&#x27;s first interface was at 9000 from the start and stays. If your machines started with other values, put that interface back too.</p>
+<pre class="term" translate="no"><span class="pr">A$ </span><b>sudo ip link set dev $IF2 up</b>
+<span class="pr">A$ </span><b>sudo ip link set dev $IF mtu 1500; sudo ip link set dev $IF2 mtu 1500</b>
+<span class="pr">B$ </span><b>sudo ip link set dev $IF2 mtu 1500</b>
+<span class="pr">B$ </span><b>sudo ethtool -A $IF rx off tx off</b>
+<span class="pr">A$ </span><b>sudo ip addr del 198.51.100.1/30 dev $IF; sudo ip addr del 198.51.100.5/30 dev $IF2</b>
+<span class="pr">B$ </span><b>sudo ip addr del 198.51.100.2/30 dev $IF; sudo ip addr del 198.51.100.6/30 dev $IF2</b>
+<span class="pr">A$ </span><b>docker rm -f nccl-link</b>
+nccl-link
+<span class="pr">B$ </span><b>docker rm -f nccl-link</b>
+nccl-link</pre>
+<details class="exact"><summary>To be exact</summary><ul><li>The values put back are what section 2 showed these machines started with; on your own machines put back your own. The image and <code translate="no">before.txt</code> stay.</li><li>&#x27;A network with a switch per rail&#x27; in the third item is written from the NCCL documentation and other pages of this site (my reading); nothing was run on such a network.</li></ul></details>
+</div></section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">9. What was not checked</h2>
+<ul class="plain">
+<li>Nothing was run on a network with a switch per rail, on a machine with several NICs or on x86_64. The two devices of this page share one port.</li>
+<li>A rail really failing during a run could not be produced: with the interface down or its MTU lowered the connections carried on, and the two devices use one cable, so one of them cannot be unplugged alone.</li>
+<li>So NCCL&#x27;s failover was not checked either. The NCCL documentation says a full interface or NIC going down is handled by the failover-recovery feature, and the source has <code translate="no">NCCL_IB_RESILIENCY_PORT_FAILOVER</code> (default 0); the variable is not in the list of environment variables of the documentation as read (titled NCCL 2.32.3).</li>
+<li>Why two devices stayed short of 200G, why the fused device was a little slower and why TCP did not gain from two interfaces as RoCE did was not checked.</li>
+<li>Other values of <code translate="no">NCCL_CROSS_NIC</code>, <code translate="no">NCCL_IGNORE_NET_MISMATCH</code> and <code translate="no">NCCL_NET_MERGE_LEVEL</code> were not tried. There are only two ranks.</li>
+<li>The six settings of the table were measured three times each. The runs shown on the page (the device-down case among them) and the three runs under the table of section 7 were made once each.</li>
+</ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">Per what does NCCL open its connections?</span><span class="a" id="ca0">per RDMA device</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How were the 64 channels split over two devices?</span><span class="a" id="ca1">alternately, 32 each</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which variable gives two devices, and how?</span><span class="a" id="ca2">NCCL_IB_HCA, two names with a comma</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Speed at 1 GiB, one device → two?</span><span class="a" id="ca3">13.1 → 22.7 GB/s</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which variable fuses devices into one virtual device?</span><span class="a" id="ca4">NCCL_NET_MERGE_LEVEL</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How does a fused device send a message?</span><span class="a" id="ca5">split equally over the devices</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Of pause and MTU, which is shared by the port?</span><span class="a" id="ca6">pause (the MTU is per interface)</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Packets on the one rail with MTU 1500?</span><span class="a" id="ca7">3.8 times as many</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does NCCL do when a rank is one device short?</span><span class="a" id="ca8">does not fail; that rank alone uses what is left (NCCL&#x27;s only notice is in the INFO log)</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">The PCIe link of one device on this machine?</span><span class="a" id="ca9">32 GT/s × 4 lanes</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>NCCL documentation: <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">Environment Variables</a> (the copy read is titled NCCL 2.32.3)</span><span>NCCL source (tag v2.32.7-1): <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/graph/topo.cc" target="_blank" rel="noopener">src/graph/topo.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/init.cc" target="_blank" rel="noopener">src/transport/net_ib/init.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/init.cc" target="_blank" rel="noopener">src/init.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/connect.cc" target="_blank" rel="noopener">src/transport/net_ib/connect.cc</a> · <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/p2p_resiliency.cc" target="_blank" rel="noopener">src/transport/net_ib/p2p_resiliency.cc</a></span><span>Linux: <a href="https://github.com/torvalds/linux/blob/v6.12/Documentation/networking/device_drivers/ethernet/mellanox/mlx5/counters.rst" target="_blank" rel="noopener">mlx5 counters (Linux v6.12)</a></span><span>Related pages: <a href="/en/net/nccl-link/">When NCCL crosses a cable</a> · <a href="/en/ai-infra/nccl/">Anatomy of NCCL</a> · <a href="/en/ai-infra/beyond-rack/">Beyond the rack</a> · <a href="/en/net/link-anatomy/">Anatomy of a link</a></span><span>My runs: 2026-12-11, two arm64 machines (DGX Spark, GPU: NVIDIA GB10) joined directly by one 200G cable, the container image of the page before (CUDA 13.0, NCCL 2.32.7). The commands shown were run on the two machines in the order shown and their output recorded; six settings were measured separately three times each, and three more once each. The two machines differ in kernel, NIC driver and GPU driver (A: the mlx5 driver of kernel 7.0.0, GPU driver 580.178.04; B: kernel 6.17.0 with OFED 25.10, GPU driver 590.48.01). That pause is a setting of the port was seen on B, taking an interface down on A, the MTU change during a run on B.</span><span>The documentation and source were opened and checked on 2026-12-10, 2026-12-11. The commands with a prompt, their output and the numbers of the tables and figures come from my runs. The interface names of machine B are not shown, and lines with a dimmed prompt are commands whose output was not recorded.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="nccl-rails-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-11 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
