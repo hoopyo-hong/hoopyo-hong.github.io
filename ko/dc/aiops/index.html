@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AIOps 해부도 — 13 GB/s 에서 경보를 울릴까?</title>
+<meta name="description" content="NCCL 실험에서 비슷한 속도가 나온 두 실행을 비교한다. 요청한 구성, 로그, 양쪽의 패킷 수를 차례로 열어 보고, AI 로 점검할 서버를 좁히는 원리를 간단한 계산으로 살펴본다."><meta property="og:title" content="AIOps 해부도 — 13 GB/s 에서 경보를 울릴까?"><meta property="og:description" content="NCCL 실험에서 비슷한 속도가 나온 두 실행을 비교한다. 요청한 구성, 로그, 양쪽의 패킷 수를 차례로 열어 보고, AI 로 점검할 서버를 좁히는 원리를 간단한 계산으로 살펴본다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/dc/aiops/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/dc/aiops/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/dc/aiops/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#086755;--wash:#E1F2EC;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#68D8B9;--wash:#16332C; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#68D8B9;--wash:#16332C; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+/* The cycle is a reading aid. Cases remain fully readable without scripting. */
+.ao-map{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;list-style:none;margin:0;padding:0}
+.ao-map li{padding:12px 10px 14px;background:var(--sheet);border-top:3px solid var(--sea);display:flex;flex-direction:column;gap:4px}
+.ao-map li:nth-child(n+5){border-color:var(--accent)}
+.ao-map i,.ao-eyes{font:500 12px/1.5 var(--f-mono);color:var(--sea);letter-spacing:.04em}
+.ao-map li:nth-child(n+5) i{color:var(--accent)}
+.ao-map span{font-size:13px;color:var(--muted)}
+.ao-map b{line-height:1.4}
+.ao-box{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:clamp(12px,2vw,22px);display:grid;gap:16px;min-width:0}
+.ao-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ao-grid button{display:grid;gap:3px;text-align:left;min-width:0;padding:11px 13px;font-size:14px;line-height:1.4;border-radius:7px}
+.ao-grid button[aria-pressed="true"]{border-color:var(--sea);box-shadow:inset 0 0 0 1px var(--sea);background:var(--wash)}
+.ao-grid b{font:500 24px/1.25 var(--f-mono)}
+.ao-grid small{font:400 12px/1.4 var(--f-mono);color:var(--muted)}
+.ao-grid .meter{margin:6px 0;background:var(--faint);height:5px;border-radius:4px}
+.ao-grid .meter i{display:block;background:var(--sea);height:100%;border-radius:4px}
+.ao-line,.ao-livehead{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;justify-content:space-between}
+.ao-line{padding-bottom:10px;border-bottom:1px solid var(--rule);font:500 13px/1.55 var(--f-mono)}
+.ao-livehead{font-size:13px;color:var(--muted)}
+.ao-hint{color:var(--muted);font-size:14px}
+.ao-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.ao-stages button{padding:9px 4px;line-height:1.35}
+.ao-stages button[aria-pressed="true"]{box-shadow:inset 0 -3px var(--accent);font-weight:700}
+.ao-grid button,.ao-stages button,.peers button{min-height:44px}
+.ao-clues{display:grid;gap:12px}
+.ao-case,.ao-frag{display:grid;gap:8px;min-width:0}
+.ao-frag{border-left:3px solid var(--rule);padding:0 0 0 14px}
+.ao-frag h3{margin:0;font-size:14px;color:var(--muted)}
+.ao-frag:last-child{border-color:var(--accent)}
+.ao-frag:last-child h3{color:var(--accent)}
+.ao-frag:nth-child(4){border-color:var(--sea)}
+.ao-tallies{display:flex;flex-wrap:wrap;gap:2px 18px;font-variant-numeric:tabular-nums}
+.ao-tallies span{display:block}
+.ao-grid small,.ao-headline,#announce,.peer em{font-variant-numeric:tabular-nums}
+.ao-case p{max-width:80ch}
+html:not(.js) .ao-case+.ao-case{border-top:1px solid var(--rule);padding-top:16px}
+.ao-case code{font-size:13px;white-space:normal}
+.ao-headline{font-weight:700;color:var(--sea);letter-spacing:.015em}
+.ao-livehead button{padding:6px 11px;min-height:44px}
+#reveal{background:var(--sea);color:var(--sheet);border-color:var(--sea);font-weight:600}
+#reveal:disabled{background:var(--wash);color:var(--sea);cursor:default}
+.ao-alert{border-left:4px solid var(--sea);background:var(--wash);padding:14px 18px;display:grid;gap:4px;border-radius:0 8px 8px 0}
+.ao-alert b{font-size:14px;color:var(--sea)}
+html.js .ao-headline{display:none}
+@media print{html.js .ao-headline{display:block}}
+html.js .ao-box [hidden],html.js .peers [hidden]{display:none!important}
+.ao-tight{display:flex;flex-direction:column;gap:8px}
+details{border:1px solid var(--rule);border-radius:8px;background:var(--sheet);padding:10px 14px;font-size:14px}
+summary{cursor:pointer;color:var(--link);font-weight:500}
+details p{max-width:82ch;margin-top:8px}
+.pathnode{fill:var(--paper);stroke:var(--rule)}
+.warm{fill:var(--accent)}.cool{fill:var(--sea)}
+.walk text{font-size:16px}
+.walk .count{font:500 20px var(--f-mono)}
+.walk .lane{stroke:var(--sea);stroke-width:3;fill:none}
+.walk .idle{stroke:var(--accent);stroke-width:2;stroke-dasharray:6 5;fill:none}
+.walk .rail{fill:var(--wash);stroke:var(--sea)}
+.walk .join{fill:var(--sea)}
+.peers{gap:12px}
+.peers .controls button{flex:1 1 115px}
+.peers strong{color:var(--sea)}
+.peer{display:grid;align-items:center;grid-template-columns:7rem 1fr 10rem;gap:16px;line-height:1.4}
+.peer em{font:500 15px/1.5 var(--f-mono);font-style:normal}
+.peer b{font-size:14px}
+.peer .rail{height:16px;border-radius:3px;background:var(--faint)}
+.peer .rail i{display:block;height:100%;background:var(--sea);border-radius:3px}
+.ao-foot{border-top:1px solid var(--rule);padding-top:10px}
+@media(max-width:870px){.ao-map{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:650px){
+.ao-map,.ao-grid,.ao-stages{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ao-tallies{flex-direction:column}.ao-grid button{padding:8px 10px}.ao-grid b{font-size:21px}
+.ao-map li:last-child{grid-column:1/-1}
+.peer{grid-template-columns:1fr auto;gap:4px 10px}.peer .rail{grid-row:2;grid-column:1/-1;height:9px}
+.ao-box{gap:12px}.ao-frag{padding-left:10px}
+}
+@media print{.ao-grid,.ao-stages,.peers .controls,.ao-livehead,.jsonly,#memoBtn{display:none!important}html.js #lab [hidden],html.js .peers #dist [hidden]{display:grid!important}.ao-case{break-inside:avoid}}
+/* Show both ends of run 02 together before the shared scrollable diagram. */
+.ao-jumps,.ao-narrow{display:none}
+.ao-wide{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#lab{scroll-margin-top:12px}
+@media screen and (max-width:759px){
+  html{scroll-padding-bottom:76px}
+  .wrap{gap:30px}
+  .wrap>nav a,.ao-jumps a{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+  .ao-jumps{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ao-jumps a{padding:8px 10px;text-align:center;line-height:1.45;background:var(--wash);color:var(--sea);text-decoration:none;font-weight:700;border-radius:8px}
+  .ao-jumps a:first-child{background:var(--sea);color:var(--sheet)}
+  .ao-wide{display:none}
+  .ao-narrow{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+  .ao-narrow caption{text-align:left;background:var(--wash);color:var(--sea);padding:9px 12px;font-size:15px;font-weight:700}
+  .ao-narrow td,.ao-narrow th{font-size:15px;padding:9px 7px}
+  .ao-narrow td{font-variant-numeric:tabular-nums}
+  .ao-narrow .r{text-align:right}
+  #replay .ao-hint,#replay .ao-livehead{font-size:15px}
+  #lab code{overflow-wrap:anywhere}
+  .ao-livehead,#lab button{scroll-margin-bottom:72px}
+  #memoBtn{bottom:calc(8px + env(safe-area-inset-bottom,0px));right:calc(8px + env(safe-area-inset-right,0px));padding:10px 12px}
+  .ao-stages button,.ao-livehead button,.peers .controls button,#cards .controls button{min-height:46px}
+}
+@media screen and (max-width:389px){
+  .wrap th,.wrap td{padding-inline:5px}
+  .ao-narrow td,.ao-narrow th{font-size:14px}
+}
+
+/* Keep the worked example and its answer in a single shared figure caption. */
+.peers figcaption{max-width:none}
+.peers #dist{font-size:16px;color:var(--ink)}
+.memo .peers:not(.shown-all) figcaption:not(.shown)>*,
+.memo .plate:not(.shown-all) figcaption:not(.shown)>.ao-value,
+.memo .tbl-scroll:not(.shown-all) td:not(.shown)>.ao-value,
+.memo .strip:not(.shown-all) .k:not(.shown)>.ao-value{visibility:hidden}
+.strip .k .ao-value{font:inherit;color:inherit}
+@media print{
+  .js #cards .a{visibility:visible!important}
+  #cards .controls,#cards .cbtn{display:none!important}
+  #dist .peer-view{break-inside:avoid}
+}
+
+.ao-tallies b{flex-basis:100%;font-weight:500}
+@media(max-width:650px){.ao-tallies b{flex-basis:auto}}
+/* The narrow layout puts the rate in the caption instead of a data cell. */
+.memo .tbl-scroll:not(.shown-all) .ao-rate:not(.shown){background:var(--mask);border-radius:4px}
+.memo .tbl-scroll:not(.shown-all) .ao-rate{cursor:pointer}
+.memo .tbl-scroll:not(.shown-all) .ao-rate:not(.shown)>.ao-value{visibility:hidden}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/dc/">데이터센터</a><span class="sp"></span><a href="/en/dc/aiops/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("aiops-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">데이터센터 · AIOps · NCCL 실험 다시 보기</span><h1>AIOps 해부도 — 13 GB/s 에서 경보를 울릴까?</h1>
+<div class="ao-jumps"><a href="#lab">실행 기록 열기</a><a href="#evidence">양쪽의 패킷 수</a></div>
+<p class="lede">두 실행 모두 로그에 sum OK 가 찍혔다. 한 번은 13.1 GB/s, 다른 한 번은 12.9 GB/s 였다. 두 번째 실행에서만 점검할 일이 생겼다. 내가 측정한 기록을 한 단계씩 열어 보며 그 차이를 찾아보자. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
+<div class="qbox"><b>핵심 세 가지</b><ol class="find"><li>같은 13 GB/s 근처에서도 장치를 하나만 쓰기로 했는지, 둘 다 쓰기로 했는지에 따라 판단이 달라진다.</li><li>양쪽의 패킷 수와 NCCL 로그를 맞춰 보면 어느 쪽에서 예상과 달라졌는지 알 수 있다.</li><li>AI 로 의심할 서버를 좁혀도 원인을 확인하고 같은 조건에서 다시 측정하는 일은 남는다.</li></ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">200G</b><span>두 장비를 직결한 케이블</span></div><div><b class="k">2</b><span>포트 하나에 보이는 RDMA 장치 수</span></div><div><b class="k">1 GiB</b><span>속도를 비교한 데이터 크기</span></div><div><b class="k">4</b><span>기록에서 고른 실행 사례</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#replay">실행 기록 열기</a></li><li><a href="#evidence">양쪽의 패킷 수</a></li><li><a href="#cycle">운영 절차</a></li><li><a href="#model">AI 의 역할</a></li><li><a href="#verify">복구 확인</a></li><li><a href="#method">측정 조건</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="replay" aria-labelledby="h-replay"><h2 id="h-replay">1. 합계 검사를 통과해도 점검이 필요한 때</h2>
+<p class="">AIOps (AI for IT Operations) 는 AI 로 운영 데이터를 분석해 이상을 찾고 대응을 돕는 방법이다. 먼저 실험 기록을 직접 읽고, 4절에서 AI 의 역할을 살펴본다.</p>
+<p class="">장비 A 와 B 에서 GPU 통신 라이브러리 NCCL 로 all-reduce 를 실행했다. A 는 rank 0, B 는 rank 1 이다. 두 GPU 가 데이터를 주고받아 합을 구하고 둘 다 결과를 받는다. 두 장비를 케이블 하나로 직결했다. 각 포트에 원격 메모리에 직접 접근할 수 있는 RDMA 장치가 두 개씩 보인다. 두 장치의 네트워크 인터페이스 (IF) 를 if1, if2 로 표시했다.</p>
+<p class="ao-hint">비교하기 쉽게 실행 순서를 바꿨다. 실행 03 은 실행 02 의 복구 시험이 아니다.</p>
+<p class="jsonly ao-hint">실행을 고르고 ‘다음 단서’를 눌러 보자. 실행을 바꾸면 ‘결과’부터 다시 시작한다. 가장 빠른 실행의 막대가 가장 길다.</p>
+<div class="ao-box" id="lab"><div class="ao-line"><span>NCCL 2.32.7 · 1 GiB 측정 시간과 처리량</span><span class="ao-eyes">ALL-REDUCE / SUM OK</span></div>
+<div class="ao-grid jsonly" role="group" aria-label="실행 선택">
+<button type="button" data-run="0" aria-controls="clues"><span class="ao-eyes">RUN 01</span><b>13.1 <small>GB/s</small></b><span class="meter" aria-hidden="true"><i style="width:57.71%"></i></span><small>81.690 ms</small></button>
+<button type="button" data-run="1" aria-controls="clues"><span class="ao-eyes">RUN 02</span><b>12.9 <small>GB/s</small></b><span class="meter" aria-hidden="true"><i style="width:56.83%"></i></span><small>83.170 ms</small></button>
+<button type="button" data-run="2" aria-controls="clues"><span class="ao-eyes">RUN 03</span><b>22.7 <small>GB/s</small></b><span class="meter" aria-hidden="true"><i style="width:100.00%"></i></span><small>47.257 ms</small></button>
+<button type="button" data-run="3" aria-controls="clues"><span class="ao-eyes">RUN 04</span><b>17.6 <small>GB/s</small></b><span class="meter" aria-hidden="true"><i style="width:77.53%"></i></span><small>61.078 ms</small></button>
+</div>
+<div class="ao-stages jsonly" role="group" aria-label="단서 선택"><button type="button" data-step="0" aria-controls="clues">1 · 결과</button><button type="button" data-step="1" aria-controls="clues">2 · 요청한 구성</button><button type="button" data-step="2" aria-controls="clues">3 · 실제 통신</button><button type="button" data-step="3" aria-controls="clues">4 · 운영 판단</button></div>
+<div class="ao-livehead jsonly"><span id="announce" role="status" aria-atomic="true"></span><div class="controls"><button type="button" id="resetcase">처음부터</button><button type="button" id="reveal" data-next="다음 단서 →" data-done="판단 완료">다음 단서 →</button></div></div>
+<div id="clues" class="ao-clues">
+<div class="ao-case"><div class="ao-headline">RUN 01 · 13.1 GB/s · 81.690 ms</div>
+<div class="ao-frag"><h3>결과</h3><p>sum OK 는 결과 배열의 첫 원소와 마지막 원소가 예상한 합과 일치했다는 뜻이다. 검사한 원소는 이 둘뿐이다.</p>
+</div>
+<div class="ao-frag"><h3>요청한 구성</h3><p>양쪽 모두 첫째 장치만 지정했다. 둘째 장치는 이번 실행에 쓸 계획이 없었다.</p>
+</div>
+<div class="ao-frag"><h3>실제 통신</h3><p>NCCL 로그에 장치 하나가 보인다. A 의 if2 에서 보낸 RDMA 패킷과 B 의 if2 에서 받은 RDMA 패킷은 모두 0개다.</p>
+<div class="ao-hint ao-tallies"><b>실행 전체의 패킷 수</b><span>A TX · 9,184,779 / 0</span><span>B RX · 9,184,779 / 0</span></div>
+</div>
+<div class="ao-frag"><h3>운영 판단</h3><p>구성과 일치한다. 쓰기로 한 경로를 썼다. 이 결과만으로 둘째 장치에 장애가 있다고 판단할 이유는 없다.</p>
+</div>
+</div>
+<div class="ao-case"><div class="ao-headline">RUN 02 · 12.9 GB/s · 83.170 ms</div>
+<div class="ao-frag"><h3>결과</h3><p>sum OK 는 결과 배열의 첫 원소와 마지막 원소가 예상한 합과 일치했다는 뜻이다. 검사한 원소는 이 둘뿐이다.</p>
+</div>
+<div class="ao-frag"><h3>요청한 구성</h3><p>양쪽에 RDMA 장치를 두 개씩 지정했다. 이 실험에서는 두 경로를 함께 쓰는 구성이 기준이다.</p>
+</div>
+<div class="ao-frag"><h3>실제 통신</h3><p>A 는 한 장치로 보냈고 B 는 두 장치로 받았다. A 의 NCCL INFO 로그에는 rank 0 의 로컬 네트워크 장치가 하나로 나온다.</p>
+<div class="ao-hint ao-tallies"><b>실행 전체의 패킷 수</b><span>A TX · 9,386,566 / 0</span><span>B RX · 4,694,450 / 4,692,116</span></div>
+<code>Rank 0 has 1 local Net devices (max 2).</code>
+</div>
+<div class="ao-frag"><h3>운영 판단</h3><p>A 의 둘째 인터페이스를 점검한다. 실제로는 실행 전에 내가 그 인터페이스를 내렸다. 장치를 두 개 지정했는데 하나만 쓴 이유다.</p>
+</div>
+</div>
+<div class="ao-case"><div class="ao-headline">RUN 03 · 22.7 GB/s · 47.257 ms</div>
+<div class="ao-frag"><h3>결과</h3><p>sum OK 는 결과 배열의 첫 원소와 마지막 원소가 예상한 합과 일치했다는 뜻이다. 검사한 원소는 이 둘뿐이다.</p>
+</div>
+<div class="ao-frag"><h3>요청한 구성</h3><p>양쪽에 RDMA 장치를 두 개씩 지정했다. 이 실험에서는 두 경로를 함께 쓰는 구성이 기준이다.</p>
+</div>
+<div class="ao-frag"><h3>실제 통신</h3><p>양쪽에서 두 경로를 모두 썼다. A 의 두 인터페이스에서 보낸 패킷 수가 거의 같다.</p>
+<div class="ao-hint ao-tallies"><b>실행 전체의 패킷 수</b><span>A TX · 4,536,532 / 4,537,866</span><span>B RX · 4,536,532 / 4,537,866</span></div>
+</div>
+<div class="ao-frag"><h3>운영 판단</h3><p>두 장치를 쓰는 기준 실행으로 삼는다. 22.7 GB/s 는 여기서 한 번 측정한 값이다. 다른 시스템에도 적용할 경보 기준으로 쓰기는 어렵다.</p>
+</div>
+</div>
+<div class="ao-case"><div class="ao-headline">RUN 04 · 17.6 GB/s · 61.078 ms</div>
+<div class="ao-frag"><h3>결과</h3><p>sum OK 는 결과 배열의 첫 원소와 마지막 원소가 예상한 합과 일치했다는 뜻이다. 검사한 원소는 이 둘뿐이다.</p>
+</div>
+<div class="ao-frag"><h3>요청한 구성</h3><p>양쪽에 RDMA 장치를 두 개씩 지정했다. 이 실험에서는 두 경로를 함께 쓰는 구성이 기준이다.</p>
+</div>
+<div class="ao-frag"><h3>실제 통신</h3><p>양쪽 모두 두 장치를 썼다. A 의 둘째 인터페이스에서 보낸 패킷 수는 첫째의 약 3.8배였다. A 의 로그에서 확인한 RDMA MTU 는 각각 4096바이트와 1024바이트였다.</p>
+<div class="ao-hint ao-tallies"><b>실행 전체의 패킷 수</b><span>A TX · 4,597,040 / 17,383,091</span><span>B RX · 4,597,040 / 17,383,091</span></div>
+</div>
+<div class="ao-frag"><h3>운영 판단</h3><p>장치 수는 맞다. 양쪽 if2 의 MTU 를 비교한다. 실험에서는 A 의 둘째 인터페이스만 MTU 를 9000 에서 1500 으로 낮췄다. 작은 패킷으로 나눠 보내면 패킷 수가 늘어난다.</p>
+</div>
+</div>
+</div></div>
+<p class="ao-hint">A 의 송신 (TX) 과 B 의 수신 (RX) 패킷 수는 각각 if1 / if2 순서다.</p>
+</section>
+<section id="evidence" aria-labelledby="h-evidence"><h2 id="h-evidence">2. 수신 패킷 수만 보면 놓치는 것</h2>
+<p class="">두 번째 실행에서 B 의 수신 카운터만 보면 두 경로가 모두 동작한다. 반대편 A 에서 보낸 패킷 수를 같이 보면 어느 쪽부터 점검할지 분명해진다.</p>
+<div class="ao-narrow"><div class="ao-hint">내 측정 · 1 GiB 속도와 실행 전체의 RDMA 패킷 수</div><div class="tbl-scroll pin"><table><caption>RUN 02 · <span class="ao-rate"><span class="ao-value">12.9 GB/s</span></span></caption><thead><tr><th scope="col">IF</th><th scope="col" class="r">A 송신</th><th scope="col" class="r">B 수신</th></tr></thead><tbody><tr><th scope="row">if1</th><td class="r">9,386,566</td><td class="r">4,694,450</td></tr><tr><th scope="row">if2</th><td class="r">0</td><td class="r">4,692,116</td></tr></tbody></table></div></div>
+<figure class="plate"><div class="ao-eyes">RUN 02　/　A → B　/　RDMA</div><div class="ao-narrow ao-hint">그림을 왼쪽으로 밀면 B 의 수신 기록이 보인다.</div><div class="fig-scroll"><svg class="walk" viewBox="0 0 920 232" role="img" aria-label="실행 02 를 시작하기 전에 A 의 if2 를 내렸다. A 의 if1 만 패킷을 보냈고 B 의 if1 과 if2 가 나누어 받았다." style="min-width:700px"><rect x="8" y="10" rx="12" width="300" height="210" class="pathnode"/><text x="158" y="44" class="t tb keep" text-anchor="middle">장비 A · 송신</text><rect class="rail" x="28" y="62" width="260" height="56" rx="7"/><text x="77" y="96" class="tm tn keep" text-anchor="middle">if1</text><text x="191" y="97" class="count cool" text-anchor="middle">9,386,566</text><rect class="pathnode" x="28" y="137" width="260" height="56" rx="7"/><text x="77" y="171" class="tm tn keep" text-anchor="middle">if2</text><text x="191" y="172" class="count warm" text-anchor="middle">0</text><rect x="612" y="10" rx="12" width="300" height="210" class="pathnode"/><text x="762" y="44" class="t tb keep" text-anchor="middle">장비 B · 수신</text><rect class="rail" x="632" y="62" width="260" height="56" rx="7"/><text x="681" y="96" class="tm tn keep" text-anchor="middle">if1</text><text x="795" y="97" class="count cool" text-anchor="middle">4,694,450</text><rect class="rail" x="632" y="137" width="260" height="56" rx="7"/><text x="681" y="171" class="tm tn keep" text-anchor="middle">if2</text><text x="795" y="172" class="count cool" text-anchor="middle">4,692,116</text><path class="lane" d="M288 90 H342 L380 127 H540 L578 90 H629 M540 127 L578 165 H629"/><path class="idle" d="M288 165 H337"/><path d="M331 159l12 12m0-12l-12 12" stroke="var(--accent)" stroke-width="3"/><path class="join" d="M632 90l-11 -6v12Z M632 165l-11 -6v12Z M470 127l-15 -8v16Z"/><text x="460" y="78" class="t tb keep" text-anchor="middle">케이블 하나</text><text x="460" y="102" class="tm tn keep" text-anchor="middle">200G</text><text x="460" y="175" class="warm tb" text-anchor="middle">실행 전 DOWN</text><text x="460" y="206" class="warm keep" text-anchor="middle">A 의 if2</text></svg></div><figcaption>그림 1. 실행 02 에서 A 가 보낸 패킷은 첫째 인터페이스에만 기록됐다. B 가 받은 패킷은 둘로 나뉘었다. 선은 양 끝의 카운터를 연결한 개념도다.</figcaption></figure>
+<div class="ao-wide">
+<div class="tbl-scroll pin"><table style="--tw:37.1em"><caption>내 측정 · 1 GiB 속도와 실행 전체의 RDMA 패킷 수</caption><colgroup><col style="--w:3.3em"><col style="--w:4.1em"><col style="--w:7.1em"><col style="--w:7.7em"><col style="--w:7.1em"><col style="--w:7.7em"></colgroup><thead><tr><th scope="col">실행</th><th scope="col" class="r">GB/s</th><th scope="col" class="r">A 송신 1</th><th scope="col" class="r">A 송신 2</th><th scope="col" class="r">B 수신 1</th><th scope="col" class="r">B 수신 2</th></tr></thead><tbody><tr><th scope="row">01</th><td class="r">13.1</td><td class="r">9,184,779</td><td class="r">0</td><td class="r">9,184,779</td><td class="r">0</td></tr><tr><th scope="row">02</th><td class="r">12.9</td><td class="r">9,386,566</td><td class="r">0</td><td class="r">4,694,450</td><td class="r">4,692,116</td></tr><tr><th scope="row">03</th><td class="r">22.7</td><td class="r">4,536,532</td><td class="r">4,537,866</td><td class="r">4,536,532</td><td class="r">4,537,866</td></tr><tr><th scope="row">04</th><td class="r">17.6</td><td class="r">4,597,040</td><td class="r">17,383,091</td><td class="r">4,597,040</td><td class="r">17,383,091</td></tr></tbody></table></div>
+</div>
+<div class="ao-narrow"><h3>나머지 세 실행과 비교</h3>
+<div class="tbl-scroll pin"><table><caption>RUN 01 · <span class="ao-rate"><span class="ao-value">13.1 GB/s</span></span></caption><thead><tr><th scope="col">IF</th><th scope="col" class="r">A 송신</th><th scope="col" class="r">B 수신</th></tr></thead><tbody><tr><th scope="row">if1</th><td class="r">9,184,779</td><td class="r">9,184,779</td></tr><tr><th scope="row">if2</th><td class="r">0</td><td class="r">0</td></tr></tbody></table></div><div class="tbl-scroll pin"><table><caption>RUN 03 · <span class="ao-rate"><span class="ao-value">22.7 GB/s</span></span></caption><thead><tr><th scope="col">IF</th><th scope="col" class="r">A 송신</th><th scope="col" class="r">B 수신</th></tr></thead><tbody><tr><th scope="row">if1</th><td class="r">4,536,532</td><td class="r">4,536,532</td></tr><tr><th scope="row">if2</th><td class="r">4,537,866</td><td class="r">4,537,866</td></tr></tbody></table></div><div class="tbl-scroll pin"><table><caption>RUN 04 · <span class="ao-rate"><span class="ao-value">17.6 GB/s</span></span></caption><thead><tr><th scope="col">IF</th><th scope="col" class="r">A 송신</th><th scope="col" class="r">B 수신</th></tr></thead><tbody><tr><th scope="row">if1</th><td class="r">4,597,040</td><td class="r">4,597,040</td></tr><tr><th scope="row">if2</th><td class="r">17,383,091</td><td class="r">17,383,091</td></tr></tbody></table></div>
+</div>
+<p class="">실행 02 에서 A 가 보낸 9,386,566개는 B 에서 받은 4,694,450개와 4,692,116개를 더한 값과 같다. B 의 로그에 오류가 없어도 A 의 경로 하나가 빠질 수 있다.</p>
+<details><summary>정확히 말하면</summary><p>위 합계와 실행 04 의 비율은 내 계산이다. 17,383,091 ÷ 4,597,040 ≈ 3.78 이다. 패킷 개수의 비율로 데이터 크기의 비율을 알 수는 없다. 그림의 선은 패킷마다 경로를 추적한 결과가 아니다. 실행 02 에서는 A 에 NCCL_DEBUG=INFO 를 설정했다. 장치 수 차이를 알리는 메시지는 INFO 수준이다. 기본 로그 수준으로 실행한 B 에서는 이 메시지를 볼 수 없었다.</p></details>
+</section>
+<section id="cycle" aria-labelledby="h-cycle"><h2 id="h-cycle">3. 관측에서 복구 확인까지</h2>
+<p class="">속도가 15 GB/s 보다 낮을 때만 경보를 울린다고 가정해 보자. 실행 01 에서는 불필요한 경보가 울리고, 실행 04 의 MTU 차이는 놓친다. 이 네 사례를 점검할 때 쓸 절차를 일곱 단계로 정리했다.</p>
+<ol class="ao-map"><li><i>01</i><b>관측</b><span>속도와 합계 검사</span></li><li><i>02</i><b>대조</b><span>같은 실행의 양쪽 기록</span></li><li><i>03</i><b>탐지</b><span>기대와 다른 점</span></li><li><i>04</i><b>진단</b><span>장치와 MTU</span></li><li><i>05</i><b>판단</b><span>영향과 권한</span></li><li><i>06</i><b>조치</b><span>승인받은 변경</span></li><li><i>07</i><b>확인</b><span>다시 측정</span></li></ol>
+<p class="">실행 02 에서는 장치 선택 설정 (NCCL_IB_HCA) 을 로그와 대조했다. A 에서 두 장치를 지정했는데 하나만 썼다. 실행 직전에 확인한 RDMA 장치 상태를 보면 A 의 둘째 장치만 DOWN 이었다.</p>
+<aside class="ao-alert"><b>내가 제안하는 경보 문구</b><p>실행 02 · 합계 검사 통과. A 에서 RDMA 장치 두 개를 지정했으나 한 개만 사용. 둘째 인터페이스에서 보낸 RDMA 패킷 0개. 실행 전 상태와 변경 이력을 확인하세요.</p></aside>
+<p class="">운영 환경이라면 정비를 위해 일부러 인터페이스를 내렸을 수도 있다. 변경 이력과 다른 작업에 미칠 영향을 확인하고 승인을 받은 뒤에 조치한다.</p>
+<details><summary>정확히 말하면</summary><p>15 GB/s 는 설명을 위해 정한 값이다. 일곱 단계와 경보 판단은 이 사례를 보고 내가 정했다. 운영 환경에서는 실행 ID 가 같고 측정 시간대가 겹치는 양쪽 기록을 묶는다. 그 안에서 장비, rank, 인터페이스별로 값을 비교한다. 이 실험에서는 실행 전후에 읽은 카운터의 차이를 같은 실행의 로그와 대조했다.</p></details>
+</section>
+<section id="model" aria-labelledby="h-model"><h2 id="h-model">4. AI 는 어느 단계에서 쓰일까?</h2>
+<p class="">실행 02 처럼 지정한 장치 수와 실제로 쓴 수가 다르면 규칙 하나로 탐지할 수 있다. 오류 메시지가 없는 서버가 수백 대라면 어디부터 확인할까? AI 로 점검할 서버를 추릴 수 있다. 이번 실험에서는 모델을 학습하거나 실행하지 않았다.</p>
+<p class="">ByteDance 의 Minder 는 같은 학습 작업에 참여한 서버끼리 시간에 따른 지표 변화를 비교한다. 학습한 모델로 잡음의 영향을 줄이고, 다른 서버와 유독 다른 패턴이 여러 시간 구간에 걸쳐 연속으로 나타나는지 확인한다. 이렇게 점검할 서버를 추려도 원인을 밝히려면 더 조사해야 한다.</p>
+<p class="">서버가 두 대뿐이라면 어떨까? 같은 시간 구간에서 서버별 패턴을 숫자 하나로 줄였다고 가정하자. 두 서버의 거리는 두 숫자의 차이에 절댓값을 취해 구한다. 각 서버에서 다른 모든 서버까지의 거리를 더해 보자.</p>
+<figure class="plate peers"><div class="ao-eyes">계산 예제 · 가상의 값</div>
+<div class="controls" role="group" aria-label="서버 수"><button type="button" data-peer="0" aria-controls="dist">두 대 비교</button><button type="button" data-peer="1" aria-controls="dist">한 대 더 추가</button></div><figcaption class="ao-tight"><div id="dist" class="ao-tight" aria-live="polite">
+<div class="peer-view ao-tight"><b>거리 합 · 2 대</b>
+<div class="peer" data-total="6"><b>X　값 0</b><span class="rail" aria-hidden="true"><i style="width:54.545%"></i></span><em>|0 − 6| = 6</em></div>
+<div class="peer" data-total="6"><b>Y　값 6</b><span class="rail" aria-hidden="true"><i style="width:54.545%"></i></span><em>|6 − 0| = 6</em></div>
+<p class="ao-foot">둘 다 6 이다. 이 비교만으로는 어느 쪽을 점검해야 할지 정할 수 없다.</p></div>
+<div class="peer-view ao-tight"><b>거리 합 · 3 대</b>
+<div class="peer" data-total="7"><b>X　값 0</b><span class="rail" aria-hidden="true"><i style="width:63.636%"></i></span><em>6 + 1 = 7</em></div>
+<div class="peer" data-total="11"><b>Y　값 6</b><span class="rail" aria-hidden="true"><i style="width:100.000%"></i></span><em>6 + 5 = 11</em></div>
+<div class="peer" data-total="6"><b>Z　값 1</b><span class="rail" aria-hidden="true"><i style="width:54.545%"></i></span><em>1 + 5 = 6</em></div>
+<p class="ao-foot">X 와 값이 비슷한 Z 를 추가하니 Y 의 거리 합이 가장 크다. 이번에는 Y 부터 살펴볼 수 있다.</p></div>
+</div><span>그림 2. X 와 Y 사이의 거리는 양쪽에서 똑같다. Z 를 추가하면 비교 대상이 달라진다. 숫자는 계산 원리를 설명하기 위해 정했다.</span></figcaption></figure>
+<div class="tbl-scroll pin"><table><caption>가상의 값으로 계산 · 같은 역할을 맡은 서버를 가정했다</caption><thead><tr><th scope="col">서버</th><th scope="col" class="r">값</th><th scope="col" class="r">두 대일 때 거리 합</th><th scope="col" class="r">세 대일 때 거리 합</th></tr></thead><tbody><tr><th scope="row">X</th><td class="r">0</td><td class="r">6</td><td class="r">7</td></tr><tr><th scope="row">Y</th><td class="r">6</td><td class="r">6</td><td class="r">11</td></tr><tr><th scope="row">Z</th><td class="r">1</td><td class="r">–</td><td class="r">6</td></tr></tbody></table></div>
+<p class="">이번 실험에서는 요청한 구성과 양쪽의 패킷 수를 대조해 A 를 점검 대상으로 좁혔다. 같은 학습 작업에서도 역할이 다르면 정상인 서버가 혼자 달라 보일 수 있다.</p>
+<details><summary>정확히 말하면</summary><p>Minder 논문 4.2~4.4절에서는 지표별로 LSTM-VAE 모델을 학습하고, 지표의 우선순위를 정한다. 시간 구간마다 서버별로 얻은 벡터 사이의 유클리드 거리 합을 표준화한 다음, 임계치와 연속성 조건을 적용한다. 위 예제는 거리 합만 계산한다. 실측값으로 모델을 학습하거나 Minder 를 실행하지 않았다. 두 대에서 거리 합이 같다는 결론은 이 거리 계산에 한정된다.</p></details>
+</section>
+<section id="verify" aria-labelledby="h-verify"><h2 id="h-verify">5. 어떻게 해야 복구됐다고 말할 수 있을까?</h2>
+<p class="">장치 하나만 쓰기로 한 실험을 세 번 따로 반복했을 때도 12.9 GB/s 가 한 번 나왔다. 화면에 같은 숫자가 떠도 운영자가 내릴 결정은 달라진다.</p>
+<div class="tbl-scroll pin"><table><caption>별도 반복 측정 · 1 GiB all-reduce (GB/s). 마지막 실험에서는 양쪽에 장치를 두 개씩 지정하고 A 의 if2 에서만 MTU 를 1500 으로 낮췄다. 중앙값은 내 계산이다.</caption><thead><tr><th scope="col">설정</th><th scope="col" class="r">1회</th><th scope="col" class="r">2회</th><th scope="col" class="r">3회</th><th scope="col" class="r">중앙값</th></tr></thead><tbody><tr><th scope="row">장치 하나</th><td class="r">13.5</td><td class="r">13.7</td><td class="r">12.9</td><td class="r">13.5</td></tr><tr><th scope="row">장치 둘</th><td class="r">22.9</td><td class="r">22.9</td><td class="r">23.1</td><td class="r">22.9</td></tr><tr><th scope="row">if2 MTU 1500</th><td class="r">16.7</td><td class="r">17.2</td><td class="r">17.1</td><td class="r">17.1</td></tr></tbody></table></div>
+<p class="">두 장치를 쓰기로 했다면 양쪽 설정과 메시지 크기를 기준 실행과 맞추고 다시 측정한다. 양쪽 모두 합계 검사를 통과하고 두 장치로 패킷을 주고받는지 살펴본다. 처리량도 이전 수준으로 돌아왔는지 확인한다.</p>
+<p class="">실행 02 가 끝난 뒤 인터페이스를 다시 올렸다. 다만 위 표는 별도로 반복한 실험 결과다. 이 표로 실행 02 의 복구를 확인할 수는 없다. 인터페이스를 내린 채로 시작한 실행 02 만으로는 실행 중 장애가 났을 때 경로가 자동으로 전환되는지도 알 수 없다.</p>
+<details><summary>정확히 말하면</summary><p>위의 확인 절차는 내 제안이다. 같은 설정으로 세 번 측정한 범위를 서비스 품질 보장 기준으로 일반화하지 않았다. 이 실험에서는 학습 한 스텝의 시간이나 전체 GPU 사용률을 측정하지 않았다.</p></details>
+</section>
+<section id="method" aria-labelledby="h-method"><h2 id="h-method">측정 조건과 범위</h2>
+<p class="">내 측정 · 2026-12-11. DGX Spark 두 대를 200G 케이블 하나로 직결했다. 장비마다 프로세스를 하나씩 실행했다. A 가 rank 0, B 가 rank 1 이다. NCCL 2.32.7 과 RoCE 를 썼다. RoCE 는 이더넷에서 RDMA 를 쓰는 방식이다.</p>
+<p class="">실행 01~04 는 설정별로 한 번씩 실행한 기록이다. 메시지 크기마다 워밍업을 5회 하고 20회 실행한 평균 시간을 구했다. 속도는 rank 0 에서 1 GiB 를 그 평균 시간으로 나눠 GB/s 로 표시했다. 패킷 수는 16, 256, 1024 MiB 를 모두 실행하기 전과 후에 읽은 인터페이스별 RDMA 유니캐스트 카운터의 차이다.</p>
+<p class="">1 GiB 는 1,073,741,824바이트다. 실행 02 의 평균 시간 0.083170초로 나누면 약 12.91 GB/s 다. 링크 속도 200 Gbit/s 를 바이트 단위로 환산하면 25 GB/s 다. 이 값은 물리 링크의 전송률이고 위에서 구한 값은 all-reduce 처리량이다. 표에는 소수점 아래 한 자리까지 적었다. 인터페이스의 MTU 는 한 번에 보낼 수 있는 패킷 크기를 제한한다. 인터페이스에 설정한 값과 실제 RDMA 연결에서 쓰는 값은 서로 다를 수 있다.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">실행 01 과 02 의 속도는 각각?</span><span class="a" id="ca0">13.1 / 12.9 GB/s</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">실행 02 에서 A 와 B 가 쓴 장치 수는?</span><span class="a" id="ca1">A × 1, B × 2</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">실행 04 에서 A 의 두 번째 인터페이스에 설정한 MTU 는?</span><span class="a" id="ca2">1500</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">두 장치를 쓴 기준 설정의 반복 측정 중앙값은?</span><span class="a" id="ca3">22.9 GB/s</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">X 와 Y 두 대만 비교하면 거리 합은 각각?</span><span class="a" id="ca4">X = 6, Y = 6</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">Z 를 더한 뒤 거리 합이 가장 큰 서버와 값은?</span><span class="a" id="ca5">Y = 11</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>내 실험: <a href="https://hoopyo-hong.github.io/ko/net/nccl-rails/#one" target="_blank" rel="noopener">장치 하나</a> · <a href="https://hoopyo-hong.github.io/ko/net/nccl-rails/#two" target="_blank" rel="noopener">장치 둘</a> · <a href="https://hoopyo-hong.github.io/ko/net/nccl-rails/#apart" target="_blank" rel="noopener">MTU 와 인터페이스 상태</a> · <a href="https://hoopyo-hong.github.io/ko/net/nccl-rails/#table" target="_blank" rel="noopener">반복 측정</a> · <a href="https://hoopyo-hong.github.io/ko/net/nccl-rails/#open" target="_blank" rel="noopener">확인하지 못한 것</a></span><span>AIOps: <a href="https://www.ibm.com/think/topics/aiops" target="_blank" rel="noopener">IBM, What is AIOps?</a></span><span>이상 탐지: <a href="https://arxiv.org/html/2411.01791v1" target="_blank" rel="noopener">Minder, Faulty Machine Detection for Large-scale Distributed Model Training (§§4.2–4.4)</a></span><span>장치 선택: <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-ib-hca" target="_blank" rel="noopener">NVIDIA NCCL · NCCL_IB_HCA</a></span><span>관련 글: <a href="https://hoopyo-hong.github.io/ko/dc/cluster-failures/#watch" target="_blank" rel="noopener">AI 학습 클러스터 장애 지도</a> · <a href="https://hoopyo-hong.github.io/ko/net/nccl-link/#kit" target="_blank" rel="noopener">NCCL 실험 코드와 합계 검사</a></span><span>2026-12-12 확인. 측정값은 공개한 실험 기록과 대조했다. 일곱 단계와 운영 판단은 내 해석이다. 그림 2 는 설명을 위해 만든 계산 예제다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="aiops-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>(function(){
+  'use strict';
+  const $=s=>document.querySelector(s);
+  const all=s=>Array.from(document.querySelectorAll(s));
+  const runs=all('[data-run]'), stages=all('[data-step]'), cases=all('.ao-case');
+  let run=0, step=0;
+  function select(items,n){
+    items.forEach((item,i)=>item.setAttribute('aria-pressed',String(i===n)));
+  }
+  function show(){
+    select(runs,run); select(stages,step);
+    cases.forEach((el,i)=>{
+      el.hidden=i!==run;
+      Array.from(el.querySelectorAll('.ao-frag')).forEach((p,j)=>p.hidden=j>step);
+    });
+    $('#reveal').disabled=step===3;
+    $('#reveal').textContent=step===3?$('#reveal').dataset.done:$('#reveal').dataset.next;
+    const title=cases[run].querySelector('.ao-headline').textContent;
+    const stage=cases[run].querySelectorAll('.ao-frag')[step];
+    $('#announce').textContent=title+' · '+stage.querySelector('h3').textContent;
+  }
+  runs.forEach((b,i)=>b.addEventListener('click',()=>{run=i; step=0; show();}));
+  stages.forEach((b,i)=>b.addEventListener('click',()=>{step=i; show();}));
+  $('#reveal').addEventListener('click',()=>{
+    step=Math.min(step+1,3); show();
+    if(step===3) stages[3].focus({preventScroll:true});
+  });
+  $('#resetcase').addEventListener('click',()=>{step=0; show();});
+  show();
+  const buttons=all('[data-peer]'), examples=all('.peer-view');
+  function compare(i){
+    select(buttons,i);
+    examples.forEach((el,j)=>el.hidden=i!==j);
+  }
+  buttons.forEach((b,i)=>b.addEventListener('click',()=>compare(i)));
+  compare(0);
+  // Leave the study kit in charge of taps and Enter. Hide the text itself as
+  // well as its colour, keeping the cell or caption available for reveal.
+  all('.tbl-scroll td,.strip .k,.plate:not(.peers) figcaption').forEach(cell=>{
+    const value=document.createElement('span');
+    value.className='ao-value';
+    while(cell.firstChild) value.appendChild(cell.firstChild);
+    cell.appendChild(value);
+  });
+  const root=document.documentElement, drawing=$('#evidence svg');
+  const alt=drawing.getAttribute('aria-label');
+  const plate=drawing.closest('figure');
+  function altText(){
+    const masked=root.classList.contains('memo')&&!plate.classList.contains('shown-all');
+    drawing.setAttribute('aria-label',masked?plate.querySelector('.ao-eyes').textContent:alt);
+  }
+  const watcher=new MutationObserver(altText);
+  [root,plate].forEach(node=>watcher.observe(node,{attributes:true,attributeFilter:['class']}));
+  altText();
+  // Mirror the desktop rate cell on the small-screen caption. The table's
+  // Enter handler already handles the whole block and resets individual reveals.
+  all('.ao-rate').forEach(rate=>{
+    rate.addEventListener('click',()=>{
+      if(root.classList.contains('memo')&&!rate.closest('.tbl-scroll').classList.contains('shown-all')){
+        rate.classList.toggle('shown');
+      }
+    });
+  });
+  // The kit updates aria-expanded for single cards, the group and shuffle.
+  // Keep the action text in the same state for each of those paths.
+  const hide=$('#cards .cbtn').textContent==='답 보기'?'답 가리기':'Hide answer';
+  all('#cards .cbtn').forEach(button=>{
+    const show=button.textContent;
+    new MutationObserver(()=>{
+      button.textContent=button.getAttribute('aria-expanded')==='true'?hide:show;
+    }).observe(button,{attributes:true,attributeFilter:['aria-expanded']});
+  });
+  // Printing all the runs must not alter the stored study preference.
+  window.addEventListener('beforeprint',()=>root.classList.remove('memo'));
+  window.addEventListener('afterprint',()=>root.classList.toggle('memo',$('#memoBtn').getAttribute('aria-pressed')==='true'));
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-hands-on"><span class="site-order-u">읽는 순서</span> · 직접 해 보기 · 6 / 6</a> <a class="site-order-pn" href="/ko/net/nccl-rails/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">rail 이 둘일 때: 케이블 하나에서 보는 NCCL multi-rail</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-12 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
