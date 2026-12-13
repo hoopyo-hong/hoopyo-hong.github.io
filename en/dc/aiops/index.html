@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Anatomy of AIOps — should 13 GB/s trigger an alert?</title>
-<meta name="description" content="Compare two NCCL runs with similar throughput. Reveal the plan, logs and packet counts at both ends, then see how a model can help select a server to inspect."><meta property="og:title" content="Anatomy of AIOps — should 13 GB/s trigger an alert?"><meta property="og:description" content="Compare two NCCL runs with similar throughput. Reveal the plan, logs and packet counts at both ends, then see how a model can help select a server to inspect."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/dc/aiops/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/dc/aiops/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/dc/aiops/">
+<title>Should 13 GB/s trigger an alert? Why the rate alone cannot decide</title>
+<meta name="description" content="Compare two NCCL runs with similar throughput. Reveal the plan, logs and packet counts at both ends, then see how a model can help select a server to inspect."><meta property="og:title" content="Should 13 GB/s trigger an alert? Why the rate alone cannot decide"><meta property="og:description" content="Compare two NCCL runs with similar throughput. Reveal the plan, logs and packet counts at both ends, then see how a model can help select a server to inspect."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/dc/aiops/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/dc/aiops/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/dc/aiops/">
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -136,9 +136,10 @@ html.js .ao-headline{display:none}
 @media print{html.js .ao-headline{display:block}}
 html.js .ao-box [hidden],html.js .peers [hidden]{display:none!important}
 .ao-tight{display:flex;flex-direction:column;gap:8px}
-details{border:1px solid var(--rule);border-radius:8px;background:var(--sheet);padding:10px 14px;font-size:14px}
-summary{cursor:pointer;color:var(--link);font-weight:500}
-details p{max-width:82ch;margin-top:8px}
+/* the folded 'to be exact' box as on the site's other pages (these three lines are theirs); this page's box holds one paragraph */
+details.exact{font-size:14px;color:var(--muted);max-width:80ch}
+details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.exact>p{margin-top:6px;max-width:none}
 .pathnode{fill:var(--paper);stroke:var(--rule)}
 .warm{fill:var(--accent)}.cool{fill:var(--sea)}
 .walk text{font-size:16px}
@@ -166,31 +167,17 @@ details p{max-width:82ch;margin-top:8px}
 }
 @media print{.ao-grid,.ao-stages,.peers .controls,.ao-livehead,.jsonly,#memoBtn{display:none!important}html.js #lab [hidden],html.js .peers #dist [hidden]{display:grid!important}.ao-case{break-inside:avoid}}
 /* Show both ends of run 02 together before the shared scrollable diagram. */
-.ao-jumps,.ao-narrow{display:none}
+.ao-narrow{display:none}
 .ao-wide{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
 #lab{scroll-margin-top:12px}
 @media screen and (max-width:759px){
-  html{scroll-padding-bottom:76px}
-  .wrap{gap:30px}
-  .wrap>nav a,.ao-jumps a{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
-  .ao-jumps{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .ao-jumps a{padding:8px 10px;text-align:center;line-height:1.45;background:var(--wash);color:var(--sea);text-decoration:none;font-weight:700;border-radius:8px}
-  .ao-jumps a:first-child{background:var(--sea);color:var(--sheet)}
+  /* 2026-12-13: this page no longer overrides the shared parts on phones (page gap, section chips, table cells, the Memorise button, the card controls); they are the kit's, as on every other page */
   .ao-wide{display:none}
   .ao-narrow{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
-  .ao-narrow caption{text-align:left;background:var(--wash);color:var(--sea);padding:9px 12px;font-size:15px;font-weight:700}
-  .ao-narrow td,.ao-narrow th{font-size:15px;padding:9px 7px}
-  .ao-narrow td{font-variant-numeric:tabular-nums}
-  .ao-narrow .r{text-align:right}
   #replay .ao-hint,#replay .ao-livehead{font-size:15px}
   #lab code{overflow-wrap:anywhere}
   .ao-livehead,#lab button{scroll-margin-bottom:72px}
-  #memoBtn{bottom:calc(8px + env(safe-area-inset-bottom,0px));right:calc(8px + env(safe-area-inset-right,0px));padding:10px 12px}
-  .ao-stages button,.ao-livehead button,.peers .controls button,#cards .controls button{min-height:46px}
-}
-@media screen and (max-width:389px){
-  .wrap th,.wrap td{padding-inline:5px}
-  .ao-narrow td,.ao-narrow th{font-size:14px}
+  .ao-stages button,.ao-livehead button,.peers .controls button{min-height:46px}
 }
 
 /* Keep the worked example and its answer in a single shared figure caption. */
@@ -222,12 +209,11 @@ details p{max-width:82ch;margin-top:8px}
 <script>document.documentElement.classList.add("js");try{if(localStorage.getItem("aiops-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
 <button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
 <div class="wrap">
-<header><span class="eyebrow">Data centre · AIOps · Revisiting an NCCL experiment</span><h1>Anatomy of AIOps — should 13 GB/s trigger an alert?</h1>
-<div class="ao-jumps"><a href="#lab">Replay runs</a><a href="#evidence">Packet counts</a></div>
+<header><span class="eyebrow">Data centre · AIOps · Revisiting an NCCL experiment</span><h1>Should 13 GB/s trigger an alert? Why the rate alone cannot decide</h1>
 <p class="lede">Both runs printed sum OK. One reached 13.1 GB/s and the other 12.9 GB/s. Only the second called for investigation. Open the records from my experiment one step at a time to see why. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
 <div class="qbox"><b>Three things to remember</b><ol class="find"><li>At about 13 GB/s, the decision depends on whether the run called for one device or two.</li><li>Packet counts at both ends and the NCCL log show which end departed from the plan.</li><li>AI can narrow the search to a suspect server. We still need to check the cause and repeat the measurement under matching conditions.</li></ol></div></header>
-<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">200G</b><span>One cable between two hosts</span></div><div><b class="k">2</b><span>RDMA devices per port</span></div><div><b class="k">1 GiB</b><span>Message size for the comparison</span></div><div><b class="k">4</b><span>Runs selected for review</span></div></div>
-<nav aria-label="Sections"><ul><li><a href="#replay">Replay</a></li><li><a href="#evidence">Packets at each end</a></li><li><a href="#cycle">Operations</a></li><li><a href="#model">Where AI helps</a></li><li><a href="#verify">Retest</a></li><li><a href="#method">Method</a></li><li><a href="#cards">Cards</a></li><li><a href="#src">Sources</a></li></ul></nav>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">13.1</b><span>Rate in run 01 (GB/s)</span></div><div><b class="k">12.9</b><span>Rate in run 02 (GB/s)</span></div><div><b class="k">200G</b><span>One cable between two hosts</span></div><div><b class="k">2</b><span>RDMA devices per port</span></div><div><b class="k">1 GiB</b><span>Message size for the comparison</span></div><div><b class="k">4</b><span>Runs selected for review</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#lab">Replay</a></li><li><a href="#evidence">Packets at each end</a></li><li><a href="#cycle">Operations</a></li><li><a href="#model">Where AI helps</a></li><li><a href="#verify">Retest</a></li><li><a href="#method">Method</a></li><li><a href="#cards">Cards</a></li><li><a href="#src">Sources</a></li></ul></nav>
 <section id="replay" aria-labelledby="h-replay"><h2 id="h-replay">1. Why investigate a run that passed the sum check?</h2>
 <p class="">AIOps (AI for IT Operations) uses AI to help operators detect and investigate problems. We will read the evidence ourselves before considering AI in section 4.</p>
 <p class="">I ran an all-reduce on hosts A and B with NCCL, a GPU communication library. A is rank 0 and B is rank 1. Both GPUs exchange data and each gets the sum. The port at each end of one cable exposes two remote direct memory access (RDMA) devices. I label their network interfaces (IF) as if1 and if2.</p>
@@ -302,7 +288,7 @@ details p{max-width:82ch;margin-top:8px}
 <div class="tbl-scroll pin"><table><caption>RUN 01 · <span class="ao-rate"><span class="ao-value">13.1 GB/s</span></span></caption><thead><tr><th scope="col">IF</th><th scope="col" class="r">A TX</th><th scope="col" class="r">B RX</th></tr></thead><tbody><tr><th scope="row">if1</th><td class="r">9,184,779</td><td class="r">9,184,779</td></tr><tr><th scope="row">if2</th><td class="r">0</td><td class="r">0</td></tr></tbody></table></div><div class="tbl-scroll pin"><table><caption>RUN 03 · <span class="ao-rate"><span class="ao-value">22.7 GB/s</span></span></caption><thead><tr><th scope="col">IF</th><th scope="col" class="r">A TX</th><th scope="col" class="r">B RX</th></tr></thead><tbody><tr><th scope="row">if1</th><td class="r">4,536,532</td><td class="r">4,536,532</td></tr><tr><th scope="row">if2</th><td class="r">4,537,866</td><td class="r">4,537,866</td></tr></tbody></table></div><div class="tbl-scroll pin"><table><caption>RUN 04 · <span class="ao-rate"><span class="ao-value">17.6 GB/s</span></span></caption><thead><tr><th scope="col">IF</th><th scope="col" class="r">A TX</th><th scope="col" class="r">B RX</th></tr></thead><tbody><tr><th scope="row">if1</th><td class="r">4,597,040</td><td class="r">4,597,040</td></tr><tr><th scope="row">if2</th><td class="r">17,383,091</td><td class="r">17,383,091</td></tr></tbody></table></div>
 </div>
 <p class="">In run 02, the 9,386,566 packets sent by A equal the sum of 4,694,450 and 4,692,116 received on B. B can finish without an error while a path on A goes unused.</p>
-<details><summary>In detail</summary><p>My arithmetic gives the packet sum above and the ratio for run 04, 17,383,091 ÷ 4,597,040 ≈ 3.78. A packet count ratio alone cannot tell us the payload ratio. The diagram does not trace individual packets. In run 02 I set NCCL_DEBUG=INFO on A. NCCL reports the mismatch at INFO level. B ran at the default log level and printed no such message.</p></details>
+<details class="exact"><summary>To be exact</summary><p>My arithmetic gives the packet sum above and the ratio for run 04, 17,383,091 ÷ 4,597,040 ≈ 3.78. A packet count ratio alone cannot tell us the payload ratio. The diagram does not trace individual packets. In run 02 I set NCCL_DEBUG=INFO on A. NCCL reports the mismatch at INFO level. B ran at the default log level and printed no such message.</p></details>
 </section>
 <section id="cycle" aria-labelledby="h-cycle"><h2 id="h-cycle">3. From observation to a retest</h2>
 <p class="">Suppose we alert only below 15 GB/s. We would raise an unnecessary alert on run 01 and miss the MTU mismatch in run 04. Here is how I would investigate the four cases in seven steps.</p>
@@ -310,7 +296,7 @@ details p{max-width:82ch;margin-top:8px}
 <p class="">For run 02, I compared the device selection (NCCL_IB_HCA) with the log. A used one of the two selected devices. The pre-launch RDMA state check showed that only the second device on A was down.</p>
 <aside class="ao-alert"><b>My suggested alert</b><p>Run 02 · Sum check passed. A used one of two selected RDMA devices. No RDMA packets were sent on the second interface. Check its pre-launch state and change history.</p></aside>
 <p class="">An operator may have disabled the interface for maintenance. Check the change history and the effect on other jobs, then obtain approval before making a change.</p>
-<details><summary>In detail</summary><p>I chose 15 GB/s for illustration. The seven steps and alert decisions are my interpretation. In production I would group records from both ends by a shared run ID and overlapping measurement windows. Within a run, I would compare observations by host, rank and interface. Here I compared counter changes from start to finish with the log for that run.</p></details>
+<details class="exact"><summary>To be exact</summary><p>I chose 15 GB/s for illustration. The seven steps and alert decisions are my interpretation. In production I would group records from both ends by a shared run ID and overlapping measurement windows. Within a run, I would compare observations by host, rank and interface. Here I compared counter changes from start to finish with the log for that run.</p></details>
 </section>
 <section id="model" aria-labelledby="h-model"><h2 id="h-model">4. Where does AI enter the picture?</h2>
 <p class="">One rule can flag a missing device in run 02. Among hundreds of servers reporting no errors, which would you inspect first? AI can help narrow the search. I did not train or run a model in this experiment.</p>
@@ -330,14 +316,14 @@ details p{max-width:82ch;margin-top:8px}
 </div><span>Figure 2. The distance between X and Y is the same in both directions. Adding Z changes the comparison group. I chose these numbers to illustrate the arithmetic.</span></figcaption></figure>
 <div class="tbl-scroll pin"><table><caption>Worked example · invented values, comparable roles</caption><thead><tr><th scope="col">Host</th><th scope="col" class="r">Value</th><th scope="col" class="r">Sum with two</th><th scope="col" class="r">Sum with three</th></tr></thead><tbody><tr><th scope="row">X</th><td class="r">0</td><td class="r">6</td><td class="r">7</td></tr><tr><th scope="row">Y</th><td class="r">6</td><td class="r">6</td><td class="r">11</td></tr><tr><th scope="row">Z</th><td class="r">1</td><td class="r">–</td><td class="r">6</td></tr></tbody></table></div>
 <p class="">Comparing the plan with packet counts at both ends pointed to A in this experiment. Even within one training job, a healthy server with a different role can stand out.</p>
-<details><summary>In detail</summary><p>Minder §§4.2–4.4 describe training an LSTM-VAE per metric and prioritising metrics. For each window, Minder standardises the sums of pairwise Euclidean distances between machine embeddings, then applies threshold and continuity checks. The example stops at the distance sums. I did not train a model on these runs or execute Minder. The two-machine tie concerns this distance calculation only.</p></details>
+<details class="exact"><summary>To be exact</summary><p>Minder §§4.2–4.4 describe training an LSTM-VAE per metric and prioritising metrics. For each window, Minder standardises the sums of pairwise Euclidean distances between machine embeddings, then applies threshold and continuity checks. The example stops at the distance sums. I did not train a model on these runs or execute Minder. The two-machine tie concerns this distance calculation only.</p></details>
 </section>
 <section id="verify" aria-labelledby="h-verify"><h2 id="h-verify">5. What would count as recovery?</h2>
 <p class="">One of three separate runs deliberately using a single device also reached 12.9 GB/s. The same displayed number can call for different decisions.</p>
 <div class="tbl-scroll pin"><table><caption>Separate trials · 1 GiB all-reduce (GB/s). The last row uses two devices per host. I lowered the MTU to 1500 only on if2 of A. I calculated the medians.</caption><thead><tr><th scope="col">Setting</th><th scope="col" class="r">Trial 1</th><th scope="col" class="r">Trial 2</th><th scope="col" class="r">Trial 3</th><th scope="col" class="r">Median</th></tr></thead><tbody><tr><th scope="row">One device</th><td class="r">13.5</td><td class="r">13.7</td><td class="r">12.9</td><td class="r">13.5</td></tr><tr><th scope="row">Two devices</th><td class="r">22.9</td><td class="r">22.9</td><td class="r">23.1</td><td class="r">22.9</td></tr><tr><th scope="row">if2 MTU 1500</th><td class="r">16.7</td><td class="r">17.2</td><td class="r">17.1</td><td class="r">17.1</td></tr></tbody></table></div>
 <p class="">For a two-device job, match the settings at both ends and the message size to the reference run. Repeat the test. On each host, verify that the sum check passes and both devices carry traffic. Check that throughput returns to its previous level.</p>
 <p class="">I brought the interface back up after run 02. The table shows separate comparison runs. They cannot confirm that performance recovered after run 02. The interface was already down at launch, so run 02 alone cannot establish failover during a running job.</p>
-<details><summary>In detail</summary><p>This retest is my proposal. Three repeats per setting do not establish a service guarantee. I did not measure training step time or overall GPU utilisation in this experiment.</p></details>
+<details class="exact"><summary>To be exact</summary><p>This retest is my proposal. Three repeats per setting do not establish a service guarantee. I did not measure training step time or overall GPU utilisation in this experiment.</p></details>
 </section>
 <section id="method" aria-labelledby="h-method"><h2 id="h-method">Measurement conditions and scope</h2>
 <p class="">My measurements, 2026-12-11. A single 200G cable connected two DGX Spark machines directly. Each ran one process, rank 0 on A and rank 1 on B. I used NCCL 2.32.7 and RoCE, which carries remote direct memory access (RDMA) over Ethernet.</p>
@@ -482,6 +468,6 @@ details p{max-width:82ch;margin-top:8px}
 })();
 </script>
 <div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-hands-on"><span class="site-order-u">Reading order</span> · Hands-on · 6 of 6</a> <a class="site-order-pn" href="/en/net/nccl-rails/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">Two rails on one cable: NCCL multi-rail on real hardware</span></a></div>
-<footer class="site-foot"><div>Changes</div><ul><li>2026-12-12 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-12 — First published</li><li>2026-12-13 — Title changed to match the content, the rates of runs 01 and 02 added to the key numbers, and the page form aligned with the site&#x27;s other pages (body text unchanged)</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
 </body>
 </html>
