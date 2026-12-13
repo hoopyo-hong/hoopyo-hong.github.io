@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>xApp과 rApp은 무선망을 어떻게 제어할까?</title>
+<meta name="description" content="단말을 이웃 셀로 옮기는 과정을 따라가며 RIC의 역할과 R1, A1, E2를 구분한다. 성능 지표를 읽을 수 있어도 제어 요청이 실패하는 이유를 살펴본다."><meta property="og:title" content="xApp과 rApp은 무선망을 어떻게 제어할까?"><meta property="og:description" content="단말을 이웃 셀로 옮기는 과정을 따라가며 RIC의 역할과 R1, A1, E2를 구분한다. 성능 지표를 읽을 수 있어도 제어 요청이 실패하는 이유를 살펴본다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/xapp-rapp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/xapp-rapp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/xapp-rapp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ai:#185a96;--fh:#006850;--tm:#965307;--short:#a11d36;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ai:#91c6ff;--fh:#59d9b2;--tm:#ffc37b;--short:#ff93aa; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ai:#91c6ff;--fh:#59d9b2;--tm:#ffc37b;--short:#ff93aa; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap{gap:32px;min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+
+header h1{line-height:1.33;max-width:100%;text-wrap:balance}
+.lede,p,figcaption{max-width:83ch}
+header ol{margin:0;padding-left:20px}
+section h2{line-height:1.48;border-top:1px solid var(--rule);padding-top:18px}
+section h2 .num,.eyebrow strong{font:500 14px var(--f-mono);color:var(--accent);margin-right:10px}
+.eyebrow{letter-spacing:.04em;font-family:var(--f-sans, sans-serif)}.eyebrow strong{white-space:nowrap}.calc output{font-family:inherit}
+.flow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.flow span{padding:6px 10px;background:var(--sheet);border:1px solid var(--rule);border-radius:6px}
+.flow b{color:var(--accent)}
+.annotation,details,.calc{border:1px solid var(--rule);border-radius:9px;padding:14px 18px;background:var(--sheet)}
+.annotation{border-left:4px solid var(--accent)}
+summary{cursor:pointer;color:var(--accent);font-weight:600}
+details p{margin-top:9px;font-size:14px}
+svg text{font-size:15px;fill:var(--ink)}
+svg .small{font-size:13px;fill:var(--muted)}
+svg .hd{font-weight:700}
+svg .gline{stroke:var(--rule);stroke-width:1}
+svg .node{stroke-width:1.5;fill:var(--sheet)}
+svg .tr{fill:none;stroke-width:2.3;stroke-linejoin:round}
+.calc label{font-weight:600}
+.calc input{width:100%;margin:16px 0;accent-color:var(--accent);cursor:pointer}
+.calc output{font:500 18px var(--f-mono);color:var(--accent)}
+.level{width:100%;height:18px;background:var(--faint);border-radius:4px;position:relative;overflow:hidden}
+#budgetbar{height:100%;background:var(--fh);position:absolute;right:0}
+#budgetmsg{margin-top:12px}
+.tick{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;gap:4px}
+details+details{margin-top:8px}.memo .note:not(.shown-all):not(.shown) a,.memo .plate:not(.shown-all) figcaption:not(.shown) a{color:inherit} .plate{margin:0} .wrap .calc label{display:block} .calc .tick{font-size:13px} .calc output{white-space:nowrap}
+.call{color:var(--accent);font-weight:700}
+.foot{font-size:13px;color:var(--muted)}
+@media(max-width:600px){.wrap{gap:24px}h2{font-size:19px}.strip{grid-template-columns:repeat(2,1fr)}.calc,.annotation,details{padding:12px}.plate{padding:8px}nav a{font-size:12px}}
+.strip .k>span{font:inherit;color:inherit}
+.rf-hide{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,.controls,.jsonly,.js .card .cbtn{display:none!important}.fig-scroll svg{min-width:0!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,table{break-inside:avoid}table{min-width:0;width:100%}
+  .memo #ran-plan :is(td,figcaption,.note,.strip .k){color:var(--ink)!important;background:transparent}
+  .memo #ran-plan svg text{fill:var(--ink)!important;stroke:none!important}
+}
+
+.branch{margin:18px 0;display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));line-height:1.55}
+.branch>div{border:1px solid var(--rule);padding:12px 16px;border-radius:9px;background:var(--sheet);border-top:3px solid var(--ai)}
+.branch .shared{grid-column:1/-1;text-align:center;border-color:var(--rule);border-top-color:var(--fh)}
+.branch b,.branch strong,.branch span{display:block}
+.branch b{color:var(--ai);font-size:15px}
+.branch .shared b{color:var(--fh)}
+.branch span{font-size:14px;margin-top:5px}
+.branch strong{font-variant-numeric:tabular-nums;margin-top:4px}
+@media(max-width:540px){.branch{grid-template-columns:1fr}.branch .shared{text-align:left}}
+#sync{scroll-margin-top:85px}
+#budgetbar{left:0;right:auto}
+.level:after{content:"";position:absolute;left:66.6667%;top:0;bottom:0;border-left:2px solid var(--ink)}
+.card .a{font-family:inherit;font-size:14px}
+#maxdl input:disabled,#maxdl input:disabled+.tick{display:none}
+#maxdl .baseline{font-size:14px}
+#maxdl:has(input:enabled) .baseline{display:none}
+@media print{#maxdl input,#maxdl input+.tick{display:none!important}}
+
+
+.wrap,.tbl-scroll{overflow-wrap:break-word}
+.wrap nav ul{row-gap:8px}
+.eyebrow{line-height:1.65}
+.wrap section{min-width:0}
+a.cite{text-decoration:none;font-size:.87em;font-weight:600;padding:0 2px;white-space:nowrap}
+.wrap summary{line-height:1.65}
+.wrap code{overflow-wrap:anywhere}
+.wrap details{min-width:0}
+.wrap details.insight{border-left:3px solid var(--ai);padding:10px 16px;background:var(--sheet);border-radius:5px;margin:18px 0}
+.wrap details.insight summary{color:var(--ai);font-weight:650;cursor:pointer}
+.roi{padding:14px 16px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);line-height:1.65}
+.roi input{accent-color:var(--ai);margin:0;width:100%;min-height:44px;cursor:pointer}
+.roi output{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.roi label,.roi b{font-weight:650}
+@media print{.roi{break-inside:avoid}.roi input{display:none}.roi[hidden]{display:none}details.insight{break-inside:auto}}
+.jump{font-size:14px}
+.scan{background:var(--sheet);padding:16px;border:1px solid var(--rule);border-radius:12px}
+.mode{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.mode button{color:var(--ink);border:1px solid var(--rule);background:var(--paper);padding:9px 14px;min-height:44px;font:inherit;font-size:14px;cursor:pointer;border-radius:7px}
+.mode button[aria-pressed=true]{background:var(--sheet);border-color:var(--ai);box-shadow:inset 0 -3px 0 var(--ai);font-weight:700;color:var(--ai)}
+.output>div+div{margin-top:14px}
+.output b{color:var(--fh)}
+.output p{margin:6px 0 0}
+.output span{font-weight:600}
+.mode[hidden]{display:none}
+.mode button:focus-visible,.wrap :focus-visible{outline:2px solid var(--ai);outline-offset:2px}
+.fig-scroll .small{font-size:14px}
+.strip .k{font-size:clamp(19px,3vw,26px)}
+@media print{.mode{display:none}.output>div[hidden]{display:block!important}.scan{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/en/ai-ran/xapp-rapp/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("xapp-rapp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<main class="wrap" id="ran-plan">
+<header><div class="eyebrow"><strong>AI-RAN &nbsp; / &nbsp; 04</strong> 무선망 제어 &nbsp; 2026-12-13</div><h1>xApp과 rApp은 무선망을 어떻게 제어할까?</h1>
+<p class="lede">열차에서 영상이 끊긴다고 해 보자. 옆 셀로 옮기면 나아질까? 단말의 연결을 다른 셀로 넘기는 핸드오버에서 누가 기준을 정하고 누가 이동을 요청할까? <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter를 누르면 블록 전체가 보인다.</span></p>
+<div class="qbox"><span class="q">핵심 세 가지</span><ol><li>rApp은 Non-RT RIC에서 망을 분석하고 정책 수립 같은 운영 업무를 맡는다.</li><li>xApp은 Near-RT RIC에서 기지국 정보를 바탕으로 제어를 요청할 수 있다.</li><li>성능 보고를 받는 일, 제어 요청이 성공하는 일, 이용자가 더 많은 데이터를 받는 일은 따로 확인한다.</li></ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">R1</b><span>rApp과 관리 서비스</span></div><div><b class="k">A1</b><span>두 RIC 사이의 정책 전달</span></div><div><b class="k">E2</b><span>기지국 보고와 제어</span></div><div><b class="k">5%</b><span>공개 예제의 이동 판단 기준</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#where">1 · 실행 위치</a></li><li><a href="#interfaces">2 · R1 · A1 · E2</a></li><li><a href="#contract">3 · E2 절차</a></li><li><a href="#train">4 · 열차 사례</a></li><li><a href="#result">5 · 결과 확인</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="where" aria-labelledby="h-where"><h2 id="h-where"><span class="num">01</span>xApp과 rApp은 어디에서 실행될까?</h2>
+<p>무선망을 관찰하고 조정하는 <b>RIC</b>는 RAN Intelligent Controller의 약자다. 망을 관찰하고 판단해 조치한 뒤 결과를 확인하는 과정을 제어 루프라고 한다. <a class="cite" aria-label="출처 1 · ETSI TS 103 982 V8.0.0 · pp. 18, 23–24" href="https://www.etsi.org/deliver/etsi_ts/103900_103999/103982/08.00.00_60/ts_103982v080000p.pdf#page=18" target="_blank" rel="noopener">[1]</a></p>
+<div tabindex="0" class="tbl-scroll pin"><table><caption>O-RAN이 제시한 대표적인 제어 주기</caption><thead><tr><th scope="col">위치</th><th scope="col">시간 범위</th><th scope="col">예시</th></tr></thead><tbody><tr><th scope="row">Non-RT RIC</th><td>1초 이상</td><td>rApp이 장기 통계를 보고 정책 제안</td></tr><tr><th scope="row">Near-RT RIC</th><td>약 10 ms~1초</td><td>xApp이 이동 후보 셀 비교</td></tr><tr><th scope="row">O-DU 내부</th><td>10 ms 미만도 가능</td><td>스케줄러가 무선 자원 배분</td></tr></tbody></table></div>
+<p><b>rApp</b>은 서비스 관리와 오케스트레이션을 맡는 SMO 안의 Non-RT RIC에서 동작한다. <b>xApp</b>은 Near-RT RIC에서 동작한다. 둘 다 규칙이나 학습 모델을 쓸 수 있다. 앱 이름만으로 어떤 알고리즘을 쓰는지는 알 수 없다.</p>
+<details class="exact"><summary>정확히 말하면 · rApp을 실행할 서버는 누가 고를까?</summary><p>SoftBank와 Ericsson은 AITRAS가 고른 클러스터에서 Ericsson의 관리 플랫폼이 rApp을 실행한 뒤 자원을 반납하는 절차를 공개했다. 앱의 실행과 자원 관리에 관한 사례다. <a class="cite" aria-label="출처 12 · SoftBank × Ericsson · AITRAS (2026.2.27)" href="https://www.softbank.jp/en/corp/news/press/sbkk/2026/20260227_02/" target="_blank" rel="noopener">[12]</a></p></details>
+<details class="exact"><summary>정확히 말하면 · 10 ms는 무엇의 시간일까?</summary><p>제어 루프의 대략적인 시간 규모다. E2 패킷 한 개의 지연 상한이나 프런트홀의 편도 전송 시간을 뜻하지 않는다. <a class="cite" aria-label="출처 1 · ETSI TS 103 982 V8.0.0 · pp. 18, 23–24" href="https://www.etsi.org/deliver/etsi_ts/103900_103999/103982/08.00.00_60/ts_103982v080000p.pdf#page=18" target="_blank" rel="noopener">[1]</a></p></details>
+</section>
+<section id="interfaces" aria-labelledby="h-interfaces"><h2 id="h-interfaces"><span class="num">02</span>정책은 어떻게 기지국 제어로 이어질까?</h2>
+<p>통신사가 영상이 자주 끊기는 구간의 이동 정책을 바꾼다고 해 보자. 어느 셀에 어떤 기준을 쓸지 rApp이 제안하고, Near-RT RIC 안의 xApp은 개별 단말의 관측값과 예측값을 대조한다.</p>
+<span id="chart-cues" hidden data-prompts="[&quot;rApp → 프레임워크&quot;, &quot;프레임워크 → Near-RT RIC&quot;, &quot;Near-RT RIC → O-CU&quot;, &quot;O-CU → Near-RT RIC&quot;, &quot;Near-RT RIC → O-CU&quot;]"></span>
+<figure class="plate"><div class="fig-scroll" tabindex="0"><svg viewBox="0 0 948 410" role="img" aria-label="Non-RT RIC 안에서 rApp은 R1 서비스를 쓴다. Non-RT RIC는 A1으로 정책을 보낸다. Near-RT RIC는 E2로 보고를 받고 제어를 요청할 수 있다." style="min-width:750px"><rect x="6" y="10" width="448" height="115" rx="10" fill="none" stroke="var(--ai)" stroke-width="1.5"/><text class="hd keep" x="230" y="35" text-anchor="middle" style="fill:var(--ai)">Non-RT RIC</text><rect class="node" x="19" y="45" width="182" height="65" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="110.0" y="72.0" text-anchor="middle" style="fill:var(--ai)">rApp</text><text class="small keep" x="110.0" y="93.0" text-anchor="middle">정책 제안</text><path class="tr" stroke="var(--ai)" d="M110 110 V389" stroke-dasharray="5 5"/><rect class="node" x="259" y="45" width="182" height="65" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="350.0" y="72.0" text-anchor="middle" style="fill:var(--ai)">프레임워크</text><text class="small keep" x="350.0" y="93.0" text-anchor="middle">서비스 제공</text><path class="tr" stroke="var(--ai)" d="M350 110 V389" stroke-dasharray="5 5"/><rect class="node" x="513" y="45" width="182" height="65" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="604.0" y="72.0" text-anchor="middle" style="fill:var(--fh)">Near-RT RIC</text><text class="small keep" x="604.0" y="93.0" text-anchor="middle">xApp 실행</text><path class="tr" stroke="var(--fh)" d="M604 110 V389" stroke-dasharray="5 5"/><rect class="node" x="754" y="45" width="182" height="65" rx="8" style="stroke:var(--tm)"/><text class="hd keep" x="845.0" y="72.0" text-anchor="middle" style="fill:var(--tm)">E2 노드</text><text class="small keep" x="845.0" y="93.0" text-anchor="middle">예시 · O-CU</text><path class="tr" stroke="var(--tm)" d="M845 110 V389" stroke-dasharray="5 5"/><path class="tr" stroke="var(--ai)" d="M110 174 H350"/><path class="tr" stroke="var(--ai)" d="M341 168 L350 174 l-9 6"/><text class="small answer" x="230.0" y="163" text-anchor="middle" style="fill:var(--ai)">R1 서비스 요청</text><path class="tr" stroke="var(--ai)" d="M350 224 H604"/><path class="tr" stroke="var(--ai)" d="M595 218 L604 224 l-9 6"/><text class="small answer" x="477.0" y="213" text-anchor="middle" style="fill:var(--ai)">A1 정책 전달</text><path class="tr" stroke="var(--fh)" d="M604 274 H845"/><path class="tr" stroke="var(--fh)" d="M836 268 L845 274 l-9 6"/><text class="small answer" x="724.5" y="263" text-anchor="middle" style="fill:var(--fh)">E2 구독 요청</text><path class="tr" stroke="var(--tm)" d="M845 324 H604"/><path class="tr" stroke="var(--tm)" d="M613 318 L604 324 l9 6"/><text class="small answer" x="724.5" y="313" text-anchor="middle" style="fill:var(--tm)">E2 성능 보고</text><path class="tr" stroke="var(--fh)" d="M604 374 H845"/><path class="tr" stroke="var(--fh)" d="M836 368 L845 374 l-9 6"/><text class="small answer" x="724.5" y="363" text-anchor="middle" style="fill:var(--fh)">E2 제어 요청</text></svg></div><figcaption>그림 1. 왼쪽 두 칸은 Non-RT RIC 안에 있다. 세 인터페이스를 함께 쓰는 예다.</figcaption></figure>
+<p><b>R1</b>에서 rApp은 Non-RT RIC 프레임워크가 제공하는 서비스를 찾아 쓴다. <b>A1</b>에서는 Non-RT RIC가 Near-RT RIC에서 지원하는 정책 유형을 확인하고 적용 범위와 목표를 담은 정책을 전달할 수 있다. 정책이 어떤 상태인지 조회할 수도 있다. <a class="cite" aria-label="출처 2 · ETSI TS 104 228 V11.0.0" href="https://www.etsi.org/deliver/etsi_ts/104200_104299/104228/11.00.00_60/ts_104228v110000p.pdf#page=10" target="_blank" rel="noopener">[2]</a> <a class="cite" aria-label="출처 3 · ETSI TS 104 230 V10.0.0" href="https://www.etsi.org/deliver/etsi_ts/104200_104299/104230/10.00.00_60/ts_104230v100000p.pdf#page=21" target="_blank" rel="noopener">[3]</a> <a class="cite" aria-label="출처 4 · ETSI TS 103 983 V4.0.0 · §6" href="https://www.etsi.org/deliver/etsi_ts/103900_103999/103983/04.00.00_60/ts_103983v040000p.pdf#page=12" target="_blank" rel="noopener">[4]</a></p>
+<p><b>E2</b>의 양 끝은 Near-RT RIC와 기지국의 CU나 DU 같은 E2 노드다. 노드가 성능을 보고하고 RIC가 제어를 요청한다. 단말에 무선 연결을 바꾸라는 신호를 보내는 일은 기지국이 맡는다. <a class="cite" aria-label="출처 6 · ETSI TS 104 039 V4.0.0 · §§8.2–8.3" href="https://www.etsi.org/deliver/etsi_ts/104000_104099/104039/04.00.00_60/ts_104039v040000p.pdf#page=13" target="_blank" rel="noopener">[6]</a> <a class="cite" aria-label="출처 10 · 3GPP TS 38.401 V19.3.0 §6" href="https://www.etsi.org/deliver/etsi_ts/138400_138499/138401/19.03.00_60/ts_138401v190300p.pdf#page=18" target="_blank" rel="noopener">[10]</a></p>
+<details class="exact"><summary>정확히 말하면 · 두 xApp이 상충하는 제어를 요청하면?</summary><p>한 xApp은 혼잡을 줄이려고 단말을 옮기려 하고 다른 xApp은 이동을 억제하려는 상황을 생각해 보자. Near-RT RIC의 충돌 완화 기능이 다루는 문제다. 실제 적용할 요청을 어떻게 고르는지는 구현에 따라 달라진다. <a class="cite" aria-label="출처 5 · ETSI TS 104 301 V7.0.0 · §6.2.3" href="https://www.etsi.org/deliver/etsi_ts/104300_104399/104301/07.00.00_60/ts_104301v070000p.pdf#page=14" target="_blank" rel="noopener">[5]</a></p></details>
+</section>
+<section id="contract" aria-labelledby="h-contract"><h2 id="h-contract"><span class="num">03</span>성능 지표는 보이는데 왜 제어는 안 될까?</h2>
+<p><b>E2AP</b>는 구독, 보고, 제어 같은 메시지의 절차를 정한다. 그 안에 담는 측정 항목이나 제어 동작의 의미는 <b>E2 서비스 모델</b>인 E2SM이 정한다. 성능 측정용 KPM과 무선 제어용 RC가 대표적이다. <a class="cite" aria-label="출처 7 · ETSI TS 104 040 V4.0.0" href="https://www.etsi.org/deliver/etsi_ts/104000_104099/104040/04.00.00_60/ts_104040v040000p.pdf#page=9" target="_blank" rel="noopener">[7]</a> <a class="cite" aria-label="출처 8 · ETSI TS 104 300 V6.0.0 · §§7.3–7.4" href="https://www.etsi.org/deliver/etsi_ts/104300_104399/104300/06.00.00_60/ts_104300v060000p.pdf#page=13" target="_blank" rel="noopener">[8]</a> <a class="cite" aria-label="출처 9 · O-RAN Alliance · 개정 목록, E2SM-RC v11.00 (2026.10.11)" href="https://www.o-ran.org/blog/66-new-or-updated-o-ran-technical-documents-released-since-july-2026" target="_blank" rel="noopener">[9]</a></p>
+<div tabindex="0" class="tbl-scroll pin"><table><caption>E2AP V4.0.0 · 성능 측정과 제어 절차</caption><thead><tr><th scope="col">절차</th><th scope="col">확인할 내용</th><th scope="col">근거</th></tr></thead><tbody><tr><th scope="row">E2 Setup</th><td>노드가 알린 RAN 기능과 RIC가 수락한 기능</td><td>§8.3.1</td></tr><tr><th scope="row">Subscription</th><td>구독 요청에서 노드가 받아들인 동작</td><td>§8.2.1</td></tr><tr><th scope="row">Indication</th><td>구독한 측정 항목과 실제 보고값</td><td>§8.2.3</td></tr><tr><th scope="row">Control</th><td>요청한 제어 동작과 처리 결과</td><td>§8.2.4</td></tr></tbody></table></div>
+<p class="annotation note">해석 · 구독 응답에서 노드가 수락한 동작을 확인한다. 실제 보고에 단말별 측정값이 들어 있는지, 제어 요청을 받을 노드가 필요한 RC 동작을 지원하는지도 각각 확인한다. <a class="cite" aria-label="출처 6 · ETSI TS 104 039 V4.0.0 · §§8.2–8.3" href="https://www.etsi.org/deliver/etsi_ts/104000_104099/104039/04.00.00_60/ts_104039v040000p.pdf#page=13" target="_blank" rel="noopener">[6]</a></p>
+<details class="exact"><summary>정확히 말하면 · 측정 주기와 보고 주기가 다르면?</summary><p>KPM의 REPORT 스타일 1은 노드 측정, 스타일 2는 지정한 단말 한 대의 측정을 다룬다. 스타일 1의 보고 한 건에 여러 측정 구간의 기록이 들어갈 수 있다. 보고 조건을 지정했다면 조건에 맞지 않는 값은 Not Satisfied로 표시한다. 모든 측정 항목이 보고 기간 내내 조건을 충족하지 못하면 그 기간의 보고를 생략할 수 있다. 누락을 처리량 0으로 바꾸면 잘못된 제어로 이어질 수 있다. <a class="cite" aria-label="출처 8 · ETSI TS 104 300 V6.0.0 · §§7.3–7.4" href="https://www.etsi.org/deliver/etsi_ts/104300_104399/104300/06.00.00_60/ts_104300v060000p.pdf#page=13" target="_blank" rel="noopener">[8]</a></p></details>
+</section>
+<section id="train" aria-labelledby="h-train"><h2 id="h-train"><span class="num">04</span>열차 승객의 단말은 어느 셀로 옮길까?</h2>
+<p>O-RAN Software Community의 예제에서 단말 이름은 ‘Train passenger 2’다. 영상이 끊긴다는 상황은 설명을 위해 덧붙였다. 성능 측정 앱이 공용 저장소에 지표를 쓰면 이상 탐지 앱이 문제 단말을 찾는다. Traffic Steering 앱은 체감 품질 예측 앱에 셀별 예상 처리량을 묻는다. <a class="cite" aria-label="출처 11 · O-RAN SC · Traffic Steering xApp user guide" href="https://docs.o-ran-sc.org/projects/o-ran-sc-ric-app-ts/en/latest/user-guide.html" target="_blank" rel="noopener">[11]</a></p>
+<p>예제 정책의 기준은 5%다. 공개 코드에서는 가장 높은 하향링크 예측값이 현재 셀의 105%를 넘어야 이동을 요청한다. 셀 번호 끝 세 자리로 예측값을 비교해 보자. <a class="cite" aria-label="출처 11 · O-RAN SC · Traffic Steering xApp user guide" href="https://docs.o-ran-sc.org/projects/o-ran-sc-ric-app-ts/en/latest/user-guide.html" target="_blank" rel="noopener">[11]</a> <a class="cite" aria-label="출처 13 · O-RAN SC · ts_xapp.cpp · prediction_callback (beb44e0)" href="https://github.com/o-ran-sc/ric-app-ts/blob/beb44e010c83be8dbd892c50f3b1bc39297700af/src/ts_xapp/ts_xapp.cpp#L689-L733" target="_blank" rel="noopener">[13]</a></p>
+<div class="scan"><div class="mode" hidden role="group" aria-label="비교할 항목">
+<button type="button" aria-controls="outcomes" aria-pressed="false">001</button>
+<button type="button" aria-controls="outcomes" aria-pressed="false">002</button>
+<button type="button" aria-controls="outcomes" aria-pressed="false">003</button>
+<button type="button" aria-controls="outcomes" aria-pressed="false">모두 비교</button>
+</div><div class="output" id="outcomes" aria-live="polite" aria-atomic="true">
+<div><span>001</span> · <b>현재 셀</b><p>하향 2,000,000, 상향 1,200,000. 예제는 첫 항목을 현재 셀로 간주한다. 비교 기준은 하향 값이다.</p></div>
+<div><span>002</span> · <b>상향은 좋지만 하향은 낮다</b><p>하향 1,000,000, 상향 4,000,000. 상향만 보고 고르면 정책의 목적과 어긋난다.</p></div>
+<div><span>003</span> · <b>이동 후보</b><p>하향 5,000,000, 상향 4,000,000. 내 계산으로 하향 예측값이 기준 2,100,000을 넘는다. 이동 후 실측값은 아직 없다.</p></div>
+</div></div>
+<details class="exact"><summary>정확히 말하면 · 정확히 5% 높으면 어떻게 될까?</summary><p>코드의 prediction_callback은 현재 셀의 하향 예측값에 정책 비율을 곱해 여유 폭을 구한다. 내 계산으로 2,000,000 × 1.05 = 2,100,000이다. 코드가 초과 여부를 따지므로 이 값과 같으면 요청을 보내지 않는다. 003의 예상 증가율은 현재 셀을 기준으로 (5 − 2) ÷ 2 = 150%다. <a class="cite" aria-label="출처 13 · O-RAN SC · ts_xapp.cpp · prediction_callback (beb44e0)" href="https://github.com/o-ran-sc/ric-app-ts/blob/beb44e010c83be8dbd892c50f3b1bc39297700af/src/ts_xapp/ts_xapp.cpp#L689-L733" target="_blank" rel="noopener">[13]</a></p></details>
+<details class="exact"><summary>정확히 말하면 · 예제의 REST 요청과 E2 메시지</summary><p>예제의 Traffic Steering 앱은 설정한 목적지로 REST 또는 gRPC 요청을 보낸다. RC xApp은 선택 사항이다. E2를 쓰는 구성이라면 이 요청을 누가 RIC CONTROL REQUEST로 바꿔 보냈는지 따로 확인한다. <a class="cite" aria-label="출처 11 · O-RAN SC · Traffic Steering xApp user guide" href="https://docs.o-ran-sc.org/projects/o-ran-sc-ric-app-ts/en/latest/user-guide.html" target="_blank" rel="noopener">[11]</a></p></details>
+</section>
+<section id="result" aria-labelledby="h-result"><h2 id="h-result"><span class="num">05</span>어디까지 가야 성공일까?</h2>
+<p>해석 · <b>003의 예측값이 현재 셀의 2.5배여도 이동하면 손해일 수 있다.</b> 예측이 빗나가거나 새 셀에 부하가 몰릴 수 있다. 이동 준비가 길어지면 더 빠른 셀에서 받을 시간도 줄어든다.</p>
+<details class="exact insight"><summary>기준을 넘고도 이동하지 않는 편이 나은 조건은?</summary>
+<p>내 계산 · 예제의 하향 예측값 200만과 500만을 같은 단위로 2와 5로 줄여 쓴다. 결정 시점부터 열차가 유리한 구간을 벗어날 때까지 남은 시간을 T, 준비하면서 기존 셀에서 계속 받는 시간을 p, 데이터가 끊기는 시간을 d로 두자. T &gt; p ≥ 0이고 0 ≤ d ≤ T − p인 경우다. 보낼 데이터가 충분하고 두 속도가 일정하다고 둔다. <a class="cite" aria-label="출처 11 · O-RAN SC · Traffic Steering xApp user guide" href="https://docs.o-ran-sc.org/projects/o-ran-sc-ric-app-ts/en/latest/user-guide.html" target="_blank" rel="noopener">[11]</a></p>
+<p>그대로 있으면 2T, 옮기면 2p + 5(T − p − d)만큼 받는다. 두 식에서 준비 중 받은 2p를 빼면 <b>5(T − p − d) &gt; 2(T − p)</b>일 때 이동이 이득이다. 따라서 d는 준비가 끝난 뒤 남은 시간의 60%보다 짧아야 한다. 이 값은 두 속도에서 나온다. 앱의 5%는 속도 차이만 비교하는 기준이다. <a class="cite" aria-label="출처 13 · O-RAN SC · ts_xapp.cpp · prediction_callback (beb44e0)" href="https://github.com/o-ran-sc/ric-app-ts/blob/beb44e010c83be8dbd892c50f3b1bc39297700af/src/ts_xapp/ts_xapp.cpp#L689-L733" target="_blank" rel="noopener">[13]</a></p>
+<p>내 예시 · T를 100, d를 50으로 놓자. 준비가 즉시 끝나면 이동할 때 250, 그대로 있으면 200이다. 준비에 30이 걸리면 이동할 때 2 × 30 + 5 × 20 = 160에 그친다. 판단이 뒤집히는 조건을 보려고 단절 시간을 길게 잡았다. 실제 망에서 측정한 시간은 아니다.</p>
+<p>해석 · 실제로는 구간마다 받은 데이터를 합산하고 새 셀의 부하와 영상 버퍼도 확인한다. 이중 활성 프로토콜 스택을 쓰는 DAPS 핸드오버에서는 해당 무선 베어러가 해제 전까지 기존 셀에서 하향 데이터를 계속 받을 수 있다. 전환 중에 반드시 단절이 생긴다고 볼 수 없다. <a class="cite" aria-label="출처 14 · 3GPP TS 38.300 V18.8.0 §9.2.3.1 · DAPS" href="https://www.etsi.org/deliver/etsi_ts/138300_138399/138300/18.08.00_60/ts_138300v180800p.pdf#page=88" target="_blank" rel="noopener">[14]</a></p>
+</details>
+<details class="exact insight"><summary>10 ms 안에 계산하면 충분할까?</summary>
+<p>해석 · KPM 스타일 2 보고에서 측정 시작 시각과 측정 구간을 확인한다. 첫 구간이 끝난 뒤에도 보고가 도착하기까지 여러 구간이 더 지날 수 있다. 시계를 맞춘 뒤 최근 관측 구간의 끝부터 실제 제어가 적용될 때까지의 시간을 구해 예측이 유효한 시간과 비교한다. 앱의 계산만 빨라져도 오래된 입력으로 내린 결정은 늦을 수 있다. <a class="cite" aria-label="출처 8 · ETSI TS 104 300 V6.0.0 · §§7.3–7.4" href="https://www.etsi.org/deliver/etsi_ts/104300_104399/104300/06.00.00_60/ts_104300v060000p.pdf#page=13" target="_blank" rel="noopener">[8]</a></p>
+</details>
+<p>노드가 요청을 처리했는지, 단말이 목표 셀에 연결됐는지, 실제 전송량과 영상 끊김이 개선됐는지 차례로 본다. 제어 응답은 첫 질문에만 답한다.</p>
+<details class="exact"><summary>정확히 말하면 · 제어 응답이 없을 때</summary><p>E2AP V4.0.0 §8.2.4에서 성공 응답을 결정하는 항목은 RIC Control Ack Request다. Ack으로 지정하거나 이 항목을 생략하면 성공 시 노드가 응답한다. NoAck이면 성공 응답을 보내지 않는다. <a class="cite" aria-label="출처 6 · ETSI TS 104 039 V4.0.0 · §§8.2–8.3" href="https://www.etsi.org/deliver/etsi_ts/104000_104099/104039/04.00.00_60/ts_104039v040000p.pdf#page=13" target="_blank" rel="noopener">[6]</a></p></details>
+<p class="jump">함께 읽기 · <a href="/ko/ai-ran/standards/">5편 · 단말과 기지국 사이의 제어 절차</a></p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">복습 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span id="cq0" class="q">R1과 A1의 차이는?</span><button id="cb0" aria-labelledby="cq0 cb0" type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button><span class="a" id="ca0">rApp은 R1 서비스를 쓰고 두 RIC는 A1으로 정책 등을 주고받는다.</span></div><div class="card"><span id="cq1" class="q">KPM 값이 오면 RC도 쓸 수 있을까?</span><button id="cb1" aria-labelledby="cq1 cb1" type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button><span class="a" id="ca1">필요한 제어 동작을 따로 확인한다.</span></div><div class="card"><span id="cq2" class="q">예제에서 하향 기준을 넘는 셀은?</span><button id="cb2" aria-labelledby="cq2 cb2" type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button><span class="a" id="ca2">003이다. 상향 값만 보면 두 후보가 같다.</span></div><div class="card"><span id="cq3" class="q">제어 응답으로 영상 품질을 알 수 있을까?</span><button id="cb3" aria-labelledby="cq3 cb3" type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button><span class="a" id="ca3">이동 뒤의 재생 기록과 처리량을 봐야 한다.</span></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>[1] 구조와 시간: <a href="https://www.etsi.org/deliver/etsi_ts/103900_103999/103982/08.00.00_60/ts_103982v080000p.pdf#page=18" target="_blank" rel="noopener">ETSI TS 103 982 V8.0.0 · pp. 18, 23–24</a></span><span>[2] R1 구조: <a href="https://www.etsi.org/deliver/etsi_ts/104200_104299/104228/11.00.00_60/ts_104228v110000p.pdf#page=10" target="_blank" rel="noopener">ETSI TS 104 228 V11.0.0</a></span><span>[3] 서비스 탐색: <a href="https://www.etsi.org/deliver/etsi_ts/104200_104299/104230/10.00.00_60/ts_104230v100000p.pdf#page=21" target="_blank" rel="noopener">ETSI TS 104 230 V10.0.0</a></span><span>[4] 정책: <a href="https://www.etsi.org/deliver/etsi_ts/103900_103999/103983/04.00.00_60/ts_103983v040000p.pdf#page=12" target="_blank" rel="noopener">ETSI TS 103 983 V4.0.0 · §6</a></span><span>[5] 충돌 완화: <a href="https://www.etsi.org/deliver/etsi_ts/104300_104399/104301/07.00.00_60/ts_104301v070000p.pdf#page=14" target="_blank" rel="noopener">ETSI TS 104 301 V7.0.0 · §6.2.3</a></span><span>[6] E2 절차: <a href="https://www.etsi.org/deliver/etsi_ts/104000_104099/104039/04.00.00_60/ts_104039v040000p.pdf#page=13" target="_blank" rel="noopener">ETSI TS 104 039 V4.0.0 · §§8.2–8.3</a></span><span>[7] 서비스 모델: <a href="https://www.etsi.org/deliver/etsi_ts/104000_104099/104040/04.00.00_60/ts_104040v040000p.pdf#page=9" target="_blank" rel="noopener">ETSI TS 104 040 V4.0.0</a></span><span>[8] 성능 보고: <a href="https://www.etsi.org/deliver/etsi_ts/104300_104399/104300/06.00.00_60/ts_104300v060000p.pdf#page=13" target="_blank" rel="noopener">ETSI TS 104 300 V6.0.0 · §§7.3–7.4</a></span><span>[9] RC 동향: <a href="https://www.o-ran.org/blog/66-new-or-updated-o-ran-technical-documents-released-since-july-2026" target="_blank" rel="noopener">O-RAN Alliance · 개정 목록, E2SM-RC v11.00 (2026.10.11)</a></span><span>[10] 기지국: <a href="https://www.etsi.org/deliver/etsi_ts/138400_138499/138401/19.03.00_60/ts_138401v190300p.pdf#page=18" target="_blank" rel="noopener">3GPP TS 38.401 V19.3.0 §6</a></span><span>[11] 처리량 예제: <a href="https://docs.o-ran-sc.org/projects/o-ran-sc-ric-app-ts/en/latest/user-guide.html" target="_blank" rel="noopener">O-RAN SC · Traffic Steering xApp user guide</a></span><span>[12] 운영 사례: <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2026/20260227_02/" target="_blank" rel="noopener">SoftBank × Ericsson · AITRAS (2026.2.27)</a></span><span>[13] 계산 근거: <a href="https://github.com/o-ran-sc/ric-app-ts/blob/beb44e010c83be8dbd892c50f3b1bc39297700af/src/ts_xapp/ts_xapp.cpp#L689-L733" target="_blank" rel="noopener">O-RAN SC · ts_xapp.cpp · prediction_callback (beb44e0)</a></span><span>[14] 전환 중 데이터: <a href="https://www.etsi.org/deliver/etsi_ts/138300_138399/138300/18.08.00_60/ts_138300v180800p.pdf#page=88" target="_blank" rel="noopener">3GPP TS 38.300 V18.8.0 §9.2.3.1 · DAPS</a></span><span>2026년 12월 13일에 원문을 확인했다. 그림은 위 자료를 바탕으로 직접 그렸다. ‘해석’은 자료를 읽고 내린 판단, ‘내 계산’은 식을 직접 푼 결과, ‘내 예시’는 설명을 위해 만든 상황이다.</span></div></section>
+</main>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter로 모두 보기", "maskShown": "모두 보임. Enter로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="xapp-rapp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    if(k===b) setAll(b,true); else k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, ko=root.lang==='ko';
+  const boxes=[...document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip')];
+  const targets=[...document.querySelectorAll('figcaption,.tbl-scroll td,.note,.strip .k')].map(item=>{
+    const text=document.createElement('span'), hint=document.createElement('span');
+    hint.className='rf-hide';
+    hint.textContent=item.matches('.note')?(ko?'가려진 설명':'Hidden note'):(ko?'가려진 값':'Hidden value');
+    text.append(...item.childNodes);
+    item.append(text,hint);
+    return {item,text,hint,box:item.closest('figure.plate,.tbl-scroll,.note,.strip')};
+  });
+  const cards=[...document.querySelectorAll('.card')];
+  const labels=[...document.querySelectorAll('.plate svg:not(.live) text:not(.keep)')];
+  const paper=window.matchMedia('print');
+  const figure=document.querySelector('.plate svg');
+  const desc=figure.getAttribute('aria-label');
+  const prompt=ko?'그림의 답이 가려져 있습니다. 그림에서 Enter를 눌러 전체 내용을 확인하세요.':'Figure answers hidden. Press Enter on the figure to reveal them.';
+  const cues=JSON.parse(document.getElementById('chart-cues').dataset.prompts);
+  function accessibleQuestion(){
+    const unknown=ko?'가려짐':'hidden';
+    return cues.map((cue,i)=>cue+' · '+(labels[i].classList.contains('shown')?labels[i].textContent:unknown)).join('. ')+'. '+prompt;
+  }
+  let printing=false;
+  function sync(){
+    const memo=root.classList.contains('memo')&&!printing&&!paper.matches;
+    const masked=memo && !figure.closest('.plate').classList.contains('shown-all') && labels.some(item=>!item.classList.contains('shown'));
+    figure.setAttribute('aria-label',masked?accessibleQuestion():desc);
+    for(const label of labels){
+      if(memo&&!label.matches('.shown')&&!label.closest('.shown-all'))label.setAttribute('aria-hidden','true');
+      else label.removeAttribute('aria-hidden');
+    }
+    boxes.forEach(b=>{
+      if(b.classList.contains('tbl-scroll')||memo)b.tabIndex=0;
+    });
+    for(const {item,text,hint,box} of targets){
+      const hide=memo&&!box.classList.contains('shown-all')&&!item.classList.contains('shown');
+      hint.hidden=!hide;
+      if(hide)text.setAttribute('aria-hidden','true');else text.removeAttribute('aria-hidden');
+      for(const a of text.querySelectorAll('a')){
+        if(hide)a.tabIndex=-1;else a.removeAttribute('tabindex');
+      }
+    }
+    for(const c of cards){
+      const btn=c.querySelector('.cbtn'), open=c.classList.contains('open');
+      if(btn)btn.textContent=ko?(open?'답 가리기':'답 보기'):(open?'Hide answer':'Show answer');
+    }
+  }
+  document.addEventListener('click',e=>{
+    if(!root.classList.contains('memo'))return;
+    const link=e.target.closest('.note a,figcaption a');
+    if(!link)return;
+    if(link.closest('[aria-hidden="true"]'))e.preventDefault();
+    else e.stopPropagation();
+  },true);
+  document.addEventListener('auxclick',e=>{
+    if(e.button!==1||!root.classList.contains('memo'))return;
+    const link=e.target.closest('.note a,figcaption a');
+    if(!link||!link.closest('[aria-hidden="true"]'))return;
+    e.preventDefault();
+    link.closest('.note,figcaption').click();
+  },true);
+  window.addEventListener('beforeprint',()=>{printing=true;sync();});
+  window.addEventListener('afterprint',()=>{printing=false;sync();});
+  paper.addEventListener('change',sync);
+  const observer=new MutationObserver(sync);
+  observer.observe(root,{attributeFilter:['class'],subtree:true});
+  sync();
+})();
+</script>
+<script>
+(()=>{
+  const mode=document.querySelector('.mode'), opts=Array.from(mode.children), cards=Array.from(document.getElementById('outcomes').children);
+  function show(i) {
+    opts.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+    cards.forEach((c,j)=>c.hidden=i!==j&&i!==cards.length);
+  }
+  opts.forEach((b,i)=>b.addEventListener('click',()=>show(i)));
+  show(cards.length);mode.hidden=false;
+  const folds=new Set();
+  window.addEventListener('beforeprint',()=>{
+    for(const node of document.querySelectorAll('main details:not([open])')){
+      folds.add(node);
+      node.open=true;
+    }
+  });
+  window.addEventListener('afterprint',()=>{
+    for(const node of folds)node.open=false;
+    folds.clear();
+  });
+  const slider=document.getElementById('sales');
+  if(slider){
+    function recalc(){
+      const part=Number(slider.value);
+      const result=n=>((n*part-10000)/100).toFixed(2).replace('-', '−')+'%';
+      document.getElementById('sales-now').textContent=part+'%';
+      slider.setAttribute('aria-valuetext',part+'%');
+      document.getElementById('ran-roi').textContent=result(133);
+      document.getElementById('ai-roi').textContent=result(319);
+    }
+    slider.addEventListener('input',recalc);
+    recalc();
+    slider.closest('.roi').hidden=false;
+  }
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 4 / 5</a> <a class="site-order-pn" href="/ko/ai-ran/market/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">AI-RAN 시장 전망과 통신사 실증, 어디까지 왔을까?</span></a> <a class="site-order-pn" href="/ko/ai-ran/standards/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">AI-RAN 규격과 기술 동향, 3GPP와 O-RAN은 무엇을 정했을까?</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-13 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
