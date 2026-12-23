@@ -1,0 +1,1321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Anatomy of Kubernetes: from one command to running Pods, and through its failures</title>
+<meta name="description" content="Build a four-node cluster on one machine, follow its start-up and one Pod&#x27;s in the logs, then stop programs and nodes to see what recovers and what needs a person. With a command table and the lab files."><meta property="og:title" content="Anatomy of Kubernetes: from one command to running Pods, and through its failures"><meta property="og:description" content="Build a four-node cluster on one machine, follow its start-up and one Pod&#x27;s in the logs, then stop programs and nodes to see what recovers and what needs a person. With a command table and the lab files."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/ai-infra/kubernetes/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-infra/kubernetes/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-infra/kubernetes/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/ai-infra/">AI infrastructure</a><span class="sp"></span><a href="/ko/ai-infra/kubernetes/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("kubernetes-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">AI infrastructure · container clusters · run by hand, then broken on purpose</span>
+<h1>Anatomy of Kubernetes: from one command to running Pods, and through its failures</h1>
+<p class="lede">Kubernetes joins many servers into one cluster, runs containers on them and keeps the state its user has written down. This page builds a four-node cluster on one machine and follows, in the logs, its structure, its start-up and how one command becomes running Pods. It then stops programs and nodes on purpose to see what recovers by itself and what a person has to do. The files and commands are on the page to follow along. No GPU is needed. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>The user writes the desired state and controllers bring the actual state to it. It is not a system that runs a list of commands in order.</li>
+<li>Every component reads from and writes to the API server only, and the state is kept in one place, etcd. So running containers keep working while the control plane is down, and work goes on from the stored state when it returns.</li>
+<li>The unit of placement is the Pod, and the scheduler places one at a time. That suits a web service; a training job whose Pods must all start together needs something more.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">v1.37.0</b><span>Kubernetes version of this lab</span></div><div><b class="k">26 s</b><span>to create the four-node cluster</span></div><div><b class="k">34 ms</b><span>from the command to a node for all three Pods</span></div><div><b class="k">50 s</b><span>until a node without power shows NotReady</span></div><div><b class="k">351 s</b><span>until its Pods are made on other nodes</span></div><div><b class="k">59 s</b><span>to restore an etcd backup and have the Pods running</span></div><div><b class="k">6443</b><span>the API server&#x27;s TCP port</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#what">What it is</a></li><li><a href="#arch">Architecture</a></li><li><a href="#init">Install and start-up</a></li><li><a href="#apply">From command to Pod</a></li><li><a href="#net">The network</a></li><li><a href="#fail">Failures and fixes</a></li><li><a href="#gang">Why training differs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#notes">Worth knowing</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="what" aria-labelledby="h-what"><h2 id="h-what">1. What Kubernetes is</h2>
+<p>Running containers on one server takes no more than Docker. With dozens of servers other questions appear: which server runs it, who starts it elsewhere when a server goes down, and how other programs find it once its address has changed. Kubernetes takes over that work.</p>
+<p>A user registers &quot;keep three of these running&quot; and says neither where nor how. Anyone who has worked with network equipment knows the pattern: put the desired configuration in over NETCONF, and the daemons of the box bring the actual state to it. Kubernetes applies the same pattern to a whole set of servers.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 292" role="img" aria-label="A controller reads the desired state in spec and the actual state in status, compares them and creates the missing Pod, over and over" style="min-width:760px"><defs><marker id="ah-loop" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="20.0" y="12.0" width="900.0" height="140.0" rx="6" class="bx inner"/><text x="470.0" y="34.0" class="tm" text-anchor="middle">one object kept by the API server (Deployment web)</text><rect x="50.0" y="48.0" width="330.0" height="90.0" rx="6" class="bx ctl"/><text x="66.0" y="71.0" class="t tb keep" text-anchor="start">spec — the desired state</text><text x="66.0" y="95.0" class="t tn" text-anchor="start">replicas: 3</text><text x="66.0" y="119.0" class="tm" text-anchor="start">written by the user · NETCONF&#x27;s intended</text><rect x="560.0" y="48.0" width="330.0" height="90.0" rx="6" class="bx node"/><text x="576.0" y="71.0" class="t tb keep" text-anchor="start">status — the actual state</text><text x="576.0" y="95.0" class="t tn" text-anchor="start">readyReplicas: 2</text><text x="576.0" y="119.0" class="tm" text-anchor="start">written by the system · NETCONF&#x27;s operational</text><rect x="300.0" y="206.0" width="340.0" height="74.0" rx="6" class="bx task"/><text x="470.0" y="230.0" class="t tb tn keep" text-anchor="middle">controller</text><text x="470.0" y="252.0" class="t" text-anchor="middle">compares the two: 3 and 2, one short</text><text x="470.0" y="270.0" class="tm" text-anchor="middle">and keeps doing so</text><path d="M215,138 V228 H298" class="ar" marker-end="url(#ah-loop)"/><text x="225.0" y="190.0" class="t" text-anchor="start">reads</text><path d="M725,138 V228 H642" class="ar" marker-end="url(#ah-loop)"/><text x="715.0" y="190.0" class="t" text-anchor="end">reads</text><line x1="470.0" y1="206.0" x2="470.0" y2="154.0" class="ar" marker-end="url(#ah-loop)"/><text x="480.0" y="184.0" class="t" text-anchor="start">creates one more Pod</text></svg></div><figcaption>Figure 1. How Kubernetes works. The user writes the desired state; a controller keeps removing the difference from the actual state. The numbers are an example: the moment one Pod is missing. The NETCONF datastore names are an analogy.</figcaption></figure>
+<p>What gets registered is called an object. These eight are enough to start with.</p>
+<div class="tbl-scroll pin"><table style="--tw:30.8em"><colgroup><col style="--w:7.6em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Object</th><th scope="col">Meaning</th><th scope="col">On this page</th></tr></thead><tbody><tr><th scope="row">Pod</th><td>one or more containers placed together; the smallest unit of placement, with one IP each</td><td>everywhere</td></tr><tr><th scope="row">Node</th><td>one server of the cluster</td><td>4</td></tr><tr><th scope="row">Deployment</th><td>keeps a number of identical Pods and replaces them step by step for a new version</td><td>web</td></tr><tr><th scope="row">ReplicaSet</th><td>keeps the count of Pods; a Deployment makes one per version</td><td>web-…</td></tr><tr><th scope="row">Service</th><td>a fixed virtual IP and name in front of several Pods; Pods change, this address stays</td><td>section 5</td></tr><tr><th scope="row">DaemonSet</th><td>one Pod on every node, added as nodes are added</td><td>kube-proxy, kindnet</td></tr><tr><th scope="row">Job</th><td>work with an end; runs Pods until they succeed</td><td>section 7</td></tr><tr><th scope="row">StatefulSet</th><td>Pods with a fixed name and storage, for programs that keep data, such as databases</td><td>not used</td></tr></tbody></table></div>
+<p>Next to Slurm the difference is plain. Slurm queues jobs that end and hands them nodes; Kubernetes started from keeping services that do not end.</p>
+<div class="tbl-scroll pin"><table style="--tw:30.3em"><colgroup><col style="--w:8.7em"><col style="--w:10.7em"><col style="--w:10.8em"></colgroup><thead><tr><th scope="col"></th><th scope="col">Slurm</th><th scope="col">Kubernetes</th></tr></thead><tbody><tr><th scope="row">What the user writes</th><td>a script, a node count, a time limit</td><td>a state to keep (image, count, resources)</td></tr><tr><th scope="row">Unit of placement</th><td>the job: N nodes at once</td><td>the Pod: one at a time</td></tr><tr><th scope="row">Who decides</th><td>slurmctld</td><td>split: API server, scheduler, controller manager</td></tr><tr><th scope="row">On each node</th><td>slurmd</td><td>kubelet</td></tr><tr><th scope="row">Where state lives</th><td>StateSaveLocation</td><td>etcd</td></tr><tr><th scope="row">Program environment</th><td>what the node has installed, or a container</td><td>always a container image</td></tr><tr><th scope="row">When a node goes silent</th><td>DOWN after 300 s (default); a batch job is requeued</td><td>NotReady after about 50 s; Pods are made again 300 s later</td></tr><tr><th scope="row">Queues and priorities</th><td>built in</td><td>Pod priority only; job queues need an add-on such as Kueue</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The official overview says Kubernetes is not a mere orchestration system: orchestration executes a defined workflow, first A, then B, then C, while Kubernetes is a set of independent control processes that keep driving the current state towards the desired state.</li><li>In the NETCONF comparison spec plays the part of the <code translate="no">&lt;intended&gt;</code> datastore and status that of <code translate="no">&lt;operational&gt;</code> (RFC 8342). For those who know SONiC: read etcd as Redis and the controllers as processes such as orchagent that subscribe to the database. One difference is that nobody reads the Kubernetes database directly; everything goes through the API server. The comparison is mine.</li><li>The name is Greek for helmsman, and K8s counts the eight letters between K and s. Google open-sourced it in 2014; the CNCF hosts it now. The licence is Apache 2.0.</li></ul></details>
+</section>
+<section id="arch" aria-labelledby="h-arch"><h2 id="h-arch">2. Architecture</h2>
+<p>A cluster has two parts. The control plane stores the state and decides; worker nodes run Pods. The two talk only through the API server.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>the hub of all communication</span><span><i class="node"></i>programs of a node</span><span><i class="task"></i>the user&#x27;s Pods</span></div><div class="fig-scroll"><svg viewBox="0 0 940 424" role="img" aria-label="How kubectl, the API server, etcd, the scheduler and the controller manager relate to the kubelet, containerd, kube-proxy and Pods on a worker node, with their ports" style="min-width:780px"><defs><marker id="ah-kproc" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="14.0" y="122.0" width="130.0" height="62.0" rx="6" class="bx"/><text x="28.0" y="146.0" class="t tb tn keep" text-anchor="start">kubectl</text><text x="28.0" y="168.0" class="tm" text-anchor="start">the user&#x27;s CLI</text><rect x="190.0" y="12.0" width="390.0" height="400.0" rx="6" class="bx inner"/><line x1="144.0" y1="153.0" x2="232.0" y2="153.0" class="ar" marker-end="url(#ah-kproc)"/><text x="167.0" y="144.0" class="tm tn sm" text-anchor="middle">HTTPS</text><text x="206.0" y="34.0" class="t tb keep" text-anchor="start">control plane · lab-control-plane</text><rect x="234.0" y="120.0" width="302.0" height="74.0" rx="6" class="bx ctl"/><text x="248.0" y="143.0" class="t tb tn keep" text-anchor="start">kube-apiserver</text><text x="248.0" y="164.0" class="t" text-anchor="start">every component goes through here</text><text x="248.0" y="183.0" class="tm sm" text-anchor="start">TCP 6443 · authenticates, checks, stores, notifies</text><rect x="204.0" y="48.0" width="176.0" height="48.0" rx="6" class="bx"/><text x="216.0" y="68.0" class="t tb tn keep" text-anchor="start">kube-scheduler</text><text x="216.0" y="87.0" class="t" text-anchor="start">picks a node per Pod</text><rect x="392.0" y="48.0" width="176.0" height="48.0" rx="6" class="bx"/><text x="404.0" y="68.0" class="t tb tn keep" text-anchor="start">controller-manager</text><text x="404.0" y="87.0" class="t" text-anchor="start">many controllers</text><line x1="292.0" y1="96.0" x2="330.0" y2="118.0" class="ar" marker-end="url(#ah-kproc)"/><line x1="480.0" y1="96.0" x2="442.0" y2="118.0" class="ar" marker-end="url(#ah-kproc)"/><rect x="234.0" y="236.0" width="302.0" height="62.0" rx="6" class="bx"/><text x="248.0" y="259.0" class="t tb tn keep" text-anchor="start">etcd</text><text x="248.0" y="281.0" class="t" text-anchor="start">the store of every object · TCP 2379</text><line x1="385.0" y1="194.0" x2="385.0" y2="234.0" class="ar" marker-end="url(#ah-kproc)"/><text x="395.0" y="219.0" class="tm" text-anchor="start">only the API server connects</text><rect x="204.0" y="330.0" width="362.0" height="66.0" rx="6" class="bx opt"/><text x="218.0" y="352.0" class="t tb tn keep" text-anchor="start">kubelet · containerd</text><text x="218.0" y="374.0" class="t" text-anchor="start">this kubelet runs the four processes above as Pods</text><rect x="672.0" y="24.0" width="254.0" height="388.0" rx="6" class="bx node back"/><rect x="666.0" y="18.0" width="254.0" height="388.0" rx="6" class="bx node back"/><rect x="660.0" y="12.0" width="254.0" height="388.0" rx="6" class="bx node"/><text x="676.0" y="34.0" class="t tb keep" text-anchor="start">worker nodes × 3</text><rect x="676.0" y="120.0" width="222.0" height="74.0" rx="6" class="bx node"/><text x="690.0" y="143.0" class="t tb tn keep" text-anchor="start">kubelet</text><text x="690.0" y="164.0" class="t" text-anchor="start">runs the Pods given to this node</text><text x="690.0" y="183.0" class="tm sm" text-anchor="start">reports status · TCP 10250</text><line x1="676.0" y1="146.0" x2="538.0" y2="146.0" class="ar" marker-end="url(#ah-kproc)"/><text x="622.0" y="137.0" class="t sm" text-anchor="middle">watch · report</text><line x1="536.0" y1="176.0" x2="674.0" y2="176.0" class="ar dash" marker-end="url(#ah-kproc)"/><text x="622.0" y="193.0" class="tm tn sm" text-anchor="middle">logs · exec</text><rect x="676.0" y="48.0" width="106.0" height="48.0" rx="6" class="bx"/><text x="686.0" y="68.0" class="t tb tn keep" text-anchor="start">kube-proxy</text><text x="686.0" y="87.0" class="t" text-anchor="start">Service IPs</text><rect x="792.0" y="48.0" width="106.0" height="48.0" rx="6" class="bx"/><text x="802.0" y="68.0" class="t tb tn keep" text-anchor="start">kindnetd</text><text x="802.0" y="87.0" class="t" text-anchor="start">Pod net (CNI)</text><rect x="676.0" y="224.0" width="222.0" height="44.0" rx="6" class="bx"/><text x="690.0" y="251.0" class="t tb tn keep" text-anchor="start">containerd</text><line x1="787.0" y1="194.0" x2="787.0" y2="222.0" class="ar" marker-end="url(#ah-kproc)"/><rect x="676.0" y="300.0" width="222.0" height="86.0" rx="6" class="bx task"/><text x="690.0" y="322.0" class="t tb keep" text-anchor="start">Pod</text><rect x="690.0" y="332.0" width="88.0" height="42.0" rx="6" class="bx inner"/><text x="734.0" y="358.0" class="t tn" text-anchor="middle">pause</text><rect x="788.0" y="332.0" width="98.0" height="42.0" rx="6" class="bx inner"/><text x="837.0" y="358.0" class="t tn" text-anchor="middle">container</text><line x1="787.0" y1="268.0" x2="787.0" y2="298.0" class="ar" marker-end="url(#ah-kproc)"/></svg></div><figcaption>Figure 2. The processes. An arrow starts at the side that opens the connection. The scheduler, the controllers and the kubelets do not talk to each other; all of them read from and write to the API server. The dashed arrow is the API server connecting to a kubelet, for logs and for running a command in a container.</figcaption></figure>
+<p>The scheduler never calls a kubelet. It writes &quot;this Pod, that node&quot; to the API server, and the kubelet of that node, which keeps watching the API server, finds the Pod with its own name on it and runs it. That is why any of these programs can stop, start again, read the stored state and carry on.</p>
+<div class="tbl-scroll pin"><table style="--tw:50.4em"><colgroup><col style="--w:8.7em"><col style="--w:8.1em"><col style="--w:13.5em"><col style="--w:7.2em"><col style="--w:12.9em"></colgroup><thead><tr><th scope="col">Program</th><th scope="col">Where</th><th scope="col">What it does</th><th scope="col">TCP</th><th scope="col">If it stops</th></tr></thead><tbody><tr><th scope="row">kube-apiserver</th><td>control plane</td><td>the only entrance: authenticates and checks a request, stores it in etcd, tells those who watch</td><td>6443</td><td>no reads, no changes; running Pods and Services keep working (section 6)</td></tr><tr><th scope="row">etcd</th><td>control plane</td><td>the key-value store of every object</td><td>2379, 2380</td><td>the API server is useless too; a majority must be up (section 6)</td></tr><tr><th scope="row">kube-scheduler</th><td>control plane</td><td>chooses a node for every Pod that has none and writes it down</td><td>10259</td><td>new Pods stay Pending (section 6)</td></tr><tr><th scope="row">kube-controller-manager</th><td>control plane</td><td>runs the Deployment, ReplicaSet, Job, Node and other controllers in one process</td><td>10257</td><td>lost Pods are not replaced and dead nodes not noticed (not tried here)</td></tr><tr><th scope="row">kubelet</th><td>every node</td><td>runs the Pods given to its node, checks them and reports</td><td>10250</td><td>the node turns NotReady; its containers keep running (section 6)</td></tr><tr><th scope="row">containerd</th><td>every node</td><td>pulls images and makes containers; the kubelet calls it over CRI</td><td>socket</td><td>no new containers (not tried here)</td></tr><tr><th scope="row">kube-proxy</th><td>every node</td><td>writes the iptables rules that turn a Service address into a Pod address</td><td>10256</td><td>its rules go stale; this happened in the lab (section 6)</td></tr><tr><th scope="row">CNI (kindnet)</th><td>every node</td><td>gives Pods their IPs and sets routes between nodes</td><td>—</td><td>the node cannot become Ready and new Pods get no IP (not tried here)</td></tr><tr><th scope="row">CoreDNS</th><td>two Pods</td><td>turns Service names into IPs</td><td>53</td><td>connections by name fail (not tried here)</td></tr></tbody></table></div>
+<p>The lab uses kind (Kubernetes in Docker): each node is a Docker container that runs the real kubelet and containerd inside. Below is the finished cluster seen from outside, then the processes inside its control-plane node.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl get nodes</b>
+NAME                STATUS   ROLES           AGE   VERSION
+lab-control-plane   Ready    control-plane   46s   v1.37.0
+lab-worker          Ready    &lt;none&gt;          32s   v1.37.0
+lab-worker2         Ready    &lt;none&gt;          32s   v1.37.0
+lab-worker3         Ready    &lt;none&gt;          31s   v1.37.0
+<span class="pr">$ </span><b>docker ps --format &#x27;table {{.Names}}\t{{.Image}}\t{{.Ports}}&#x27;</b>
+NAMES               IMAGE                  PORTS
+lab-worker          kindest/node:v1.37.0
+lab-worker2         kindest/node:v1.37.0
+lab-control-plane   kindest/node:v1.37.0   127.0.0.1:39547-&gt;6443/tcp
+lab-worker3         kindest/node:v1.37.0
+<span class="pr">$ </span><b>docker exec lab-control-plane ps -eo pid,ppid,rss,comm --sort=pid | grep -vE &#x27;shim|pause|ps$&#x27;</b>
+    PID    PPID   RSS COMMAND
+      1       0 15452 systemd
+     94       1 12092 systemd-journal
+    138       1 68164 containerd
+    599     330 300904 kube-apiserver
+    664     389 60636 kube-scheduler
+    678     413 116144 kube-controller
+    686     362 57276 etcd
+    832       1 86932 kubelet
+   1068     959 46884 kube-proxy
+   1111     981 39464 kindnetd
+   3580    3357 57320 coredns
+   3588    3378 57212 coredns
+   3663    3420 39356 local-path-prov</pre>
+<p>Of the four control-plane programs kube-apiserver uses the most memory (308 MB; the RSS column is in KiB). A worker node runs four Kubernetes programs: the kubelet, containerd, kube-proxy and kindnetd.</p>
+<details class="exact fold"><summary>Processes of a worker node, the system Pods, the open ports</summary><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-worker ps -eo pid,ppid,rss,comm --sort=pid</b>
+    PID    PPID   RSS COMMAND
+      1       0 14104 systemd
+     94       1 11908 systemd-journal
+    138       1 61224 containerd
+    261       1 78616 kubelet
+    324       1 12332 containerd-shim
+    343       1 12380 containerd-shim
+    379     324   508 pause
+    387     343   508 pause
+    440     343 47936 kube-proxy
+    486     324 40892 kindnetd
+    681       0  2952 ps
+<span class="pr">$ </span><b>kubectl get pods -A -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,NODE:.spec.nodeName</b>
+NAMESPACE            NAME                                        NODE
+kube-system          coredns-559f6c778d-dpzxt                    lab-control-plane
+kube-system          coredns-559f6c778d-lbrkr                    lab-control-plane
+kube-system          etcd-lab-control-plane                      lab-control-plane
+kube-system          kindnet-d5pph                               lab-worker3
+kube-system          kindnet-lbjcq                               lab-control-plane
+kube-system          kindnet-r4nzm                               lab-worker2
+kube-system          kindnet-z62jd                               lab-worker
+kube-system          kube-apiserver-lab-control-plane            lab-control-plane
+kube-system          kube-controller-manager-lab-control-plane   lab-control-plane
+kube-system          kube-proxy-f86hh                            lab-worker3
+kube-system          kube-proxy-g4xwp                            lab-worker2
+kube-system          kube-proxy-gr7zb                            lab-control-plane
+kube-system          kube-proxy-pdbwh                            lab-worker
+kube-system          kube-scheduler-lab-control-plane            lab-control-plane
+local-path-storage   local-path-provisioner-75f7fc7dc5-76529     lab-control-plane
+<span class="pr">$ </span><b>docker exec lab-control-plane ss -ltnp</b>
+State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+LISTEN 0      4096       127.0.0.1:10257      0.0.0.0:*    users:((&quot;kube-controller&quot;,pid=678,fd=4))
+LISTEN 0      4096       127.0.0.1:10259      0.0.0.0:*    users:((&quot;kube-scheduler&quot;,pid=664,fd=4))
+LISTEN 0      4096       127.0.0.1:10248      0.0.0.0:*    users:((&quot;kubelet&quot;,pid=832,fd=19))
+LISTEN 0      4096       127.0.0.1:10249      0.0.0.0:*    users:((&quot;kube-proxy&quot;,pid=1068,fd=25))
+LISTEN 0      4096      127.0.0.11:46181      0.0.0.0:*
+LISTEN 0      4096       127.0.0.1:2379       0.0.0.0:*    users:((&quot;etcd&quot;,pid=686,fd=7))
+LISTEN 0      4096       127.0.0.1:2381       0.0.0.0:*    users:((&quot;etcd&quot;,pid=686,fd=14))
+LISTEN 0      4096      172.18.0.4:2379       0.0.0.0:*    users:((&quot;etcd&quot;,pid=686,fd=8))
+LISTEN 0      4096      172.18.0.4:2380       0.0.0.0:*    users:((&quot;etcd&quot;,pid=686,fd=4))
+LISTEN 0      4096       127.0.0.1:45137      0.0.0.0:*    users:((&quot;containerd&quot;,pid=138,fd=15))
+LISTEN 0      4096               *:10250            *:*    users:((&quot;kubelet&quot;,pid=832,fd=30))
+LISTEN 0      4096               *:10256            *:*    users:((&quot;kube-proxy&quot;,pid=1068,fd=14))
+LISTEN 0      4096               *:6443             *:*    users:((&quot;kube-apiserver&quot;,pid=599,fd=4))</pre></details></div>
+<details class="exact"><summary>To be exact</summary><ul><li><code translate="no">pause</code> is a tiny process that does nothing but hold a Pod&#x27;s network namespace, which is why a container can restart without the Pod&#x27;s IP changing. There is one <code translate="no">containerd-shim</code> per Pod; it keeps containers running across a restart of containerd.</li><li>The API server does connect to port 10250 of a kubelet in some cases: <code translate="no">kubectl logs</code>, <code translate="no">exec</code> and <code translate="no">port-forward</code>. It is the direction firewall rules tend to miss.</li><li>Memory, measured once with <code translate="no">docker stats</code> right after creation: 609 MB for the control-plane node, 129 to 135 MB for a worker.</li></ul></details>
+</section>
+<section id="init" aria-labelledby="h-init"><h2 id="h-init">3. Install and start-up</h2>
+<p>One Linux machine with Docker and Python 3 is enough. The first block downloads <code translate="no">kind</code> and <code translate="no">kubectl</code>; the second writes the lab&#x27;s files. If your account needs sudo for Docker, run everything in a root shell.</p>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-install" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-install" translate="no"><code>mkdir -p k8s-lab/bin &amp;&amp; cd k8s-lab
+ARCH=$(uname -m | sed &#x27;s/x86_64/amd64/; s/aarch64/arm64/&#x27;)
+curl -fLo bin/kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-$ARCH
+curl -fLo bin/kubectl https://dl.k8s.io/release/v1.37.0/bin/linux/$ARCH/kubectl
+echo &quot;$(curl -fsL https://dl.k8s.io/release/v1.37.0/bin/linux/$ARCH/kubectl.sha256)  bin/kubectl&quot; | sha256sum --check
+chmod +x bin/*; export PATH=$PWD/bin:$PATH KUBECONFIG=$PWD/kubeconfig
+sudo sysctl fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
+</code></pre></div>
+<details class="exact fold"><summary>One block that writes all the lab files</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-oneshot" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-oneshot" translate="no"><code>cat &gt; kind.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# One control plane and three workers. Each &quot;node&quot; is a container on this machine.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: lab
+nodes:
+- role: control-plane
+  # the API server writes an audit log: who changed what, and when
+  kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      extraArgs:
+        audit-policy-file: /etc/kubernetes/audit/audit.yaml
+        audit-log-path: /var/log/kubernetes/audit.log
+      extraVolumes:
+      - {name: audit-policy, hostPath: /etc/kubernetes/audit, mountPath: /etc/kubernetes/audit, readOnly: true, pathType: DirectoryOrCreate}
+      - {name: audit-log, hostPath: /var/log/kubernetes, mountPath: /var/log/kubernetes, pathType: DirectoryOrCreate}
+  extraMounts:
+  - {hostPath: ./audit.yaml, containerPath: /etc/kubernetes/audit/audit.yaml, readOnly: true}
+- role: worker
+- role: worker
+- role: worker
+KIT_EOF
+cat &gt; audit.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# Record writes only: no reads, no heartbeats, no event messages.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [&quot;RequestReceived&quot;]
+rules:
+- level: None
+  verbs: [&quot;get&quot;, &quot;list&quot;, &quot;watch&quot;]
+- level: None
+  resources:
+  - {group: coordination.k8s.io, resources: [&quot;leases&quot;]}
+  - {group: &quot;&quot;, resources: [&quot;events&quot;]}
+  - {group: events.k8s.io, resources: [&quot;events&quot;]}
+- level: Metadata
+KIT_EOF
+cat &gt; web.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+      - name: web
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: [&quot;netexec&quot;, &quot;--http-port=8080&quot;]
+        # for the experiments: creating one of these files makes the probe fail
+        readinessProbe:
+          exec: {command: [&quot;test&quot;, &quot;!&quot;, &quot;-e&quot;, &quot;/tmp/down&quot;]}
+          periodSeconds: 2
+        livenessProbe:
+          exec: {command: [&quot;test&quot;, &quot;!&quot;, &quot;-e&quot;, &quot;/tmp/dead&quot;]}
+          periodSeconds: 2
+KIT_EOF
+cat &gt; hand.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# schedulerName points at a scheduler that does not exist: nobody will place this Pod.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hand
+spec:
+  schedulerName: nobody
+  containers:
+  - name: hand
+    image: registry.k8s.io/e2e-test-images/agnhost:2.53
+    args: [&quot;pause&quot;]
+KIT_EOF
+cat &gt; bind.json &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+{&quot;apiVersion&quot;: &quot;v1&quot;, &quot;kind&quot;: &quot;Binding&quot;, &quot;metadata&quot;: {&quot;name&quot;: &quot;hand&quot;},
+ &quot;target&quot;: {&quot;apiVersion&quot;: &quot;v1&quot;, &quot;kind&quot;: &quot;Node&quot;, &quot;name&quot;: &quot;lab-worker3&quot;}}
+KIT_EOF
+cat &gt; bad.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# Two Pods that fail: one exits with an error, one asks for more memory than its limit.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: crash
+spec:
+  containers:
+  - name: crash
+    image: registry.k8s.io/e2e-test-images/agnhost:2.53
+    command: [&quot;sh&quot;, &quot;-c&quot;, &quot;echo cannot open config.yaml; exit 1&quot;]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: oom
+spec:
+  containers:
+  - name: oom
+    image: registry.k8s.io/e2e-test-images/agnhost:2.53
+    command: [&quot;sh&quot;, &quot;-c&quot;, &quot;echo loading; sleep 1; tail /dev/zero&quot;]
+    resources:
+      limits: {memory: 64Mi}
+KIT_EOF
+cat &gt; train.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# A training job of four Pods, four GPUs each. The GPUs are only a number we advertise on the nodes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train
+spec:
+  parallelism: 4
+  completions: 4
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: rank
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: [&quot;pause&quot;]
+        resources:
+          limits: {example.com/gpu: 4}
+KIT_EOF
+cat &gt; ha.yaml &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+# Three control planes and one worker, with a load balancer container in front of the API servers.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ha
+nodes:
+- role: control-plane
+- role: control-plane
+- role: control-plane
+- role: worker
+KIT_EOF
+cat &gt; who.py &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+&quot;&quot;&quot;Who wrote what to the API server, in milliseconds after the object was created.
+usage: docker exec lab-control-plane cat /var/log/kubernetes/audit.log | python3 who.py web&quot;&quot;&quot;
+import json
+import sys
+from datetime import datetime
+
+name = sys.argv[1]
+when = lambda r: datetime.fromisoformat(r[&quot;requestReceivedTimestamp&quot;].replace(&quot;Z&quot;, &quot;+00:00&quot;))
+rows = sorted((json.loads(line) for line in sys.stdin), key=when)
+start = None
+for r in rows:
+    o, who = r.get(&quot;objectRef&quot;, {}), r[&quot;user&quot;][&quot;username&quot;].split(&quot;:&quot;)[-1]
+    new_pod = who == &quot;replicaset-controller&quot; and r[&quot;verb&quot;] == &quot;create&quot; and o.get(&quot;resource&quot;) == &quot;pods&quot;
+    if o.get(&quot;namespace&quot;) != &quot;default&quot; or not (new_pod or o.get(&quot;name&quot;, &quot;&quot;).startswith(name)):
+        continue
+    start = start or when(r)
+    what = o[&quot;resource&quot;] + (&quot;/&quot; + o[&quot;subresource&quot;] if &quot;subresource&quot; in o else &quot;&quot;)
+    ms = (when(r) - start).total_seconds() * 1000
+    print(f&quot;{ms:8.0f} ms  {who:22} {r[&#x27;verb&#x27;]:7} {what:19} {o.get(&#x27;name&#x27;, &#x27;(new Pod)&#x27;)}&quot;)
+KIT_EOF
+cat &gt; podstart.py &lt;&lt;&#x27;KIT_EOF&#x27; &amp;&amp;
+&quot;&quot;&quot;How containerd started one container of the named Pod, in milliseconds.
+usage: docker exec lab-worker journalctl -u containerd -o cat --no-pager | python3 podstart.py web&quot;&quot;&quot;
+import re
+import sys
+from datetime import datetime
+
+name, sandbox, start, rows = sys.argv[1], None, None, []
+for line in sys.stdin:
+    m = re.match(r&#x27;time=&quot;([^&quot;]{26})\d*Z&quot; level=info msg=&quot;(RunPodSandbox|PullImage|CreateContainer|StartContainer)\b(.*)&#x27;, line)
+    if not m or (sandbox is None and f&#x27;name:\\&quot;{name}-&#x27; not in line):
+        continue
+    t, step, rest = datetime.fromisoformat(m[1]), m[2], m[3]
+    sandbox, start = sandbox or name, start or t
+    print(f&quot;{(t - start).total_seconds() * 1000:7.0f} ms  {step:16} {&#x27;done&#x27; if &#x27; returns &#x27; in rest else &#x27;start&#x27;}&quot;)
+    if step == &quot;StartContainer&quot; and &quot; returns &quot; in rest:
+        break
+KIT_EOF
+echo &quot;10 files written to $PWD&quot;
+</code></pre></div></details>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">File</th><th scope="col">What it is</th></tr></thead><tbody><tr><th scope="row">kind.yaml</th><td>the shape of the cluster: one control plane, three workers, the API server&#x27;s audit log</td></tr><tr><th scope="row">audit.yaml</th><td>the policy that logs writes only</td></tr><tr><th scope="row">web.yaml</th><td>the Deployment used throughout: it keeps three Pods</td></tr><tr><th scope="row">hand.yaml, bind.json</th><td>a Pod to place by hand, without the scheduler (section 4)</td></tr><tr><th scope="row">bad.yaml</th><td>two Pods that fail (section 6)</td></tr><tr><th scope="row">train.yaml</th><td>a stand-in for a training job (section 7)</td></tr><tr><th scope="row">ha.yaml</th><td>a cluster with three control planes (section 6)</td></tr><tr><th scope="row">who.py, podstart.py</th><td>print the audit log and containerd&#x27;s log in a readable form</td></tr></tbody></table></div>
+<details class="exact fold"><summary><code translate="no">kind.yaml</code> — the shape of the cluster</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-kindyaml" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-kindyaml" translate="no"><code># One control plane and three workers. Each &quot;node&quot; is a container on this machine.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: lab
+nodes:
+- role: control-plane
+  # the API server writes an audit log: who changed what, and when
+  kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      extraArgs:
+        audit-policy-file: /etc/kubernetes/audit/audit.yaml
+        audit-log-path: /var/log/kubernetes/audit.log
+      extraVolumes:
+      - {name: audit-policy, hostPath: /etc/kubernetes/audit, mountPath: /etc/kubernetes/audit, readOnly: true, pathType: DirectoryOrCreate}
+      - {name: audit-log, hostPath: /var/log/kubernetes, mountPath: /var/log/kubernetes, pathType: DirectoryOrCreate}
+  extraMounts:
+  - {hostPath: ./audit.yaml, containerPath: /etc/kubernetes/audit/audit.yaml, readOnly: true}
+- role: worker
+- role: worker
+- role: worker
+</code></pre></div></details>
+<p>Now create the cluster. With the node image already on the machine it took 26 s. Right afterwards the workers may still show NotReady for a few seconds.</p>
+<pre class="term" translate="no">$ kind create cluster --config kind.yaml --wait 2m
+Creating cluster &quot;lab&quot; ...
+ ✓ Ensuring node image (kindest/node:v1.37.0)
+ ✓ Preparing nodes
+ ✓ Writing configuration
+ ✓ Starting control-plane
+ ✓ Installing CNI
+ ✓ Installing StorageClass
+ ✓ Joining worker nodes
+ ✓ Waiting ≤ 2m0s for control-plane = Ready
+ • Ready after 7s</pre>
+<h3>What just happened</h3>
+<p>kind starts the containers that act as nodes and then runs kubeadm inside them, the same tool that sets up real servers. The order below is therefore that of a real cluster.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 896" role="img" aria-label="The order and times in which kubeadm, the kubelet, the API server, the controllers and scheduler and the workers&#x27; kubelets bring the cluster up" style="min-width:820px"><defs><marker id="ah-init" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep tn" text-anchor="middle">kubeadm</text><text x="330.0" y="20.0" class="t tb keep tn" text-anchor="middle">kubelet</text><text x="330.0" y="38.0" class="tm keep" text-anchor="middle">control plane</text><text x="510.0" y="20.0" class="t tb keep" text-anchor="middle">API server</text><text x="510.0" y="38.0" class="tm keep" text-anchor="middle">+ etcd</text><text x="690.0" y="20.0" class="t tb keep" text-anchor="middle">controller · scheduler</text><text x="860.0" y="20.0" class="t tb keep tn" text-anchor="middle">kubelet × 3</text><text x="860.0" y="38.0" class="tm keep" text-anchor="middle">worker</text><line x1="150" y1="46" x2="150" y2="888" class="life"/><line x1="330" y1="46" x2="330" y2="888" class="life"/><line x1="510" y1="46" x2="510" y2="888" class="life"/><line x1="690" y1="46" x2="690" y2="888" class="life"/><line x1="860" y1="46" x2="860" y2="888" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">the control plane starts</text><text x="14.0" y="116.0" class="t tn" text-anchor="start">0.0 s</text><rect x="71.0" y="91.0" width="158.0" height="42.0" rx="6" class="bx "/><text x="150.0" y="108.0" class="t" text-anchor="middle">certificates</text><text x="150.0" y="125.0" class="tm sm" text-anchor="middle">the CA first</text><text x="14.0" y="164.0" class="t tn" text-anchor="start">0.7 s</text><line x1="154.0" y1="160.0" x2="326.0" y2="160.0" class="ar" marker-end="url(#ah-init)"/><text x="240.0" y="153.0" class="t" text-anchor="middle">writes four manifests</text><text x="240.0" y="176.0" class="tm sm" text-anchor="middle">and starts the kubelet</text><text x="14.0" y="212.0" class="t tn" text-anchor="start">2.4 s</text><rect x="251.0" y="187.0" width="158.0" height="42.0" rx="6" class="bx ctl"/><text x="330.0" y="204.0" class="t" text-anchor="middle">starts four static Pods</text><text x="330.0" y="221.0" class="tm sm" text-anchor="middle">without an API server</text><text x="14.0" y="260.0" class="t tn" text-anchor="start">3.3 s</text><line x1="334.0" y1="256.0" x2="506.0" y2="256.0" class="ar" marker-end="url(#ah-init)"/><text x="420.0" y="249.0" class="t" text-anchor="middle">registers the Node</text><text x="420.0" y="272.0" class="tm sm" text-anchor="middle">retries until it answers</text><rect x="8" y="280" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="294.0" class="t tb sm keep" text-anchor="start">the basic objects are registered</text><text x="14.0" y="334.0" class="t tn" text-anchor="start">4.9 s</text><line x1="154.0" y1="330.0" x2="506.0" y2="330.0" class="ar" marker-end="url(#ah-init)"/><rect x="190.3" y="311.0" width="279.4" height="15" class="bg"/><rect x="222.4" y="335.0" width="215.2" height="14" class="bg"/><text x="330.0" y="323.0" class="t" text-anchor="middle">stores the settings, taints the control plane</text><text x="330.0" y="346.0" class="tm sm" text-anchor="middle">makes the bootstrap token for joining</text><text x="14.0" y="382.0" class="t tn" text-anchor="start">5.7 s</text><line x1="154.0" y1="378.0" x2="506.0" y2="378.0" class="ar" marker-end="url(#ah-init)"/><rect x="183.0" y="359.0" width="294.0" height="15" class="bg"/><rect x="234.2" y="383.0" width="191.6" height="14" class="bg"/><text x="330.0" y="371.0" class="t" text-anchor="middle">registers CoreDNS, kube-proxy, the Pod network</text><text x="330.0" y="394.0" class="tm sm" text-anchor="middle">acted on once the controllers run</text><text x="14.0" y="430.0" class="t tn" text-anchor="start">13.8 s</text><line x1="686.0" y1="426.0" x2="514.0" y2="426.0" class="ar" marker-end="url(#ah-init)"/><text x="600.0" y="419.0" class="t" text-anchor="middle">kube-proxy and CNI Pods</text><text x="600.0" y="442.0" class="tm sm" text-anchor="middle">on the control-plane node</text><rect x="8" y="450" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="464.0" class="t tb sm keep" text-anchor="start">the workers join (kubeadm join)</text><text x="14.0" y="504.0" class="t tn" text-anchor="start">17.2 s</text><line x1="856.0" y1="500.0" x2="514.0" y2="500.0" class="ar" marker-end="url(#ah-init)"/><rect x="571.0" y="481.0" width="228.0" height="15" class="bg"/><rect x="577.4" y="505.0" width="215.2" height="14" class="bg"/><text x="685.0" y="493.0" class="t" text-anchor="middle">reads cluster-info and checks the CA</text><text x="685.0" y="516.0" class="tm sm" text-anchor="middle">verifies its signature with the token</text><text x="14.0" y="552.0" class="t tn" text-anchor="start">17.4 s</text><line x1="856.0" y1="548.0" x2="514.0" y2="548.0" class="ar" marker-end="url(#ah-init)"/><rect x="595.0" y="529.0" width="180.1" height="15" class="bg"/><rect x="600.9" y="553.0" width="168.3" height="14" class="bg"/><text x="685.0" y="541.0" class="t" text-anchor="middle">asks for a certificate (CSR)</text><text x="685.0" y="564.0" class="tm sm" text-anchor="middle">authenticates with the token</text><text x="14.0" y="600.0" class="t tn" text-anchor="start">17.4 s</text><line x1="686.0" y1="596.0" x2="514.0" y2="596.0" class="ar" marker-end="url(#ah-init)"/><text x="600.0" y="589.0" class="t" text-anchor="middle">approves and signs</text><text x="600.0" y="612.0" class="tm sm" text-anchor="middle">automatically</text><text x="14.0" y="648.0" class="t tn" text-anchor="start">17.6 s</text><line x1="856.0" y1="644.0" x2="514.0" y2="644.0" class="ar" marker-end="url(#ah-init)"/><rect x="623.8" y="625.0" width="122.4" height="15" class="bg"/><rect x="602.4" y="649.0" width="165.1" height="14" class="bg"/><text x="685.0" y="637.0" class="t" text-anchor="middle">registers the Node</text><text x="685.0" y="660.0" class="tm sm" text-anchor="middle">now with its own certificate</text><text x="14.0" y="696.0" class="t tn" text-anchor="start">17.6 s</text><line x1="686.0" y1="692.0" x2="514.0" y2="692.0" class="ar" marker-end="url(#ah-init)"/><text x="600.0" y="685.0" class="t" text-anchor="middle">kube-proxy and CNI Pods</text><text x="600.0" y="708.0" class="tm sm" text-anchor="middle">for every new node</text><rect x="8" y="716" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="730.0" class="t tb sm keep" text-anchor="start">ready to take Pods</text><text x="14.0" y="770.0" class="t tn" text-anchor="start">23.8 s</text><rect x="251.0" y="745.0" width="158.0" height="42.0" rx="6" class="bx node"/><text x="330.0" y="762.0" class="t" text-anchor="middle">CNI is configured</text><text x="330.0" y="779.0" class="tm sm" text-anchor="middle">→ the node is Ready</text><text x="14.0" y="818.0" class="t tn" text-anchor="start">24.6 s</text><line x1="686.0" y1="814.0" x2="514.0" y2="814.0" class="ar" marker-end="url(#ah-init)"/><text x="600.0" y="807.0" class="t" text-anchor="middle">places CoreDNS</text><text x="600.0" y="830.0" class="tm sm" text-anchor="middle">a node is Ready now</text><text x="14.0" y="866.0" class="t tn" text-anchor="start">29.8 s</text><rect x="781.0" y="841.0" width="158.0" height="42.0" rx="6" class="bx node"/><text x="860.0" y="858.0" class="t" text-anchor="middle">CNI is configured</text><text x="860.0" y="875.0" class="tm sm" text-anchor="middle">→ the node is Ready</text></svg></div><figcaption>Figure 3. How the cluster comes up. Times count from the first log line of kubeadm init and are read from the logs of kubeadm and containerd, the API server&#x27;s audit log and the events. Once the API server runs, every step goes through it. A worker first authenticates with the token, and with its own certificate once that is signed.</figcaption></figure>
+<ol class="steps"><li><b>Certificates.</b> Every component talks TLS and proves itself with a certificate, so kubeadm starts with a CA.</li><li><b>Static Pods.</b> The API server itself runs as a Pod, but there is no API server yet to register it with. So the kubelet reads the files in <code translate="no">/etc/kubernetes/manifests</code> and runs them on its own; Pods run this way are called static Pods.</li><li><b>Registration.</b> Once the API server answers, the kubelet registers its node and kubeadm registers the settings, a token for joining, CoreDNS and kube-proxy.</li><li><b>Workers join.</b> A worker has no certificate yet, so it connects with the token and asks for one (a CSR). A controller approves and signs it automatically. In this run the workers waited 10 s because the controller that signs cluster-info had not started; kubeadm looks again every 5 s.</li><li><b>Ready.</b> A node turns Ready only after its Pod network (CNI) is configured. If the nodes of a new cluster stay NotReady, check the CNI install first.</li></ol>
+<p>The files left on the node show the same steps: four manifests, the certificates, and one kubeconfig, the access file, per component.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-control-plane ls /etc/kubernetes /etc/kubernetes/manifests /etc/kubernetes/pki</b>
+/etc/kubernetes:
+admin.conf
+audit
+controller-manager.conf
+kubelet.conf
+manifests
+pki
+scheduler.conf
+super-admin.conf
+
+/etc/kubernetes/manifests:
+etcd.yaml
+kube-apiserver.yaml
+kube-controller-manager.yaml
+kube-scheduler.yaml
+
+/etc/kubernetes/pki:
+apiserver-etcd-client.crt
+apiserver-etcd-client.key
+apiserver-kubelet-client.crt
+apiserver-kubelet-client.key
+apiserver.crt
+apiserver.key
+ca.crt
+ca.key
+etcd
+front-proxy-ca.crt
+front-proxy-ca.key
+front-proxy-client.crt
+front-proxy-client.key
+<span class="cut">… (2 more lines)</span>
+<span class="pr">$ </span><b>docker exec lab-control-plane sed -n &#x27;/command/,/image:/p&#x27; /etc/kubernetes/manifests/kube-scheduler.yaml</b>
+  - command:
+    - kube-scheduler
+    - --authentication-kubeconfig=/etc/kubernetes/scheduler.conf
+    - --authorization-kubeconfig=/etc/kubernetes/scheduler.conf
+    - --bind-address=127.0.0.1
+    - --kubeconfig=/etc/kubernetes/scheduler.conf
+    - --leader-elect=true
+    image: registry.k8s.io/kube-scheduler:v1.37.0
+<span class="pr">$ </span><b>kubectl get csr --sort-by=.metadata.creationTimestamp</b>
+NAME        AGE   SIGNERNAME                                    REQUESTOR                       REQUESTEDDURATION   CONDITION
+csr-hwdm7   46s   kubernetes.io/kube-apiserver-client-kubelet   system:node:lab-control-plane   &lt;none&gt;              Approved,Issued
+csr-l9l2j   32s   kubernetes.io/kube-apiserver-client-kubelet   system:bootstrap:abcdef         &lt;none&gt;              Approved,Issued
+csr-nkcsn   32s   kubernetes.io/kube-apiserver-client-kubelet   system:bootstrap:abcdef         &lt;none&gt;              Approved,Issued
+csr-p4bjk   32s   kubernetes.io/kube-apiserver-client-kubelet   system:bootstrap:abcdef         &lt;none&gt;              Approved,Issued</pre></div>
+<p>etcd holds one key per object. A cluster that runs nothing of ours yet already has these; nodes are stored as <code translate="no">minions</code>, their name in the early versions.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-control-plane sh -c &#x27;cp /proc/$(pgrep -x etcd)/root/usr/local/bin/etcd*l /usr/local/bin/&#x27;</b>
+<span class="pr">$ </span><b>docker exec lab-control-plane sh -c &#x27;cd /etc/kubernetes/pki/etcd &amp;&amp; etcdctl --cacert ca.crt --cert server.crt --key server.key get /registry --prefix --keys-only&#x27; | grep . | cut -d/ -f3 | sort | uniq -c | sort -rn</b>
+    113 events
+     77 clusterroles
+     64 clusterrolebindings
+     49 serviceaccounts
+     22 apiregistration.k8s.io
+     15 pods
+     13 configmaps
+     12 roles
+     12 rolebindings
+     11 flowschemas
+      8 prioritylevelconfigurations
+      7 leases
+      5 namespaces
+      4 services
+      4 minions
+      4 csinodes
+<span class="cut">… (15 more lines)</span></pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>Of the four CSRs one is the control plane&#x27;s kubelet and three are the workers. <code translate="no">system:bootstrap:abcdef</code> in REQUESTOR is a worker that authenticated with the token. kind&#x27;s token is a fixed, public value, for labs only; a token made by kubeadm expires after 24 hours by default.</li><li>kind leaves some steps out: it skips the preflight checks, and the images are already inside the node image. On real servers kubeadm checks the kernel, swap, ports and the container runtime, and pulls the images.</li><li>The <code translate="no">sysctl</code> at the end of the first block prevents running out of inotify instances with many nodes on one machine. The values are those of kind&#x27;s documentation and are gone after a reboot. Section 6 shows what happened without it.</li></ul></details>
+</section>
+<section id="apply" aria-labelledby="h-apply"><h2 id="h-apply">4. How one command becomes running Pods</h2>
+<p>This is the file to register. <code translate="no">replicas: 3</code> asks for three Pods to be kept; <code translate="no">selector</code> and <code translate="no">labels</code> settle which Pods belong to this Deployment. The two probes at the bottom are for the failures of section 6.</p>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-web" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-web" translate="no"><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+      - name: web
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: [&quot;netexec&quot;, &quot;--http-port=8080&quot;]
+        # for the experiments: creating one of these files makes the probe fail
+        readinessProbe:
+          exec: {command: [&quot;test&quot;, &quot;!&quot;, &quot;-e&quot;, &quot;/tmp/down&quot;]}
+          periodSeconds: 2
+        livenessProbe:
+          exec: {command: [&quot;test&quot;, &quot;!&quot;, &quot;-e&quot;, &quot;/tmp/dead&quot;]}
+          periodSeconds: 2
+</code></pre></div>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl apply -f web.yaml</b>
+deployment.apps/web created
+<span class="pr">$ </span><b>kubectl rollout status deployment/web</b>
+Waiting for deployment &quot;web&quot; rollout to finish: 0 of 3 updated replicas are available...
+Waiting for deployment &quot;web&quot; rollout to finish: 1 of 3 updated replicas are available...
+Waiting for deployment &quot;web&quot; rollout to finish: 2 of 3 updated replicas are available...
+deployment &quot;web&quot; successfully rolled out
+<span class="pr">$ </span><b>kubectl get deployment,replicaset,pods -o wide</b>
+NAME                  READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                                         SELECTOR
+deployment.apps/web   3/3     3            3           3s    web          registry.k8s.io/e2e-test-images/agnhost:2.53   app=web
+
+NAME                          DESIRED   CURRENT   READY   AGE   CONTAINERS   IMAGES                                         SELECTOR
+replicaset.apps/web-8b4c55c   3         3         3       3s    web          registry.k8s.io/e2e-test-images/agnhost:2.53   app=web,pod-template-hash=8b4c55c
+
+NAME                    READY   STATUS    RESTARTS   AGE   IP           NODE          NOMINATED NODE   READINESS GATES
+pod/web-8b4c55c-888hj   1/1     Running   0          3s    10.244.1.2   lab-worker2   &lt;none&gt;           &lt;none&gt;
+pod/web-8b4c55c-hsddd   1/1     Running   0          3s    10.244.2.2   lab-worker    &lt;none&gt;           &lt;none&gt;
+pod/web-8b4c55c-p8jrv   1/1     Running   0          3s    10.244.3.2   lab-worker3   &lt;none&gt;           &lt;none&gt;
+<span class="cut">… wait a few seconds</span></pre>
+<p>The command is told &quot;created&quot; and ends at once. No Pod is running at that moment: only the content of the file has been stored. The rest is done by the controllers, the scheduler and the kubelets, each on its own.</p></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 440" role="img" aria-label="The order and times from creating the Deployment to the ReplicaSet, the Pods, the node choice, and the kubelets starting them and reporting Ready" style="min-width:780px"><defs><marker id="ah-app" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="20.0" y="20.0" class="tm keep" text-anchor="start">time</text><text x="176.0" y="20.0" class="t tb keep" text-anchor="middle">API server</text><text x="560.0" y="20.0" class="tm keep" text-anchor="middle">who writes</text><line x1="176" y1="30" x2="176" y2="434" class="spine"/><text x="20.0" y="61.0" class="t tn" text-anchor="start">0 ms</text><rect x="300.0" y="34.0" width="620.0" height="46.0" rx="6" class="bx"/><text x="316.0" y="61.0" class="t tb tn keep" text-anchor="start">kubectl</text><text x="494.0" y="61.0" class="t" text-anchor="start">creates Deployment web</text><line x1="300.0" y1="51.0" x2="180.0" y2="51.0" class="ar" marker-end="url(#ah-app)"/><text x="240.0" y="46.0" class="t sm" text-anchor="middle">write</text><text x="20.0" y="119.0" class="t tn" text-anchor="start">15 ms</text><rect x="300.0" y="92.0" width="620.0" height="46.0" rx="6" class="bx ctl"/><text x="316.0" y="119.0" class="t tb tn keep" text-anchor="start">deployment-controller</text><text x="494.0" y="119.0" class="t" text-anchor="start">creates one ReplicaSet</text><line x1="300.0" y1="109.0" x2="180.0" y2="109.0" class="ar" marker-end="url(#ah-app)"/><text x="240.0" y="104.0" class="t sm" text-anchor="middle">write</text><line x1="178.0" y1="125.0" x2="298.0" y2="125.0" class="ar dash" marker-end="url(#ah-app)"/><text x="240.0" y="139.0" class="tm sm" text-anchor="middle">change notice</text><text x="20.0" y="177.0" class="t tn" text-anchor="start">21 ~ 28 ms</text><rect x="300.0" y="150.0" width="620.0" height="46.0" rx="6" class="bx ctl"/><text x="316.0" y="177.0" class="t tb tn keep" text-anchor="start">replicaset-controller</text><text x="494.0" y="177.0" class="t" text-anchor="start">creates three Pods</text><text x="908.0" y="177.0" class="tm" text-anchor="end">nodeName is still empty</text><line x1="300.0" y1="167.0" x2="180.0" y2="167.0" class="ar" marker-end="url(#ah-app)"/><text x="240.0" y="162.0" class="t sm" text-anchor="middle">write</text><line x1="178.0" y1="183.0" x2="298.0" y2="183.0" class="ar dash" marker-end="url(#ah-app)"/><text x="240.0" y="197.0" class="tm sm" text-anchor="middle">change notice</text><text x="20.0" y="235.0" class="t tn" text-anchor="start">29 ~ 34 ms</text><rect x="300.0" y="208.0" width="620.0" height="46.0" rx="6" class="bx ctl"/><text x="316.0" y="235.0" class="t tb tn keep" text-anchor="start">kube-scheduler</text><text x="494.0" y="235.0" class="t" text-anchor="start">writes a node for each Pod</text><text x="908.0" y="235.0" class="tm tn" text-anchor="end">pods/binding</text><line x1="300.0" y1="225.0" x2="180.0" y2="225.0" class="ar" marker-end="url(#ah-app)"/><text x="240.0" y="220.0" class="t sm" text-anchor="middle">write</text><line x1="178.0" y1="241.0" x2="298.0" y2="241.0" class="ar dash" marker-end="url(#ah-app)"/><text x="240.0" y="255.0" class="tm sm" text-anchor="middle">change notice</text><text x="20.0" y="293.0" class="t tn" text-anchor="start">42 ~ 53 ms</text><rect x="300.0" y="266.0" width="620.0" height="46.0" rx="6" class="bx node"/><text x="316.0" y="293.0" class="t tb tn keep" text-anchor="start">kubelet × 3</text><text x="494.0" y="293.0" class="t" text-anchor="start">each takes the Pod of its node and starts it</text><text x="908.0" y="293.0" class="tm" text-anchor="end">image pull 1.7 to 2.4 s</text><line x1="300.0" y1="283.0" x2="180.0" y2="283.0" class="ar" marker-end="url(#ah-app)"/><text x="240.0" y="278.0" class="t sm" text-anchor="middle">write</text><line x1="178.0" y1="299.0" x2="298.0" y2="299.0" class="ar dash" marker-end="url(#ah-app)"/><text x="240.0" y="313.0" class="tm sm" text-anchor="middle">change notice</text><text x="20.0" y="351.0" class="t tn" text-anchor="start">2.57 ~ 2.91 s</text><rect x="300.0" y="324.0" width="620.0" height="46.0" rx="6" class="bx node"/><text x="316.0" y="351.0" class="t tb tn keep" text-anchor="start">kubelet × 3</text><text x="494.0" y="351.0" class="t" text-anchor="start">each reports Ready</text><line x1="300.0" y1="341.0" x2="180.0" y2="341.0" class="ar" marker-end="url(#ah-app)"/><text x="240.0" y="336.0" class="t sm" text-anchor="middle">write</text><line x1="178.0" y1="357.0" x2="298.0" y2="357.0" class="ar dash" marker-end="url(#ah-app)"/><text x="240.0" y="371.0" class="tm sm" text-anchor="middle">change notice</text><text x="20.0" y="409.0" class="t tn" text-anchor="start">2.92 s</text><rect x="300.0" y="382.0" width="620.0" height="46.0" rx="6" class="bx ctl"/><text x="316.0" y="409.0" class="t tb tn keep" text-anchor="start">deployment-controller</text><text x="494.0" y="409.0" class="t" text-anchor="start">writes the number of ready Pods</text><text x="908.0" y="409.0" class="tm tn" text-anchor="end">readyReplicas: 3</text><line x1="300.0" y1="399.0" x2="180.0" y2="399.0" class="ar" marker-end="url(#ah-app)"/><text x="240.0" y="394.0" class="t sm" text-anchor="middle">write</text><line x1="178.0" y1="415.0" x2="298.0" y2="415.0" class="ar dash" marker-end="url(#ah-app)"/><text x="240.0" y="429.0" class="tm sm" text-anchor="middle">change notice</text></svg></div><figcaption>Figure 4. The writes that reached the API server after one kubectl apply, timed by the API server&#x27;s audit log. Each component is told of a change to the objects it watches and writes the next object. A few writes that only refresh a status are left out.</figcaption></figure>
+<p>All three Pods had a node 34 ms after the command; most of the following seconds, up to 2.4 s, went into pulling the image.</p>
+<div class="lab"><details class="exact fold"><summary>The whole audit log: who wrote what (32 writes)</summary><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-control-plane cat /var/log/kubernetes/audit.log | python3 who.py web</b>
+       0 ms  kubernetes-admin       create  deployments         web
+      15 ms  deployment-controller  create  replicasets         web-8b4c55c
+      21 ms  replicaset-controller  create  pods                (new Pod)
+      21 ms  deployment-controller  update  deployments/status  web
+      24 ms  deployment-controller  update  deployments/status  web
+      28 ms  replicaset-controller  create  pods                (new Pod)
+      28 ms  replicaset-controller  create  pods                (new Pod)
+      28 ms  deployment-controller  update  deployments/status  web
+      29 ms  kube-scheduler         create  pods/binding        web-8b4c55c-888hj
+      31 ms  kube-scheduler         create  pods/binding        web-8b4c55c-p8jrv
+      33 ms  replicaset-controller  update  replicasets/status  web-8b4c55c
+      34 ms  kube-scheduler         create  pods/binding        web-8b4c55c-hsddd
+      42 ms  lab-worker2            patch   pods/status         web-8b4c55c-888hj
+      42 ms  replicaset-controller  update  replicasets/status  web-8b4c55c
+      43 ms  lab-worker3            patch   pods/status         web-8b4c55c-p8jrv
+      52 ms  deployment-controller  update  deployments/status  web
+      53 ms  lab-worker             patch   pods/status         web-8b4c55c-hsddd
+     458 ms  lab-worker3            patch   pods/status         web-8b4c55c-p8jrv
+     463 ms  lab-worker2            patch   pods/status         web-8b4c55c-888hj
+     466 ms  lab-worker             patch   pods/status         web-8b4c55c-hsddd
+    2250 ms  lab-worker3            patch   pods/status         web-8b4c55c-p8jrv
+    2261 ms  lab-worker3            patch   pods/status         web-8b4c55c-p8jrv
+    2269 ms  replicaset-controller  update  replicasets/status  web-8b4c55c
+    2275 ms  deployment-controller  update  deployments/status  web
+    2552 ms  lab-worker             patch   pods/status         web-8b4c55c-hsddd
+    2566 ms  lab-worker             patch   pods/status         web-8b4c55c-hsddd
+    2572 ms  replicaset-controller  update  replicasets/status  web-8b4c55c
+    2577 ms  deployment-controller  update  deployments/status  web
+    2893 ms  lab-worker2            patch   pods/status         web-8b4c55c-888hj
+    2908 ms  lab-worker2            patch   pods/status         web-8b4c55c-888hj
+    2914 ms  replicaset-controller  update  replicasets/status  web-8b4c55c
+    2919 ms  deployment-controller  update  deployments/status  web</pre></details></div>
+<h3>How one Pod starts inside a node</h3>
+<p>The kubelet makes no containers itself. It asks containerd through a fixed API, CRI, and containerd hands the network to a CNI plugin.</p>
+<figure class="plate"><div class="legend"><span><i class="node"></i>kubelet</span><span><i class="task"></i>the CNI plugin</span></div><div class="fig-scroll"><svg viewBox="0 0 940 170" role="img" aria-label="From the kubelet receiving the Pod to the sandbox, CNI, the image, creating and starting the container, and the readiness probe" style="min-width:820px"><defs><marker id="ah-pod" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="14.0" y="40.0" width="121.0" height="92.0" rx="6" class="bx node"/><text x="74.5" y="62.0" class="t tb" text-anchor="middle">the Pod arrives</text><text x="74.5" y="82.0" class="tm tn sm" text-anchor="middle">kubelet</text><text x="74.5" y="104.0" class="t sm" text-anchor="middle">nodeName is this</text><text x="74.5" y="120.0" class="t sm" text-anchor="middle">node</text><rect x="146.5" y="40.0" width="121.0" height="92.0" rx="6" class="bx "/><text x="207.0" y="62.0" class="t tb tn sm" text-anchor="middle">RunPodSandbox</text><text x="207.0" y="82.0" class="tm tn sm" text-anchor="middle">containerd</text><text x="207.0" y="104.0" class="t sm" text-anchor="middle">network namespace,</text><text x="207.0" y="120.0" class="t sm" text-anchor="middle">pause</text><line x1="135.0" y1="86.0" x2="145.5" y2="86.0" class="ar" marker-end="url(#ah-pod)"/><text x="207.0" y="156.0" class="t tb tn" text-anchor="middle">98 ms</text><rect x="279.0" y="40.0" width="121.0" height="92.0" rx="6" class="bx task"/><text x="339.5" y="62.0" class="t tb" text-anchor="middle">calls CNI</text><text x="339.5" y="82.0" class="tm tn sm" text-anchor="middle">kindnet</text><text x="339.5" y="104.0" class="t sm" text-anchor="middle">a veth pair and an IP</text><line x1="267.5" y1="86.0" x2="278.0" y2="86.0" class="ar" marker-end="url(#ah-pod)"/><rect x="411.5" y="40.0" width="121.0" height="92.0" rx="6" class="bx "/><text x="472.0" y="62.0" class="t tb tn sm" text-anchor="middle">PullImage</text><text x="472.0" y="82.0" class="tm tn sm" text-anchor="middle">containerd</text><text x="472.0" y="104.0" class="t sm" text-anchor="middle">only if not on the</text><text x="472.0" y="120.0" class="t sm" text-anchor="middle">node</text><line x1="400.0" y1="86.0" x2="410.5" y2="86.0" class="ar" marker-end="url(#ah-pod)"/><text x="472.0" y="156.0" class="t tb tn" text-anchor="middle">2.00 s</text><rect x="544.0" y="40.0" width="121.0" height="92.0" rx="6" class="bx "/><text x="604.5" y="62.0" class="t tb tn sm" text-anchor="middle">CreateContainer</text><text x="604.5" y="82.0" class="tm tn sm" text-anchor="middle">containerd</text><text x="604.5" y="104.0" class="t sm" text-anchor="middle">cgroup, file system</text><line x1="532.5" y1="86.0" x2="543.0" y2="86.0" class="ar" marker-end="url(#ah-pod)"/><text x="604.5" y="156.0" class="t tb tn" text-anchor="middle">27 ms</text><rect x="676.5" y="40.0" width="121.0" height="92.0" rx="6" class="bx "/><text x="737.0" y="62.0" class="t tb tn sm" text-anchor="middle">StartContainer</text><text x="737.0" y="82.0" class="tm tn sm" text-anchor="middle">containerd</text><text x="737.0" y="104.0" class="t sm" text-anchor="middle">the process starts</text><line x1="665.0" y1="86.0" x2="675.5" y2="86.0" class="ar" marker-end="url(#ah-pod)"/><text x="737.0" y="156.0" class="t tb tn" text-anchor="middle">53 ms</text><rect x="809.0" y="40.0" width="121.0" height="92.0" rx="6" class="bx node"/><text x="869.5" y="62.0" class="t tb" text-anchor="middle">readiness probe</text><text x="869.5" y="82.0" class="tm tn sm" text-anchor="middle">kubelet</text><text x="869.5" y="104.0" class="t sm" text-anchor="middle">Ready once it</text><text x="869.5" y="120.0" class="t sm" text-anchor="middle">succeeds</text><line x1="797.5" y1="86.0" x2="808.0" y2="86.0" class="ar" marker-end="url(#ah-pod)"/><text x="14.0" y="24.0" class="tm keep" text-anchor="start">top to bottom: the step, who does it, what comes of it; below, how long it took</text></svg></div><figcaption>Figure 5. How one Pod starts inside a node (lab-worker, times from containerd&#x27;s log). CNI is called inside RunPodSandbox and is part of its time. If the image is already on the node there is no PullImage step.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-worker journalctl -u containerd -o cat --no-pager | python3 podstart.py web</b>
+      0 ms  RunPodSandbox    start
+     98 ms  RunPodSandbox    done
+    100 ms  PullImage        start
+   2104 ms  PullImage        done
+   2106 ms  CreateContainer  start
+   2133 ms  CreateContainer  done
+   2133 ms  StartContainer   start
+   2186 ms  StartContainer   done</pre>
+<p>Pulling the image took 2.00 s, the other three steps 178 ms together. Images for AI work run from a few to tens of gigabytes, so this step can take minutes; that is why sites pull images to nodes in advance or keep a registry close to the cluster.</p></div>
+<h3>Desired and actual state</h3>
+<p>Registering the same file again does nothing, because the desired state is already the same. Change the count, and only the difference is acted on.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl apply -f web.yaml</b>
+deployment.apps/web unchanged
+<span class="pr">$ </span><b>kubectl get deployment web -o jsonpath=&#x27;spec.replicas={.spec.replicas}  status.readyReplicas={.status.readyReplicas}{&quot;\n&quot;}&#x27;</b>
+spec.replicas=3  status.readyReplicas=3
+<span class="pr">$ </span><b>kubectl scale deployment web --replicas=4</b>
+deployment.apps/web scaled
+<span class="cut">… wait until four Pods are Running</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o wide</b>
+NAME                READY   STATUS    RESTARTS   AGE   IP           NODE          NOMINATED NODE   READINESS GATES
+web-8b4c55c-888hj   1/1     Running   0          7s    10.244.1.2   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-hsddd   1/1     Running   0          7s    10.244.2.2   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-lnbp2   1/1     Running   0          0s    10.244.1.3   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-p8jrv   1/1     Running   0          7s    10.244.3.2   lab-worker3   &lt;none&gt;           &lt;none&gt;</pre></div>
+<h3>Move to a new version and back</h3>
+<p>When the content of the Pod changes, the Deployment makes one more ReplicaSet, adds new Pods there and takes old ones away. By default at most 25 % of the wanted number may be missing or extra, so the service goes on. The old ReplicaSet stays with zero Pods, and <code translate="no">rollout undo</code> simply raises that number again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl set env deployment/web VERSION=2 &amp;&amp; kubectl rollout status deployment/web | tail -1</b>
+deployment.apps/web env updated
+deployment &quot;web&quot; successfully rolled out
+<span class="pr">$ </span><b>kubectl get replicasets -l app=web</b>
+NAME             DESIRED   CURRENT   READY   AGE
+web-678968d6f9   4         4         4       1s
+web-8b4c55c      0         0         0       8s
+<span class="pr">$ </span><b>kubectl rollout undo deployment/web &amp;&amp; kubectl rollout status deployment/web | tail -1</b>
+Warning: resource deployments/web was previously managed with &#x27;kubectl apply&#x27;. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future &#x27;kubectl apply&#x27; operations. Consider using &#x27;kubectl apply&#x27; with your previous configuration file instead.
+deployment.apps/web rolled back
+deployment &quot;web&quot; successfully rolled out
+<span class="pr">$ </span><b>kubectl get replicasets -l app=web</b>
+NAME             DESIRED   CURRENT   READY   AGE
+web-678968d6f9   0         0         0       3s
+web-8b4c55c      4         4         4       10s
+<span class="cut">… wait until no Pod shows Terminating</span></pre></div>
+<h3>Doing the scheduler&#x27;s job by hand</h3>
+<p>All the scheduler does is choose a node name for a Pod and write it down. A Pod that names a scheduler nobody runs stays Pending. Register a <code translate="no">Binding</code> object by hand and the kubelet of that node soon runs it.</p>
+<details class="exact fold"><summary><code translate="no">hand.yaml</code> — a Pod without a scheduler</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-handyaml" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-handyaml" translate="no"><code># schedulerName points at a scheduler that does not exist: nobody will place this Pod.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hand
+spec:
+  schedulerName: nobody
+  containers:
+  - name: hand
+    image: registry.k8s.io/e2e-test-images/agnhost:2.53
+    args: [&quot;pause&quot;]
+</code></pre></div></details>
+<details class="exact fold"><summary><code translate="no">bind.json</code> — this Pod goes to lab-worker3</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-bindjson" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-bindjson" translate="no"><code>{&quot;apiVersion&quot;: &quot;v1&quot;, &quot;kind&quot;: &quot;Binding&quot;, &quot;metadata&quot;: {&quot;name&quot;: &quot;hand&quot;},
+ &quot;target&quot;: {&quot;apiVersion&quot;: &quot;v1&quot;, &quot;kind&quot;: &quot;Node&quot;, &quot;name&quot;: &quot;lab-worker3&quot;}}
+</code></pre></div></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl apply -f hand.yaml</b>
+pod/hand created
+<span class="cut">… wait a few seconds</span>
+<span class="pr">$ </span><b>kubectl get pod hand -o wide</b>
+NAME   READY   STATUS    RESTARTS   AGE   IP       NODE     NOMINATED NODE   READINESS GATES
+hand   0/1     Pending   0          5s    &lt;none&gt;   &lt;none&gt;   &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>kubectl create --raw /api/v1/namespaces/default/pods/hand/binding -f bind.json</b>
+{&quot;kind&quot;:&quot;Status&quot;,&quot;apiVersion&quot;:&quot;v1&quot;,&quot;metadata&quot;:{},&quot;status&quot;:&quot;Success&quot;,&quot;code&quot;:201}
+<span class="cut">… wait until hand is Running</span>
+<span class="pr">$ </span><b>kubectl get pod hand -o wide</b>
+NAME   READY   STATUS    RESTARTS   AGE   IP           NODE          NOMINATED NODE   READINESS GATES
+hand   1/1     Running   0          6s    10.244.3.5   lab-worker3   &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>kubectl delete pod hand --grace-period=1</b>
+pod &quot;hand&quot; deleted from default namespace</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The scheduler first drops the nodes that cannot run the Pod (filtering), then scores the rest and takes the best (scoring). In a cluster of 5,000 nodes it scores only a part of them.</li><li><code translate="no">requests</code> reserve resources and <code translate="no">limits</code> cap them. The scheduler looks only at the sum of requests, not at real use: a Pod can stay Pending on an idle node whose requests are full.</li><li>The warning after <code translate="no">kubectl rollout undo</code> says the cluster now differs from the file <code translate="no">web.yaml</code>. Unless the file is changed as well, the next <code translate="no">apply</code> brings the difference back. Many sites therefore keep the files in Git and have them applied automatically (GitOps).</li></ul></details>
+</section>
+<section id="net" aria-labelledby="h-net"><h2 id="h-net">5. The network: a packet to a Service address</h2>
+<p>The network rule of Kubernetes is simple: every Pod has an IP of its own, and Pods talk to each other without NAT. But a Pod gets a new IP every time it is made again, so an address that does not change is put in front. That is a Service.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl expose deployment web --port=80 --target-port=8080</b>
+service/web exposed
+<span class="pr">$ </span><b>kubectl get service web</b>
+NAME   TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+web    ClusterIP   10.96.109.249   &lt;none&gt;        80/TCP    0s
+<span class="pr">$ </span><b>kubectl get service web -o jsonpath=&#x27;{.spec.clusterIP}&#x27; &gt; ip.txt; cat ip.txt</b>
+10.96.109.249
+<span class="cut">… wait a few seconds</span>
+<span class="pr">$ </span><b>docker exec lab-worker sh -c &#x27;for i in 1 2 3 4; do curl -s &#x27;$(cat ip.txt)&#x27;/hostname; echo; done&#x27;</b>
+web-8b4c55c-p6kk4
+web-8b4c55c-t4t9c
+web-8b4c55c-fk55j
+web-8b4c55c-cwslr
+<span class="pr">$ </span><b>kubectl exec deployment/web -- nslookup web</b>
+Server:		10.96.0.10
+Address:	10.96.0.10#53
+
+Name:	web.default.svc.cluster.local
+Address: 10.96.109.249</pre>
+<p>Four requests, and more than one Pod answered. CoreDNS turns the name <code translate="no">web</code> into 10.96.109.249. So where is this address? On no interface of any node. It exists only in the iptables rules of every node.</p></div>
+<figure class="plate"><div class="legend"><span><i class="task"></i>programs</span><span><i class="ctl"></i>kube-proxy&#x27;s rules</span></div><div class="fig-scroll"><svg viewBox="0 0 940 328" role="img" aria-label="A packet from curl to a Service address passes iptables DNAT, the route table and the other node to reach a Pod" style="min-width:780px"><defs><marker id="ah-net" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="14.0" y="14.0" width="420.0" height="300.0" rx="6" class="bx node"/><text x="30.0" y="36.0" class="t tb tn keep" text-anchor="start">lab-worker  172.18.0.3</text><rect x="506.0" y="14.0" width="420.0" height="300.0" rx="6" class="bx node"/><text x="522.0" y="36.0" class="t tb tn keep" text-anchor="start">lab-worker3  172.18.0.2</text><rect x="34.0" y="54.0" width="250.0" height="50.0" rx="6" class="bx task"/><text x="48.0" y="75.0" class="t tb keep" text-anchor="start">the client (curl)</text><text x="48.0" y="94.0" class="t tn" text-anchor="start">→ 10.96.109.249:80</text><rect x="34.0" y="132.0" width="380.0" height="74.0" rx="6" class="bx ctl"/><text x="48.0" y="153.0" class="t tb keep" text-anchor="start">iptables (rules by kube-proxy)</text><text x="48.0" y="174.0" class="t" text-anchor="start">picks one of 4 Pods at random</text><text x="48.0" y="194.0" class="t tn" text-anchor="start">DNAT 10.96.109.249:80 → 10.244.3.4:8080</text><line x1="159.0" y1="104.0" x2="159.0" y2="130.0" class="ar" marker-end="url(#ah-net)"/><rect x="34.0" y="234.0" width="380.0" height="62.0" rx="6" class="bx"/><text x="48.0" y="255.0" class="t tb keep" text-anchor="start">route table (routes by kindnet)</text><text x="48.0" y="277.0" class="t tn" text-anchor="start">10.244.3.0/24 via 172.18.0.2 dev eth0</text><line x1="159.0" y1="206.0" x2="159.0" y2="232.0" class="ar" marker-end="url(#ah-net)"/><line x1="414.0" y1="265.0" x2="524.0" y2="265.0" class="ar" marker-end="url(#ah-net)"/><text x="470.0" y="256.0" class="t tn sm" text-anchor="middle">eth0</text><rect x="526.0" y="234.0" width="380.0" height="62.0" rx="6" class="bx"/><text x="540.0" y="255.0" class="t tb keep" text-anchor="start">route table</text><text x="540.0" y="277.0" class="t tn" text-anchor="start">10.244.3.4 dev veth… scope host</text><rect x="526.0" y="86.0" width="380.0" height="90.0" rx="6" class="bx task"/><text x="540.0" y="108.0" class="t tb tn keep" text-anchor="start">Pod web-8b4c55c-cwslr</text><text x="540.0" y="130.0" class="t tn" text-anchor="start">eth0 10.244.3.4</text><text x="540.0" y="152.0" class="t" text-anchor="start">the destination is already the Pod&#x27;s; no overlay</text><line x1="716.0" y1="234.0" x2="716.0" y2="178.0" class="ar" marker-end="url(#ah-net)"/><text x="726.0" y="210.0" class="tm tn sm" text-anchor="start">veth pair</text></svg></div><figcaption>Figure 6. The path of a packet sent to a Service address. No interface anywhere has the Service&#x27;s IP. The sending node&#x27;s iptables rewrites it to a Pod&#x27;s address, and from there on it is plain L3 routing.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl get pods -l app=web -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP</b>
+POD                 NODE          IP
+web-8b4c55c-cwslr   lab-worker3   10.244.3.4
+web-8b4c55c-fk55j   lab-worker    10.244.2.6
+web-8b4c55c-p6kk4   lab-worker    10.244.2.5
+web-8b4c55c-t4t9c   lab-worker2   10.244.1.5
+<span class="pr">$ </span><b>docker exec lab-worker iptables-save -t nat | grep &#x27;default/web&#x27; | grep -vE &#x27;MASQ&#x27; | cut -c1-190</b>
+-A KUBE-SEP-CBTFKNOSRCMRXDOA -p tcp -m comment --comment &quot;default/web&quot; -m tcp -j DNAT --to-destination 10.244.2.5:8080
+-A KUBE-SEP-GSGFIMZKNHLNTAQH -p tcp -m comment --comment &quot;default/web&quot; -m tcp -j DNAT --to-destination 10.244.2.6:8080
+-A KUBE-SEP-XQWD6PXGZUTOOIVQ -p tcp -m comment --comment &quot;default/web&quot; -m tcp -j DNAT --to-destination 10.244.1.5:8080
+-A KUBE-SEP-YOCUG3NQNGBEBDDX -p tcp -m comment --comment &quot;default/web&quot; -m tcp -j DNAT --to-destination 10.244.3.4:8080
+-A KUBE-SERVICES -d 10.96.109.249/32 -p tcp -m comment --comment &quot;default/web cluster IP&quot; -m tcp --dport 80 -j KUBE-SVC-LOLE4ISW44XBNF3G
+-A KUBE-SVC-LOLE4ISW44XBNF3G -m comment --comment &quot;default/web -&gt; 10.244.1.5:8080&quot; -m statistic --mode random --probability 0.25000000000 -j KUBE-SEP-XQWD6PXGZUTOOIVQ
+-A KUBE-SVC-LOLE4ISW44XBNF3G -m comment --comment &quot;default/web -&gt; 10.244.2.5:8080&quot; -m statistic --mode random --probability 0.33333333349 -j KUBE-SEP-CBTFKNOSRCMRXDOA
+-A KUBE-SVC-LOLE4ISW44XBNF3G -m comment --comment &quot;default/web -&gt; 10.244.2.6:8080&quot; -m statistic --mode random --probability 0.50000000000 -j KUBE-SEP-GSGFIMZKNHLNTAQH
+-A KUBE-SVC-LOLE4ISW44XBNF3G -m comment --comment &quot;default/web -&gt; 10.244.3.4:8080&quot; -j KUBE-SEP-YOCUG3NQNGBEBDDX
+<span class="pr">$ </span><b>docker exec lab-worker ip route</b>
+default via 172.18.0.1 dev eth0
+10.244.0.0/24 via 172.18.0.4 dev eth0
+10.244.1.0/24 via 172.18.0.5 dev eth0
+10.244.2.5 dev vethb5449310 scope host
+10.244.2.6 dev veth1220e76a scope host
+10.244.3.0/24 via 172.18.0.2 dev eth0
+172.18.0.0/16 dev eth0 proto kernel scope link src 172.18.0.3
+<span class="pr">$ </span><b>kubectl get endpointslice -l kubernetes.io/service-name=web</b>
+NAME        ADDRESSTYPE   PORTS   ENDPOINTS                                      AGE
+web-sv6jj   IPv4          8080    10.244.2.5,10.244.1.5,10.244.3.4 + 1 more...   3s</pre></div>
+<p>Follow the rules. If the destination is 10.96.109.249:80, the first rules pick one Pod with probabilities 0.25, 0.33, 0.50, and the next rewrites the destination to that Pod&#x27;s IP (DNAT). The probabilities grow because each rule chooses among those not picked before; every Pod ends up with one quarter. Then comes the route table: each node owns one /24, and the range of another node is sent to that node&#x27;s IP as next hop.</p>
+<div class="tbl-scroll"><table style="--tw:44.2em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:16.1em"></colgroup><thead><tr><th scope="col">Layer</th><th scope="col">Who sets it up</th><th scope="col">With what</th><th scope="col">Here</th></tr></thead><tbody><tr><th scope="row">Pod IP</th><td>CNI (kindnet)</td><td>a veth pair, one /24 per node</td><td>10.244.0.0/16</td></tr><tr><th scope="row">Routes between nodes</th><td>CNI (kindnet)</td><td>plain routes; many CNIs use an overlay instead</td><td>10.244.3.0/24 via 172.18.0.2</td></tr><tr><th scope="row">Service IP</th><td>kube-proxy</td><td>iptables DNAT</td><td>10.96.109.249</td></tr><tr><th scope="row">The list of Pods behind it</th><td>controller-manager</td><td>EndpointSlice</td><td>only Ready Pods get requests</td></tr><tr><th scope="row">Name</th><td>CoreDNS</td><td>Service name → IP</td><td>web.default.svc.cluster.local</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>Seen by a network engineer, a Service is not a load-balancer box but NAT rules spread over every node. They are applied to the first packet of a connection; conntrack sends the rest to the same Pod.</li><li>In v1.37 kube-proxy uses iptables by default; the documentation says a later version will switch to nftables. With iptables the rules grow with the number of Services and Pods, and updates slow down. Some CNIs, Cilium for one, replace kube-proxy with eBPF.</li><li>From outside the cluster one uses a Service of type NodePort or LoadBalancer, or Ingress and the Gateway API. This page does not cover them.</li><li>RDMA does not take this path. Traffic between GPUs uses the NIC directly, not the kernel&#x27;s iptables, so a Pod has to be given a NIC in another way. That is a subject for another page.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">6. Failures and what to do</h2>
+<p>Break things one at a time and they fall into two groups: what recovers by itself and what needs a person. The table gives the results; the parts below reproduce them one by one. The times are those of this lab.</p>
+<div class="tbl-scroll pin"><table style="--tw:41.8em"><colgroup><col style="--w:8.7em"><col style="--w:11.7em"><col style="--w:10.1em"><col style="--w:11.3em"></colgroup><thead><tr><th scope="col">Failure</th><th scope="col">What happens by itself</th><th scope="col">Time</th><th scope="col">What a person does</th></tr></thead><tbody><tr><th scope="row">a Pod is deleted</th><td>the ReplicaSet makes a new one at once</td><td>&lt; 1 s</td><td>nothing</td></tr><tr><th scope="row">a container&#x27;s process ends</th><td>the kubelet restarts it in the same Pod</td><td>about 1 s; when repeated 10 s and doubling, up to 300 s</td><td>if it repeats: read the log, fix the cause</td></tr><tr><th scope="row">a wrong image is rolled out</th><td>the old Pods keep serving</td><td>does not recover</td><td>rollout undo</td></tr><tr><th scope="row">scheduler, controller-manager</th><td>restarted by the kubelet; placement and recovery stop meanwhile</td><td>placement went on after 1.6 s</td><td>if it keeps failing: crictl logs on the node</td></tr><tr><th scope="row">API server or etcd</th><td>Pods and Services keep working; changes stop</td><td>3.0 s after its return</td><td>find the cause on the node; restore from backup if data is lost</td></tr><tr><th scope="row">one of three control planes</th><td>the other two carry on</td><td>no effect</td><td>bring it back; one more loss stops changes</td></tr><tr><th scope="row">kubelet</th><td>containers keep running, but the node turns NotReady</td><td>NotReady after 46 s</td><td>systemctl start kubelet</td></tr><tr><th scope="row">a worker&#x27;s power</th><td>its Pods are made again on other nodes</td><td>351 s</td><td>to move them sooner: the out-of-service taint</td></tr></tbody></table></div>
+
+<h3>6.1 The application fails</h3>
+<p><b>A deleted Pod and a killed process.</b> They recover differently. Delete a Pod and a new one appears with another name and IP; kill only the process and the container restarts inside the same Pod, with RESTARTS going up.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl delete $(kubectl get pod -l app=web -o name | head -1) --wait=false</b>
+pod &quot;web-8b4c55c-cwslr&quot; deleted from default namespace
+<span class="pr">$ </span><b>kubectl get pods -l app=web</b>
+NAME                READY   STATUS              RESTARTS   AGE
+web-8b4c55c-4b87x   0/1     ContainerCreating   0          0s
+web-8b4c55c-cwslr   1/1     Terminating         0          13s
+web-8b4c55c-fk55j   1/1     Running             0          13s
+web-8b4c55c-p6kk4   1/1     Running             0          13s
+web-8b4c55c-t4t9c   1/1     Running             0          13s
+<span class="cut">… wait until the new Pod is Running</span>
+<span class="cut">… wait until no Pod shows Terminating</span>
+<span class="pr">$ </span><b>docker exec lab-worker3 pkill -9 agnhost</b>
+<span class="cut">… wait until RESTARTS shows 1</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o wide</b>
+NAME                READY   STATUS    RESTARTS     AGE   IP           NODE          NOMINATED NODE   READINESS GATES
+web-8b4c55c-4b87x   1/1     Running   1 (1s ago)   2s    10.244.3.6   lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-fk55j   1/1     Running   0            15s   10.244.2.6   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-p6kk4   1/1     Running   0            15s   10.244.2.5   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-t4t9c   1/1     Running   0            15s   10.244.1.5   lab-worker2   &lt;none&gt;           &lt;none&gt;</pre></div>
+<p><b>A Pod that is not ready.</b> When the readiness probe fails, the container is left alone and only taken out of the Service, so that an overloaded or half-started Pod gets no requests. When the liveness probe fails, the container is restarted; that one is for programs that hang.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl exec $(kubectl get pod -l app=web -o name | head -1) -- touch /tmp/down</b>
+<span class="cut">… wait until READY shows 0/1</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o wide</b>
+NAME                READY   STATUS    RESTARTS     AGE   IP           NODE          NOMINATED NODE   READINESS GATES
+web-8b4c55c-4b87x   0/1     Running   1 (7s ago)   8s    10.244.3.6   lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-fk55j   1/1     Running   0            21s   10.244.2.6   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-p6kk4   1/1     Running   0            21s   10.244.2.5   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-t4t9c   1/1     Running   0            21s   10.244.1.5   lab-worker2   &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>kubectl get endpointslice -l kubernetes.io/service-name=web -o jsonpath=&#x27;{range .items[*].endpoints[*]}{.addresses[0]} ready={.conditions.ready}{&quot;\n&quot;}{end}&#x27;</b>
+10.244.2.5 ready=true
+10.244.1.5 ready=true
+10.244.2.6 ready=true
+10.244.3.6 ready=false
+<span class="pr">$ </span><b>kubectl exec $(kubectl get pod -l app=web -o name | head -1) -- rm /tmp/down</b>
+<span class="pr">$ </span><b>kubectl exec $(kubectl get pod -l app=web -o name | head -1) -- touch /tmp/dead</b>
+<span class="cut">… wait until RESTARTS of that Pod goes up</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web</b>
+NAME                READY   STATUS    RESTARTS     AGE
+web-8b4c55c-4b87x   1/1     Running   2 (2s ago)   14s
+web-8b4c55c-fk55j   1/1     Running   0            27s
+web-8b4c55c-p6kk4   1/1     Running   0            27s
+web-8b4c55c-t4t9c   1/1     Running   0            27s
+<span class="pr">$ </span><b>kubectl get events --field-selector reason=Killing --sort-by=.lastTimestamp -o custom-columns=POD:.involvedObject.name,MESSAGE:.message | grep liveness</b>
+web-8b4c55c-4b87x      Container web failed liveness probe, will be restarted</pre></div>
+<p><b>A wrong image.</b> The tag was mistyped. The new Pods stay in ImagePullBackOff, but 3 old Pods go on serving, because a rolling update moves on only when new Pods are Ready. <code translate="no">rollout undo</code> takes it back.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl set image deployment/web web=registry.k8s.io/e2e-test-images/agnhost:nope</b>
+deployment.apps/web image updated
+<span class="cut">… wait until ImagePullBackOff appears</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web</b>
+NAME                   READY   STATUS             RESTARTS      AGE
+web-75749f955c-2g57l   0/1     ImagePullBackOff   0             16s
+web-75749f955c-777bn   0/1     ErrImagePull       0             16s
+web-8b4c55c-4b87x      1/1     Running            2 (18s ago)   30s
+web-8b4c55c-fk55j      1/1     Running            0             43s
+web-8b4c55c-t4t9c      1/1     Running            0             43s
+<span class="pr">$ </span><b>kubectl events --types=Warning | grep &#x27;Failed to pull&#x27; | tail -1 | cut -c1-230</b>
+0s (x2 over 16s)    Warning   Failed      Pod/web-75749f955c-2g57l   Failed to pull image &quot;registry.k8s.io/e2e-test-images/agnhost:nope&quot;: rpc error: code = NotFound desc = failed to pull and unpack image &quot;registry.k8s.io/e2e-test-
+<span class="pr">$ </span><b>kubectl rollout undo deployment/web &amp;&amp; kubectl rollout status deployment/web | tail -1</b>
+Warning: resource deployments/web was previously managed with &#x27;kubectl apply&#x27;. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future &#x27;kubectl apply&#x27; operations. Consider using &#x27;kubectl apply&#x27; with your previous configuration file instead.
+deployment.apps/web rolled back
+deployment &quot;web&quot; successfully rolled out</pre></div>
+<p><b>A container that keeps exiting, and one that runs out of memory.</b> One exits because its config file is missing; the other uses more memory than its limit of 64 MiB.</p>
+<details class="exact fold"><summary><code translate="no">bad.yaml</code> — two Pods that fail</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-badyaml" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-badyaml" translate="no"><code># Two Pods that fail: one exits with an error, one asks for more memory than its limit.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: crash
+spec:
+  containers:
+  - name: crash
+    image: registry.k8s.io/e2e-test-images/agnhost:2.53
+    command: [&quot;sh&quot;, &quot;-c&quot;, &quot;echo cannot open config.yaml; exit 1&quot;]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: oom
+spec:
+  containers:
+  - name: oom
+    image: registry.k8s.io/e2e-test-images/agnhost:2.53
+    command: [&quot;sh&quot;, &quot;-c&quot;, &quot;echo loading; sleep 1; tail /dev/zero&quot;]
+    resources:
+      limits: {memory: 64Mi}
+</code></pre></div></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl apply -f bad.yaml</b>
+pod/crash created
+pod/oom created
+<span class="cut">… wait until both have restarted twice</span>
+<span class="pr">$ </span><b>kubectl get pod crash oom</b>
+NAME    READY   STATUS      RESTARTS      AGE
+crash   0/1     Error       2 (16s ago)   17s
+oom     0/1     OOMKilled   2 (14s ago)   17s
+<span class="pr">$ </span><b>kubectl logs crash</b>
+cannot open config.yaml
+<span class="pr">$ </span><b>kubectl get pod crash oom -o custom-columns=&#x27;POD:.metadata.name,EXIT:.status.containerStatuses[0].lastState.terminated.exitCode,REASON:.status.containerStatuses[0].lastState.terminated.reason,RESTARTS:.status.containerStatuses[0].restartCount&#x27;</b>
+POD     EXIT   REASON      RESTARTS
+crash   1      Error       2
+oom     137    OOMKilled   2
+<span class="cut">… wait until crash shows CrashLoopBackOff</span>
+<span class="pr">$ </span><b>kubectl get pod crash oom</b>
+NAME    READY   STATUS             RESTARTS      AGE
+crash   0/1     CrashLoopBackOff   4 (66s ago)   2m32s
+oom     0/1     CrashLoopBackOff   4 (65s ago)   2m32s
+<span class="pr">$ </span><b>kubectl events --for pod/crash --types=Warning | tail -1 | cut -c1-150</b>
+1s (x5 over 2m30s)   Warning   BackOff   Pod/crash   Back-off restarting failed container crash in pod crash_default(2f2224dd-4645-43f2-8644-3ebe288bd
+<span class="pr">$ </span><b>kubectl delete -f bad.yaml --grace-period=1</b>
+pod &quot;crash&quot; deleted from default namespace
+pod &quot;oom&quot; deleted from default namespace</pre>
+<p>The cause is in the exit code and the log. Code 1 means the program ended by itself: read its log. 137 is 128 + 9, SIGKILL; with the reason OOMKilled it went over its limit, so raise the limit or use less memory. The wait between restarts starts at 10 s and doubles. Meanwhile STATUS may read Error or CrashLoopBackOff, so look at RESTARTS before STATUS.</p></div>
+
+<h3>6.2 The control plane fails</h3>
+<p><b>The scheduler.</b> Move its manifest out of the folder and the kubelet stops that Pod. Ask for one more Pod now and it stays Pending, while running Pods are not affected. Put the file back and placement goes on.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-control-plane mv /etc/kubernetes/manifests/kube-scheduler.yaml /root/</b>
+<span class="cut">… wait until the scheduler container is gone</span>
+<span class="pr">$ </span><b>kubectl scale deployment web --replicas=5</b>
+deployment.apps/web scaled
+<span class="cut">… wait a few seconds</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o wide</b>
+NAME                READY   STATUS    RESTARTS        AGE     IP           NODE          NOMINATED NODE   READINESS GATES
+web-8b4c55c-4b87x   1/1     Running   2 (2m57s ago)   3m9s    10.244.3.6   lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-4glm4   0/1     Pending   0               5s      &lt;none&gt;       &lt;none&gt;        &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-fk55j   1/1     Running   0               3m22s   10.244.2.6   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-t4t9c   1/1     Running   0               3m22s   10.244.1.5   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-xt7zq   1/1     Running   0               2m38s   10.244.1.7   lab-worker2   &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>docker exec lab-control-plane mv /root/kube-scheduler.yaml /etc/kubernetes/manifests/</b>
+<span class="cut">… wait until five Pods are Running</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o wide</b>
+NAME                READY   STATUS    RESTARTS        AGE     IP           NODE          NOMINATED NODE   READINESS GATES
+web-8b4c55c-4b87x   1/1     Running   2 (2m58s ago)   3m10s   10.244.3.6   lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-4glm4   1/1     Running   0               6s      10.244.2.9   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-fk55j   1/1     Running   0               3m23s   10.244.2.6   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-t4t9c   1/1     Running   0               3m23s   10.244.1.5   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-xt7zq   1/1     Running   0               2m39s   10.244.1.7   lab-worker2   &lt;none&gt;           &lt;none&gt;</pre></div>
+<p><b>The API server.</b> The failure one fears most, yet the service does not stop. <code translate="no">kubectl</code> fails while Pods answer requests sent to the Service at the same moment, because the iptables rules and the containers are already on the nodes. The danger is that a node lost meanwhile has its Pods moved nowhere. Put back after about 30 s, it answered 3.0 s later.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-control-plane mv /etc/kubernetes/manifests/kube-apiserver.yaml /root/</b>
+<span class="cut">… wait until kubectl stops answering</span>
+<span class="pr">$ </span><b>kubectl get pods --request-timeout=5s</b>
+context deadline exceeded - error from a previous attempt: EOF
+<span class="cut">… leave the API server away for 25 s more</span>
+<span class="pr">$ </span><b>docker exec lab-worker sh -c &#x27;for i in 1 2 3 4; do curl -s &#x27;$(cat ip.txt)&#x27;/hostname; echo; done&#x27;</b>
+web-8b4c55c-fk55j
+web-8b4c55c-fk55j
+web-8b4c55c-4glm4
+web-8b4c55c-t4t9c
+<span class="pr">$ </span><b>docker exec lab-control-plane mv /root/kube-apiserver.yaml /etc/kubernetes/manifests/</b>
+<span class="cut">… wait until kubectl get nodes answers again</span>
+<span class="pr">$ </span><b>kubectl get nodes</b>
+NAME                STATUS   ROLES           AGE     VERSION
+lab-control-plane   Ready    control-plane   4m52s   v1.37.0
+lab-worker          Ready    &lt;none&gt;          4m38s   v1.37.0
+lab-worker2         Ready    &lt;none&gt;          4m38s   v1.37.0
+lab-worker3         Ready    &lt;none&gt;          4m37s   v1.37.0</pre></div>
+<p>Without the API server <code translate="no">kubectl</code> is of no use, so diagnosis happens on the control-plane node: <code translate="no">crictl ps -a</code> shows whether the container exists, <code translate="no">crictl logs</code> and <code translate="no">journalctl -u kubelet</code> why it does not start. A typo in a manifest, an expired certificate and a full disk are common causes.</p>
+<p><b>Backing up and restoring etcd.</b> All state is in etcd, so etcd is what to back up. Save a snapshot, then delete the Deployment by mistake. A restore starts with stopping every API server; here all four manifests are moved out, which stops the whole control plane.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-control-plane sh -c &#x27;cd /etc/kubernetes/pki/etcd &amp;&amp; etcdctl --cacert ca.crt --cert server.crt --key server.key snapshot save /root/backup.db&#x27; 2&gt;&amp;1 | tail -2</b>
+Snapshot saved at /root/backup.db
+Server version 3.7.0
+<span class="pr">$ </span><b>docker exec lab-control-plane etcdutl snapshot status /root/backup.db -w table</b>
+┌──────────┬──────────┬────────────┬────────────┬─────────┐
+│   HASH   │ REVISION │ TOTAL KEYS │ TOTAL SIZE │ VERSION │
+├──────────┼──────────┼────────────┼────────────┼─────────┤
+│ 5d538477 │     1763 │        603 │     4.1 MB │   3.7.0 │
+└──────────┴──────────┴────────────┴────────────┴─────────┘
+<span class="pr">$ </span><b>kubectl delete deployment web</b>
+deployment.apps &quot;web&quot; deleted from default namespace
+<span class="cut">… wait until every Pod is gone</span>
+<span class="pr">$ </span><b>kubectl get deployments,pods</b>
+No resources found in default namespace.
+<span class="pr">$ </span><b>docker exec lab-control-plane sh -c &#x27;mkdir /root/off &amp;&amp; mv /etc/kubernetes/manifests/*.yaml /root/off/&#x27;</b>
+<span class="cut">… wait until the four control-plane containers are gone</span>
+<span class="pr">$ </span><b>docker exec lab-control-plane sh -c &#x27;mv /var/lib/etcd /var/lib/etcd.old &amp;&amp; etcdutl snapshot restore /root/backup.db --data-dir /var/lib/etcd --bump-revision 1000000000 --mark-compacted&#x27; 2&gt;&amp;1 | grep -oE &#x27;restored snapshot|bumping latest revision&#x27;</b>
+bumping latest revision
+restored snapshot
+<span class="pr">$ </span><b>docker exec lab-control-plane sh -c &#x27;mv /root/off/*.yaml /etc/kubernetes/manifests/&#x27;</b>
+<span class="cut">… wait until kubectl get nodes answers again</span>
+<span class="pr">$ </span><b>kubectl get deployment web</b>
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web    5/5     5            5           5m
+<span class="cut">… wait 25 s</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o wide</b>
+NAME                READY   STATUS    RESTARTS        AGE     IP            NODE          NOMINATED NODE   READINESS GATES
+web-8b4c55c-4b87x   1/1     Running   2 (4m51s ago)   5m3s    10.244.3.7    lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-4glm4   1/1     Running   1               119s    10.244.2.11   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-fk55j   1/1     Running   1               5m16s   10.244.2.10   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-t4t9c   1/1     Running   0               5m16s   10.244.1.5    lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-8b4c55c-xt7zq   1/1     Running   0               4m32s   10.244.1.7    lab-worker2   &lt;none&gt;           &lt;none&gt;</pre>
+<p>The deleted Deployment and its five Pods are back: the API server answered 33 s after the control plane was stopped, and all containers ran again after 59 s. The 5/5 right after the restore is the value stored in the snapshot. Containers start only once the kubelet of each node has reconnected to the API server; in the second list the two Pods of lab-worker2 have not started yet. After a restore, send the Service a request instead of trusting the list. Two more cautions: everything changed after the snapshot is lost, and the snapshot holds the Secrets, so keep the file encrypted. <code translate="no">/etc/kubernetes/pki</code> is not in etcd and needs a backup of its own.</p></div>
+<p><b>Expired certificates.</b> kubeadm&#x27;s certificates are valid for one year, its CAs for ten. An upgrade renews them, so a cluster that has not been upgraded for a year greets you one day with a certificate error from <code translate="no">kubectl</code>. Renew with <code translate="no">kubeadm certs renew all</code>, restart the four control-plane Pods and copy <code translate="no">admin.conf</code> again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-control-plane kubeadm certs check-expiration 2&gt;/dev/null | grep -vE &#x27;^\[|^$&#x27;</b>
+CERTIFICATE                EXPIRES                  RESIDUAL TIME   CERTIFICATE AUTHORITY   EXTERNALLY MANAGED
+admin.conf                 Dec 23, 2027 06:27 UTC   364d            ca                      no
+apiserver                  Dec 23, 2027 06:27 UTC   364d            ca                      no
+apiserver-etcd-client      Dec 23, 2027 06:27 UTC   364d            etcd-ca                 no
+apiserver-kubelet-client   Dec 23, 2027 06:27 UTC   364d            ca                      no
+controller-manager.conf    Dec 23, 2027 06:27 UTC   364d            ca                      no
+etcd-healthcheck-client    Dec 23, 2027 06:27 UTC   364d            etcd-ca                 no
+etcd-peer                  Dec 23, 2027 06:27 UTC   364d            etcd-ca                 no
+etcd-server                Dec 23, 2027 06:27 UTC   364d            etcd-ca                 no
+front-proxy-client         Dec 23, 2027 06:27 UTC   364d            front-proxy-ca          no
+scheduler.conf             Dec 23, 2027 06:27 UTC   364d            ca                      no
+super-admin.conf           Dec 23, 2027 06:27 UTC   364d            ca                      no
+CERTIFICATE AUTHORITY   EXPIRES                  RESIDUAL TIME   EXTERNALLY MANAGED
+ca                      Dec 20, 2036 06:27 UTC   9y              no
+etcd-ca                 Dec 20, 2036 06:27 UTC   9y              no
+front-proxy-ca          Dec 20, 2036 06:27 UTC   9y              no</pre></div>
+<p><b>Three control planes.</b> Real clusters run three or more control planes behind a load balancer. etcd writes only when a majority agrees, so three members survive the loss of one and five the loss of two; four are no better than three. A second cluster shows it by pausing them one at a time. This part deletes the <code translate="no">lab</code> cluster first.</p>
+<details class="exact fold"><summary><code translate="no">ha.yaml</code> — three control planes, one worker</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-hayaml" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-hayaml" translate="no"><code># Three control planes and one worker, with a load balancer container in front of the API servers.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ha
+nodes:
+- role: control-plane
+- role: control-plane
+- role: control-plane
+- role: worker
+</code></pre></div></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kind delete cluster --name lab; kind create cluster --config ha.yaml --wait 2m 2&gt;&amp;1 | grep -E &#x27;✓|Ready after&#x27;</b>
+Deleting cluster &quot;lab&quot; ...
+Deleted nodes: [&quot;lab-worker&quot; &quot;lab-worker2&quot; &quot;lab-control-plane&quot; &quot;lab-worker3&quot;]
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ ✓ Preparing nodes 📦 📦 📦 📦
+ ✓ Configuring the external load balancer ⚖️
+ ✓ Writing configuration 📜
+ ✓ Starting control-plane 🕹️
+ ✓ Installing CNI 🔌
+ ✓ Installing StorageClass 💾
+ ✓ Joining more control-plane nodes 🎮
+ ✓ Joining worker nodes 🚜
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 24s 💚
+<span class="cut">… wait until every Pod is Running</span>
+<span class="pr">$ </span><b>kubectl get nodes</b>
+NAME                STATUS   ROLES           AGE   VERSION
+ha-control-plane    Ready    control-plane   72s   v1.37.0
+ha-control-plane2   Ready    control-plane   34s   v1.37.0
+ha-control-plane3   Ready    control-plane   25s   v1.37.0
+ha-worker           Ready    &lt;none&gt;          24s   v1.37.0
+<span class="pr">$ </span><b>kubectl apply -f web.yaml &amp;&amp; kubectl rollout status deployment/web | tail -1</b>
+deployment.apps/web created
+deployment &quot;web&quot; successfully rolled out
+<span class="pr">$ </span><b>kubectl expose deployment web --port=80 --target-port=8080; kubectl get service web -o jsonpath=&#x27;{.spec.clusterIP}&#x27; &gt; ip.txt</b>
+service/web exposed
+<span class="pr">$ </span><b>docker exec ha-control-plane sh -c &#x27;cp /proc/$(pgrep -x etcd)/root/usr/local/bin/etcd*l /usr/local/bin/&#x27;</b>
+<span class="pr">$ </span><b>docker exec ha-control-plane sh -c &#x27;cd /etc/kubernetes/pki/etcd &amp;&amp; etcdctl --cacert ca.crt --cert server.crt --key server.key endpoint status --cluster&#x27; | awk -F&#x27;, &#x27; &#x27;{print $1, &quot;version=&quot; $3, &quot;leader=&quot; $9, &quot;term=&quot; $11}&#x27;</b>
+https://172.18.0.4:2379 version=3.7.0 leader=false term=2
+https://172.18.0.5:2379 version=3.7.0 leader=false term=2
+https://172.18.0.6:2379 version=3.7.0 leader=true term=2
+<span class="pr">$ </span><b>kubectl get lease -n kube-system</b>
+NAME                                   HOLDER                                                                      AGE
+apiserver-2b5v24ixmtzmapfpczk65ozjpa   apiserver-2b5v24ixmtzmapfpczk65ozjpa_9960f661-3786-4ec7-82f3-1c5b238e22d1   46s
+apiserver-aluq5kevyzwujbvjdicblwpqi4   apiserver-aluq5kevyzwujbvjdicblwpqi4_39e510c7-c4e8-4f7b-b92d-c99fedfe37bb   75s
+apiserver-q463penzd47rjyjmfhxdowwvru   apiserver-q463penzd47rjyjmfhxdowwvru_7c391016-b24f-4a2b-891d-c04f31cb5ee0   32s
+kube-controller-manager                ha-control-plane_008b0261-e491-4b6d-81da-f2386c8baca9                       71s
+kube-scheduler                         ha-control-plane_ac6eab4c-34b6-4086-86a4-404f62b880f4                       71s
+<span class="pr">$ </span><b>docker pause ha-control-plane2</b>
+ha-control-plane2
+<span class="cut">… wait until ha-control-plane2 turns NotReady</span>
+<span class="pr">$ </span><b>kubectl get nodes; kubectl scale deployment web --replicas=4</b>
+NAME                STATUS     ROLES           AGE   VERSION
+ha-control-plane    Ready      control-plane   2m    v1.37.0
+ha-control-plane2   NotReady   control-plane   82s   v1.37.0
+ha-control-plane3   Ready      control-plane   73s   v1.37.0
+ha-worker           Ready      &lt;none&gt;          72s   v1.37.0
+deployment.apps/web scaled
+<span class="pr">$ </span><b>docker pause ha-control-plane3</b>
+ha-control-plane3
+<span class="cut">… wait a few seconds</span>
+<span class="pr">$ </span><b>kubectl get nodes --request-timeout=15s</b>
+Unable to connect to the server: net/http: TLS handshake timeout
+<span class="pr">$ </span><b>docker exec ha-worker sh -c &#x27;for i in 1 2 3 4; do curl -s &#x27;$(cat ip.txt)&#x27;/hostname; echo; done&#x27;</b>
+web-8b4c55c-2thxt
+web-8b4c55c-x65rz
+web-8b4c55c-h7z7v
+web-8b4c55c-h7z7v
+<span class="pr">$ </span><b>docker unpause ha-control-plane2 ha-control-plane3</b>
+ha-control-plane2
+ha-control-plane3
+<span class="cut">… wait until all nodes are Ready again</span>
+<span class="pr">$ </span><b>kubectl get nodes</b>
+NAME                STATUS   ROLES           AGE     VERSION
+ha-control-plane    Ready    control-plane   2m33s   v1.37.0
+ha-control-plane2   Ready    control-plane   115s    v1.37.0
+ha-control-plane3   Ready    control-plane   106s    v1.37.0
+ha-worker           Ready    &lt;none&gt;          105s    v1.37.0</pre>
+<p>With one paused, it was shown as NotReady after 46 s and changes still went through. With two paused, the remaining one was running but could not answer: no majority. The Service answered even then, and 12 s after both were unpaused all three were Ready. The scheduler and the controller manager run on all three, but only the holder of the <code translate="no">lease</code> works.</p></div>
+
+<h3>6.3 A node fails</h3>
+<p><b>Only the kubelet stops.</b> The node turns NotReady after 46 s, but its containers keep running. NotReady does not mean the node is down; here only the kubelet&#x27;s reports have stopped. So log in to the node and look at the kubelet first. Started again, it was Ready 0.6 s later.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>docker exec lab-worker systemctl stop kubelet</b>
+<span class="cut">… wait until lab-worker turns NotReady</span>
+<span class="pr">$ </span><b>kubectl get nodes</b>
+NAME                STATUS     ROLES           AGE     VERSION
+lab-control-plane   Ready      control-plane   6m57s   v1.37.0
+lab-worker          NotReady   &lt;none&gt;          6m43s   v1.37.0
+lab-worker2         Ready      &lt;none&gt;          6m43s   v1.37.0
+lab-worker3         Ready      &lt;none&gt;          6m42s   v1.37.0
+<span class="pr">$ </span><b>docker exec lab-worker crictl ps --name web</b>
+CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                 NAMESPACE
+e2f142c0349aa       6debb3645a281       47 seconds ago      Running             web                 0                   8dbc4f38890a9       web-8b4c55c-4glm4   default
+6575e37a6eddb       6debb3645a281       47 seconds ago      Running             web                 0                   fad50cb1aa739       web-8b4c55c-fk55j   default
+<span class="pr">$ </span><b>docker exec lab-worker systemctl is-active kubelet</b>
+inactive
+<span class="pr">$ </span><b>docker exec lab-worker systemctl start kubelet</b>
+<span class="cut">… wait until lab-worker is Ready</span>
+<span class="pr">$ </span><b>kubectl get nodes</b>
+NAME                STATUS   ROLES           AGE     VERSION
+lab-control-plane   Ready    control-plane   6m58s   v1.37.0
+lab-worker          Ready    &lt;none&gt;          6m44s   v1.37.0
+lab-worker2         Ready    &lt;none&gt;          6m44s   v1.37.0
+lab-worker3         Ready    &lt;none&gt;          6m43s   v1.37.0</pre></div>
+<p><b>A node loses power.</b> This time a worker with running Pods is killed. What matters is the order of events.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 256" role="img" aria-label="Over time after a node loses power: how the node is shown, how many Pods work, and what happens to requests to the Service" style="min-width:780px"><defs><marker id="ah-node" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="176.0" y1="58" x2="176.0" y2="246" class="life"/><text x="176.0" y="52.0" class="t tb tn" text-anchor="middle">0</text><line x1="272.7" y1="58" x2="272.7" y2="246" class="life"/><text x="272.7" y="52.0" class="t tb tn" text-anchor="middle">50 s</text><line x1="855.7" y1="58" x2="855.7" y2="246" class="life"/><text x="855.7" y="52.0" class="t tb tn" text-anchor="middle">351 s</text><text x="176.0" y="34.0" class="t" text-anchor="middle">power off</text><text x="276.7" y="34.0" class="t" text-anchor="middle">marked NotReady</text><text x="855.7" y="34.0" class="t" text-anchor="middle">Pods made elsewhere</text><text x="20.0" y="96.0" class="t tb keep" text-anchor="start">lab-worker2 shown as</text><rect x="177.0" y="70" width="94.7" height="42" rx="4" class="bar nodefill"/><text x="224.4" y="96.0" class="t" text-anchor="middle">Ready</text><rect x="273.7" y="70" width="637.3" height="42" rx="4" class="bar hot"/><text x="592.4" y="96.0" class="t" text-anchor="middle">NotReady</text><text x="20.0" y="156.0" class="t tb keep" text-anchor="start">Pods working</text><rect x="177.0" y="130" width="677.7" height="42" rx="4" class="bar hot"/><text x="515.9" y="156.0" class="t" text-anchor="middle">3 (5 wanted)</text><rect x="856.7" y="130" width="54.3" height="42" rx="4" class="bar nodefill"/><text x="883.9" y="156.0" class="t" text-anchor="middle">5</text><text x="20.0" y="216.0" class="t tb keep" text-anchor="start">requests to the Service</text><rect x="177.0" y="190" width="94.7" height="42" rx="4" class="bar hot"/><text x="224.4" y="216.0" class="t" text-anchor="middle">some fail</text><rect x="273.7" y="190" width="637.3" height="42" rx="4" class="bar nodefill"/><text x="592.4" y="216.0" class="t" text-anchor="middle">all succeed (on 3 Pods)</text></svg></div><figcaption>Figure 7. After one worker lost its power (docker kill). For 50 s the cluster did not know that the node was down, and 8 of 20 requests failed in that time. The replacement Pods were made on other nodes after 351 s.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl rollout restart deployment/web &amp;&amp; kubectl rollout status deployment/web | tail -1</b>
+deployment.apps/web restarted
+deployment &quot;web&quot; successfully rolled out
+<span class="cut">… wait until only five Pods are left</span>
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o wide</b>
+NAME                   READY   STATUS    RESTARTS   AGE   IP            NODE          NOMINATED NODE   READINESS GATES
+web-55d457ff9c-7lptx   1/1     Running   0          3s    10.244.1.12   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-nxkkq   1/1     Running   0          3s    10.244.1.11   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-vcqmr   1/1     Running   0          3s    10.244.2.12   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-w9cr4   1/1     Running   0          3s    10.244.3.8    lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-xwqnb   1/1     Running   0          3s    10.244.2.13   lab-worker    &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>date +%T; docker kill lab-worker2</b>
+00:34:30
+lab-worker2
+<span class="cut">… wait a few seconds</span>
+<span class="pr">$ </span><b>docker exec lab-worker sh -c &#x27;for i in $(seq 20); do curl -s -m 1 -o /dev/null &#x27;$(cat ip.txt)&#x27;/hostname &amp;&amp; echo ok || echo fail; done | sort | uniq -c&#x27;</b>
+      8 fail
+     12 ok
+<span class="cut">… wait until lab-worker2 turns NotReady (about 50 s)</span>
+<span class="pr">$ </span><b>date +%T; kubectl get nodes; kubectl get pods -l app=web -o wide</b>
+00:35:21
+NAME                STATUS     ROLES           AGE     VERSION
+lab-control-plane   Ready      control-plane   7m52s   v1.37.0
+lab-worker          Ready      &lt;none&gt;          7m38s   v1.37.0
+lab-worker2         NotReady   &lt;none&gt;          7m38s   v1.37.0
+lab-worker3         Ready      &lt;none&gt;          7m37s   v1.37.0
+NAME                   READY   STATUS    RESTARTS   AGE   IP            NODE          NOMINATED NODE   READINESS GATES
+web-55d457ff9c-7lptx   1/1     Running   0          54s   10.244.1.12   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-nxkkq   1/1     Running   0          54s   10.244.1.11   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-vcqmr   1/1     Running   0          54s   10.244.2.12   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-w9cr4   1/1     Running   0          54s   10.244.3.8    lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-xwqnb   1/1     Running   0          54s   10.244.2.13   lab-worker    &lt;none&gt;           &lt;none&gt;
+<span class="cut">… wait a few seconds</span>
+<span class="pr">$ </span><b>docker exec lab-worker sh -c &#x27;for i in $(seq 20); do curl -s -m 1 -o /dev/null &#x27;$(cat ip.txt)&#x27;/hostname &amp;&amp; echo ok || echo fail; done | sort | uniq -c&#x27;</b>
+     20 ok
+<span class="cut">… wait until new Pods appear (a little over 5 minutes)</span></pre>
+<p>The first 50 seconds or so are the worst. The cluster still thinks the node is fine, so requests that go to its Pods fail (8 of 20). Once it turns NotReady those Pods leave the Service and every request succeeds, though on 3 Pods only.</p>
+<pre class="term" translate="no"><span class="pr">$ </span><b>date +%T; kubectl get pods -l app=web -o wide</b>
+00:40:21
+NAME                   READY   STATUS              RESTARTS   AGE     IP            NODE          NOMINATED NODE   READINESS GATES
+web-55d457ff9c-7lptx   1/1     Terminating         0          5m54s   10.244.1.12   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-bk4vk   0/1     ContainerCreating   0          0s      &lt;none&gt;        lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-nxkkq   1/1     Terminating         0          5m54s   10.244.1.11   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-vcqmr   1/1     Running             0          5m54s   10.244.2.12   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-w9cr4   1/1     Running             0          5m54s   10.244.3.8    lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-xwqnb   1/1     Running             0          5m54s   10.244.2.13   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-z2k8q   0/1     ContainerCreating   0          0s      &lt;none&gt;        lab-worker    &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>kubectl get node lab-worker2 -o jsonpath=&#x27;{range .spec.taints[*]}{.timeAdded} {.key}:{.effect}{&quot;\n&quot;}{end}&#x27;</b>
+2026-12-23T06:35:21Z node.kubernetes.io/unreachable:NoSchedule
+2026-12-23T06:35:21Z node.kubernetes.io/unreachable:NoExecute
+<span class="pr">$ </span><b>kubectl get node lab-worker2 -o jsonpath=&#x27;{range .status.conditions[?(@.type==&quot;Ready&quot;)]}Ready={.status} since {.lastTransitionTime}, last heartbeat {.lastHeartbeatTime}{&quot;\n&quot;}{end}&#x27;</b>
+Ready=Unknown since 2026-12-23T06:35:20Z, last heartbeat 2026-12-23T06:33:50Z
+<span class="pr">$ </span><b>kubectl get pods -l app=web -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,CREATED:.metadata.creationTimestamp,DELETION:.metadata.deletionTimestamp</b>
+POD                    NODE          CREATED                DELETION
+web-55d457ff9c-7lptx   lab-worker2   2026-12-23T06:34:27Z   2026-12-23T06:40:51Z
+web-55d457ff9c-bk4vk   lab-worker3   2026-12-23T06:40:21Z   &lt;none&gt;
+web-55d457ff9c-nxkkq   lab-worker2   2026-12-23T06:34:27Z   2026-12-23T06:40:51Z
+web-55d457ff9c-vcqmr   lab-worker    2026-12-23T06:34:27Z   &lt;none&gt;
+web-55d457ff9c-w9cr4   lab-worker3   2026-12-23T06:34:27Z   &lt;none&gt;
+web-55d457ff9c-xwqnb   lab-worker    2026-12-23T06:34:27Z   &lt;none&gt;
+web-55d457ff9c-z2k8q   lab-worker    2026-12-23T06:40:21Z   &lt;none&gt;</pre>
+<p>New Pods are made only 300 s later. The delay avoids moving Pods because of a short interruption; <code translate="no">tolerationSeconds</code> shortens it per Pod. The old Pods stay in Terminating, since the kubelet that would confirm their end is gone; they are cleaned up when the node returns.</p>
+<pre class="term" translate="no"><span class="pr">$ </span><b>docker start lab-worker2</b>
+lab-worker2
+<span class="cut">… wait until lab-worker2 is Ready and only five Pods are left</span>
+<span class="pr">$ </span><b>date +%T; kubectl get nodes; kubectl get pods -l app=web -o wide</b>
+00:40:25
+NAME                STATUS   ROLES           AGE   VERSION
+lab-control-plane   Ready    control-plane   12m   v1.37.0
+lab-worker          Ready    &lt;none&gt;          12m   v1.37.0
+lab-worker2         Ready    &lt;none&gt;          12m   v1.37.0
+lab-worker3         Ready    &lt;none&gt;          12m   v1.37.0
+NAME                   READY   STATUS    RESTARTS   AGE     IP            NODE          NOMINATED NODE   READINESS GATES
+web-55d457ff9c-bk4vk   1/1     Running   0          4s      10.244.3.9    lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-vcqmr   1/1     Running   0          5m58s   10.244.2.12   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-w9cr4   1/1     Running   0          5m58s   10.244.3.8    lab-worker3   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-xwqnb   1/1     Running   0          5m58s   10.244.2.13   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-z2k8q   1/1     Running   0          4s      10.244.2.14   lab-worker    &lt;none&gt;           &lt;none&gt;</pre></div>
+<p>If the node is known to be off for good, there is no need to wait: <code translate="no">kubectl taint nodes &lt;node&gt; node.kubernetes.io/out-of-service=nodeshutdown:NoExecute</code> deletes its Pods at once and detaches their disks. Make sure first that the power is really off; on a node that is still running, two nodes could end up writing to one disk.</p>
+<p><b>Planned maintenance.</b> Before a reboot or a swap, move the Pods away with <code translate="no">drain</code>. With a PodDisruptionBudget (PDB) they move one by one, never below the number it sets. <code translate="no">uncordon</code> afterwards. Pods that moved do not come back by themselves.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl create poddisruptionbudget web --selector=app=web --min-available=4</b>
+poddisruptionbudget.policy/web created
+<span class="pr">$ </span><b>kubectl drain lab-worker3 --ignore-daemonsets</b>
+node/lab-worker3 cordoned
+Warning: ignoring DaemonSet-managed Pods: kube-system/kindnet-d5pph, kube-system/kube-proxy-f86hh
+evicting pod default/web-55d457ff9c-w9cr4
+evicting pod default/web-55d457ff9c-bk4vk
+error when evicting pods/&quot;web-55d457ff9c-bk4vk&quot; -n &quot;default&quot; (will retry after 5s): Cannot evict pod as it would violate the pod&#x27;s disruption budget.
+pod/web-55d457ff9c-w9cr4 evicted
+evicting pod default/web-55d457ff9c-bk4vk
+pod/web-55d457ff9c-bk4vk evicted
+node/lab-worker3 drained
+<span class="pr">$ </span><b>kubectl get nodes; kubectl get pods -l app=web -o wide</b>
+NAME                STATUS                     ROLES           AGE   VERSION
+lab-control-plane   Ready                      control-plane   13m   v1.37.0
+lab-worker          Ready                      &lt;none&gt;          12m   v1.37.0
+lab-worker2         Ready                      &lt;none&gt;          12m   v1.37.0
+lab-worker3         Ready,SchedulingDisabled   &lt;none&gt;          12m   v1.37.0
+NAME                   READY   STATUS    RESTARTS   AGE    IP            NODE          NOMINATED NODE   READINESS GATES
+web-55d457ff9c-94ds6   1/1     Running   0          7s     10.244.1.2    lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-cgxsh   1/1     Running   0          2s     10.244.1.3    lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-vcqmr   1/1     Running   0          6m5s   10.244.2.12   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-xwqnb   1/1     Running   0          6m5s   10.244.2.13   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-55d457ff9c-z2k8q   1/1     Running   0          11s    10.244.2.14   lab-worker    &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>kubectl uncordon lab-worker3</b>
+node/lab-worker3 uncordoned</pre></div>
+<h3>A failure the lab met by itself</h3>
+<p>One failure was not planned. A node that had been off and on again showed Ready, while its kube-proxy kept exiting. Looking at the node&#x27;s state alone would have missed it.</p>
+<pre class="term" translate="no">$ kubectl get pods -A
+kube-system          kube-proxy-7rhzt                            0/1     Error     3 (60s ago)     8m59s
+$ kubectl logs -n kube-system kube-proxy-7rhzt
+E1223 05:58:55.816518       1 run.go:72] &quot;command failed&quot; err=&quot;failed complete: fsnotify watcher init: too many open files&quot;</pre>
+<p>The nodes share the kernel of one machine and had used up its inotify limit (<code translate="no">fs.inotify.max_user_instances</code>, 128 on this machine). Raising it with the <code translate="no">sysctl</code> of section 3 ended the problem. A node being Ready and its Service rules being current are two different things: after bringing a node back, check the system Pods too with <code translate="no">kubectl get pods -A</code>.</p>
+
+<h3>6.4 The order of diagnosis</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 444" role="img" aria-label="A flow that narrows the cause from the control plane to nodes, Pods, the Service, the CNI, kube-proxy and CoreDNS" style="min-width:780px"><defs><marker id="ah-diag" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="14.0" y="12.0" width="330.0" height="50.0" rx="6" class="bx"/><text x="179.0" y="43.0" class="t tb keep" text-anchor="middle">Does kubectl get nodes answer?</text><line x1="344.0" y1="37.0" x2="448.0" y2="37.0" class="ar" marker-end="url(#ah-diag)"/><text x="394.0" y="30.0" class="t" text-anchor="middle">no</text><rect x="450.0" y="12.0" width="476.0" height="50.0" rx="6" class="bx ctl"/><text x="466.0" y="33.0" class="t tb keep" text-anchor="start">control plane (6.2)</text><text x="466.0" y="52.0" class="t" text-anchor="start">on that node: crictl ps -a, journalctl -u kubelet</text><line x1="179.0" y1="62.0" x2="179.0" y2="84.0" class="ar" marker-end="url(#ah-diag)"/><text x="189.0" y="78.0" class="t" text-anchor="start">yes</text><rect x="14.0" y="86.0" width="330.0" height="50.0" rx="6" class="bx"/><text x="179.0" y="117.0" class="t tb keep" text-anchor="middle">Is every node Ready?</text><line x1="344.0" y1="111.0" x2="448.0" y2="111.0" class="ar" marker-end="url(#ah-diag)"/><text x="394.0" y="104.0" class="t" text-anchor="middle">no</text><rect x="450.0" y="86.0" width="476.0" height="50.0" rx="6" class="bx node"/><text x="466.0" y="107.0" class="t tb keep" text-anchor="start">the node (6.3)</text><text x="466.0" y="126.0" class="t" text-anchor="start">on that node: systemctl status kubelet</text><line x1="179.0" y1="136.0" x2="179.0" y2="158.0" class="ar" marker-end="url(#ah-diag)"/><text x="189.0" y="152.0" class="t" text-anchor="start">yes</text><rect x="14.0" y="160.0" width="330.0" height="50.0" rx="6" class="bx"/><text x="179.0" y="191.0" class="t tb keep" text-anchor="middle">Is the Pod Running and READY?</text><line x1="344.0" y1="185.0" x2="448.0" y2="185.0" class="ar" marker-end="url(#ah-diag)"/><text x="394.0" y="178.0" class="t" text-anchor="middle">no</text><rect x="450.0" y="160.0" width="476.0" height="50.0" rx="6" class="bx task"/><text x="466.0" y="181.0" class="t tb keep" text-anchor="start">the application (6.1)</text><text x="466.0" y="200.0" class="t" text-anchor="start">describe pod → logs → logs --previous</text><line x1="179.0" y1="210.0" x2="179.0" y2="232.0" class="ar" marker-end="url(#ah-diag)"/><text x="189.0" y="226.0" class="t" text-anchor="start">yes</text><rect x="14.0" y="234.0" width="330.0" height="50.0" rx="6" class="bx"/><text x="179.0" y="265.0" class="t tb keep" text-anchor="middle">Does the endpointslice list addresses?</text><line x1="344.0" y1="259.0" x2="448.0" y2="259.0" class="ar" marker-end="url(#ah-diag)"/><text x="394.0" y="252.0" class="t" text-anchor="middle">no</text><rect x="450.0" y="234.0" width="476.0" height="50.0" rx="6" class="bx task"/><text x="466.0" y="255.0" class="t tb keep" text-anchor="start">Service</text><text x="466.0" y="274.0" class="t" text-anchor="start">selector and labels, readiness probe</text><line x1="179.0" y1="284.0" x2="179.0" y2="306.0" class="ar" marker-end="url(#ah-diag)"/><text x="189.0" y="300.0" class="t" text-anchor="start">yes</text><rect x="14.0" y="308.0" width="330.0" height="50.0" rx="6" class="bx"/><text x="179.0" y="339.0" class="t tb keep" text-anchor="middle">Does the Pod&#x27;s own IP answer?</text><line x1="344.0" y1="333.0" x2="448.0" y2="333.0" class="ar" marker-end="url(#ah-diag)"/><text x="394.0" y="326.0" class="t" text-anchor="middle">no</text><rect x="450.0" y="308.0" width="476.0" height="50.0" rx="6" class="bx node"/><text x="466.0" y="329.0" class="t tb keep" text-anchor="start">CNI</text><text x="466.0" y="348.0" class="t" text-anchor="start">routes between nodes, NetworkPolicy</text><line x1="179.0" y1="358.0" x2="179.0" y2="380.0" class="ar" marker-end="url(#ah-diag)"/><text x="189.0" y="374.0" class="t" text-anchor="start">yes</text><rect x="14.0" y="382.0" width="330.0" height="50.0" rx="6" class="bx ctl"/><text x="179.0" y="403.0" class="t tb keep" text-anchor="middle">the Service address or the name</text><text x="179.0" y="422.0" class="t tn" text-anchor="middle">kube-proxy, CoreDNS</text></svg></div><figcaption>Figure 8. The order in which to look when something is wrong. Going from the top rules out the widest problems first.</figcaption></figure>
+<ol class="steps"><li><code translate="no">kubectl get nodes</code> — no answer means the control plane (6.2); a NotReady means that node first (6.3).</li><li><code translate="no">kubectl get pods -A -o wide</code> — read STATUS, READY, RESTARTS and the node. Trouble gathered on one node points to the node, on one Deployment to the application.</li><li><code translate="no">kubectl describe pod</code> — the reason is in Events at the bottom. Events are kept for one hour by default, so read them early.</li><li><code translate="no">kubectl logs</code>, <code translate="no">kubectl logs --previous</code> — the reason the program itself gives.</li><li>No connection: <code translate="no">kubectl get endpointslice</code> — empty means labels do not match or no Pod is Ready. If it lists addresses, go on to DNS, kube-proxy and the CNI.</li></ol>
+<div class="tbl-scroll"><table style="--tw:44.1em"><colgroup><col style="--w:10.8em"><col style="--w:13.5em"><col style="--w:9.7em"><col style="--w:10.2em"></colgroup><thead><tr><th scope="col">What you see</th><th scope="col">What it means</th><th scope="col">Look at first</th><th scope="col">What to do</th></tr></thead><tbody><tr><th scope="row">Pending</th><td>no node takes it: resources, a taint, a nodeSelector</td><td>Events in describe pod</td><td>lower the requests or add nodes</td></tr><tr><th scope="row">ContainerCreating</th><td>image, volume or network being prepared</td><td>Events in describe pod</td><td>if it lasts over a minute: volumes and CNI</td></tr><tr><th scope="row">ErrImagePull, ImagePullBackOff</th><td>image name, tag, credentials or registry access</td><td>kubectl events</td><td>fix and apply again, or rollout undo</td></tr><tr><th scope="row">CrashLoopBackOff, Error</th><td>the program keeps exiting</td><td>logs, logs --previous</td><td>fix the configuration, or rollout undo</td></tr><tr><th scope="row">OOMKilled, 137</th><td>over the memory limit</td><td>describe pod</td><td>raise the limit or use less</td></tr><tr><th scope="row">Running, READY 0/1</th><td>readiness probe fails; no requests arrive</td><td>describe pod, logs</td><td>fix what the probe checks</td></tr><tr><th scope="row">stays Terminating</th><td>its node is silent, or a finalizer remains</td><td>kubectl get nodes</td><td>bring the node back, or the out-of-service taint</td></tr><tr><th scope="row">node NotReady</th><td>the kubelet has stopped reporting, or reports a problem such as a missing CNI</td><td>systemctl and journalctl on the node</td><td>check kubelet, containerd, disk, network in this order</td></tr><tr><th scope="row">kubectl gets no answer</th><td>API server, etcd, load balancer, certificates</td><td>crictl ps -a on the control plane</td><td>as in 6.2</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The 50 s come from the controller manager&#x27;s default <code translate="no">node-monitor-grace-period</code> of 50 s. They count from the kubelet&#x27;s last renewal of its Lease object and are checked every 5 s, so the time varies. The last heartbeat printed in 6.3 belongs to the Node status, which is updated less often than the Lease. The three cases took 46, 50 and 46 s. The 300 s are the toleration the API server adds to Pods.</li><li>Why CrashLoopBackOff shows up late was checked in the kubelet&#x27;s source (v1.37.0, <code translate="no">pod_workers.go</code>): the kubelet schedules its next look at the Pod for the end of the wait. If nothing else makes it look sooner, STATUS keeps the last reason (Error, OOMKilled); once the wait is longer than a minute the Pod is looked at in between and STATUS changes to CrashLoopBackOff.</li><li><code translate="no">--bump-revision</code> and <code translate="no">--mark-compacted</code> keep revision numbers from going back during the restore; if they did, controllers that were watching could miss changes. With several members, restore every etcd from the same snapshot.</li><li>The control planes were stopped with <code translate="no">docker pause</code>, which suspends their processes. That is close to losing power, not the same.</li></ul></details>
+</section>
+<section id="gang" aria-labelledby="h-gang"><h2 id="h-gang">7. Why a training job is different</h2>
+<p>A web service can answer with two of its three Pods. Distributed training cannot: the first communication needs every rank, and if one is missing the others hold their GPUs and wait. Yet the default scheduler places Pods one at a time.</p>
+<p>Declare four GPUs on each node, then register four Pods of four GPUs each. There are only three nodes. The GPUs are just a number, so the machine needs none.</p>
+<details class="exact fold"><summary><code translate="no">train.yaml</code> — four Pods of four GPUs</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-trainyaml" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-trainyaml" translate="no"><code># A training job of four Pods, four GPUs each. The GPUs are only a number we advertise on the nodes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train
+spec:
+  parallelism: 4
+  completions: 4
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: rank
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: [&quot;pause&quot;]
+        resources:
+          limits: {example.com/gpu: 4}
+</code></pre></div></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">$ </span><b>kubectl patch node lab-worker lab-worker2 lab-worker3 --subresource=status --type=merge -p &#x27;{&quot;status&quot;:{&quot;capacity&quot;:{&quot;example.com/gpu&quot;:&quot;4&quot;}}}&#x27;</b>
+node/lab-worker patched
+node/lab-worker2 patched
+node/lab-worker3 patched
+<span class="cut">… wait a few seconds</span>
+<span class="pr">$ </span><b>kubectl get nodes -o custom-columns=&#x27;NODE:.metadata.name,GPU:.status.allocatable.example\.com/gpu&#x27;</b>
+NODE                GPU
+lab-control-plane   &lt;none&gt;
+lab-worker          4
+lab-worker2         4
+lab-worker3         4
+<span class="pr">$ </span><b>kubectl apply -f train.yaml</b>
+job.batch/train created
+<span class="cut">… wait until three Pods are Running</span>
+<span class="pr">$ </span><b>kubectl get pods -l job-name=train -o wide</b>
+NAME          READY   STATUS    RESTARTS   AGE   IP            NODE          NOMINATED NODE   READINESS GATES
+train-9m6sl   1/1     Running   0          0s    10.244.3.10   lab-worker3   &lt;none&gt;           &lt;none&gt;
+train-dtwsp   1/1     Running   0          0s    10.244.2.15   lab-worker    &lt;none&gt;           &lt;none&gt;
+train-hpr8j   0/1     Pending   0          0s    &lt;none&gt;        &lt;none&gt;        &lt;none&gt;           &lt;none&gt;
+train-hqwds   1/1     Running   0          0s    10.244.1.4    lab-worker2   &lt;none&gt;           &lt;none&gt;
+<span class="pr">$ </span><b>kubectl get pods -l job-name=train -o jsonpath=&#x27;{.items[?(@.status.phase==&quot;Pending&quot;)].status.conditions[?(@.type==&quot;PodScheduled&quot;)].message}{&quot;\n&quot;}&#x27;</b>
+0/4 nodes are available: 1 node(s) had untolerated taint(s), 3 Insufficient example.com/gpu. preemption: 0/4 nodes are available: 1 Preemption is not helpful for scheduling, 3 No preemption victims found for incoming pod.
+<span class="pr">$ </span><b>kubectl delete job train --cascade=foreground</b>
+job.batch &quot;train&quot; deleted from default namespace</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 182" role="img" aria-label="Three nodes each running one training Pod while the fourth Pod has no node" style="min-width:780px"><rect x="20.0" y="30.0" width="212.0" height="112.0" rx="6" class="bx node"/><text x="34.0" y="52.0" class="t tb tn keep" text-anchor="start">lab-worker</text><text x="34.0" y="74.0" class="t" text-anchor="start">one training Pod · Running</text><rect x="34" y="90" width="38" height="36" rx="4" class="gpu"/><text x="53.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="80" y="90" width="38" height="36" rx="4" class="gpu"/><text x="99.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="126" y="90" width="38" height="36" rx="4" class="gpu"/><text x="145.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="172" y="90" width="38" height="36" rx="4" class="gpu"/><text x="191.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="246.0" y="30.0" width="212.0" height="112.0" rx="6" class="bx node"/><text x="260.0" y="52.0" class="t tb tn keep" text-anchor="start">lab-worker2</text><text x="260.0" y="74.0" class="t" text-anchor="start">one training Pod · Running</text><rect x="260" y="90" width="38" height="36" rx="4" class="gpu"/><text x="279.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="306" y="90" width="38" height="36" rx="4" class="gpu"/><text x="325.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="352" y="90" width="38" height="36" rx="4" class="gpu"/><text x="371.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="398" y="90" width="38" height="36" rx="4" class="gpu"/><text x="417.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="472.0" y="30.0" width="212.0" height="112.0" rx="6" class="bx node"/><text x="486.0" y="52.0" class="t tb tn keep" text-anchor="start">lab-worker3</text><text x="486.0" y="74.0" class="t" text-anchor="start">one training Pod · Running</text><rect x="486" y="90" width="38" height="36" rx="4" class="gpu"/><text x="505.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="532" y="90" width="38" height="36" rx="4" class="gpu"/><text x="551.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="578" y="90" width="38" height="36" rx="4" class="gpu"/><text x="597.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="624" y="90" width="38" height="36" rx="4" class="gpu"/><text x="643.0" y="113.0" class="t tb sm" text-anchor="middle">GPU</text><rect x="698.0" y="30.0" width="212.0" height="112.0" rx="6" class="bx opt"/><text x="712.0" y="52.0" class="t tb keep" text-anchor="start">no node left</text><text x="712.0" y="74.0" class="t" text-anchor="start">the fourth Pod · Pending</text><rect x="712" y="90" width="38" height="36" rx="4" class="nd open"/><rect x="758" y="90" width="38" height="36" rx="4" class="nd open"/><rect x="804" y="90" width="38" height="36" rx="4" class="nd open"/><rect x="850" y="90" width="38" height="36" rx="4" class="nd open"/><text x="470.0" y="168.0" class="t tb" text-anchor="middle">12 GPUs are taken, yet a training run that needs all four Pods makes no progress</text></svg></div><figcaption>Figure 9. A training job of four Pods with four GPUs each, submitted to three nodes with four GPUs each. The scheduler places one Pod at a time, so three run and one waits. The GPUs of this lab are only a number advertised on the nodes.</figcaption></figure>
+<p>Three Pods hold twelve GPUs and the fourth is Pending for lack of room. Two such jobs can each wait for GPUs the other holds, and both stop. What is needed is all or nothing: gang scheduling. In Slurm that is how jobs work; in Kubernetes it has been the business of add-ons such as Kueue and Volcano.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Gang scheduling is arriving in Kubernetes itself: beta in v1.37 and off by default (feature gate <code translate="no">GenericWorkload</code>). It was not turned on here.</li><li>Real GPUs are put on a node by a device plugin or by DRA (Dynamic Resource Allocation). How a request for a GPU becomes a device in a container is the subject of the next page.</li></ul></details>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">8. The commands</h2>
+<p>These 45 are enough to start with; each was run on this cluster and worked. Put a name in place of <code translate="no">&lt;pod&gt;</code> and <code translate="no">&lt;node&gt;</code>. Object kinds have short names: po (pods), deploy, rs, svc, ds, no (nodes).</p>
+<h3>Look</h3><div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">kubectl get pods -A -o wide</td><td>every Pod of every namespace: STATUS, RESTARTS, node, IP</td></tr><tr><td translate="no">kubectl get pods -l app=web -w</td><td>select by label and keep watching changes</td></tr><tr><td translate="no">kubectl describe pod &lt;pod&gt;</td><td>one Pod&#x27;s state and events; the reason for Pending or an image error is in Events at the bottom</td></tr><tr><td translate="no">kubectl events -A --types=Warning</td><td>warning events of the whole cluster</td></tr><tr><td translate="no">kubectl get pod &lt;pod&gt; -o yaml</td><td>the whole object, spec and status as stored</td></tr><tr><td translate="no">kubectl get nodes -o wide</td><td>node state, version, IP and container runtime</td></tr><tr><td translate="no">kubectl describe node &lt;node&gt;</td><td>a node&#x27;s taints, allocated resources and Pods</td></tr><tr><td translate="no">kubectl explain pod.spec.tolerations</td><td>what a field means; the manual while writing YAML</td></tr><tr><td translate="no">kubectl api-resources</td><td>the object kinds this cluster knows, with short names (po, deploy, svc)</td></tr></tbody></table></div><h3>Change and roll out</h3><div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">kubectl apply -f web.yaml</td><td>register the file as the desired state; running it again changes nothing</td></tr><tr><td translate="no">kubectl diff -f web.yaml</td><td>what an apply would change</td></tr><tr><td translate="no">kubectl scale deployment web --replicas=5</td><td>change the number of Pods</td></tr><tr><td translate="no">kubectl set image deployment/web web=&lt;image&gt;</td><td>move to a new image (rolling update)</td></tr><tr><td translate="no">kubectl rollout status deployment/web</td><td>wait for the rollout to finish</td></tr><tr><td translate="no">kubectl rollout history deployment/web</td><td>the rollout history</td></tr><tr><td translate="no">kubectl rollout undo deployment/web</td><td>back to the previous version</td></tr><tr><td translate="no">kubectl rollout restart deployment/web</td><td>replace the Pods one by one with the same version</td></tr><tr><td translate="no">kubectl create deployment demo --image=&lt;image&gt; --dry-run=client -o yaml</td><td>print the YAML without creating anything: a first draft of a file</td></tr><tr><td translate="no">kubectl delete -f web.yaml</td><td>delete the objects of the file, their Pods included</td></tr></tbody></table></div><h3>Logs and inside a container</h3><div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">kubectl logs &lt;pod&gt; -f</td><td>follow the log</td></tr><tr><td translate="no">kubectl logs &lt;pod&gt; --previous</td><td>the log of the container before the restart: for a Pod that keeps restarting</td></tr><tr><td translate="no">kubectl logs -l app=web --prefix --tail=20</td><td>the logs of all Pods with a label</td></tr><tr><td translate="no">kubectl exec -it &lt;pod&gt; -- sh</td><td>a shell in a running container</td></tr><tr><td translate="no">kubectl port-forward service/web 8080:80</td><td>connect port 8080 of my machine to the Service</td></tr><tr><td translate="no">kubectl cp &lt;pod&gt;:/etc/hosts ./hosts</td><td>copy a file out of a container</td></tr><tr><td translate="no">kubectl debug node/&lt;node&gt; -it --image=&lt;image&gt; -- sh</td><td>look at a node without SSH; its files are under /host</td></tr></tbody></table></div><h3>Node maintenance</h3><div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">kubectl cordon &lt;node&gt;</td><td>take no new Pods; running ones stay</td></tr><tr><td translate="no">kubectl drain &lt;node&gt; --ignore-daemonsets</td><td>cordon, then move the Pods elsewhere; run it before maintenance or a reboot</td></tr><tr><td translate="no">kubectl uncordon &lt;node&gt;</td><td>take Pods again</td></tr><tr><td translate="no">kubectl taint nodes &lt;node&gt; maintenance=yes:NoSchedule</td><td>keep out Pods without a matching toleration; a trailing - removes it</td></tr><tr><td translate="no">kubectl label nodes &lt;node&gt; rack=r1</td><td>put a label on a node, for nodeSelector to choose by</td></tr></tbody></table></div><h3>Which cluster, what rights</h3><div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">kubectl config get-contexts</td><td>which cluster kubectl talks to; look before you type</td></tr><tr><td translate="no">kubectl config set-context --current --namespace=default</td><td>set the default namespace</td></tr><tr><td translate="no">kubectl auth whoami</td><td>who the cluster thinks I am</td></tr><tr><td translate="no">kubectl auth can-i delete nodes</td><td>whether I may do this</td></tr></tbody></table></div><h3>Control plane and certificates</h3><div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">kubectl get --raw &#x27;/readyz?verbose&#x27;</td><td>the API server&#x27;s readiness, check by check</td></tr><tr><td translate="no">kubectl get lease -n kube-system</td><td>the current leader of the scheduler and the controller manager</td></tr><tr><td translate="no">kubectl get csr</td><td>certificate requests of nodes and their approval</td></tr><tr><td translate="no">kubeadm certs check-expiration</td><td>when the certificates expire</td></tr><tr><td translate="no">kubeadm certs renew all</td><td>renew them; then restart the four control-plane Pods</td></tr><tr><td translate="no">kubeadm token create --print-join-command</td><td>print the join command for a new node</td></tr></tbody></table></div><h3>On the node itself</h3><div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">systemctl status kubelet</td><td>the first look on a node that is NotReady</td></tr><tr><td translate="no">journalctl -u kubelet -f</td><td>the kubelet&#x27;s log</td></tr><tr><td translate="no">crictl ps -a</td><td>the containers; works while the API server is down</td></tr><tr><td translate="no">crictl logs &lt;container-id&gt;</td><td>a log without the API server</td></tr></tbody></table></div>
+<p>Five to know by heart when something breaks: <code translate="no">get nodes</code>, <code translate="no">get pods -A -o wide</code>, <code translate="no">describe pod</code>, <code translate="no">logs --previous</code>, <code translate="no">get endpointslice</code>.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code translate="no">kubectl top nodes</code> and <code translate="no">kubectl top pods</code> show CPU and memory use but need metrics-server, a separate install that this cluster does not have.</li><li>In that check <code translate="no">delete -f</code> ran with <code translate="no">--dry-run=server</code>, and <code translate="no">logs -f</code> and <code translate="no">-w</code> for two seconds only. <code translate="no">drain</code> needed <code translate="no">--force</code> because of the debug Pod, which no controller manages. Commands for a node were run inside it with <code translate="no">docker exec</code>.</li></ul></details>
+</section>
+<section id="notes" aria-labelledby="h-notes"><h2 id="h-notes">9. Worth knowing</h2>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col"></th><th scope="col">This lab (kind)</th><th scope="col">A real cluster</th></tr></thead><tbody><tr><th scope="row">Nodes</th><td>four containers sharing one kernel</td><td>servers; up to 5,000, with 110 Pods each</td></tr><tr><th scope="row">control plane</th><td>one (three in 6.2)</td><td>three or more behind a load balancer</td></tr><tr><th scope="row">CNI</th><td>kindnet: one L2 segment, so plain routes do</td><td>Calico, Cilium and others: overlay or BGP, NetworkPolicy</td></tr><tr><th scope="row">Storage</th><td>the node&#x27;s own disk</td><td>shared storage through a CSI driver</td></tr><tr><th scope="row">Users</th><td>one administrator</td><td>RBAC roles, a quota per namespace</td></tr><tr><th scope="row">GPU</th><td>a number only</td><td>a device plugin or DRA</td></tr></tbody></table></div>
+<ol class="steps"><li><b>Versions.</b> A new minor version comes about three times a year and only the latest three are supported. Upgrade one step at a time, control plane first.</li><li><b>Docker is not needed.</b> Since v1.24 the kubelet no longer talks to Docker. Images built with Docker still work once they are pushed to a registry.</li><li><b>The basic settings to prepare with.</b> Two or more replicas, a readiness probe, requests and limits, a PodDisruptionBudget, regular etcd backups.</li></ol>
+<p>When done, delete the clusters, the images and the folder. The <code translate="no">sysctl</code> values go back at the next reboot.</p>
+<pre class="term" translate="no"><span class="pr">$ </span><b>kind delete cluster --name ha</b>
+Deleting cluster &quot;ha&quot; ...
+Deleted nodes: [&quot;ha-control-plane&quot; &quot;ha-external-load-balancer&quot; &quot;ha-control-plane3&quot; &quot;ha-worker&quot; &quot;ha-control-plane2&quot;]</pre>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-clean" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-clean" translate="no"><code>kind delete clusters lab ha
+docker rmi $(docker images -q kindest/node) $(docker images -q envoyproxy/envoy)
+docker network rm kind
+cd .. &amp;&amp; rm -rf k8s-lab
+</code></pre></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">10. Not checked</h2>
+<ul><li>A cluster on several real servers. The times here are from inside one machine and will differ where images and networks are slower.</li><li>Stopping the controller manager, containerd, the CNI or CoreDNS. Those cells of the table in section 2 are inferred from the documentation and the structure.</li><li>A network split between nodes, a full disk, a certificate that has really expired.</li><li>What the out-of-service taint does, and moving Pods that have storage; the page repeats the documentation there.</li><li>An x86 machine. Only the x86 download addresses of the install block were checked to exist.</li><li>Upgrading Kubernetes.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">What is the smallest unit of placement?</span><span class="a" id="ca0">Pod</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which component does everyone talk to?</span><span class="a" id="ca1">API server</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Where is the cluster&#x27;s state kept?</span><span class="a" id="ca2">etcd</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which program chooses a Pod&#x27;s node?</span><span class="a" id="ca3">kube-scheduler</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which program runs Pods on a node?</span><span class="a" id="ca4">kubelet</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which object keeps the number of Pods?</span><span class="a" id="ca5">ReplicaSet</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What is the API server&#x27;s default port?</span><span class="a" id="ca6">6443</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What is a Pod called that the kubelet runs straight from a file?</span><span class="a" id="ca7">static Pod</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does a new worker authenticate with?</span><span class="a" id="ca8">bootstrap token</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What turns a Service IP into a Pod IP?</span><span class="a" id="ca9">iptables rules written by kube-proxy</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How long until a silent node is NotReady, by default?</span><span class="a" id="ca10">about 50 s</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">And how long until its Pods are replaced?</span><span class="a" id="ca11">300 s</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does exit code 137 mean?</span><span class="a" id="ca12">SIGKILL, often out of memory</span><button type="button" class="cbtn" aria-controls="ca12" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What happens when a readiness probe fails?</span><span class="a" id="ca13">the Pod leaves the Service</span><button type="button" class="cbtn" aria-controls="ca13" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What happens when a liveness probe fails?</span><span class="a" id="ca14">the container is restarted</span><button type="button" class="cbtn" aria-controls="ca14" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How many losses do three etcd members survive?</span><span class="a" id="ca15">one</span><button type="button" class="cbtn" aria-controls="ca15" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which command comes before node maintenance?</span><span class="a" id="ca16">kubectl drain</span><button type="button" class="cbtn" aria-controls="ca16" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How long are kubeadm&#x27;s certificates valid?</span><span class="a" id="ca17">one year (CAs ten)</span><button type="button" class="cbtn" aria-controls="ca17" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Kubernetes documentation: structure: <a href="https://kubernetes.io/docs/concepts/overview/" target="_blank" rel="noopener">Overview</a> · <a href="https://kubernetes.io/docs/concepts/overview/components/" target="_blank" rel="noopener">Kubernetes Components</a> · <a href="https://kubernetes.io/docs/concepts/architecture/" target="_blank" rel="noopener">Cluster Architecture</a> · <a href="https://kubernetes.io/docs/concepts/architecture/control-plane-node-communication/" target="_blank" rel="noopener">Communication between Nodes and the Control Plane</a> · <a href="https://kubernetes.io/docs/concepts/architecture/controller/" target="_blank" rel="noopener">Controllers</a> · <a href="https://kubernetes.io/docs/concepts/architecture/leases/" target="_blank" rel="noopener">Leases</a> · <a href="https://kubernetes.io/docs/reference/node/node-status/" target="_blank" rel="noopener">Node Status</a> · <a href="https://kubernetes.io/docs/concepts/architecture/nodes/" target="_blank" rel="noopener">Nodes</a> · <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/" target="_blank" rel="noopener">Kubernetes Scheduler</a> · <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/scheduler-perf-tuning/" target="_blank" rel="noopener">Scheduler Performance Tuning</a> · <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/" target="_blank" rel="noopener">Taints and Tolerations</a> · <a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/" target="_blank" rel="noopener">Pod Lifecycle</a> · <a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/" target="_blank" rel="noopener">Deployments</a> · <a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" target="_blank" rel="noopener">Resource Management</a> · <a href="https://kubernetes.io/docs/reference/networking/ports-and-protocols/" target="_blank" rel="noopener">Ports and Protocols</a> · <a href="https://kubernetes.io/docs/setup/best-practices/cluster-large/" target="_blank" rel="noopener">Considerations for large clusters</a> · <a href="https://kubernetes.io/docs/tasks/administer-cluster/migrating-from-dockershim/check-if-dockershim-removal-affects-you/" target="_blank" rel="noopener">Check whether dockershim removal affects you</a></span><span>Kubernetes documentation: install and network: <a href="https://kubernetes.io/docs/reference/setup-tools/kubeadm/implementation-details/" target="_blank" rel="noopener">kubeadm implementation details</a> · <a href="https://kubernetes.io/docs/reference/access-authn-authz/kubelet-tls-bootstrapping/" target="_blank" rel="noopener">TLS bootstrapping</a> · <a href="https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/" target="_blank" rel="noopener">Highly available clusters with kubeadm</a> · <a href="https://kubernetes.io/docs/concepts/services-networking/" target="_blank" rel="noopener">Services, Load Balancing, and Networking</a> · <a href="https://kubernetes.io/docs/concepts/services-networking/service/" target="_blank" rel="noopener">Service</a> · <a href="https://kubernetes.io/docs/reference/networking/virtual-ips/" target="_blank" rel="noopener">Virtual IPs and Service Proxies</a> · <a href="https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/" target="_blank" rel="noopener">DNS for Services and Pods</a></span><span>Kubernetes documentation: operation and failures: <a href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/" target="_blank" rel="noopener">Debug Pods</a> · <a href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/" target="_blank" rel="noopener">Debug Services</a> · <a href="https://kubernetes.io/docs/tasks/debug/debug-cluster/" target="_blank" rel="noopener">Troubleshooting Clusters</a> · <a href="https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/" target="_blank" rel="noopener">Liveness, Readiness, and Startup Probes</a> · <a href="https://kubernetes.io/docs/concepts/containers/images/" target="_blank" rel="noopener">Images</a> · <a href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/" target="_blank" rel="noopener">Safely Drain a Node</a> · <a href="https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/" target="_blank" rel="noopener">Node Shutdowns</a> · <a href="https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/" target="_blank" rel="noopener">Operating etcd clusters</a> · <a href="https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/" target="_blank" rel="noopener">Certificate Management with kubeadm</a> · <a href="https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/" target="_blank" rel="noopener">Upgrading kubeadm clusters</a> · <a href="https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/" target="_blank" rel="noopener">kube-apiserver</a> · <a href="https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/" target="_blank" rel="noopener">kube-controller-manager</a> · <a href="https://kubernetes.io/docs/reference/kubectl/quick-reference/" target="_blank" rel="noopener">kubectl Quick Reference</a> · <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/gang-scheduling/" target="_blank" rel="noopener">Gang Scheduling</a></span><span>kind and source: <a href="https://kind.sigs.k8s.io/docs/user/quick-start/" target="_blank" rel="noopener">kind Quick Start</a> · <a href="https://kind.sigs.k8s.io/docs/user/known-issues/" target="_blank" rel="noopener">kind Known Issues</a> · <a href="https://kind.sigs.k8s.io/docs/user/auditing/" target="_blank" rel="noopener">kind Auditing</a> · <a href="https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/kubelet/pod_workers.go" target="_blank" rel="noopener">kubelet pod_workers.go (v1.37.0)</a> · <a href="https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.38.md" target="_blank" rel="noopener">CHANGELOG-1.38</a> · <a href="https://www.rfc-editor.org/rfc/rfc8342" target="_blank" rel="noopener">RFC 8342, NMDA</a></span><span>The Slurm values: <a href="https://slurm.schedmd.com/slurm.conf.html" target="_blank" rel="noopener">slurm.conf</a></span><span>Related pages: <a href="/en/ai-infra/slurm/">Anatomy of Slurm</a> · <a href="/en/ai-infra/nccl/">Anatomy of NCCL</a> · <a href="/en/dc/cluster-failures/">A failure map of AI training clusters</a></span><span>My run: 2026-12-23, one arm64 machine with 20 cores (a DGX Spark), Docker 29.6.2, kind v0.33.0, Kubernetes v1.37.0. A script ran the commands of this page one after another on a freshly made cluster and recorded output and times; only the part on three control planes used a second cluster.</span><span>The documentation was downloaded and checked on 2026-12-22 and 23, when v1.38 was the latest; the lab used v1.37.0, for which kind provides an image. Commands with a prompt, their output and the times in the figures are from my run. The output under &#x27;A failure the lab met by itself&#x27; is from an earlier run of the same day.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="kubernetes-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-hands-on"><span class="site-order-u">Reading order</span> · Hands-on · 3 of 7</a> <a class="site-order-pn" href="/en/ai-infra/slurm-block/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">Which rack does a job get? Slurm&#x27;s block topology and segments</span></a> <a class="site-order-pn" href="/en/ai-infra/nccl/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">Anatomy of NCCL: ranks and rings on one GPU</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-23 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
