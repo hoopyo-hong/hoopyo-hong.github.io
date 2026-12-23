@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>빔 32개를 매번 다 측정해야 할까?</title>
+<meta name="description" content="기지국은 전파를 좁은 빔으로 모아 보낸다. 좋은 빔을 찾으려면 몇 개나 측정해야 하는지, AI 를 쓰면 더 줄일 수 있는지 시뮬레이션으로 확인한다. 단말이 빨리 움직이거나 신호가 갑자기 막히거나 처음 가는 장소일 때 답이 어떻게 달라지는지도 살펴본다."><meta property="og:title" content="빔 32개를 매번 다 측정해야 할까?"><meta property="og:description" content="기지국은 전파를 좁은 빔으로 모아 보낸다. 좋은 빔을 찾으려면 몇 개나 측정해야 하는지, AI 를 쓰면 더 줄일 수 있는지 시뮬레이션으로 확인한다. 단말이 빨리 움직이거나 신호가 갑자기 막히거나 처음 가는 장소일 때 답이 어떻게 달라지는지도 살펴본다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/beam-search/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/beam-search/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/beam-search/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#14756e;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap>*{min-width:0}
+.wrap{overflow-wrap:break-word}
+.qbox ol{margin:0;padding-left:1.45em;max-width:74ch}
+.qbox li+li{margin-top:8px}
+.wrap section>ol,.wrap section>ul{padding-left:1.45em;margin:0;max-width:70ch}
+.wrap section>ol>li+li,.wrap section>ul>li+li{margin-top:.6em}
+.wrap details{border:1px solid var(--rule);border-radius:9px;padding:11px 15px;background:var(--sheet);min-width:0}
+.wrap summary{cursor:pointer;color:var(--accent);font-weight:700}
+.wrap details>*+*{margin-top:10px}
+.wrap details p{font-size:14px}
+.wrap caption{padding:10px 12px;text-align:left;font-weight:700}
+.narrow .fig-scroll{width:100%;max-width:470px;margin:auto}
+.narrow figcaption{margin:0 auto;max-width:62ch}
+.narrow svg text{font-size:14px}
+.narrow svg .tb{font-size:14.5px}
+.narrow svg .sm{font-size:12.5px}
+@media(max-width:560px){.wrap{gap:32px}}
+
+.wrap .strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:640px){.wrap .strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lab{display:grid;gap:10px}
+.lab .controls label{display:block;flex:1 1 100%;font-weight:700}
+.lab input{display:block;width:100%;max-width:470px;margin-top:8px;accent-color:var(--accent);min-height:32px}
+.lab .res{background:var(--accent-soft);border-radius:7px;padding:10px 13px;font-size:15px}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/en/ai-ran/beam-search/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("beam-search-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 07 빔 탐색</div><h1>빔 32개를 매번 다 측정해야 할까?</h1>
+<p class="lede">높은 주파수를 쓰는 기지국은 전파를 손전등 불빛처럼 한 방향으로 모아 보낸다. 이렇게 모은 전파를 빔이라고 한다. 단말이 움직이면 어느 빔이 가장 센지 다시 찾아야 하는데, 찾는 데 쓴 시간과 주파수로는 데이터를 보낼 수 없다.</p>
+<p>매번 다 측정할 필요는 없다. 방금 쓴 빔과 그 옆을 합쳐 네 개만 측정해도 충분할 때가 많다. AI 는 단말이 빨리 움직일 때 도움이 됐지만, 같은 측정 데이터로 만든 lookup table 도 거의 같은 결과를 냈다. 빔 32개를 쓰는 가상의 기지국으로 직접 시뮬레이션한 결과다.</p>
+<div class="qbox"><b>핵심 세 가지</b><ol><li><b>방금 쓴 빔의 옆부터 측정한다.</b> 다음에 측정할 때까지 빔이 옆으로 한 칸 이내로만 움직이면 네 개로 충분했다. 측정과 제어에 쓰는 무선 자원, 즉 오버헤드는 전부 측정할 때보다 41% 줄었다.</li><li><b>빨리 움직일 때는 그 장소에서 측정한 데이터가 도움이 된다.</b> 그 데이터로 학습한 AI 의 오버헤드는 가장 좋은 기존 방식보다 4~7% 낮았다. 같은 데이터를 평균해 만든 lookup table 과의 차이는 1.1%를 넘지 않았다.</li><li><b>새로운 장소에서는 데이터부터 다시 모아야 한다.</b> AI 는 학습하지 않은 구역에서 좋은 빔을 25~33% 놓쳤다. 그 구역의 데이터 1,000건을 더해 다시 학습시키자 0.13% 이하로 줄었다.</li></ol></div>
+<p class="note"><span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">4 / 32</b><span>처음에 측정하는 빔</span></div><div><b class="k">41%</b><span>오버헤드 절감 · 시뮬레이션</span></div><div><b class="k">1.7%</b><span>전체 무선 자원에서 아낀 비율 · 같은 시뮬레이션</span></div><div><b class="k">반 칸</b><span>빔이 이만큼 움직이기 전에 다시 측정한다</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#cost">측정 비용</a></li><li><a href="#near">네 개만</a></li><li><a href="#speed">속도</a></li><li><a href="#block">막힐 때</a></li><li><a href="#ai">AI 의 이득</a></li><li><a href="#place">새 장소</a></li><li><a href="#choose">고르는 법</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="cost" aria-labelledby="h-cost"><h2 id="h-cost">왜 매번 다 측정하면 안 될까?</h2>
+<p>측정하는 데도 무선 자원과 시간이 들기 때문이다.</p>
+<p>전파를 좁게 모을수록 멀리까지 세게 보낼 수 있지만, 넓은 지역을 덮으려면 빔이 많아야 한다. 미국 보스턴의 상용망을 <a href="https://wcsng.ucsd.edu/mmNets2023/assets/files/feng.pdf" target="_blank" rel="noopener">측정한 연구</a>를 보면, 한 통신사는 28 GHz 기지국 하나에 빔 48개를, 다른 통신사는 39 GHz 에서 24개를 썼다. 5G 규격에서는 이런 높은 주파수에서 <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.213/" target="_blank" rel="noopener">최대 64개</a>까지 쓸 수 있다.</p>
+<p>빔을 찾을 때 기지국은 빔마다 방향을 바꿔 가며 신호를 보내고, 단말은 신호 세기(RSRP)를 측정해 가장 센 빔을 보고한다. 이렇게 측정과 제어에 쓰느라 데이터를 보내지 못하는 자원을 오버헤드라고 한다. 시뮬레이션에서는 아래와 같았다. RE(resource element)는 무선 자원의 최소 단위다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">측정하는 빔</th><th scope="col">오버헤드</th><th scope="col">걸린 시간</th></tr></thead><tbody><tr><th scope="row">32개 전부</th><td>3,288 RE</td><td>2.5 ms</td></tr><tr><th scope="row">4개만</th><td>1,944 RE</td><td>1.0 ms</td></tr></tbody></table></div>
+<p>네 개만 측정하면 빔 측정에 쓰는 자원은 81% 줄어든다. 빔을 몇 개 측정하든 필요한 제어 신호와 기준 신호까지 합친 오버헤드는 41% 줄어든다. 그렇다고 휴대폰이 41% 빨라지는 것은 아니다. 같은 5 ms 동안 쓸 수 있는 전체 자원과 비교하면 아낀 양은 1.7%다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 108" role="img" aria-label="5 ms 동안 쓸 수 있는 전체 자원 가운데 오버헤드의 비율. 전부 측정하면 4.1%, 네 개만 측정하면 2.4%." style="min-width:0px"><text x="4" y="21" class="t sm keep" text-anchor="start">32개 전부 측정</text><rect x="4" y="29" width="340" height="18" rx="3" fill="var(--faint)"/><rect x="4" y="29" width="13.9" height="18" rx="3" fill="var(--accent)"/><text x="25.9" y="43" class="t tb sm keep" text-anchor="start">4.1%</text><text x="4" y="77" class="t sm keep" text-anchor="start">4개만 측정</text><rect x="4" y="85" width="340" height="18" rx="3" fill="var(--faint)"/><rect x="4" y="85" width="8.2" height="18" rx="3" fill="var(--accent)"/><text x="20.2" y="99" class="t tb sm keep" text-anchor="start">2.4%</text></svg></div><figcaption>막대 전체가 5 ms 동안 쓸 수 있는 무선 자원이다. 색칠한 부분이 오버헤드다.</figcaption></figure>
+<p>해석 · “빔 측정을 75% 줄였다”는 발표를 볼 때도 마찬가지다. 줄어든 것은 측정에 쓰는 자원이다. 전체 용량이 얼마나 늘었는지는 따로 물어야 한다. 단말이 많아 저마다 빔을 찾아야 하거나 더 자주 측정해야 하면 오버헤드의 비율도 커진다.</p>
+<details><summary>정확히 말하면 · 3,288 RE 는 어떻게 계산했나?</summary>
+<p>빔을 몇 개 측정하든 드는 오버헤드를 1,632 RE 로 잡았다. DMRS 576, PDCCH 288, SRS 288, SSB 240, CSI-RS 192, CSI 보고 24, HARQ-ACK 24 RE 를 더한 값이다. DMRS 와 PDCCH, HARQ-ACK 는 데이터를 두 번 보낼 때의 값이다. 여기에 빔 하나를 측정할 때마다 48 RE, 측정을 요청하고 보고할 때마다 120 RE 가 든다. 전부 측정하면 1,632 + 32 × 48 + 120 = 3,288 RE 다. 0.5 ms 슬롯 하나에서 빔을 여덟 개까지 측정하고, 보고에 슬롯 하나를 더 쓴다. 전체 자원은 주파수 폭 48 PRB 로 5 ms 동안 보낼 때 80,640 RE 다.</p>
+<p>실제 기지국은 처음 접속하는 단말을 위해 여러 방향으로 SSB 를 계속 보낸다. 네 개만 측정해도 SSB 는 줄지 않는다. 줄어드는 것은 이미 접속한 단말을 위해 따로 보내는 CSI-RS 다. SSB 빔이 많으면 고정된 오버헤드가 커져서 절감률은 41%보다 낮아진다.</p>
+<p>실제 오버헤드는 기지국 설정에 따라 달라진다. 이 글의 값은 방식끼리 비교하는 데만 쓴다.</p>
+</details>
+</section>
+<section id="near" aria-labelledby="h-near"><h2 id="h-near">방금 쓴 빔의 옆부터 측정하면 어떨까?</h2>
+<p>대부분 이것으로 충분했다. 단말은 짧은 시간에 멀리 가지 못하므로, 가장 센 빔도 대개 바로 옆에 있다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 154" role="img" aria-label="방금 17번 빔을 썼다면 15, 16, 17, 18번만 측정한다." style="min-width:0px"><rect x="6" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><text x="15.5" y="76" class="tm sm keep" text-anchor="middle">9</text><rect x="27" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="48" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="69" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="90" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="111" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="132" y="30" width="19" height="30" rx="3" fill="var(--link)"/><text x="141.5" y="76" class="tm sm keep" text-anchor="middle">15</text><rect x="153" y="30" width="19" height="30" rx="3" fill="var(--link)"/><text x="162.5" y="76" class="tm sm keep" text-anchor="middle">16</text><rect x="174" y="30" width="19" height="30" rx="3" fill="var(--accent)"/><text x="183.5" y="76" class="tm sm keep" text-anchor="middle">17</text><rect x="195" y="30" width="19" height="30" rx="3" fill="var(--link)"/><text x="204.5" y="76" class="tm sm keep" text-anchor="middle">18</text><rect x="216" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="237" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="258" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="279" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="300" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="321" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><text x="330.5" y="76" class="tm sm keep" text-anchor="middle">24</text><text x="6" y="18" class="tm sm keep" text-anchor="start">빔 32개 가운데 9~24번</text><rect x="6" y="91" width="13" height="13" rx="2" fill="var(--accent)"/><text x="26" y="102" class="t sm keep" text-anchor="start">방금 쓴 빔</text><rect x="6" y="113" width="13" height="13" rx="2" fill="var(--link)"/><text x="26" y="124" class="t sm keep" text-anchor="start">함께 측정하는 옆 빔 세 개</text><rect x="6" y="135" width="13" height="13" rx="2" fill="var(--faint)" stroke="var(--muted)" stroke-width="1"/><text x="26" y="146" class="t sm keep" text-anchor="start">측정하지 않는 빔</text></svg></div><figcaption>방금 17번을 썼다면 15~18번을 측정한다. 네 개가 모두 약하면 그때 범위를 넓혀 다시 찾는다.</figcaption></figure>
+<p>이 방법이 실패하는 경우를 세려면 기준이 필요하다. 실제로 가장 센 빔보다 신호가 3 dB 넘게, 그러니까 절반 아래로 약한 빔을 고르면 좋은 빔을 놓친 것으로 셌다.</p>
+<p>다음 측정까지 빔이 0.2칸쯤 움직이는 속도로 시험했다. 한 방향으로 가는 단말, 갑자기 뒤돌아 가는 단말, 새로운 구역에 들어간 단말을 각각 16,384번 시험했다. 놓친 횟수는 차례로 0번, 1번, 6번이었다. 한 단말을 40번 연속으로 따라가며 고른 빔을 다음 측정에 넘겨도 결과는 비슷했다. 학습이 필요 없는 방법이라 새로운 구역에서도 거의 놓치지 않았다.</p>
+<p>실제 망에서도 빔은 생각보다 오래 유지된다. 보스턴에서 걸으며 <a href="https://wcsng.ucsd.edu/mmNets2023/assets/files/feng.pdf" target="_blank" rel="noopener">측정한 결과</a>, 빔이 48개인 기지국은 같은 빔을 0.5~3초, 24개인 기지국은 1.3~17초 동안 썼다(걷는 방향별 중앙값). 빔을 측정하는 데 쓰는 SSB 는 보통 20 ms 마다 나온다. 가장 짧은 0.5초 동안에도 25번 측정할 수 있다.</p>
+<details><summary>정확히 말하면 · 시뮬레이션은 어떻게 만들었나?</summary>
+<p>가상의 공간에 전파가 오는 지점(신호원) 다섯 곳을 두고, 단말의 위치마다 32개 방향의 세기를 계산했다. 빔 사이의 간격은 약 3.7°다. 측정할 때마다 0.55 dB 의 오차를 더했다. 네 개 가운데 가장 센 측정값이 미리 정한 임계값보다 낮으면 다시 찾는다. 신호원의 위치와 세기는 실제 도시가 아니라 내가 정한 값이다.</p>
+<p>기지국이 보내는 빔만 다뤘다. 휴대폰도 자기 안테나의 방향을 고르는데, 손에 쥔 방식과 회전의 영향이 커서 이 결과를 그대로 적용할 수 없다. 보스턴에서는 처음 접속할 때 쓰는 넓은 SSB 빔을 측정했다. 데이터를 보낼 때 쓰는 더 좁은 빔(CSI-RS 빔)은 더 자주 바뀔 수 있다.</p>
+</details>
+</section>
+<section id="speed" aria-labelledby="h-speed"><h2 id="h-speed">단말이 빨리 움직여도 네 개면 될까?</h2>
+<p>다음에 측정할 때까지 빔이 한 칸 이내로 움직이면 된다. 한 칸 반부터는 부족했다. 여기서 한 칸은 바로 옆 빔까지의 간격이다.</p>
+<p>빔이 몇 칸 움직이는지는 속도만으로 정해지지 않는다. 단말이 기지국에서 얼마나 떨어져 있는지, 얼마나 자주 측정하는지도 함께 봐야 한다. 가까이 지나가는 차일수록 방향이 빨리 바뀐다. 값을 바꿔 보자.</p>
+<div class="lab"><div class="controls"><label for="v">단말의 속도: <output id="vv" for="v"></output><input id="v" type="range" min="5" max="120" step="5" value="60"></label><label for="m">기지국과의 거리: <output id="mv" for="m"></output><input id="m" type="range" min="10" max="100" step="5" value="30"></label><label for="t">측정 주기: <output id="tv" for="t"></output><input id="t" type="range" min="10" max="160" step="10" value="20"></label></div>
+<figure class="plate narrow" id="labfig"><div class="fig-scroll"><svg class="live" viewBox="0 0 348 220" role="img" aria-label="빔이 움직인 칸 수에 따라 좋은 빔을 놓친 비율. 옆 빔 네 개는 한 칸까지 0.02% 이하, 한 칸 반에서 0.28%, 세 칸에서 1.3%다. AI 가 고른 세 개는 네 칸까지 0.01~0.12% 사이다." style="min-width:0px"><line x1="34" y1="176.0" x2="336" y2="176.0" stroke="var(--rule)" stroke-width="1"/><text x="31.5" y="180" class="tm sm keep" text-anchor="end">0%</text><line x1="34" y1="122.0" x2="336" y2="122.0" stroke="var(--rule)" stroke-width="1"/><text x="31.5" y="126.0" class="tm sm keep" text-anchor="end">0.5%</text><line x1="34" y1="68.0" x2="336" y2="68.0" stroke="var(--rule)" stroke-width="1"/><text x="31.5" y="72" class="tm sm keep" text-anchor="end">1%</text><text x="34" y="194" class="tm sm keep" text-anchor="middle">0</text><text x="108" y="194" class="tm sm keep" text-anchor="middle">1</text><text x="182" y="194" class="tm sm keep" text-anchor="middle">2</text><text x="256" y="194" class="tm sm keep" text-anchor="middle">3</text><text x="330" y="194" class="tm sm keep" text-anchor="middle">4</text><text x="185" y="213" class="tm sm keep" text-anchor="middle">다음 측정까지 빔이 움직인 칸 수</text><line id="mark" x1="34" y1="26" x2="34" y2="176" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 3"/><polyline points="34.0,174.6 52.5,171.7 71.0,172.6 108.0,171.4 145.0,162.6 182.0,172.0 219.0,166.8 256.0,171.6 330.0,163.2" fill="none" stroke="var(--link)" stroke-width="2" stroke-linejoin="round"/><circle cx="34.0" cy="174.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="52.5" cy="171.7" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="71.0" cy="172.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="108.0" cy="171.4" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="145.0" cy="162.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="182.0" cy="172.0" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="219.0" cy="166.8" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="256.0" cy="171.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="330.0" cy="163.2" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><polyline points="34.0,175.7 52.5,175.5 71.0,175.5 108.0,175.0 145.0,145.5 182.0,83.6 219.0,46.6 256.0,36.1 330.0,83.6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><circle cx="34.0" cy="175.7" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="52.5" cy="175.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="71.0" cy="175.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="108.0" cy="175.0" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="145.0" cy="145.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="182.0" cy="83.6" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="219.0" cy="46.6" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="256.0" cy="36.1" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="330.0" cy="83.6" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><text x="34" y="14" class="tm sm keep" text-anchor="start">좋은 빔을 놓친 비율</text><text x="260" y="26.140000000000015" class="t tb sm keep" text-anchor="middle">옆 빔 네 개</text><text x="256" y="156.6" class="t tb sm keep" text-anchor="middle">AI 가 고른 세 개</text></svg></div><figcaption>내 시뮬레이션. 점마다 65,536번 시험했다. 점선이 위에서 고른 조건이다. 네 칸이 넘으면 오른쪽 끝에 표시한다.</figcaption></figure>
+<p class="res" id="labres" role="status"></p></div>
+<p>네 개가 모두 약하면 다시 찾으므로 놓친 비율은 최대 1.3%에 그친다. 대신 다시 찾는 일이 잦아진다. 한 칸 반에서는 6%, 세 칸에서는 74%가 다시 찾아야 했다. 그만큼 시간과 오버헤드가 늘어난다.</p>
+<p>더 중요한 문제가 있다. 다음 측정까지 기지국은 방금 고른 빔을 그대로 쓴다. 그사이 빔이 반 칸 움직였을 때는 2%, 한 칸은 35%, 두 칸은 99%에서 쓰던 빔이 더는 좋은 빔이 아니었다. 다음 측정에서 잘 찾아도 그때까지는 약한 신호를 써야 한다.</p>
+<p>해석 · 그래서 빔이 반 칸 움직이기 전에 다시 측정하도록 측정 주기부터 정하는 편이 낫다. 이 주기를 지키면 네 개로 충분하고, AI 를 쓸 이유도 줄어든다. 시속 60 km 인 차가 30 m 앞을 지나갈 때 필요한 주기는 57 ms 이하다. 20 ms 마다 측정하면 여유가 있다.</p>
+<details><summary>정확히 말하면 · 칸 수를 계산하는 식과 측정값</summary>
+<p>단말이 기지국 앞을 옆으로 지나갈 때를 계산했다. 방향이 가장 빨리 바뀌는 경우다. 칸 수 = 속도 × 측정 주기 ÷ (거리 × 0.064). 0.064 는 빔 간격 3.7°를 라디안으로 쓴 값이다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">움직인 칸</th><th scope="col">옆 빔 4개</th><th scope="col">옆 빔 8개</th><th scope="col">AI 3개</th></tr></thead><tbody><tr><th scope="row">0.5</th><td>&lt;0.01%</td><td>0.01%</td><td>0.03%</td></tr><tr><th scope="row">1</th><td>0.01%</td><td>0.01%</td><td>0.04%</td></tr><tr><th scope="row">1.5</th><td>0.28%</td><td>0.04%</td><td>0.12%</td></tr><tr><th scope="row">2</th><td>0.86%</td><td>0.10%</td><td>0.04%</td></tr><tr><th scope="row">3</th><td>1.30%</td><td>0.17%</td><td>0.04%</td></tr><tr><th scope="row">4</th><td>0.86%</td><td>1.15%</td><td>0.12%</td></tr></tbody></table></div>
+<p>좋은 빔을 놓친 비율이다. AI 는 세 번 따로 학습시켜 평균했다. 옆 빔 여덟 개를 측정하면 한 칸 반까지 충분했다. 방향과 속도가 일정하다고 봤고, 앞의 두 번은 빔을 전부 측정했다고 가정했다.</p>
+</details>
+</section>
+<section id="block" aria-labelledby="h-block"><h2 id="h-block">신호가 갑자기 막히면 어떻게 할까?</h2>
+<p>넓은 빔부터 다시 찾는다. 좁은 빔 32개를 모두 다시 측정하는 것보다 오버헤드와 시간이 줄어든다.</p>
+<p>사람이나 차가 전파를 가리면(blockage) 가장 센 빔이 갑자기 멀리 떨어진 방향으로 바뀔 수 있다. 벽에 반사된 전파가 더 세지기 때문이다. 이때는 방금 쓴 빔의 옆을 봐도 소용이 없다. 시뮬레이션에서도 거의 매번(99.8%) 다시 찾아야 했다.</p>
+<p>넓은 빔 하나는 좁은 빔 네 개가 맡는 방향을 한꺼번에 비춘다. 넓은 빔 여덟 개로 가장 센 두 구역을 먼저 찾고, 그 안의 좁은 빔 여덟 개만 측정한다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 166" role="img" aria-label="막혔을 때 측정하는 빔의 수와 걸리는 시간. 처음부터 32개는 2.5 ms, 4개 뒤 32개는 3.5 ms, 4개 뒤 넓은 빔 8개와 좁은 빔 8개는 3.0 ms." style="min-width:0px"><text x="4" y="19" class="t sm keep" text-anchor="start">처음부터 32개</text><rect x="4.0" y="27" width="234.8" height="20" rx="3" fill="var(--accent)"/><text x="121.4" y="42" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">32</text><text x="344" y="42" class="t tb sm keep" text-anchor="end">2.5 ms</text><text x="4" y="73" class="t sm keep" text-anchor="start">4개 → 32개</text><rect x="4.0" y="81" width="27.6" height="20" rx="3" fill="var(--link)"/><text x="17.8" y="96" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">4</text><rect x="33.6" y="81" width="234.8" height="20" rx="3" fill="var(--accent)"/><text x="151.0" y="96" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">32</text><text x="344" y="96" class="t tb sm keep" text-anchor="end">3.5 ms</text><text x="4" y="127" class="t sm keep" text-anchor="start">4개 → 넓은 빔 8개 → 좁은 빔 8개</text><rect x="4.0" y="135" width="27.6" height="20" rx="3" fill="var(--link)"/><text x="17.8" y="150" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">4</text><rect x="33.6" y="135" width="57.2" height="20" rx="3" fill="var(--accent)"/><text x="62.2" y="150" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">8</text><rect x="92.8" y="135" width="57.2" height="20" rx="3" fill="var(--accent)"/><text x="121.4" y="150" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">8</text><text x="344" y="150" class="t tb sm keep" text-anchor="end">3.0 ms</text></svg></div><figcaption>막혔을 때 측정하는 빔의 수와 걸리는 시간. 파란 칸은 방금 쓴 빔 주변의 네 개다.</figcaption></figure>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">방식</th><th scope="col">오버헤드</th><th scope="col">전부 측정할 때와 비교</th></tr></thead><tbody><tr><th scope="row">처음부터 32개</th><td>3,288 RE</td><td>기준</td></tr><tr><th scope="row">4개 → 32개</th><td>3,597 RE</td><td>9.4% 증가</td></tr><tr><th scope="row">4개 → 넓은 빔 → 좁은 빔</th><td>2,950 RE</td><td>10.3% 감소</td></tr></tbody></table></div>
+<p>막힌 순간만 보면 넓은 빔으로 다시 찾아도 처음부터 다 측정할 때보다 0.5 ms 늦다. 시뮬레이션에서는 신호가 한순간에 막히게 했으므로 가장 불리한 경우다. 실제로는 서서히 약해진다. 28 GHz 시제품으로 <a href="https://arxiv.org/pdf/1801.03346" target="_blank" rel="noopener">측정한 연구</a>에서 사람이 가릴 때는 0.2~0.48초(조건별 중앙값), 손으로 가릴 때는 0.24초(중앙값)에 걸쳐 약해졌다. 20 ms 마다 측정한다면 완전히 막히기 전에 다른 빔을 찾을 기회가 열 번쯤 있다.</p>
+<details><summary>정확히 말하면 · 처음부터 넓은 빔으로 찾으면 안 될까?</summary>
+<p>막혔을 때는 그 편이 빠르다. 2.0 ms 만에 끝나고 16,384번 가운데 한 번만 놓쳤다. 하지만 평소에는 손해다. 네 개만 측정할 때보다 오버헤드가 35% 크고, 한 방향으로 가는 단말에서 53번, 새로운 구역에서 223번을 놓쳤다. 넓은 빔은 전파를 덜 모으므로 신호가 약하고 측정 오차도 크다.</p>
+<p>5G 에서는 이 과정을 beam failure recovery 라고 한다. 단말은 신호가 기준보다 약해진 횟수를 세고, 정해진 횟수에 이르면 beam failure 로 판단해 복구를 시작한다(<a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.300/" target="_blank" rel="noopener">TS 38.300 §9.2.8</a>). 어떤 순서로 측정할지는 장비 회사가 정한다.</p>
+</details>
+</section>
+<section id="ai" aria-labelledby="h-ai"><h2 id="h-ai">AI 를 쓰면 더 줄일 수 있을까?</h2>
+<p>천천히 움직일 때는 줄이지 못했다. 빨리 움직일 때는 4~7% 줄였다. 그런데 AI 가 아니어도 같은 이득을 얻을 수 있었다.</p>
+<p>AI 에는 앞선 두 번의 측정에서 가장 센 빔의 번호와 측정한 세기를 입력으로 줬다. AI 는 데이터 24,000건으로 학습한 뒤, 이번에 신호가 가장 셀 것 같은 빔 세 개를 고른다. 비교 대상은 둘이다. 하나는 방금 쓴 빔의 옆을 측정하거나 지난번에 움직인 만큼 더 옮겨서 측정하는 기존 방식이다. 다른 하나는 lookup table 이다. AI 와 같은 학습 데이터에서 상황이 비슷한 것끼리 모아 평균해 두었다가 꺼내 쓴다. 세 방식 모두 속도마다 가장 좋은 설정을 골랐다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">움직인 칸</th><th scope="col">기존 방식</th><th scope="col">lookup table</th><th scope="col">AI</th></tr></thead><tbody><tr><th scope="row">1칸</th><td>1,897</td><td>1,918</td><td>1,921</td></tr><tr><th scope="row">1칸 반</th><td>2,046</td><td>1,925*</td><td>1,926*</td></tr><tr><th scope="row">2칸</th><td>2,053*</td><td>1,919</td><td>1,906*</td></tr><tr><th scope="row">3칸</th><td>1,991</td><td>1,895*</td><td>1,914</td></tr><tr><th scope="row">0~4칸이 섞임</th><td>2,067*</td><td>1,927*</td><td>1,923*</td></tr></tbody></table></div>
+<p class="note">빔을 한 번 찾는 데 든 오버헤드(RE). 작을수록 좋다. *는 놓친 비율이 미리 정한 한도를 조금 넘은 경우다. 이 표에서 놓친 비율은 가장 높아도 0.13%다. 조건마다 65,536번 시험했다.</p>
+<p>해석 · 이득은 AI 모델이 아니라 데이터에서 나왔다. 기존 방식은 옆이나 진행 방향만 측정한다. 그 장소의 데이터가 있으면 “이 근처에서 이렇게 움직이면 다음에는 반사된 전파가 더 세진다”는 것까지 알 수 있다. AI 와 lookup table 은 모두 이 정보를 활용했다. 그리고 4~7%는 오버헤드가 줄어든 비율이다. 전체 무선 자원으로 보면 0.1~0.2%다.</p>
+<p>한 번은 측정을 건너뛰고 예측만 믿으면 어떨까? 아래는 측정 없이 고른 빔이 좋은 빔이 아니었던 비율이다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">움직인 칸</th><th scope="col">쓰던 빔 유지</th><th scope="col">lookup table</th><th scope="col">AI</th></tr></thead><tbody><tr><th scope="row">반 칸</th><td>2%</td><td>6%</td><td>7%</td></tr><tr><th scope="row">1칸</th><td>35%</td><td>20%</td><td>19%</td></tr><tr><th scope="row">2칸</th><td>99%</td><td>25%</td><td>23%</td></tr><tr><th scope="row">3칸</th><td>100%</td><td>17%</td><td>15%</td></tr></tbody></table></div>
+<p>빔이 한 칸 넘게 움직일 때는 예측이 쓰던 빔을 유지하는 것보다 훨씬 낫다. 그래도 열 번에 한 번 넘게 틀려서 측정을 대신할 수는 없었다. 3GPP 의 <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.843/38843-j00.zip" target="_blank" rel="noopener">연구 보고서</a>에 실린 여러 회사의 시뮬레이션에서도 비슷했다. 0.16초 이내를 예측할 때는 이전 측정값을 쓰는 방식과 비슷하거나 오히려 나쁜 결과가 있었고, 더 먼 시점을 예측할수록 AI 의 이득이 커졌다.</p>
+<details><summary>정확히 말하면 · 통과 기준과 설정</summary>
+<p>빔을 전부 측정하는 방식보다 놓친 비율이 0.10%포인트, 평균 신호 손실이 0.10 dB 넘게 늘지 않고, 95%가 2.5 ms 안에 끝나면 통과로 봤다. 65,536번을 32묶음으로 나눠 95% 신뢰구간의 상한으로 판정했다. 한도에 가까운 조건이 많아 새로 뽑은 표본에서는 통과와 탈락이 바뀌기도 했다. 기존 방식과 AI 의 오버헤드 순서는 바뀌지 않았다.</p>
+<p>AI 는 결정 트리 48개를 평균하는 Extra Trees 다. 서로 다른 데이터로 세 번 학습시켰고, 위의 AI 값은 그 평균이다. 네 칸을 움직이면 기존 방식은 모두 탈락했다. 이때는 이전 측정값을 쓰지 않고 다음 절처럼 여덟 방향부터 측정하는 방식이 2,304 RE 로 통과했고, AI 는 약 1,939 RE 를 썼지만 세 번 가운데 두 번은 한도를 넘었다.</p>
+</details>
+</section>
+<section id="place" aria-labelledby="h-place"><h2 id="h-place">AI 가 처음 보는 장소에서도 통할까?</h2>
+<p>그대로는 통하지 않았다. 그 장소의 데이터를 넣고 다시 학습시키자 회복했다.</p>
+<p>이번에는 이전 측정값을 쓰지 않는 AI 를 시험했다. 32개 방향에 고르게 퍼진 빔 여덟 개를 측정하면, AI 가 나머지 가운데 가장 셀 것 같은 하나를 골라 더 측정한다. 단말이 방금 접속해 이력이 없을 때 쓸 수 있는 방법이다. 학습한 구역에서는 16,384번 가운데 한 번도 놓치지 않았다.</p>
+<p>학습에서 빼 둔 가운데 구역으로 옮기자 25~33%를 놓쳤다. 이 구역에서는 가운데 빔이 가장 센 경우가 많은데, 학습 데이터에는 그런 사례가 거의 없었다. 그 구역의 데이터를 조금씩 더해 다시 학습시켰다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 220" role="img" aria-label="새 구역의 데이터를 더할 때 좋은 빔을 놓친 비율. AI 는 0건에서 29%, 100건에서 8%, 300건에서 2.7%, 1,000건에서 0.04%. Lookup table 은 23%, 6.5%, 2.0%, 0.01%." style="min-width:0px"><line x1="38" y1="176.0" x2="336" y2="176.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="180.0" class="tm sm keep" text-anchor="end">0%</text><line x1="38" y1="130.0" x2="336" y2="130.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="134.0" class="tm sm keep" text-anchor="end">10%</text><line x1="38" y1="84.0" x2="336" y2="84.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="88.0" class="tm sm keep" text-anchor="end">20%</text><line x1="38" y1="38.0" x2="336" y2="38.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="42.0" class="tm sm keep" text-anchor="end">30%</text><text x="44" y="194" class="tm sm keep" text-anchor="middle">0</text><text x="100" y="194" class="tm sm keep" text-anchor="middle">30</text><text x="156" y="194" class="tm sm keep" text-anchor="middle">100</text><text x="212" y="194" class="tm sm keep" text-anchor="middle">300</text><text x="268" y="194" class="tm sm keep" text-anchor="middle">1,000</text><text x="324" y="194" class="tm sm keep" text-anchor="middle">3,000</text><text x="185" y="213" class="tm sm keep" text-anchor="middle">추가한 학습 데이터 (건)</text><text x="38" y="14" class="tm sm keep" text-anchor="start">좋은 빔을 놓친 비율</text><polyline points="44.0,70.2 100.0,107.5 156.0,146.1 212.0,166.8 268.0,176.0 324.0,176.0" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><circle cx="44.0" cy="70.2" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="100.0" cy="107.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="156.0" cy="146.1" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="212.0" cy="166.8" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="268.0" cy="176.0" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="324.0" cy="176.0" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><polyline points="44.0,41.2 100.0,53.6 156.0,138.3 212.0,163.6 268.0,175.8 324.0,176.0" fill="none" stroke="var(--link)" stroke-width="2" stroke-linejoin="round"/><circle cx="44.0" cy="41.2" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="100.0" cy="53.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="156.0" cy="138.3" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="212.0" cy="163.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="268.0" cy="175.8" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="324.0" cy="176.0" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><text x="112" y="56.64" class="t tb sm keep" text-anchor="start">AI</text><text x="50" y="158.7" class="t tb sm keep" text-anchor="start">Lookup table</text></svg></div><figcaption>내 시뮬레이션. 학습 데이터 24,000건에 새 구역의 데이터를 더했다. 세 번 학습한 결과의 중앙값이다. 가로축의 간격은 일정하지 않다.</figcaption></figure>
+<p>Lookup table 도 비슷하게 틀렸고 비슷하게 회복했다. 모델을 바꾸는 것보다 그 장소의 데이터를 모으는 일이 먼저라는 뜻이다. 이 시뮬레이션에서는 1,000건이면 됐지만, 지형이 복잡한 실제 기지국에서는 더 필요할 수 있다. 데이터 한 건을 만들려면 빔 32개를 한 번은 모두 측정해야 한다.</p>
+<p>다른 연구에서도 같은 문제가 나온다.</p>
+<ul><li><a href="https://arxiv.org/pdf/2503.14287" target="_blank" rel="noopener">프랑크푸르트와 서울의 지형으로 계산한 연구</a>에서는 다른 기지국의 모델을 그대로 가져오자 거의 맞히지 못했다(프랑크푸르트에서 평균 5%). 새 기지국 데이터의 5%로 다시 학습시키자 정확도가 최고 80%까지 올랐다.</li><li>3GPP 의 <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.843/38843-j00.zip" target="_blank" rel="noopener">연구 보고서</a>에 따르면 기지국의 안테나나 빔 구성(codebook)이 학습할 때와 다르면 가장 센 빔을 맞힌 비율이 15~70% 떨어졌다. 여러 구성을 섞어 학습시키면 결과를 낸 아홉 곳 가운데 여섯 곳에서 하락이 5% 아래였다. 안테나와 빔이 같고 주변 환경만 다를 때는 하락이 훨씬 작아서, 대체로 10%를 넘지 않았다.</li></ul>
+<details><summary>정확히 말하면 · 단말의 위치를 알면?</summary>
+<p>위치마다 어느 빔이 센지 계산하는 전파 지도(radio map)를 쓸 수도 있다. 새로운 구역에서 지도로 네 개를 고르자 16,384번 가운데 한 번도 놓치지 않았다. 대신 위치를 알아내는 데 매번 120 RE 를 쓴다고 보면 방금 쓴 빔의 옆을 측정하는 방식보다 오버헤드가 5.7% 컸다. 위치를 추가 비용 없이 알 수 있다면 거의 같았다(0.5% 차이).</p>
+<p>이 지도는 신호원 다섯 곳의 위치를 미리 안다고 가정했다. 지도를 만들고 갱신하는 비용은 넣지 않았다. 신호가 갑자기 막혔을 때는 지도가 그 사실을 몰라 평균 손실이 한도를 넘었다.</p>
+</details>
+</section>
+<section id="choose" aria-labelledby="h-choose"><h2 id="h-choose">어떤 방법을 고를까?</h2>
+<p>해석 · 내 결과로 정리하면 아래와 같다. AI 보다 측정 주기와 빔을 다시 찾는 방식을 먼저 정한다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">상황</th><th scope="col">먼저 쓸 방법</th></tr></thead><tbody><tr><th scope="row">걷는 사람, 자주 측정할 수 있는 차량</th><td>방금 쓴 빔과 옆 빔, 모두 네 개</td></tr><tr><th scope="row">네 개가 모두 약할 때</th><td>넓은 빔으로 구역을 찾고 좁은 빔으로 마무리</td></tr><tr><th scope="row">빔이 반 칸 움직이기 전에 측정할 수 없을 때</th><td>그 장소의 데이터로 만든 lookup table 이나 AI. 같은 데이터로 둘을 비교</td></tr><tr><th scope="row">방금 접속해 이력이 없을 때</th><td>고르게 퍼진 여덟 개를 측정하고, 학습한 데이터로 하나를 더 고르기</td></tr><tr><th scope="row">새로 설치한 기지국</th><td>데이터가 쌓일 때까지 AI 없이 운용</td></tr></tbody></table></div>
+<p>AI 로 빔 측정을 크게 줄였다는 제품을 검토한다면 네 가지를 묻는다.</p>
+<ol><li><b>무엇과 비교했나?</b> 한 시점에 측정한 빔 가운데 고르는 경우, 3GPP 보고서에 적힌 비교 대상은 둘이다. 빔을 전부 측정하거나, AI 가 측정한 빔 가운데 가장 센 것을 고르는 방식이다. 방금 쓴 빔의 옆을 측정하는 방식은 그 목록에 없다. 다른 방식과 비교해도 되므로 따로 요청해야 한다.</li><li><b>실패해서 다시 찾는 데 든 오버헤드도 넣었나?</b> 처음에 측정한 빔의 수만 세면 이득이 커 보인다.</li><li><b>학습하지 않은 기지국에서 시험했나?</b> 데이터가 얼마나 필요했고, 모으는 데 며칠이 걸렸는지도 묻는다.</li><li><b>단말은 얼마나 빨리 움직였고, 얼마나 자주 측정했나?</b> 둘을 알아야 빔이 몇 칸 움직였는지 계산할 수 있다.</li></ol>
+<p>AI 의 결과가 나쁘다는 뜻은 아니다. 같은 보고서에서 세 회사는 빔의 4분의 1만 측정하고도 전부 측정할 때의 96~99%에 이르는 평균 처리량을 냈다. 측정 오차가 없다고 가정한 시뮬레이션이다. 다만 AI 없이 그 4분의 1 가운데 가장 센 빔만 써도 89%가 나온 결과가 있다. Qualcomm 도 28 GHz 시험망에서 <a href="https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/Towards-an-AI-native-communications-system-design.pdf#page=26" target="_blank" rel="noopener">빔 예측을 시연하고</a> 용량과 배터리 사용 시간이 좋아졌다고 밝혔지만, 자료에 수치는 없다. 상용망에서 얼마나 줄였는지 공개한 자료는 찾지 못했다.</p>
+<p>이 결론은 내가 만든 시뮬레이션의 조건에서만 확인했다. 실제 안테나의 빔 모양, 여러 단말이 측정 자원을 나눠 쓰는 상황, AI 를 실행하는 시간은 넣지 않았다. 빔 간격이 더 좁으면 같은 속도에서도 더 여러 칸을 움직이므로, 반 칸에 해당하는 측정 주기부터 다시 계산해야 한다.</p>
+<p>3GPP 규격이 빔 예측을 어떻게 켜고 끄고 확인하는지는 <a href="/ko/ai-ran/standards/">규격 글</a>에서 다룬다.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">방금 17번 빔을 썼다면 어느 빔부터 측정할까?</span><span class="a" id="ca0">15~18번 네 개. 모두 약하면 그때 범위를 넓혀 다시 찾는다.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">언제까지 다시 측정해야 할까?</span><span class="a" id="ca1">빔이 반 칸 움직이기 전. 한 칸 움직이면 35%가 이미 좋은 빔이 아니다.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">갑자기 막히면 어떤 순서로 찾을까?</span><span class="a" id="ca2">넓은 빔 8개로 구역을 찾고, 그 안의 좁은 빔 8개를 측정한다.</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">빨리 움직일 때 AI 의 이득은 어디서 나왔을까?</span><span class="a" id="ca3">그 장소에서 측정한 데이터. 같은 데이터로 만든 lookup table 도 차이가 1.1% 이내였다.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">오버헤드를 41% 줄이면 전체 용량은?</span><span class="a" id="ca4">이 시뮬레이션에서는 전체 자원의 1.7%를 아꼈다.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>실제 측정: <a href="https://wcsng.ucsd.edu/mmNets2023/assets/files/feng.pdf" target="_blank" rel="noopener">보스턴 5G 상용망의 빔 측정, mmNets 2023</a> · <a href="https://arxiv.org/pdf/1801.03346" target="_blank" rel="noopener">28 GHz 시제품으로 측정한 blockage (2018)</a></span><span>AI 빔 예측: <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.843/38843-j00.zip" target="_blank" rel="noopener">3GPP TR 38.843 V19.0.0 (2025-09) §6.3</a> · <a href="https://arxiv.org/pdf/2503.14287" target="_blank" rel="noopener">프랑크푸르트와 서울의 전이 학습 (2025-03)</a> · <a href="https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/Towards-an-AI-native-communications-system-design.pdf#page=26" target="_blank" rel="noopener">Qualcomm 발표 자료 (2023-07) 26쪽</a></span><span>5G 규격: <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.213/" target="_blank" rel="noopener">TS 38.213 §4.1 빔의 최대 개수</a> · <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.300/" target="_blank" rel="noopener">TS 38.300 §9.2.8 beam failure recovery</a></span><span>2026-12-23에 확인했다. 시뮬레이션과 그림은 직접 만들었고 실제 장비를 측정한 값이 아니다. ‘해석’은 자료를 읽고 내린 내 판단이다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="beam-search-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "답 보기", "hide": "답 가리기", "value": "가려진 값", "figure": "그림의 값이 가려져 있다. Enter 를 누르면 모두 보인다."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>
+(function(){
+ const ko=true,g=id=>document.getElementById(id),f=x=>x<10?(Math.floor(x*10)/10).toString():Math.floor(x).toString();
+ function draw(){
+   const v=+g('v').value,m=+g('m').value,t=+g('t').value,s=v/3.6*t/1000/(m*.064),need=.5*m*.064/(v/3.6)*1000,x=34+Math.min(s,4)*74,n=s<1.1?s.toFixed(2):s.toFixed(1);
+   g('mark').setAttribute('x1',x.toFixed(1));g('mark').setAttribute('x2',x.toFixed(1));
+   g('vv').textContent=(ko?'시속 '+v+' km':v+' km/h');g('mv').textContent=m+' m';g('tv').textContent=t+' ms';
+   const a=ko?'다음에 측정할 때까지 빔이 '+n+'칸 움직인다. ':'The beam moves '+n+' steps before the next measurement. ';
+   const fix=ko?'반 칸을 넘기지 않으려면 '+f(need)+' ms 이내에 다시 측정한다.':'To stay within half a step, measure again within '+f(need)+' ms.';
+   g('labres').textContent=a+(s<=.5?(ko?'방금 쓴 빔과 옆 빔, 모두 네 개로 충분하다.':'The last beam and its neighbours, four in all, are enough.')
+     :s<=1?(ko?'네 개로 다시 찾을 수는 있지만, 그 전에 쓰던 빔이 어긋난다. ':'Four beams can still find it, but the beam in use drifts off before that. ')+fix
+     :s<=4?(ko?'네 개로는 부족할 수 있다. ':'Four may not be enough. ')+fix
+     :(ko?'방금 쓴 빔은 거의 도움이 되지 않는다. ':'The last beam is hardly any help. ')+fix);
+ }
+ for(const i of ['v','m','t'])g(i).addEventListener('input',draw);draw();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 7 / 11</a> <a class="site-order-pn" href="/ko/ai-ran/uplink-harq/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">첫 전송의 절반이 실패해도 괜찮을까?</span></a> <a class="site-order-pn" href="/ko/ai-ran/standards/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">AI-RAN 규격과 기술 동향, 3GPP와 O-RAN은 무엇을 정했을까?</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-23 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Does a base station have to measure all 32 beams every time?</title>
+<meta name="description" content="A base station sends its signal in narrow beams. Simulations show how many it has to measure to find a good one and whether AI can cut that further, including when the device moves fast, the signal is suddenly blocked, or the place is new."><meta property="og:title" content="Does a base station have to measure all 32 beams every time?"><meta property="og:description" content="A base station sends its signal in narrow beams. Simulations show how many it has to measure to find a good one and whether AI can cut that further, including when the device moves fast, the signal is suddenly blocked, or the place is new."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/ai-ran/beam-search/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/beam-search/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/beam-search/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#14756e;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap>*{min-width:0}
+.wrap{overflow-wrap:break-word}
+.qbox ol{margin:0;padding-left:1.45em;max-width:74ch}
+.qbox li+li{margin-top:8px}
+.wrap section>ol,.wrap section>ul{padding-left:1.45em;margin:0;max-width:70ch}
+.wrap section>ol>li+li,.wrap section>ul>li+li{margin-top:.6em}
+.wrap details{border:1px solid var(--rule);border-radius:9px;padding:11px 15px;background:var(--sheet);min-width:0}
+.wrap summary{cursor:pointer;color:var(--accent);font-weight:700}
+.wrap details>*+*{margin-top:10px}
+.wrap details p{font-size:14px}
+.wrap caption{padding:10px 12px;text-align:left;font-weight:700}
+.narrow .fig-scroll{width:100%;max-width:470px;margin:auto}
+.narrow figcaption{margin:0 auto;max-width:62ch}
+.narrow svg text{font-size:14px}
+.narrow svg .tb{font-size:14.5px}
+.narrow svg .sm{font-size:12.5px}
+@media(max-width:560px){.wrap{gap:32px}}
+
+.wrap .strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:640px){.wrap .strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lab{display:grid;gap:10px}
+.lab .controls label{display:block;flex:1 1 100%;font-weight:700}
+.lab input{display:block;width:100%;max-width:470px;margin-top:8px;accent-color:var(--accent);min-height:32px}
+.lab .res{background:var(--accent-soft);border-radius:7px;padding:10px 13px;font-size:15px}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/ko/ai-ran/beam-search/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("beam-search-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 07 Beam search</div><h1>Does a base station have to measure all 32 beams every time?</h1>
+<p class="lede">A base station that uses high frequencies focuses its signal in one direction, like a torch. This focused signal is called a beam. When the device moves, the base station has to find the strongest beam again, and the time and spectrum it spends searching cannot carry data.</p>
+<p>It does not have to measure them all. Four are often enough: the beam it just used and its neighbours. AI helped when the device moved fast, but a lookup table built from the same past measurements did almost as well. These are results from my own simulation of a base station with 32 beams.</p>
+<div class="qbox"><b>Three things to remember</b><ol><li><b>Start next to the beam you just used.</b> Four were enough as long as the best beam moved by no more than one position between measurements. The overhead, meaning the radio resource spent on measurement and control, was 41% lower than when measuring all of them.</li><li><b>When the device moves fast, past measurements from that place help.</b> An AI model trained on them had 4–7% less overhead than the best conventional method. A lookup table that averages the same data came within 1.1% of the AI.</li><li><b>In a new place, you have to collect data again.</b> In an area it had never seen, the AI missed a good beam 25–33% of the time. After retraining with 1,000 samples from that area, it missed at most 0.13%.</li></ol></div>
+<p class="note"><span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">4 / 32</b><span>Beams measured first</span></div><div><b class="k">41%</b><span>Less overhead · simulation</span></div><div><b class="k">1.7%</b><span>Share of all radio resource saved · same simulation</span></div><div><b class="k">Half a step</b><span>Measure again before the beam moves this far</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#cost">Cost</a></li><li><a href="#near">Only four</a></li><li><a href="#speed">Speed</a></li><li><a href="#block">Blocked</a></li><li><a href="#ai">What AI adds</a></li><li><a href="#place">New places</a></li><li><a href="#choose">How to choose</a></li><li><a href="#cards">Cards</a></li><li><a href="#src">Sources</a></li></ul></nav>
+<section id="cost" aria-labelledby="h-cost"><h2 id="h-cost">Why not measure every beam each time?</h2>
+<p>Because measuring takes radio resource and time.</p>
+<p>The narrower the beam, the farther and stronger it reaches, but the more beams it takes to cover an area. In a <a href="https://wcsng.ucsd.edu/mmNets2023/assets/files/feng.pdf" target="_blank" rel="noopener">measurement study</a> of commercial networks in Boston, one operator used 48 beams per base station at 28 GHz and another used 24 at 39 GHz. At these high frequencies the 5G specifications allow <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.213/" target="_blank" rel="noopener">up to 64</a>.</p>
+<p>To find a beam, the base station sends a signal in each direction in turn. The device measures the signal strength (RSRP) of each one and reports the best. Resource spent on measurement and control, and so not on data, is called overhead. The table shows it for the simulation. An RE (resource element) is the smallest unit of radio resource.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Beams measured</th><th scope="col">Overhead</th><th scope="col">Time</th></tr></thead><tbody><tr><th scope="row">All 32</th><td>3,288 RE</td><td>2.5 ms</td></tr><tr><th scope="row">Only 4</th><td>1,944 RE</td><td>1.0 ms</td></tr></tbody></table></div>
+<p>Measuring only four cuts the resource for beam measurement by 81%. Total overhead, which includes control and reference signals needed however many beams are measured, falls by 41%. That does not make your phone 41% faster. Compared with all the resource available in the same 5 ms, the saving is 1.7%.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 108" role="img" aria-label="Overhead as a share of all radio resource in 5 ms: 4.1% when all are measured, 2.4% when only four are." style="min-width:0px"><text x="4" y="21" class="t sm keep" text-anchor="start">All 32 measured</text><rect x="4" y="29" width="340" height="18" rx="3" fill="var(--faint)"/><rect x="4" y="29" width="13.9" height="18" rx="3" fill="var(--accent)"/><text x="25.9" y="43" class="t tb sm keep" text-anchor="start">4.1%</text><text x="4" y="77" class="t sm keep" text-anchor="start">Only 4 measured</text><rect x="4" y="85" width="340" height="18" rx="3" fill="var(--faint)"/><rect x="4" y="85" width="8.2" height="18" rx="3" fill="var(--accent)"/><text x="20.2" y="99" class="t tb sm keep" text-anchor="start">2.4%</text></svg></div><figcaption>The whole bar is the radio resource available in 5 ms. The coloured part is overhead.</figcaption></figure>
+<p>Interpretation · The same goes for claims such as “75% less beam measurement”. What shrinks is the resource spent on measuring. Ask separately how much total capacity grew. Overhead does take a bigger share when many devices each need their own search, or when you have to measure more often.</p>
+<details><summary>In detail · How is 3,288 RE worked out?</summary>
+<p>I assumed 1,632 RE of overhead however many beams are measured: DMRS 576, PDCCH 288, SRS 288, SSB 240, CSI-RS 192, CSI reports 24 and HARQ-ACK 24. DMRS, PDCCH and HARQ-ACK are for two data transmissions. Each beam measured adds 48 RE, and each round of request and report adds 120 RE. Measuring all of them takes 1,632 + 32 × 48 + 120 = 3,288 RE. Up to eight beams fit in one 0.5 ms slot, and the report takes one more slot. The total is 80,640 RE over 5 ms with a bandwidth of 48 PRBs.</p>
+<p>A real base station keeps sending SSBs in many directions for devices that are about to connect. Measuring only four beams does not reduce them. What shrinks is the CSI-RS sent separately for devices already connected. The more SSB beams there are, the larger the fixed overhead, and the saving falls below 41%.</p>
+<p>Real overhead depends on how the base station is configured. Use the figures here only to compare methods.</p>
+</details>
+</section>
+<section id="near" aria-labelledby="h-near"><h2 id="h-near">What if you start next to the beam you just used?</h2>
+<p>That was enough in most cases. A device cannot get far in a short time, so the strongest beam is usually right next door.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 154" role="img" aria-label="If beam 17 was just used, measure only beams 15, 16, 17 and 18." style="min-width:0px"><rect x="6" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><text x="15.5" y="76" class="tm sm keep" text-anchor="middle">9</text><rect x="27" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="48" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="69" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="90" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="111" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="132" y="30" width="19" height="30" rx="3" fill="var(--link)"/><text x="141.5" y="76" class="tm sm keep" text-anchor="middle">15</text><rect x="153" y="30" width="19" height="30" rx="3" fill="var(--link)"/><text x="162.5" y="76" class="tm sm keep" text-anchor="middle">16</text><rect x="174" y="30" width="19" height="30" rx="3" fill="var(--accent)"/><text x="183.5" y="76" class="tm sm keep" text-anchor="middle">17</text><rect x="195" y="30" width="19" height="30" rx="3" fill="var(--link)"/><text x="204.5" y="76" class="tm sm keep" text-anchor="middle">18</text><rect x="216" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="237" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="258" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="279" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="300" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><rect x="321" y="30" width="19" height="30" rx="3" fill="var(--faint)"/><text x="330.5" y="76" class="tm sm keep" text-anchor="middle">24</text><text x="6" y="18" class="tm sm keep" text-anchor="start">Beams 9 to 24 of 32</text><rect x="6" y="91" width="13" height="13" rx="2" fill="var(--accent)"/><text x="26" y="102" class="t sm keep" text-anchor="start">The beam just used</text><rect x="6" y="113" width="13" height="13" rx="2" fill="var(--link)"/><text x="26" y="124" class="t sm keep" text-anchor="start">Three neighbours measured with it</text><rect x="6" y="135" width="13" height="13" rx="2" fill="var(--faint)" stroke="var(--muted)" stroke-width="1"/><text x="26" y="146" class="t sm keep" text-anchor="start">Not measured</text></svg></div><figcaption>After using beam 17, measure 15 to 18. Only if all four are weak, search more widely.</figcaption></figure>
+<p>To count failures you need a definition. I counted a miss when the chosen beam was more than 3 dB weaker than the strongest one, that is, less than half the power.</p>
+<p>At the speed I tested, the best beam moved by about 0.2 steps between measurements. I tried a device moving in one direction, one that suddenly turns back, and one that enters a new area, 16,384 times each. It missed 0, 1 and 6 times. Following each device for 40 measurements in a row, with each choice passed on to the next, gave similar results. The method needs no training, so it hardly missed in the new area either.</p>
+<p>On live networks a beam also lasts longer than you might expect. <a href="https://wcsng.ucsd.edu/mmNets2023/assets/files/feng.pdf" target="_blank" rel="noopener">Walking in Boston</a>, a phone stayed on the same beam for 0.5–3 seconds with the 48-beam base station and 1.3–17 seconds with the 24-beam one (medians by walking direction). The SSBs used to measure beams are typically sent every 20 ms, so even 0.5 seconds allows 25 measurements.</p>
+<details><summary>In detail · How does the simulation work?</summary>
+<p>I placed five signal sources in an imaginary space, then calculated the strength in 32 directions for each device position. Beams are about 3.7° apart. Every measurement has an error of 0.55 dB. The search is repeated when the strongest of the four readings falls below a preset threshold. The positions and strengths of the sources are my own choices, not a real city.</p>
+<p>I only looked at the beams sent by the base station. A phone also chooses a direction for its own antennas, and grip and rotation matter much more there, so these results do not carry over. The Boston figures are for the wider SSB beams used for initial access. The narrower CSI-RS beams used for data may change more often.</p>
+</details>
+</section>
+<section id="speed" aria-labelledby="h-speed"><h2 id="h-speed">Are four enough when the device moves fast?</h2>
+<p>Yes, if the best beam moves no more than one step before the next measurement. At one and a half steps they were no longer enough. One step is the distance to the next beam.</p>
+<p>Speed alone does not decide how many steps the beam moves. It also depends on how far the device is from the base station and how often you measure. The closer a car passes, the faster its direction changes. Try different values.</p>
+<div class="lab"><div class="controls"><label for="v">Speed of the device: <output id="vv" for="v"></output><input id="v" type="range" min="5" max="120" step="5" value="60"></label><label for="m">Distance from the base station: <output id="mv" for="m"></output><input id="m" type="range" min="10" max="100" step="5" value="30"></label><label for="t">Measurement period: <output id="tv" for="t"></output><input id="t" type="range" min="10" max="160" step="10" value="20"></label></div>
+<figure class="plate narrow" id="labfig"><div class="fig-scroll"><svg class="live" viewBox="0 0 348 220" role="img" aria-label="Share of good beams missed by how many steps the beam moved. Four neighbours: under 0.02% up to one step, 0.28% at one and a half, 1.3% at three. Three picked by AI: 0.01–0.12% up to four steps." style="min-width:0px"><line x1="34" y1="176.0" x2="336" y2="176.0" stroke="var(--rule)" stroke-width="1"/><text x="31.5" y="180" class="tm sm keep" text-anchor="end">0%</text><line x1="34" y1="122.0" x2="336" y2="122.0" stroke="var(--rule)" stroke-width="1"/><text x="31.5" y="126.0" class="tm sm keep" text-anchor="end">0.5%</text><line x1="34" y1="68.0" x2="336" y2="68.0" stroke="var(--rule)" stroke-width="1"/><text x="31.5" y="72" class="tm sm keep" text-anchor="end">1%</text><text x="34" y="194" class="tm sm keep" text-anchor="middle">0</text><text x="108" y="194" class="tm sm keep" text-anchor="middle">1</text><text x="182" y="194" class="tm sm keep" text-anchor="middle">2</text><text x="256" y="194" class="tm sm keep" text-anchor="middle">3</text><text x="330" y="194" class="tm sm keep" text-anchor="middle">4</text><text x="185" y="213" class="tm sm keep" text-anchor="middle">Steps the beam moves before the next measurement</text><line id="mark" x1="34" y1="26" x2="34" y2="176" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 3"/><polyline points="34.0,174.6 52.5,171.7 71.0,172.6 108.0,171.4 145.0,162.6 182.0,172.0 219.0,166.8 256.0,171.6 330.0,163.2" fill="none" stroke="var(--link)" stroke-width="2" stroke-linejoin="round"/><circle cx="34.0" cy="174.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="52.5" cy="171.7" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="71.0" cy="172.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="108.0" cy="171.4" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="145.0" cy="162.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="182.0" cy="172.0" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="219.0" cy="166.8" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="256.0" cy="171.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="330.0" cy="163.2" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><polyline points="34.0,175.7 52.5,175.5 71.0,175.5 108.0,175.0 145.0,145.5 182.0,83.6 219.0,46.6 256.0,36.1 330.0,83.6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><circle cx="34.0" cy="175.7" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="52.5" cy="175.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="71.0" cy="175.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="108.0" cy="175.0" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="145.0" cy="145.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="182.0" cy="83.6" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="219.0" cy="46.6" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="256.0" cy="36.1" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="330.0" cy="83.6" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><text x="34" y="14" class="tm sm keep" text-anchor="start">Share of good beams missed</text><text x="260" y="26.140000000000015" class="t tb sm keep" text-anchor="middle">Four neighbours</text><text x="256" y="156.6" class="t tb sm keep" text-anchor="middle">Three picked by AI</text></svg></div><figcaption>My simulation, 65,536 trials per point. The dashed line shows the conditions chosen above. Beyond four steps it stays at the right edge.</figcaption></figure>
+<p class="res" id="labres" role="status"></p></div>
+<p>Misses peak at only 1.3% because the base station searches again when all four are weak. The price is more searching: 6% of cases at one and a half steps and 74% at three. That adds time and overhead.</p>
+<p>There is a bigger problem. Until the next measurement, the base station keeps using the beam it just chose. If the best beam moved half a step in that time, 2% of devices were no longer on a good beam. At one step it was 35%, and at two steps 99%. Even if the next measurement finds the right one, the device has a weak signal until then.</p>
+<p>Interpretation · So set the measurement period first, and measure again before the beam moves half a step. If you can keep to that, four beams are enough and there is less reason to use AI. For a car passing 30 m away at 60 km/h, that means measuring at least every 57 ms. Every 20 ms leaves room to spare.</p>
+<details><summary>In detail · The formula and the results</summary>
+<p>The calculation is for a device crossing in front of the base station, when its direction changes fastest. Steps = speed × period ÷ (distance × 0.064). The 0.064 is the 3.7° beam spacing in radians.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Steps</th><th scope="col">4 nearby</th><th scope="col">8 nearby</th><th scope="col">3 by AI</th></tr></thead><tbody><tr><th scope="row">0.5</th><td>&lt;0.01%</td><td>0.01%</td><td>0.03%</td></tr><tr><th scope="row">1</th><td>0.01%</td><td>0.01%</td><td>0.04%</td></tr><tr><th scope="row">1.5</th><td>0.28%</td><td>0.04%</td><td>0.12%</td></tr><tr><th scope="row">2</th><td>0.86%</td><td>0.10%</td><td>0.04%</td></tr><tr><th scope="row">3</th><td>1.30%</td><td>0.17%</td><td>0.04%</td></tr><tr><th scope="row">4</th><td>0.86%</td><td>1.15%</td><td>0.12%</td></tr></tbody></table></div>
+<p>Share of good beams missed. The AI figures are averages over three separate trainings. Measuring eight neighbours was enough up to one and a half steps. I assumed constant speed and direction, and that all beams were measured the previous two times.</p>
+</details>
+</section>
+<section id="block" aria-labelledby="h-block"><h2 id="h-block">What if the signal is suddenly blocked?</h2>
+<p>Search again with wide beams first. It takes less overhead and time than measuring all 32 narrow beams again.</p>
+<p>When a person or a vehicle gets in the way (blockage), the strongest beam can jump to a distant direction, because a signal reflected off a wall is now stronger. Looking next to the last beam does not help. In the simulation nearly every case (99.8%) needed a new search.</p>
+<p>One wide beam covers the directions of four narrow ones. Use eight wide beams to find the two strongest areas, then measure only the eight narrow beams inside them.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 166" role="img" aria-label="Beams measured and time taken when blocked. All 32 from the start: 2.5 ms. Four then all 32: 3.5 ms. Four, then 8 wide and 8 narrow: 3.0 ms." style="min-width:0px"><text x="4" y="19" class="t sm keep" text-anchor="start">All 32 from the start</text><rect x="4.0" y="27" width="234.8" height="20" rx="3" fill="var(--accent)"/><text x="121.4" y="42" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">32</text><text x="344" y="42" class="t tb sm keep" text-anchor="end">2.5 ms</text><text x="4" y="73" class="t sm keep" text-anchor="start">4, then all 32</text><rect x="4.0" y="81" width="27.6" height="20" rx="3" fill="var(--link)"/><text x="17.8" y="96" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">4</text><rect x="33.6" y="81" width="234.8" height="20" rx="3" fill="var(--accent)"/><text x="151.0" y="96" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">32</text><text x="344" y="96" class="t tb sm keep" text-anchor="end">3.5 ms</text><text x="4" y="127" class="t sm keep" text-anchor="start">4, then 8 wide, then 8 narrow</text><rect x="4.0" y="135" width="27.6" height="20" rx="3" fill="var(--link)"/><text x="17.8" y="150" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">4</text><rect x="33.6" y="135" width="57.2" height="20" rx="3" fill="var(--accent)"/><text x="62.2" y="150" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">8</text><rect x="92.8" y="135" width="57.2" height="20" rx="3" fill="var(--accent)"/><text x="121.4" y="150" class="sm keep" text-anchor="middle" style="fill:var(--sheet);font-weight:700">8</text><text x="344" y="150" class="t tb sm keep" text-anchor="end">3.0 ms</text></svg></div><figcaption>Beams measured and time taken when the signal is blocked. The blue block is the four around the last beam.</figcaption></figure>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Method</th><th scope="col">Overhead</th><th scope="col">Against measuring all</th></tr></thead><tbody><tr><th scope="row">All 32 from the start</th><td>3,288 RE</td><td>Baseline</td></tr><tr><th scope="row">4, then all 32</th><td>3,597 RE</td><td>9.4% more</td></tr><tr><th scope="row">4, then wide, then narrow</th><td>2,950 RE</td><td>10.3% less</td></tr></tbody></table></div>
+<p>In the moment of blockage, even the wide-beam search takes 0.5 ms longer than measuring everything from the start. The simulation blocks the signal in an instant, which is the worst case. In reality it fades. In a <a href="https://arxiv.org/pdf/1801.03346" target="_blank" rel="noopener">study with a 28 GHz prototype</a>, the signal weakened over 0.2–0.48 seconds when people walked in the way (medians by condition) and 0.24 seconds when a hand covered the phone (median). Measuring every 20 ms gives about ten chances to find another beam before it is fully blocked.</p>
+<details><summary>In detail · Why not always start with wide beams?</summary>
+<p>When the signal is blocked, it is faster: 2.0 ms, with one miss in 16,384. The rest of the time it costs more. It has 35% more overhead than measuring four, and it missed 53 times with a device moving in one direction and 223 times in a new area. A wide beam is less focused, so its signal is weaker and the measurement less accurate.</p>
+<p>In 5G this is called beam failure recovery. The device counts how often the signal is too weak, declares a beam failure once the count reaches a set number, and starts the recovery (<a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.300/" target="_blank" rel="noopener">TS 38.300 §9.2.8</a>). The order in which beams are measured is up to the base station vendor.</p>
+</details>
+</section>
+<section id="ai" aria-labelledby="h-ai"><h2 id="h-ai">Can AI cut it further?</h2>
+<p>Not when the device moved slowly. When it moved fast, AI saved 4–7%. But you could get the same gain without AI.</p>
+<p>I gave the AI the strongest beam from each of the last two measurements and how strong it was. Trained on 24,000 samples, it picks the three beams most likely to be strong now. I compared it with two alternatives. One is a conventional method, which measures next to the last beam or shifts by as much as the beam moved last time. The other is a lookup table, which stores averages of similar cases from the same training data. For each speed, all three used their best settings.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Steps moved</th><th scope="col">Conventional</th><th scope="col">Lookup table</th><th scope="col">AI</th></tr></thead><tbody><tr><th scope="row">1</th><td>1,897</td><td>1,918</td><td>1,921</td></tr><tr><th scope="row">1.5</th><td>2,046</td><td>1,925*</td><td>1,926*</td></tr><tr><th scope="row">2</th><td>2,053*</td><td>1,919</td><td>1,906*</td></tr><tr><th scope="row">3</th><td>1,991</td><td>1,895*</td><td>1,914</td></tr><tr><th scope="row">Mix of 0 to 4</th><td>2,067*</td><td>1,927*</td><td>1,923*</td></tr></tbody></table></div>
+<p class="note">Overhead per successful search, in RE. Lower is better. An asterisk means the misses went slightly over the limit I had set in advance. The highest share missed in this table is 0.13%. 65,536 trials per condition.</p>
+<p>Interpretation · The gain came from the data, not from the AI model. The conventional method only looks next door or straight ahead. Data from the place also tells you that “around here, when a device moves this way, the reflected signal becomes stronger next”. Both the AI and the lookup table used that. And the 4–7% applies to overhead. Against all radio resource it is 0.1–0.2%.</p>
+<p>What if you skip a measurement and trust the prediction? This is how often a beam chosen without measuring turned out not to be a good one.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Steps moved</th><th scope="col">Keep the last beam</th><th scope="col">Lookup table</th><th scope="col">AI</th></tr></thead><tbody><tr><th scope="row">0.5</th><td>2%</td><td>6%</td><td>7%</td></tr><tr><th scope="row">1</th><td>35%</td><td>20%</td><td>19%</td></tr><tr><th scope="row">2</th><td>99%</td><td>25%</td><td>23%</td></tr><tr><th scope="row">3</th><td>100%</td><td>17%</td><td>15%</td></tr></tbody></table></div>
+<p>Once the beam moves a step or more, predicting is far better than keeping the last beam. Yet it was still wrong more than one time in ten, so it could not replace measuring. Simulations by several companies in a <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.843/38843-j00.zip" target="_blank" rel="noopener">3GPP study report</a> found something similar. Predicting up to 0.16 seconds ahead, some found AI no better or even worse than relying on earlier measurements. The further ahead they predicted, the more AI gained.</p>
+<details><summary>In detail · The limit and the settings</summary>
+<p>A method passed if, compared with measuring every beam, it missed at most 0.10 percentage points more, lost at most 0.10 dB more signal on average, and finished 95% of searches within 2.5 ms. I split the 65,536 trials into 32 groups and judged by the upper end of the 95% confidence interval. Many conditions sit close to the limit, so some switched between pass and fail with a new sample. Which of the conventional method and the AI had less overhead did not change.</p>
+<p>The AI is Extra Trees, which averages 48 decision trees. I trained it three times on different data, and the AI values above are the average. At four steps every conventional setting failed. Ignoring earlier measurements and starting with eight spread-out directions, as in the next section, passed at 2,304 RE. The AI used about 1,939 RE but went over the limit in two of three trainings.</p>
+</details>
+</section>
+<section id="place" aria-labelledby="h-place"><h2 id="h-place">Does it work in a place the AI has never seen?</h2>
+<p>Not as it was. It recovered after retraining with data from that place.</p>
+<p>This time I tested an AI that does not use earlier measurements. It measures eight beams spread evenly over the 32 directions, then picks the one most likely to be strongest among the rest and measures that too. It suits a device that has just connected and has no history. In the area it had learned, it never missed in 16,384 trials.</p>
+<p>Moved to a central area left out of the training, it missed 25–33%. There the middle beams are often the strongest, and the training data contained almost no such cases. I then added data from that area a little at a time and retrained.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 220" role="img" aria-label="Share of good beams missed as samples from the new area are added. AI: 29% with none, 8% with 100, 2.7% with 300, 0.04% with 1,000. Lookup table: 23%, 6.5%, 2.0%, 0.01%." style="min-width:0px"><line x1="38" y1="176.0" x2="336" y2="176.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="180.0" class="tm sm keep" text-anchor="end">0%</text><line x1="38" y1="130.0" x2="336" y2="130.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="134.0" class="tm sm keep" text-anchor="end">10%</text><line x1="38" y1="84.0" x2="336" y2="84.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="88.0" class="tm sm keep" text-anchor="end">20%</text><line x1="38" y1="38.0" x2="336" y2="38.0" stroke="var(--rule)" stroke-width="1"/><text x="33" y="42.0" class="tm sm keep" text-anchor="end">30%</text><text x="44" y="194" class="tm sm keep" text-anchor="middle">0</text><text x="100" y="194" class="tm sm keep" text-anchor="middle">30</text><text x="156" y="194" class="tm sm keep" text-anchor="middle">100</text><text x="212" y="194" class="tm sm keep" text-anchor="middle">300</text><text x="268" y="194" class="tm sm keep" text-anchor="middle">1,000</text><text x="324" y="194" class="tm sm keep" text-anchor="middle">3,000</text><text x="185" y="213" class="tm sm keep" text-anchor="middle">Training samples added</text><text x="38" y="14" class="tm sm keep" text-anchor="start">Share of good beams missed</text><polyline points="44.0,70.2 100.0,107.5 156.0,146.1 212.0,166.8 268.0,176.0 324.0,176.0" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><circle cx="44.0" cy="70.2" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="100.0" cy="107.5" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="156.0" cy="146.1" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="212.0" cy="166.8" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="268.0" cy="176.0" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><circle cx="324.0" cy="176.0" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="2"/><polyline points="44.0,41.2 100.0,53.6 156.0,138.3 212.0,163.6 268.0,175.8 324.0,176.0" fill="none" stroke="var(--link)" stroke-width="2" stroke-linejoin="round"/><circle cx="44.0" cy="41.2" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="100.0" cy="53.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="156.0" cy="138.3" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="212.0" cy="163.6" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="268.0" cy="175.8" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><circle cx="324.0" cy="176.0" r="4" fill="var(--link)" stroke="var(--sheet)" stroke-width="2"/><text x="112" y="56.64" class="t tb sm keep" text-anchor="start">AI</text><text x="50" y="158.7" class="t tb sm keep" text-anchor="start">Lookup table</text></svg></div><figcaption>My simulation. Samples from the new area were added to the original 24,000. Medians of three trainings. The horizontal axis is not to scale.</figcaption></figure>
+<p>The lookup table failed and recovered in much the same way. Collecting data from the place comes before changing the model. In this simulation 1,000 were enough, but a real site with complex surroundings may need more. Each sample requires measuring all 32 beams once.</p>
+<p>Other studies run into the same problem.</p>
+<ul><li>In a <a href="https://arxiv.org/pdf/2503.14287" target="_blank" rel="noopener">study based on the layouts of Frankfurt and Seoul</a>, a model taken from another base station was almost always wrong (5% correct on average in Frankfurt). Retraining it with 5% of the new site’s data raised accuracy to as much as 80%.</li><li>According to the <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.843/38843-j00.zip" target="_blank" rel="noopener">3GPP study report</a>, when the base station’s antennas or beam codebook differed from those used in training, the share of correct first choices fell by 15–70%. Training on a mix of configurations kept the drop below 5% in six of nine sets of results. When antennas and beams stayed the same and only the surroundings changed, the drop was much smaller, mostly no more than 10%.</li></ul>
+<details><summary>In detail · What if you know where the device is?</summary>
+<p>You can also use a radio map that works out which beam is strong at each position. In the new area, picking four beams from the map never missed in 16,384 trials. But if finding the position costs 120 RE each time, its overhead was 5.7% higher than looking next to the last beam. With the position at no extra cost, the two were almost the same (0.5% apart).</p>
+<p>The map assumes the positions of the five signal sources are known. I did not count the cost of building or updating it. When the signal was suddenly blocked, the map did not know, and the average loss went over the limit.</p>
+</details>
+</section>
+<section id="choose" aria-labelledby="h-choose"><h2 id="h-choose">Which method should you choose?</h2>
+<p>Interpretation · This is how I would sum up my results. Decide the measurement period and how to search again before you consider AI.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Situation</th><th scope="col">What to try first</th></tr></thead><tbody><tr><th scope="row">People on foot, vehicles you can measure often</th><td>The last beam and its neighbours, four in all</td></tr><tr><th scope="row">All four are weak</th><td>Wide beams to find the area, then narrow beams</td></tr><tr><th scope="row">You cannot measure before the beam moves half a step</th><td>A lookup table or AI built on local data. Compare both on the same data</td></tr><tr><th scope="row">Just connected, no history</th><td>Measure eight spread-out beams, then pick one more from learned data</td></tr><tr><th scope="row">A new base station</th><td>Run without AI until you have data</td></tr></tbody></table></div>
+<p>If a vendor says AI greatly cuts beam measurement, ask four questions.</p>
+<ol><li><b>Compared with what?</b> For choosing among beams measured at one moment, the 3GPP report lists two baselines: measure every beam, or take the strongest of the beams the AI measured. Looking next to the last beam is not on the list. Other baselines are allowed, so ask for that one.</li><li><b>Does it include the overhead of searching again?</b> Counting only the beams measured first makes the gain look bigger.</li><li><b>Was it tested at a site it had not learned?</b> Ask how much data it needed and how many days it took to collect them.</li><li><b>How fast did the devices move, and how often were beams measured?</b> You need both to work out how many steps the beam moved.</li></ol>
+<p>This does not mean AI performs badly. In the same report, three companies measured only a quarter of the beams and still reached 96–99% of the average throughput of measuring all of them, in simulations that assume no measurement error. One of the results also shows that simply using the strongest beam in that quarter, without AI, reached 89%. Qualcomm <a href="https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/Towards-an-AI-native-communications-system-design.pdf#page=26" target="_blank" rel="noopener">demonstrated beam prediction</a> on a 28 GHz test network and says capacity and battery life improved, but the document gives no figures. I found no published results on how much it saves in a commercial network.</p>
+<p>I have checked these conclusions only under the conditions of my simulation. It leaves out the beam shapes of real antennas, many devices sharing the measurement resource, and the time it takes to run the AI. With beams packed more closely, the same speed covers more steps, so work out the half-step period again first.</p>
+<p>The <a href="/en/ai-ran/standards/">standards article</a> covers how the 3GPP specifications switch beam prediction on and off and check it.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">You just used beam 17. Which beams do you measure first?</span><span class="a" id="ca0">Beams 15 to 18. Search more widely only if all four are weak.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">When do you have to measure again?</span><span class="a" id="ca1">Before the beam moves half a step. At one step, 35% are no longer on a good beam.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">The signal is blocked. What do you search first?</span><span class="a" id="ca2">Find the area with 8 wide beams, then measure the 8 narrow beams inside it.</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">When the device moved fast, where did AI’s gain come from?</span><span class="a" id="ca3">From past measurements of that place. A lookup table built from the same data came within 1.1%.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">You cut overhead by 41%. What about total capacity?</span><span class="a" id="ca4">In this simulation it saved 1.7% of all radio resource.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Measurements: <a href="https://wcsng.ucsd.edu/mmNets2023/assets/files/feng.pdf" target="_blank" rel="noopener">Beams on commercial 5G in Boston, mmNets 2023</a> · <a href="https://arxiv.org/pdf/1801.03346" target="_blank" rel="noopener">Signal blockage measured with a 28 GHz prototype (2018)</a></span><span>AI beam prediction: <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.843/38843-j00.zip" target="_blank" rel="noopener">3GPP TR 38.843 V19.0.0 (2025-09) §6.3</a> · <a href="https://arxiv.org/pdf/2503.14287" target="_blank" rel="noopener">Transfer learning in Frankfurt and Seoul (2025-03)</a> · <a href="https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/Towards-an-AI-native-communications-system-design.pdf#page=26" target="_blank" rel="noopener">Qualcomm presentation (2023-07), page 26</a></span><span>5G specifications: <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.213/" target="_blank" rel="noopener">TS 38.213 §4.1, maximum number of beams</a> · <a href="https://www.3gpp.org/ftp/Specs/archive/38_series/38.300/" target="_blank" rel="noopener">TS 38.300 §9.2.8, beam failure recovery</a></span><span>Checked on 23 December 2026. The simulations and figures are my own and are not measurements of real equipment. “Interpretation” marks my judgement.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="beam-search-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "Show answer", "hide": "Hide answer", "value": "Hidden value", "figure": "The values in this figure are hidden. Press Enter to show them all."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>
+(function(){
+ const ko=false,g=id=>document.getElementById(id),f=x=>x<10?(Math.floor(x*10)/10).toString():Math.floor(x).toString();
+ function draw(){
+   const v=+g('v').value,m=+g('m').value,t=+g('t').value,s=v/3.6*t/1000/(m*.064),need=.5*m*.064/(v/3.6)*1000,x=34+Math.min(s,4)*74,n=s<1.1?s.toFixed(2):s.toFixed(1);
+   g('mark').setAttribute('x1',x.toFixed(1));g('mark').setAttribute('x2',x.toFixed(1));
+   g('vv').textContent=(ko?'시속 '+v+' km':v+' km/h');g('mv').textContent=m+' m';g('tv').textContent=t+' ms';
+   const a=ko?'다음에 측정할 때까지 빔이 '+n+'칸 움직인다. ':'The beam moves '+n+' steps before the next measurement. ';
+   const fix=ko?'반 칸을 넘기지 않으려면 '+f(need)+' ms 이내에 다시 측정한다.':'To stay within half a step, measure again within '+f(need)+' ms.';
+   g('labres').textContent=a+(s<=.5?(ko?'방금 쓴 빔과 옆 빔, 모두 네 개로 충분하다.':'The last beam and its neighbours, four in all, are enough.')
+     :s<=1?(ko?'네 개로 다시 찾을 수는 있지만, 그 전에 쓰던 빔이 어긋난다. ':'Four beams can still find it, but the beam in use drifts off before that. ')+fix
+     :s<=4?(ko?'네 개로는 부족할 수 있다. ':'Four may not be enough. ')+fix
+     :(ko?'방금 쓴 빔은 거의 도움이 되지 않는다. ':'The last beam is hardly any help. ')+fix);
+ }
+ for(const i of ['v','m','t'])g(i).addEventListener('input',draw);draw();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-ai-ran"><span class="site-order-u">Reading order</span> · AI-RAN · 7 of 11</a> <a class="site-order-pn" href="/en/ai-ran/uplink-harq/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">Is it OK if half of the first transmissions fail?</span></a> <a class="site-order-pn" href="/en/ai-ran/standards/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">AI-RAN standards and technology trends. What do 3GPP and O-RAN specify?</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-23 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
