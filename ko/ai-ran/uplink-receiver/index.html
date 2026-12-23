@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI 수신기의 이득은 왜 비교 대상에 따라 달라질까?</title>
+<meta name="description" content="비교 대상과 간섭 세기에 따라 AI 수신기의 이득이 달라진다. 채널 추정과 검출 방식을 바꿔 보며 그 이유를 알아보자."><meta property="og:title" content="AI 수신기의 이득은 왜 비교 대상에 따라 달라질까?"><meta property="og:description" content="비교 대상과 간섭 세기에 따라 AI 수신기의 이득이 달라진다. 채널 추정과 검출 방식을 바꿔 보며 그 이유를 알아보자."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/uplink-receiver/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/uplink-receiver/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/uplink-receiver/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --bluegreen:#126860;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --bluegreen:#78d7c9; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --bluegreen:#78d7c9; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap>*{min-width:0}
+.wrap a{color:var(--link)}
+.wrap details{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:12px 15px}
+.wrap summary{cursor:pointer;font-weight:700;color:var(--accent)}
+.wrap details>*+*{margin-top:10px}
+.wrap details p,.wrap details li{font-size:14px}
+.wrap ol{padding-left:1.5em;margin:0}
+.wrap li+li{margin-top:.44em}
+.wrap .qbox{max-width:78ch}
+.wrap .strip b{white-space:nowrap}
+.wrap .fig-scroll{max-width:540px;width:100%;margin:auto}
+.wrap figure{max-width:760px}
+.wrap svg text{font-size:15.5px}
+.wrap svg .axis{font-size:14px}
+.wrap .tight table{min-width:0}
+.wrap .tight col{width:auto}
+.wrap .tight th,.wrap .tight td{padding:8px}
+.wrap caption{padding:10px;text-align:left;font-weight:bold}
+.wrap .tight{max-width:760px}
+.wrap .check{border-left:4px solid var(--bluegreen);padding:6px 14px}
+.wrap .lab{border:1px solid var(--rule);border-radius:12px;background:var(--sheet);padding:14px;max-width:660px}
+.wrap .lab label{font-size:14px;display:grid;gap:4px;min-width:0;font-weight:700}
+.wrap .lab select{min-width:0;width:100%;font:inherit;font-weight:400;min-height:47px;border-radius:8px;padding:6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink)}
+.wrap .lab select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap .lab button{min-height:46px;width:100%;margin-top:8px}
+.wrap .lab .rxform{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+#rx-result{display:grid;gap:5px;font-size:14px;font-variant-numeric:tabular-nums;line-height:1.45;margin:15px 0 6px}
+#rx-result .gain{color:var(--accent);font-size:22px;font-weight:700}
+#rx-result .meter{height:7px;border-radius:6px;background:var(--faint);margin-bottom:3px}
+#rx-result .meter i{display:block;height:100%;border-radius:6px;background:var(--bluegreen)}
+#rx-result .meter.ai i{background:var(--accent)}
+html:not(.js) .lab{display:none}
+@media(max-width:600px){.wrap{gap:32px}.wrap .lab .rxform{grid-template-columns:1fr}.wrap .tight td,.wrap .tight th{font-size:13px;padding:8px 3px}.wrap .tight thead th{font-size:12px;letter-spacing:0}.wrap .tight details{margin-inline:-6px}.wrap .lab{padding:11px}.wrap .strip{grid-template-columns:1fr 1fr}}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/en/ai-ran/uplink-receiver/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("uplink-receiver-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 05 수신기</div><h1>AI 수신기의 이득은 왜 비교 대상에 따라 달라질까?</h1>
+<p class="lede">AI 수신기가 기존 수신기보다 데이터를 147.5% 더 받았다. 비교할 기존 수신기를 바꾸자 이번에는 같은 AI 수신기가 24.0% 뒤졌다. AI 수신기는 그대로인데 왜 결과가 뒤집혔을까?</p>
+<p class="">수신기는 기지국에 들어온 신호를 다시 데이터로 되돌리는 부분이다. 이 글에서는 상향링크 시뮬레이션으로 AI 수신기와 기존 수신기의 <b>goodput</b> 을 비교한다. goodput 은 1초 동안 오류 없이 받은 데이터양이다.</p>
+<div class="qbox"><b>핵심 세 가지</b><ol><li><b>비교 대상이 약하면 AI 의 이득이 커 보인다.</b> 같은 AI 수신기가 단순한 기존 수신기보다는 147.5% 앞섰지만, 간섭 신호까지 함께 판정하는 기존 수신기에는 24.0% 뒤졌다.</li><li><b>같은 정보에서 출발하면 이득은 몇 퍼센트 수준이다.</b> 전체 대역을 보는 다른 AI 수신기와 기존 수신기에 같은 정보를 주고 비교했다. AI 는 간섭이 강할 때 1.74% 앞섰고 약할 때는 0.56% 뒤졌다.</li><li><b>이득이 있어도 계산이 더 든다.</b> 간섭이 잡음과 비슷하거나 더 강할 때 이 AI 는 잘 조정한 기존 수신기보다 1.2~3.0% 앞섰지만 계산 시간은 2.7~4.7배였다. 간섭이 약하면 기존 수신기가 앞섰다.</li></ol></div>
+<p class="note"><span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">+147.5%</b><span>3경로 추정과 비교</span></div><div><b class="k">−24.0%</b><span>joint detection 과 비교</span></div><div><b class="k">+1.74%</b><span>전 대역 AI · 강한 간섭</span></div><div><b class="k">−0.56%</b><span>전 대역 AI · 약한 간섭</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#receive">수신기</a></li><li><a href="#same">비교 대상</a></li><li><a href="#paths">경로</a></li><li><a href="#fair">같은 조건</a></li><li><a href="#choose">자동 선택</a></li><li><a href="#cost">계산 비용</a></li><li><a href="#check">확인할 것</a></li><li><a href="#try">직접 해 보기</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="receive" aria-labelledby="h-receive"><h2 id="h-receive">기지국은 어떻게 단말의 신호를 구별할까?</h2>
+<p class="">시끄러운 방에서 한 사람의 목소리를 골라 듣는 일과 비슷하다. 단말의 신호는 벽에 반사돼 조금씩 늦게 도착한 신호와 겹치고, 같은 주파수를 쓰는 다른 송신기의 신호와 잡음도 섞인다. 기지국은 채널 추정과 검출, 두 단계를 거쳐 원래 데이터를 찾는다.</p>
+<p class=""><b>채널 추정.</b> 단말은 기지국도 미리 알고 있는 기준 신호를 데이터와 함께 보낸다. 이 신호가 DMRS(Demodulation Reference Signal)다. 기지국은 원래 신호와 수신한 신호를 비교해, 신호의 크기와 위상이 도중에 어떻게 바뀌었는지 알아낸다.</p>
+<p class=""><b>검출.</b> 단말은 비트를 묶어 심볼이라는 값으로 보내는데, 보낼 수 있는 심볼은 미리 정해져 있다. 검출기는 채널 추정값을 이용해 그중 어느 심볼이 수신 신호와 가장 잘 맞는지 찾는다. 그리고 비트마다 0과 1 중 어느 쪽이 얼마나 유력한지 복호기에 알려 준다. 이 값이 <b>LLR</b>(Log-Likelihood Ratio)이다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 282" role="img" aria-label="검출기는 수신 데이터와 채널 추정값을 함께 사용한다. 채널을 잘못 추정하면 같은 데이터를 받아도 비트별 LLR 이 달라진다." style="min-width:0px"><text x="65" y="21" class="t keep tb" text-anchor="middle">단말</text><text x="293" y="21" class="t keep tb" text-anchor="middle">간섭원</text><path d="M45 36 Q55 16 65 36 T85 36 M45 42 Q55 22 65 42 T85 42" stroke="var(--bluegreen)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><path d="M272 39 L282 30 L292 45 L302 30 L312 39" stroke="var(--accent)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><path d="M65 53 L133 75 M295 53 L227 75" stroke="var(--muted)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><rect x="65" y="74" width="230" height="37" rx="9" fill="var(--faint)"/><text x="180" y="98" class="t keep tb" text-anchor="middle">수신 안테나 4개 · 신호 + 잡음</text><path d="M180 111 V123 H82 V143 M180 123 H278 V143 M78 139 l4 4 l4 -4 M274 139 l4 4 l4 -4" stroke="var(--muted)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><rect x="3" y="148" width="156" height="85" rx="8" fill="var(--faint)"/><rect x="201" y="148" width="156" height="85" rx="8" fill="var(--accent-soft)"/><text x="81" y="170" class="t keep tb" text-anchor="middle">① 채널 추정</text><text x="81" y="195" class="t keep tn" text-anchor="middle">DMRS</text><text x="81" y="219" class="t axis" text-anchor="middle">크기와 위상</text><path d="M160 190 H199 M193 185 l6 5 l-6 5" stroke="var(--bluegreen)" fill="none" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" /><text x="279" y="170" class="t keep tb" text-anchor="middle">② 검출</text><text x="279" y="195" class="t keep" text-anchor="middle">데이터 심볼</text><text x="279" y="219" class="t axis" text-anchor="middle">비트별 LLR</text><path d="M279 233 V249 M275 245 l4 4 l4 -4" stroke="var(--muted)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><text x="279" y="271" class="t keep tb" text-anchor="middle">복호 → 오류 검사</text></svg></div><figcaption>검출기는 수신 데이터와 채널 추정값을 함께 사용한다. 채널을 잘못 추정하면 같은 데이터를 받아도 비트별 LLR 이 달라진다.</figcaption></figure>
+</section>
+<section id="same" aria-labelledby="h-same"><h2 id="h-same">비교 대상을 바꾸면 왜 순위가 뒤집힐까?</h2>
+<p class="">비교할 기존 수신기가 좋아질수록 AI 의 이득이 줄었고, 마지막에는 순위가 바뀌었다. 신호가 12개 경로로 도착하고 같은 주파수에서 간섭원도 강한 신호를 보내는 조건에서 시험했다. 단말과 간섭원은 모두 네 가지 심볼을 쓰는 QPSK 로 변조했다.</p>
+<p class="">첫 번째 AI 수신기는 좁은 범위만 본다. 기지국은 주파수를 <b>PRB</b>(Physical Resource Block) 단위로 나누는데, 이 AI 는 한 번에 PRB 하나씩 처리한다. 이 글에서는 이 수신기를 <b>단일 PRB AI</b> 라고 부른다. 기존 수신기 세 가지는 모두 273개 PRB 전체의 DMRS 로 채널을 추정한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 219" role="img" aria-label="모든 막대는 0에서 시작한다. AI 의 goodput 은 77.69 Mbps 로 같다. 기존 수신기의 채널 추정과 검출 방식을 바꾸면 두 수신기의 순위가 바뀐다." style="min-width:0px"><text x="4" y="18" class="t keep tb" text-anchor="start">첫 전송 goodput</text><text x="354" y="18" class="tm keep tn" text-anchor="end">Mbps</text><text x="4" y="46" class="t keep" text-anchor="start">3경로</text><text x="354" y="46" class="t tn tb" text-anchor="end">31.39</text><rect x="4" y="54" width="350" height="10" rx="4" fill="var(--faint)"/><rect x="4" y="54" width="99.87727272727273" height="10" rx="4" fill="var(--bluegreen)"/><text x="4" y="92" class="t keep" text-anchor="start">전 대역 보간</text><text x="354" y="92" class="t tn tb" text-anchor="end">72.78</text><rect x="4" y="100" width="350" height="10" rx="4" fill="var(--faint)"/><rect x="4" y="100" width="231.57272727272726" height="10" rx="4" fill="var(--bluegreen)"/><text x="4" y="138" class="t keep tb" text-anchor="start">AI · 1 PRB</text><text x="354" y="138" class="t tn tb" text-anchor="end">77.69</text><rect x="4" y="146" width="350" height="10" rx="4" fill="var(--faint)"/><rect x="4" y="146" width="247.19545454545454" height="10" rx="4" fill="var(--accent)"/><text x="4" y="184" class="t keep" text-anchor="start">보간 + joint detection</text><text x="354" y="184" class="t tn tb" text-anchor="end">102.20</text><rect x="4" y="192" width="350" height="10" rx="4" fill="var(--faint)"/><rect x="4" y="192" width="325.1818181818182" height="10" rx="4" fill="var(--bluegreen)"/></svg></div><figcaption>모든 막대는 0에서 시작한다. AI 의 goodput 은 77.69 Mbps 로 같다. 기존 수신기의 채널 추정과 검출 방식을 바꾸면 두 수신기의 순위가 바뀐다.</figcaption></figure>
+<p class=""><b>경로를 세 개만 찾는 수신기.</b> 실제 경로는 12개인데 세 개만 찾아 채널을 추정하게 했다. goodput 은 31.39 Mbps 에 그쳤고 단일 PRB AI 가 <b>147.50%</b> 앞섰다.</p>
+<p class=""><b>경로 수를 정하지 않는 수신기.</b> DMRS 가 없는 주파수의 채널을 주변 DMRS 로 추정한다. 평균 제곱 오차를 가장 작게 만드는 이 방식이 <b>MMSE 보간</b>이다. goodput 은 72.78 Mbps 로 늘었고 AI 의 이득은 <b>6.74%</b>로 줄었다.</p>
+<p class=""><b>간섭 신호까지 함께 판정하는 수신기.</b> 간섭원의 심볼도 네 가지 중 하나다. 단말과 간섭원이 보낼 수 있는 심볼 조합을 모두 따져 수신값과 가장 잘 맞는 조합을 찾는다. 이 방식이 <b>joint detection</b> 이다. goodput 은 102.20 Mbps 로 올라 단일 PRB AI 가 <b>23.99% 뒤졌다.</b></p>
+<details><summary>정확히 말하면 · 시험 조건과 goodput 계산</summary>
+<p class="">goodput 은 첫 전송에서 오류 없이 복호한 정보 비트 수를 실패한 전송까지 포함한 전체 전송 시간으로 나눠 구했다. 가장 먼저 도착한 신호와 가장 늦게 도착한 신호의 지연 차이는 720 ns 다. 단일 PRB AI 를 학습할 때도 간섭원의 변조 방식은 QPSK 로 고정했다.</p>
+<p class="">단일 PRB AI 와 경로를 세 개만 찾는 수신기는 둘 다 512회 중 498회 복호에 성공했다. 그런데도 goodput 이 다른 것은 한 번에 보낸 데이터 크기가 다르기 때문이다. 단말이 한 번에 보내는 데이터 단위를 TB, 그 크기를 TBS 라고 한다.</p>
+<p class="">부호율은 전송하는 비트 중 정보 비트가 차지하는 비율이다. 같은 전송 자원에서 부호율을 높이면 데이터를 더 많이 보낼 수 있지만 오류를 정정할 여유는 줄어든다. 부호율을 고를 때는 최종 성능 평가용 데이터와 따로 준비한 <b>validation set</b> 을 썼다.</p>
+<p class="">각 수신기에 맞춰 부호율을 고르자 TBS 가 단일 PRB AI 에서는 39,936 bit, 경로를 세 개만 찾는 수신기에서는 16,136 bit 였다. 슬롯 길이와 복호 성공 횟수가 같으므로 TBS 가 큰 쪽이 같은 시간에 더 많은 데이터를 보낸다.</p>
+<p class="">시뮬레이션에서는 부호율이 달라도 같은 수신 샘플로 복호를 비교할 수 있도록 부호화한 비트에 적용하는 스크램블링 패턴을 조정했다. 실제 단말이 부호율을 바꿔 가며 따로 전송한 기록과는 차이가 있다.</p>
+<p class="">이득은 두 수신기의 goodput 차이를 기존 수신기의 goodput 으로 나눈 백분율로, 반올림하기 전 값으로 계산했다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table style="--tw:26.5em"><caption>비교 대상에 따른 단일 PRB AI 의 goodput 이득</caption><colgroup><col style="--w:8.7em"><col style="--w:6.5em"><col style="--w:11.3em"></colgroup><thead><tr><th scope="col">비교 대상</th><th scope="col" class="r">이득</th><th scope="col" class="r">95% 신뢰구간</th></tr></thead><tbody><tr><th scope="row">3경로</th><td class="r">+147.50%</td><td class="r">+143.06~+152.03%</td></tr><tr><th scope="row">MMSE 보간</th><td class="r">+6.74%</td><td class="r">+5.24~+8.24%</td></tr><tr><th scope="row">보간 + joint detection</th><td class="r">−23.99%</td><td class="r">−24.76~−23.22%</td></tr></tbody></table></div></div>
+</details>
+</section>
+<section id="paths" aria-labelledby="h-paths"><h2 id="h-paths">지연을 더 정밀하게 추정하면 해결될까?</h2>
+<p class="">절반만 맞다. 지연이 조금 어긋난 경우에는 크게 나아졌지만, 경로를 너무 적게 찾은 경우에는 달라지지 않았다. 두 경우를 하나씩 살펴보자.</p>
+<p class="">경로를 찾는 수신기는 지연 후보를 일정한 간격으로 정해 두고 그중에서 고른다. 이 후보의 모음이 <b>delay grid</b> 다. 실제 지연이 두 후보 사이에 놓이면(<b>off-grid</b>) 가장 가까운 후보를 골라도 조금 어긋난다. 자로 길이를 잴 때 끝이 두 눈금 사이에 놓이는 것과 비슷하다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 191" role="img" aria-label="점은 지연 후보를, 세로선은 실제 지연을 나타낸다. grid 간격을 좁히면 가장 가까운 후보와 실제 지연의 차이가 2.5 ns 에서 0.5 ns 로 줄어든다." style="min-width:0px"><text x="6" y="21" class="t tb keep" text-anchor="start">첫 경로의 지연은 2.5 ns</text><text x="4" y="68" class="t tn keep" text-anchor="start">5 ns</text><path d="M75 64 H340" stroke="var(--rule)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><circle cx="75" cy="64" r="4.4" fill="var(--bluegreen)"/><text x="75" y="87" class="t axis keep" text-anchor="middle">0</text><circle cx="205" cy="64" r="4.4" fill="var(--bluegreen)"/><text x="205" y="87" class="t axis keep" text-anchor="middle">5</text><circle cx="335" cy="64" r="4.4" fill="var(--bluegreen)"/><text x="335" y="87" class="t axis keep" text-anchor="middle">10</text><path d="M140 45 v29" stroke="var(--accent)" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" /><circle cx="140" cy="45" r="3.4" fill="var(--accent)"/><text x="4" y="138" class="t tn keep" text-anchor="start">1 ns</text><path d="M75 134 H340" stroke="var(--rule)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><circle cx="75" cy="134" r="4.4" fill="var(--bluegreen)"/><text x="75" y="157" class="t axis keep" text-anchor="middle">0</text><circle cx="101" cy="134" r="4.4" fill="var(--bluegreen)"/><circle cx="127" cy="134" r="4.4" fill="var(--bluegreen)"/><text x="127" y="157" class="t axis keep" text-anchor="middle">2</text><circle cx="153" cy="134" r="4.4" fill="var(--bluegreen)"/><text x="153" y="157" class="t axis keep" text-anchor="middle">3</text><circle cx="179" cy="134" r="4.4" fill="var(--bluegreen)"/><circle cx="205" cy="134" r="4.4" fill="var(--bluegreen)"/><text x="205" y="157" class="t axis keep" text-anchor="middle">5</text><circle cx="231" cy="134" r="4.4" fill="var(--bluegreen)"/><circle cx="257" cy="134" r="4.4" fill="var(--bluegreen)"/><circle cx="283" cy="134" r="4.4" fill="var(--bluegreen)"/><circle cx="309" cy="134" r="4.4" fill="var(--bluegreen)"/><circle cx="335" cy="134" r="4.4" fill="var(--bluegreen)"/><text x="335" y="157" class="t axis keep" text-anchor="middle">10</text><path d="M140 115 v29" stroke="var(--accent)" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" /><circle cx="140" cy="115" r="3.4" fill="var(--accent)"/><text x="140" y="182" class="t tb" text-anchor="middle">2.5 ns</text><text x="343" y="182" class="tm keep axis" text-anchor="end">지연</text></svg></div><figcaption>점은 지연 후보를, 세로선은 실제 지연을 나타낸다. grid 간격을 좁히면 가장 가까운 후보와 실제 지연의 차이가 2.5 ns 에서 0.5 ns 로 줄어든다.</figcaption></figure>
+<p class="">채널 추정 방식만 바꿔 가며 같은 크기의 데이터를 192번씩 보냈다. 변조 방식과 부호율을 정하는 번호인 <b>MCS</b>(Modulation and Coding Scheme)는 7로 고정했다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>강한 QPSK 간섭에서 192회 중 성공한 횟수</caption><thead><tr><th scope="col">간격 · 경로 수</th><th scope="col" class="r">off-grid</th><th scope="col" class="r">12경로</th></tr></thead><tbody><tr><th scope="row">5 ns · 3</th><td class="r">109</td><td class="r">1</td></tr><tr><th scope="row">1 ns · 3</th><td class="r">167</td><td class="r">1</td></tr><tr><th scope="row">5 ns · 12</th><td class="r">160</td><td class="r">158</td></tr><tr><th scope="row">1 ns · 12</th><td class="r">159</td><td class="r">171</td></tr><tr><th scope="row">MMSE 보간</th><td class="r">168</td><td class="r">156</td></tr></tbody></table></div></div>
+<p class=""><b>지연이 어긋난 경우(off-grid).</b> 실제 경로는 세 개이고 지연이 모두 두 후보의 한가운데에 있다. 후보 간격을 5 ns 에서 1 ns 로 좁히자 복호 성공 횟수가 109회에서 167회로 늘었다.</p>
+<p class=""><b>경로를 적게 찾은 경우(12경로).</b> 간격만 좁혔을 때는 여전히 한 번밖에 성공하지 못했다. 찾는 경로 수를 12개로 늘리자 <b>171회</b> 성공했다. 수신기의 설정만 바꿔도 결과가 이만큼 달라진다.</p>
+<details><summary>정확히 말하면 · 경로를 많이 찾을수록 유리할까?</summary>
+<p class="">수신기는 관측한 DMRS 에 가장 잘 맞는 경로를 찾은 뒤 그 경로의 신호를 빼고, 남은 신호에서 다음 경로를 찾는다. 지연이 조금만 달라도 주파수에 따라 위상이 바뀌는 정도가 달라지므로 대역 전체에서 위상을 맞추기 어렵다. 안테나 신호를 결합해 간섭을 줄이는 IRC 방식은 모든 수신기에서 같게 뒀다.</p>
+<p class="">첫 경로와 마지막 경로의 지연 차이는 off-grid 시험에서 180 ns, 12경로 시험에서 720 ns 였다. 경로별 전력 분포도 다르므로 추정기 설정의 효과를 확인하려면 표의 같은 열 안에서 비교해야 한다.</p>
+<p class="">별도 시험에서 실제 경로 세 개의 지연을 모두 5 ns grid 에 맞추고 수신기의 탐색 간격은 1 ns 로 고정했다. 경로 세 개를 찾으면 172회 성공했지만 열두 개를 찾으면 162회로 줄었다. <b>해석.</b> 실제 경로보다 더 많이 찾으려 하면 잡음이나 간섭까지 채널의 일부로 추정할 수 있다.</p>
+</details>
+</section>
+<section id="fair" aria-labelledby="h-fair"><h2 id="h-fair">같은 채널 추정값을 쓰면 AI 의 이득은 얼마일까?</h2>
+<p class="">간섭이 강할 때 1.74%였고, 약할 때는 오히려 0.56% 낮았다. 이번에는 273개 PRB 를 모두 보는 <b>전 대역 AI</b> 를 썼다. 두 수신기 모두 같은 MMSE 보간 결과를 받고 같은 검출기 여섯 개를 쓸 수 있다. 검출기를 쓰는 방법만 다르다.</p>
+<ul class="plain"><li><b>기존 수신기</b>는 조건마다 가장 좋은 검출기 하나를 미리 골라 계속 쓴다.</li><li><b>전 대역 AI</b> 는 PRB 마다 여섯 검출기의 LLR 을 섞는 비율을 정한다.</li></ul>
+<p class="">표의 변조 방식은 <b>간섭원</b>이 쓴 것이다. QPSK 에서는 가능한 심볼이 네 가지, 16QAM 에서는 열여섯 가지다. 단말은 계속 QPSK 로 전송했다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>수신기별로 부호율을 정했을 때의 goodput (Mbps)</caption><thead><tr><th scope="col">간섭</th><th scope="col" class="r">기존</th><th scope="col" class="r">AI</th><th scope="col" class="r">이득</th></tr></thead><tbody><tr><th scope="row">강 · QPSK</th><td class="r">97.55</td><td class="r">98.63</td><td class="r">+1.11%</td></tr><tr><th scope="row">강 · 16QAM</th><td class="r">86.75</td><td class="r">88.87</td><td class="r">+2.44%</td></tr><tr><th scope="row">약 · QPSK</th><td class="r">107.66</td><td class="r">107.10</td><td class="r">−0.52%</td></tr><tr><th scope="row">약 · 16QAM</th><td class="r">107.80</td><td class="r">107.16</td><td class="r">−0.60%</td></tr></tbody></table></div></div>
+<p class="">표는 수신기마다 가장 알맞은 부호율을 골랐을 때의 결과다. 부호율을 높이면 한 번에 데이터를 더 많이 보낼 수 있지만 실패하기 쉽다. 강한 간섭에서 두 수신기의 MCS 를 똑같이 7로 고정하면 AI 의 이득은 <b>0.37%</b>로 줄어든다. 같은 수신기를 비교해도 부호율을 어떻게 정했는지에 따라 이득이 달라진다.</p>
+<details><summary>정확히 말하면 · 시험 조건과 부호율 선택 기준</summary>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>MCS 7로 고정했을 때의 첫 전송 성공률</caption><thead><tr><th scope="col">간섭</th><th scope="col" class="r">기존</th><th scope="col" class="r">AI</th></tr></thead><tbody><tr><th scope="row">강 · QPSK</th><td class="r">98.98%</td><td class="r">99.12%</td></tr><tr><th scope="row">강 · 16QAM</th><td class="r">96.13%</td><td class="r">96.72%</td></tr><tr><th scope="row">약 · QPSK</th><td class="r">99.74%</td><td class="r">99.66%</td></tr><tr><th scope="row">약 · 16QAM</th><td class="r">99.69%</td><td class="r">99.69%</td></tr></tbody></table></div></div>
+<p class="">강한 간섭에서 두 변조 방식의 결과를 합치면 수신기마다 10,240회씩 복호를 시도해 기존 수신기는 9,990회, AI 는 10,027회 성공했다. 약한 간섭에서는 두 변조 방식 모두 성공률 차이를 확인하지 못했다.</p>
+<p class="">첫 전송 성공률 목표는 90%였다. 부호율을 따로 정한 뒤 강한 간섭 조건 20개에서 시험했다. 기존 수신기는 8개 조건에서, AI 는 7개 조건에서 목표에 미달했다. 두 수신기 모두 목표를 지키지 못한 조건이 있었다.</p>
+<p class="">기존 수신기는 최종 성능 평가용 데이터와 따로 준비한 validation set 에서 조건별로 goodput 이 가장 높은 검출기 하나를 고른다. 그 조건의 모든 전송에 같은 검출기를 쓴다.</p>
+<p class="">전 대역 AI 는 전체 대역에서 관찰한 간섭 특성과 각 PRB 의 수신 상태를 함께 본다. 이를 바탕으로 PRB 마다 여섯 검출기의 LLR 을 어떤 비율로 섞을지 정한다.</p>
+<p class="">이 시뮬레이션에서는 수신 안테나 네 개의 채널을 서로 독립으로 설정했다. 전송할 때마다 채널을 새로 생성하고 한 슬롯 동안은 그대로 유지했다. 따라서 안테나 간 상관이나 슬롯 안에서의 채널 변화는 결과에 반영되지 않았다.</p>
+<p class="">세 경로의 지연이 grid 에 맞는 on-grid 채널과 off-grid 채널을 구성하고, 여기에 6경로 채널과 12경로 채널을 추가했다. 표준 채널 모델인 TDL-A 도 시험했다. TDL-A 는 신경망 학습에서 제외했지만 검출기와 부호율을 선택하는 validation set 에는 포함했다.</p>
+<p class="">채널마다 처음과 마지막 경로의 지연 차이, 간섭원의 변조 방식, 간섭 전력을 두 가지씩 조합했다. 전체 40개 조건에 같은 가중치를 줬다. 간섭원은 한 개로 고정했고 잡음 전력은 수신기가 안다고 가정했다.</p>
+<p class="">수신 안테나 네 개에 들어오는 전력의 합을 평균한 뒤 안테나 하나의 잡음 전력과 비교했다. 이 기준에서 단말 신호는 +6 dB 였고 간섭 신호는 강할 때 +10 dB, 약할 때 −25 dB 였다. 한 슬롯은 0.5 ms 이며 슬롯마다 TB 하나를 전송했다.</p>
+<p class="">표준 MCS 는 0부터 9까지 사용했고 그 사이에 실험용 부호율 14개를 추가했다. validation set 에서 128회 중 120회 이상 성공한 후보를 우선하고, 그중 정확히 복호한 비트 수가 가장 많은 부호율을 선택했다. 표준 MCS 만 허용했을 때 강한 간섭에서 AI 의 이득은 +2.12%였다.</p>
+<p class="">성능 평가에는 별도 데이터인 test set 을 썼다. 본시험에서는 조건별로 강한 간섭일 때 512회, 약한 간섭일 때 384회 전송했다. 전송 번호를 무작위로 뽑을 때마다 그 번호에 해당하는 모든 수신기의 결과를 함께 가져왔다. 같은 번호를 다시 뽑을 수 있게 하고 원래 표본 수만큼 뽑아서 이득을 다시 계산했다. 이런 방법을 bootstrap 이라고 한다. 이 과정을 6,000회 반복해 구한 goodput 이득의 95% 신뢰구간은 부호율을 따로 골랐을 때 강한 간섭에서 +1.47~+2.02%, 약한 간섭에서 −0.90~−0.27%였다. 학습에 사용한 난수의 시작값인 random seed 는 하나로 고정했으므로 다시 학습할 때의 변동은 반영하지 못했다.</p>
+</details>
+</section>
+<section id="choose" aria-labelledby="h-choose"><h2 id="h-choose">기존 수신기가 신호를 보고 검출기를 고르면 차이가 얼마나 남을까?</h2>
+<p class="">간섭이 잡음과 비슷하거나 더 강한 조건에서 1.2~3.0%가 남았다. 앞에서는 기존 수신기가 간섭 조건을 미리 안다고 가정했다. 실제 기지국은 간섭이 어떻게 바뀔지 모르므로, 이번에는 <b>수신 신호만 보고</b> 검출기를 고르게 했다.</p>
+<p class="">고르는 규칙은 간단하다. 간섭이 약하면 여러 안테나의 신호를 결합해 간섭을 줄이고, 강하면 간섭원의 변조 방식을 추정해 joint detection 을 쓴다. 간섭 세기는 잡음과 비교해 나타냈다. 0 dB 면 간섭과 잡음의 전력이 같고, 값이 클수록 간섭이 강하다.</p>
+<p class="">처음에는 간섭이 거의 없을 때와 강할 때만 보고 이 규칙을 맞췄다. 그러자 그 사이인 <b>0 dB</b> 에서는 변조 방식을 알아내기 어려운데도 joint detection 을 자주 골랐다. 중간 세기까지 포함해 규칙을 다시 맞추자 0 dB 에서 AI 의 이득이 <b>4.26%에서 1.32%로</b> 줄었다.</p>
+<p class="">간섭 세기를 여섯 단계로 바꿔 가며 비교했다. <b>0 dB 이상</b>에서는 전 대역 AI 가 앞섰다. −3 dB 에서는 차이가 작아 우열을 가리기 어려웠고, 가장 약한 −6 dB 에서는 기존 수신기가 앞섰다.</p>
+<h3>0 dB 에서 왜 차이가 줄었을까?</h3>
+<p class="">간섭이 잡음과 비슷한 세기면 간섭원이 어떤 심볼을 보냈는지 잡음 때문에 구분하기 어렵다. 이때 간섭까지 함께 판정하려다 변조 방식을 잘못 짚으면 단말의 심볼까지 잘못 판정할 수 있다.</p>
+<p class="">그래서 조정한 규칙은 간섭이 더 강할 때만 joint detection 을 쓴다. <b>MCS 를 9로 고정</b>하고 같은 신호로 비교하니 첫 전송 성공률이 81.25%에서 85.08%로 올랐다.</p>
+<h3>검출기를 하나 고르는 대신 두 출력을 섞으면 어떨까?</h3>
+<p class="">전 대역 AI 는 여러 검출기의 출력을 섞는다. <b>학습하지 않고</b> 두 검출기의 출력을 절반씩 섞기만 해도 얼마나 따라갈 수 있을까? 안테나 신호를 결합해 간섭을 줄이는 검출기와 규칙이 고른 검출기의 LLR 을 평균해 복호기에 넘겼다. 두 검출기의 판단이 엇갈리는 비트에서는 LLR 이 서로 상쇄돼 0에 가까워진다. 확실하지 않은 비트라고 복호기에 알려 주는 셈이다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 350" role="img" aria-label="각 선은 전 대역 AI 의 goodput 을 조정 전 규칙(■), 조정 후 규칙(●), LLR 평균(▲)과 비교한 결과다. 음수이면 기존 수신기가 앞선다. 세로 띠는 규칙과 평균 방식을 고를 때 뺀 두 세기다. −6 dB 와 −3 dB 에서 원과 삼각형이 겹친다. 선은 시험한 점을 이었다." style="min-width:0px"><text x="8" y="21" class="t tb keep" text-anchor="start">전 대역 AI 의 goodput 이득 (%)</text><path d="M10 46 H34" stroke="var(--muted)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 4"/><rect x="18" y="42" width="8" height="8" rx="0" fill="var(--muted)"/><text x="41" y="51" class="t axis keep" text-anchor="start">조정 전</text><path d="M122 46 H146" stroke="var(--bluegreen)" fill="none" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" /><circle cx="134" cy="46" r="4" fill="var(--bluegreen)"/><text x="153" y="51" class="t axis keep" text-anchor="start">조정 후</text><path d="M233 46 H257" stroke="var(--accent)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="2 4"/><polygon points="245,41 240,50 250,50" fill="var(--accent)"/><text x="264" y="51" class="t axis keep" text-anchor="start">LLR 평균</text><rect x="86.5" y="69" width="22" height="222" rx="4" fill="var(--accent-soft)"/><rect x="197.5" y="69" width="22" height="222" rx="4" fill="var(--accent-soft)"/><path d="M35 282 H346" stroke="var(--rule)" fill="none" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" /><text x="28" y="287" class="tm axis keep" text-anchor="end">−2</text><path d="M35 222 H346" stroke="var(--muted)" fill="none" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" /><text x="28" y="227" class="tm axis keep" text-anchor="end">0</text><path d="M35 162 H346" stroke="var(--rule)" fill="none" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" /><text x="28" y="167" class="tm axis keep" text-anchor="end">+2</text><path d="M35 102 H346" stroke="var(--rule)" fill="none" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" /><text x="28" y="107" class="tm axis keep" text-anchor="end">+4</text><text x="42.0" y="310" class="t axis keep" text-anchor="middle">−6</text><text x="97.5" y="310" class="t axis keep" text-anchor="middle">−3</text><text x="153.0" y="310" class="t axis keep" text-anchor="middle">0</text><text x="208.5" y="310" class="t axis keep" text-anchor="middle">+3</text><text x="264.0" y="310" class="t axis keep" text-anchor="middle">+6</text><text x="338.0" y="310" class="t axis keep" text-anchor="middle">+10</text><path d="M42.0 271.7990 L97.5 220.3737 L153.0 94.2581 L208.5 96.0643 L264.0 157.0708 L338.0 163.1882" stroke="var(--muted)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 4"/><rect x="36.0" y="265.79904733729944" width="12" height="12" rx="0" fill="var(--muted)"/><rect x="91.5" y="214.37365519206168" width="12" height="12" rx="0" fill="var(--muted)"/><rect x="147.0" y="88.2581062974657" width="12" height="12" rx="0" fill="var(--muted)"/><rect x="202.5" y="90.0642703727104" width="12" height="12" rx="0" fill="var(--muted)"/><rect x="258.0" y="151.0707743508604" width="12" height="12" rx="0" fill="var(--muted)"/><rect x="332.0" y="157.1881633176502" width="12" height="12" rx="0" fill="var(--muted)"/><path d="M42.0 271.7990 L97.5 223.7335 L153.0 182.2970 L208.5 136.5457 L264.0 158.8997 L338.0 156.9649" stroke="var(--bluegreen)" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" /><circle cx="42.0" cy="271.79904733729944" r="5" fill="var(--bluegreen)"/><circle cx="97.5" cy="223.7335203860087" r="5" fill="var(--bluegreen)"/><circle cx="153.0" cy="182.29696557362954" r="5" fill="var(--bluegreen)"/><circle cx="208.5" cy="136.54572929000145" r="5" fill="var(--bluegreen)"/><circle cx="264.0" cy="158.89967484970094" r="5" fill="var(--bluegreen)"/><circle cx="338.0" cy="156.9649302314047" r="5" fill="var(--bluegreen)"/><path d="M42.0 271.7990 L97.5 223.7335 L153.0 183.1267 L208.5 184.5105 L264.0 165.9583 L338.0 122.4241" stroke="var(--accent)" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="2 4"/><polygon points="42.0,266.7990473372908 37.0,275.7990473372908 47.0,275.7990473372908" fill="var(--accent)"/><polygon points="97.5,218.7335203859972 92.5,227.7335203859972 102.5,227.7335203859972" fill="var(--accent)"/><polygon points="153.0,178.126690034181 148.0,187.126690034181 158.0,187.126690034181" fill="var(--accent)"/><polygon points="208.5,179.51048309536006 203.5,188.51048309536006 213.5,188.51048309536006" fill="var(--accent)"/><polygon points="264.0,160.95827669444907 259.0,169.95827669444907 269.0,169.95827669444907" fill="var(--accent)"/><polygon points="338.0,117.42414510529122 333.0,126.42414510529122 343.0,126.42414510529122" fill="var(--accent)"/><text x="187.5" y="126.54572929000145" class="t tn tb keep" text-anchor="middle">+2.85%</text><text x="214.5" y="208.51048309536006" class="t tn tb keep" text-anchor="middle">+1.25%</text><text x="180" y="337" class="t keep tb" text-anchor="middle">간섭 세기 (dB)</text></svg></div><figcaption>각 선은 전 대역 AI 의 goodput 을 조정 전 규칙(■), 조정 후 규칙(●), LLR 평균(▲)과 비교한 결과다. 음수이면 기존 수신기가 앞선다. 세로 띠는 규칙과 평균 방식을 고를 때 뺀 두 세기다. −6 dB 와 −3 dB 에서 원과 삼각형이 겹친다. 선은 시험한 점을 이었다.</figcaption></figure>
+<p class="">그림에서 <b>+3 dB</b> 를 보자. 검출기 하나를 고르면 전 대역 AI 가 2.85% 앞섰지만, 두 출력을 평균하자 1.25%로 줄었다. 학습하지 않고도 격차의 절반가량을 따라잡았다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>전 대역 AI 의 goodput 이득 · 조정한 규칙과 LLR 평균을 각각 기준으로 삼았다.</caption><thead><tr><th scope="col">간섭 (dB)</th><th scope="col" class="r">규칙 대비</th><th scope="col" class="r">평균 대비</th></tr></thead><tbody><tr><th scope="row">−6</th><td class="r">−1.66%</td><td class="r">−1.66%</td></tr><tr><th scope="row">−3</th><td class="r">−0.06%</td><td class="r">−0.06%</td></tr><tr><th scope="row">0</th><td class="r">+1.32%</td><td class="r">+1.30%</td></tr><tr><th scope="row">+3</th><td class="r">+2.85%</td><td class="r">+1.25%</td></tr><tr><th scope="row">+6</th><td class="r">+2.10%</td><td class="r">+1.87%</td></tr><tr><th scope="row">+10</th><td class="r">+2.17%</td><td class="r">+3.32%</td></tr></tbody></table></div></div>
+<p class="">전송 23,040건을 새로 만들어 다시 시험해도 큰 결론은 같았다. 0 dB 이상에서 전 대역 AI 가 조정한 규칙보다 1.2~3.0% 앞섰고, +3 dB 에서는 평균만 내도 격차가 절반가량 줄었다. 하지만 <b>+10 dB</b> 에서는 두 번 모두 평균을 내면 goodput 이 오히려 낮아졌다.</p>
+<details><summary>정확히 말하면 · 네 수신기의 성공률과 goodput 은 어땠나?</summary>
+<p class="">앞의 그림과 표는 첫 번째 시험의 결과다. 평균한 두 출력은 DMRS 기반 MMSE-IRC 검출기와 조정한 규칙이 고른 검출기의 LLR 이다. MMSE-IRC 는 DMRS 로 추정한 간섭과 잡음의 특성을 이용해 안테나 신호를 결합한다. 규칙도 MMSE-IRC 를 고르면 같은 값 두 개를 평균하므로 결과가 달라지지 않는다.</p>
+<p class="">평균 방식과 부호율은 validation set 에서만 골랐지만, 평균을 시험하기로 한 시점에는 이미 다른 수신기의 결과를 본 뒤였다. 그래서 네 수신기의 설정과 부호율을 그대로 두고 random seed 만 바꿔 <b>23,040건</b>을 새로 시뮬레이션했다.</p>
+<p class="">두 번째 시험에서 간섭이 0 dB 이상인 네 조건에서는 전 대역 AI 의 goodput 이 조정한 규칙보다 1.2~3.0% 높았다. <b>+3 dB</b> 에서는 이번에도 평균 방식의 goodput 이 조정한 규칙보다 높았다. 차이는 1.37 Mbps(95% 신뢰구간 +1.02~+1.73 Mbps)로, 전 대역 AI 와의 격차가 49% 줄었다. +10 dB 에서는 두 번 모두 평균을 내면 오히려 goodput 이 낮아졌다.</p>
+<p class="">두 시험에서 goodput 순서가 뒤바뀐 곳은 없었지만, 첫 시험에서 불분명했던 차이가 두 번째 시험에서는 드러났다. 0 dB 와 +6 dB 에서도 단순 평균이 조정한 규칙보다 앞섰고, −3 dB 에서는 전 대역 AI 의 goodput 이 조정한 규칙보다 0.48% 낮았다.</p>
+<p class="">이 비교만으로 전 대역 AI 의 이득 중 얼마가 가중치를 학습한 덕분인지는 분리할 수 없다. AI 는 검출기를 여섯 개 쓰고 PRB 마다 가중치도 바꾼다.</p>
+<p class="">간섭 세기는 수신 안테나 네 개에 들어온 간섭 전력의 합을 평균한 뒤 안테나 하나의 잡음 전력과 비교한 값이다. 0 dB 에서는 두 전력이 같다. 단말의 평균 수신 전력은 같은 기준으로 +6 dB 에 고정했다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>LLR 평균 대비 전 대역 AI 의 goodput 이득</caption><thead><tr><th scope="col">간섭 (dB)</th><th scope="col" class="r">이득의 95% 신뢰구간</th></tr></thead><tbody><tr><th scope="row">−6</th><td class="r">−2.14~−1.24%</td></tr><tr><th scope="row">−3</th><td class="r">−0.39~+0.33%</td></tr><tr><th scope="row">0</th><td class="r">+0.95~+1.69%</td></tr><tr><th scope="row">+3</th><td class="r">+0.82~+1.64%</td></tr><tr><th scope="row">+6</th><td class="r">+1.49~+2.31%</td></tr><tr><th scope="row">+10</th><td class="r">+2.89~+3.75%</td></tr></tbody></table></div></div>
+<p class="">표에서 규칙은 조정한 규칙으로 검출기 하나를 고른 경우이고, 평균은 두 검출기의 LLR 을 절반씩 섞은 경우다. AI 는 전 대역 AI 다. genie 는 <b>genie-aided 수신기</b>다. 실제 수신기는 알 수 없는 정보, 즉 단말과 간섭원의 실제 채널 계수와 간섭원의 변조 방식을 알려 준 이상적인 수신기다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>MCS 7 고정 · 첫 전송 성공률 (%)</caption><thead><tr><th scope="col">dB</th><th scope="col" class="r">규칙</th><th scope="col" class="r">평균</th><th scope="col" class="r">AI</th><th scope="col" class="r">genie</th></tr></thead><tbody><tr><th scope="row">−6</th><td class="r">98.93</td><td class="r">98.93</td><td class="r">98.80</td><td class="r">99.11</td></tr><tr><th scope="row">−3</th><td class="r">98.57</td><td class="r">98.57</td><td class="r">98.46</td><td class="r">98.83</td></tr><tr><th scope="row">0</th><td class="r">97.71</td><td class="r">97.79</td><td class="r">98.10</td><td class="r">98.41</td></tr><tr><th scope="row">+3</th><td class="r">96.95</td><td class="r">97.27</td><td class="r">97.47</td><td class="r">98.26</td></tr><tr><th scope="row">+6</th><td class="r">96.51</td><td class="r">96.72</td><td class="r">97.27</td><td class="r">98.28</td></tr><tr><th scope="row">+10</th><td class="r">96.30</td><td class="r">96.09</td><td class="r">96.82</td><td class="r">98.33</td></tr></tbody></table></div></div>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>MCS 9 고정 · 첫 전송 성공률 (%)</caption><thead><tr><th scope="col">dB</th><th scope="col" class="r">규칙</th><th scope="col" class="r">평균</th><th scope="col" class="r">AI</th><th scope="col" class="r">genie</th></tr></thead><tbody><tr><th scope="row">−6</th><td class="r">92.94</td><td class="r">92.94</td><td class="r">91.33</td><td class="r">93.78</td></tr><tr><th scope="row">−3</th><td class="r">89.43</td><td class="r">89.43</td><td class="r">89.30</td><td class="r">91.67</td></tr><tr><th scope="row">0</th><td class="r">85.08</td><td class="r">85.18</td><td class="r">86.35</td><td class="r">89.40</td></tr><tr><th scope="row">+3</th><td class="r">78.41</td><td class="r">81.64</td><td class="r">82.97</td><td class="r">87.40</td></tr><tr><th scope="row">+6</th><td class="r">76.43</td><td class="r">78.83</td><td class="r">80.57</td><td class="r">87.55</td></tr><tr><th scope="row">+10</th><td class="r">74.71</td><td class="r">74.92</td><td class="r">78.75</td><td class="r">88.46</td></tr></tbody></table></div></div>
+<div class="tight"><div class="tbl-scroll pin"><table style="--tw:24.6em"><caption>부호율을 따로 고른 경우 · goodput (Mbps)</caption><colgroup><col style="--w:3.3em"><col style="--w:5.3em"><col style="--w:5.3em"><col style="--w:5.3em"><col style="--w:5.3em"></colgroup><thead><tr><th scope="col">dB</th><th scope="col" class="r">규칙</th><th scope="col" class="r">평균</th><th scope="col" class="r">AI</th><th scope="col" class="r">genie</th></tr></thead><tbody><tr><th scope="row">−6</th><td class="r">104.87</td><td class="r">104.87</td><td class="r">103.13</td><td class="r">105.54</td></tr><tr><th scope="row">−3</th><td class="r">100.81</td><td class="r">100.81</td><td class="r">100.75</td><td class="r">103.51</td></tr><tr><th scope="row">0</th><td class="r">95.73</td><td class="r">95.75</td><td class="r">97.00</td><td class="r">101.01</td></tr><tr><th scope="row">+3</th><td class="r">91.30</td><td class="r">92.74</td><td class="r">93.90</td><td class="r">97.86</td></tr><tr><th scope="row">+6</th><td class="r">89.97</td><td class="r">90.18</td><td class="r">91.86</td><td class="r">98.28</td></tr><tr><th scope="row">+10</th><td class="r">89.64</td><td class="r">88.64</td><td class="r">91.58</td><td class="r">99.55</td></tr></tbody></table></div></div>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>부호율을 따로 고른 경우 · 20개 조건 중 첫 전송 성공률이 90%에 못 미친 조건 수</caption><thead><tr><th scope="col">dB</th><th scope="col" class="r">규칙</th><th scope="col" class="r">평균</th><th scope="col" class="r">AI</th><th scope="col" class="r">genie</th></tr></thead><tbody><tr><th scope="row">−6</th><td class="r">2</td><td class="r">2</td><td class="r">2</td><td class="r">2</td></tr><tr><th scope="row">−3</th><td class="r">2</td><td class="r">2</td><td class="r">2</td><td class="r">2</td></tr><tr><th scope="row">0</th><td class="r">2</td><td class="r">2</td><td class="r">2</td><td class="r">2</td></tr><tr><th scope="row">+3</th><td class="r">2</td><td class="r">2</td><td class="r">2</td><td class="r">2</td></tr><tr><th scope="row">+6</th><td class="r">1</td><td class="r">2</td><td class="r">2</td><td class="r">2</td></tr><tr><th scope="row">+10</th><td class="r">1</td><td class="r">1</td><td class="r">1</td><td class="r">2</td></tr></tbody></table></div></div>
+<p class="">+10 dB 에서 genie-aided 수신기가 90%에 못 미친 두 조건에서는 전 대역 AI 보다 높은 부호율을 썼는데, 같은 신호를 전 대역 AI 의 부호율로 다시 복호하자 두 조건 모두 성공률이 91.7%로 올랐다.</p>
+<p class="">부호율을 따로 고른 첫 시험에서 단순 평균이 격차를 뚜렷하게 줄인 경우는 +3 dB 뿐이었다.</p>
+<p class=""><b>+6 dB</b> 에서는 무엇을 비교하느냐에 따라 답이 달랐다. MCS 9로 고정하면 첫 전송 성공률 격차가 4.14%p 에서 1.74%p 로 줄었다. 부호율을 따로 고르니 평균 방식은 조정한 규칙보다 전송당 정보 비트가 늘었지만 복호에 성공한 전송은 21건 줄었다. 평균 방식의 goodput 이 0.21 Mbps 높았지만 차이의 95% 신뢰구간이 −0.25~+0.61 Mbps 여서 개선 여부는 불분명했다.</p>
+<p class=""><b>0 dB</b> 에서는 조정한 규칙이 3,840건 중 3,521건에서 이미 같은 MMSE-IRC 를 골랐다. 평균을 내도 대부분의 전송에서 복호기에 들어가는 값이 같았고 전 대역 AI 의 이득은 1.30% 남았다. 반대로 <b>+10 dB</b> 에서는 평균을 내자 조정한 규칙보다 goodput 이 1.11% 낮아졌다.</p>
+<p class="">다른 후보로는 수신 데이터에서 간섭 방향을 추정하는 검출기를 추가해 세 출력을 같은 비율로 섞어 봤다. 규칙을 조정할 때 썼던 네 가지 간섭 세기에서 MCS 7과 9로 정확히 복호한 정보 비트 수를 합산하니 두 출력의 평균이 약 0.011% 앞섰다. 차이는 작았지만 미리 정한 기준에 따라 두 출력의 평균을 여섯 세기에 모두 적용했다.</p>
+<p class="">부호율은 여섯 세기에서 각각 별도의 전송으로 정했다. 신뢰구간을 계산할 때는 같은 전송 번호에 해당하는 결과를 함께 뽑아 6,000회 비교했다. 학습과 부호율 선택을 반복했을 때의 변동은 포함하지 않았고, 여러 세기를 비교한 데 대한 통계적 보정도 하지 않았다.</p>
+</details>
+<details><summary>정확히 말하면 · 규칙을 바꾸기 전과 후에 AI 의 이득은 얼마나 달라졌나?</summary>
+<p class="">처음 규칙은 −25 dB 와 +10 dB 에서만 맞췄다. 추정한 간섭 전력이 잡음 수준만 넘어도 간섭원의 변조 방식을 판단했다.</p>
+<p class="">기존 규칙은 3,840건 중 2,806건에서 간섭원이 QPSK 를 쓴다고 가정하고 joint detection 을 썼다. 조정한 규칙은 간섭이 더 강해질 때까지 변조 방식 판단을 미뤘다. 대신 DMRS 로 추정한 간섭 특성을 이용하거나 수신 데이터로 간섭 방향을 찾아 억제했다. QPSK 를 가정한 joint detection 은 8건으로 줄었다.</p>
+<p class="">MCS 를 9로 고정하고 같은 신호에서 결과가 갈린 전송을 세면, 조정한 규칙만 성공한 전송은 152건, 기존 규칙만 성공한 전송은 5건이었다. 부호율을 따로 고른 첫 시험에서 0 dB 이상인 네 조건의 이득은 1.32~2.85%였다. −3 dB 에서는 차이의 95% 신뢰구간에 0이 들어갔다.</p>
+<p class="">전 대역 AI 는 간섭이 +6~+14 dB 일 때 학습했고 이번 시험에서 다시 학습하지 않았다. 학습 범위 밖인 0 dB 와 +3 dB 에서도 앞섰지만, 간섭이 더 약해지자 이득이 사라졌다. <b>−3 dB 와 +3 dB</b> 는 기존 규칙을 조정할 때도 빼 두었다.</p>
+<h4>판정 기준</h4>
+<p class="">시험 전에 전 대역 AI 의 이득을 판단할 기준을 두 가지로 정했다. 규칙을 조정할 때 제외한 −3 dB 와 +3 dB 에 같은 비중을 두고 합쳤을 때 goodput 이득의 95% 신뢰구간 전체가 +1%를 넘고, MCS 9에서 성공률 차이의 95% 신뢰구간도 모두 양수여야 했다. 두 기준을 충족했지만 goodput 이득의 95% 신뢰구간은 +1.025~+1.626%로 기준에 가까웠다.</p>
+<p class="">두 세기에서 채널과 간섭 변조까지 구분한 40개 조건 중 네 조건에서 두 방식 모두 첫 전송 성공률이 90%에 못 미쳤다. 모두 지연 차이가 180 ns 인 TDL-A 채널이었다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>전 대역 AI 의 goodput 이득 · 마지막 행은 −3 dB 와 +3 dB 만 합친 값</caption><thead><tr><th scope="col">간섭 (dB)</th><th scope="col" class="r">조정 전</th><th scope="col" class="r">조정 후</th><th scope="col" class="r">조정 후 95% 신뢰구간</th></tr></thead><tbody><tr><th scope="row">−6</th><td class="r">−1.66%</td><td class="r">−1.66%</td><td class="r">−2.14~−1.24%</td></tr><tr><th scope="row">−3</th><td class="r">+0.05%</td><td class="r">−0.06%</td><td class="r">−0.39~+0.33%</td></tr><tr><th scope="row">0</th><td class="r">+4.26%</td><td class="r">+1.32%</td><td class="r">+0.97~+1.72%</td></tr><tr><th scope="row">+3</th><td class="r">+4.20%</td><td class="r">+2.85%</td><td class="r">+2.44~+3.27%</td></tr><tr><th scope="row">+6</th><td class="r">+2.16%</td><td class="r">+2.10%</td><td class="r">+1.84~+2.38%</td></tr><tr><th scope="row">+10</th><td class="r">+1.96%</td><td class="r">+2.17%</td><td class="r">+1.74~+2.57%</td></tr><tr><th scope="row">합산</th><td class="r">+2.01%</td><td class="r">+1.32%</td><td class="r">+1.03~+1.63%</td></tr></tbody></table></div></div>
+</details>
+<details><summary>정확히 말하면 · 같은 MCS 에서도 전 대역 AI 가 앞설까?</summary>
+<p class="">규칙 조정에서 제외한 두 조건에서도 부호율은 수신기별로 미리 골랐다. 간섭 조건을 알고 부호율을 선택한 효과를 빼고 보려면 MCS 를 고정하면 된다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>같은 MCS 에서 첫 전송 성공률</caption><thead><tr><th scope="col">간섭 (dB)</th><th scope="col" class="r">MCS</th><th scope="col" class="r">조정한 규칙</th><th scope="col" class="r">전 대역 AI</th></tr></thead><tbody><tr><th scope="row">−3</th><td class="r">7</td><td class="r">98.57%</td><td class="r">98.46%</td></tr><tr><th scope="row">−3</th><td class="r">9</td><td class="r">89.43%</td><td class="r">89.30%</td></tr><tr><th scope="row">+3</th><td class="r">7</td><td class="r">96.95%</td><td class="r">97.47%</td></tr><tr><th scope="row">+3</th><td class="r">9</td><td class="r">78.41%</td><td class="r">82.97%</td></tr><tr><th scope="row">합산</th><td class="r">7</td><td class="r">97.76%</td><td class="r">97.97%</td></tr><tr><th scope="row">합산</th><td class="r">9</td><td class="r">83.92%</td><td class="r">86.13%</td></tr></tbody></table></div></div>
+<p class="">두 조건을 합치면 전 대역 AI 의 성공률이 조정한 규칙보다 MCS 7에서 0.21%p, MCS 9에서 2.21%p 높았다. 같은 부호율에서도 간섭이 강해지면 검출 방식에 따라 결과가 달라진다.</p>
+<p class="">기존 수신기가 조건을 미리 알면 어떻게 될까? 검출기 여섯 개와 자동 선택 규칙 두 가지를 후보로 놓고 조건별로 하나를 미리 골랐다. 부호율을 따로 선택했을 때 두 조건을 합친 전 대역 AI 의 이득은 1.18%였다(95% 신뢰구간 +0.86~+1.54%). 이 비교의 후보에는 LLR 평균을 넣지 않았다.</p>
+</details>
+<details><summary>정확히 말하면 · 규칙을 어떻게 조정하고 평가했나?</summary>
+<p class="">각 PRB 에서 추정한 간섭 전력을 잡음 전력으로 나눈 뒤 그 비율의 중앙값을 p 라고 하자. 기존 규칙은 p 가 1 미만일 때 DMRS 기반 IRC 를 썼고, 새 규칙은 그 경계를 1.5로 높였다. 새 규칙에서는 p 가 1.5 이상이고 2 미만이면 수신 데이터에서 간섭 방향을 추정했다.</p>
+<p class="">새 규칙에서는 p 가 2 이상일 때만 간섭원의 변조 방식을 판단했다. 이때는 추정 간섭 전력이 큰 상위 35%의 PRB 에서 심볼 분포를 살폈다. 각 PRB 의 복소수 심볼을 네제곱해 평균을 구하면 변조 방식에 따라 값이 달라진다. 이때 단말 신호의 영향을 보정하고 크기를 정규화한 4차 모멘트의 중앙값을 썼다.</p>
+<p class="">두 규칙 모두 4차 모멘트가 낮으면 16QAM, 높으면 QPSK 를 가정한다. 어느 쪽도 확실하지 않으면 수신 데이터에서 간섭 방향을 추정한다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>간섭원의 변조 방식을 판단할 때 쓰는 4차 모멘트 기준</caption><thead><tr><th scope="col">검출 방식</th><th scope="col" class="r">조정 전</th><th scope="col" class="r">조정 후</th></tr></thead><tbody><tr><th scope="row">16QAM</th><td class="r">0.75 미만</td><td class="r">0.70 미만</td></tr><tr><th scope="row">간섭 방향 추정</th><td class="r">그 사이</td><td class="r">그 사이</td></tr><tr><th scope="row">QPSK</th><td class="r">0.80 이상</td><td class="r">0.80 이상</td></tr></tbody></table></div></div>
+<p class="">규칙을 조정할 때는 MCS 7과 9에서 정확히 복호한 정보 비트 수를 합산해 그 값이 가장 큰 규칙을 골랐다. 간섭 세기별로 채널과 간섭 변조를 조합한 20개 조건에 같은 가중치를 줬다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>용도별로 서로 다른 전송을 사용했다.</caption><thead><tr><th scope="col">용도</th><th scope="col" class="r">간섭 세기</th><th scope="col" class="r">조건별 전송</th></tr></thead><tbody><tr><th scope="row">규칙 조정</th><td class="r">네 가지</td><td class="r">96건</td></tr><tr><th scope="row">부호율 선택</th><td class="r">전체</td><td class="r">128건</td></tr><tr><th scope="row">최종 평가</th><td class="r">전체</td><td class="r">192건</td></tr></tbody></table></div></div>
+<p class="">간섭 세기 여섯 가지를 모두 합치면 조정한 규칙 대비 전 대역 AI 의 이득은 1.03%였다(95% 신뢰구간 +0.84~+1.21%). 각 전송에서 간섭 세기를 일정하게 유지했으므로 간섭이 갑자기 변한 뒤 수신기가 적응하는 시간은 측정하지 않았다.</p>
+</details>
+<details><summary>정확히 말하면 · 간섭 세기를 두 가지만 시험했을 때의 0.70%는 어떻게 나온 값일까?</summary>
+<p class="">아래 표와 실제 채널 정보를 제공한 시험은 간섭이 −25 dB 일 때와 +10 dB 일 때만 다룬 별도 시뮬레이션이다. 이때의 자동 선택은 조정 전 규칙을 뜻한다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>추가 시험 · 40개 조건의 평균 goodput (Mbps)과 성공률</caption><thead><tr><th scope="col">검출 방식</th><th scope="col" class="r">goodput</th><th scope="col" class="r">성공률</th></tr></thead><tbody><tr><th scope="row">검출기 고정</th><td class="r">94.71</td><td class="r">92.25%</td></tr><tr><th scope="row">자동 선택</th><td class="r">98.60</td><td class="r">92.89%</td></tr><tr><th scope="row">조건별 사전 선택</th><td class="r">98.71</td><td class="r">92.72%</td></tr><tr><th scope="row">전 대역 AI</th><td class="r">99.29</td><td class="r">92.77%</td></tr></tbody></table></div></div>
+<p class="">검출기를 하나로 고정할 때는 수신 데이터에서 간섭 방향을 추정하는 방식이 validation set 에서 가장 좋았다. 이 방식을 기준으로 한 AI 의 goodput 이득은 4.83%였지만 기존 수신기가 검출기를 자동으로 선택하자 <b>0.70%</b>로 줄었다.</p>
+<p class="">자동 선택을 적용하고 부호율을 각 방식에 맞춰 고르자 두 수신기의 goodput 차이가 4.57 Mbps 에서 0.69 Mbps 로 약 85% 줄었다. 전 대역 AI 는 PRB 마다 여러 검출기의 출력을 결합한다. 신경망 내부에서 자동 선택과 같은 규칙을 학습했는지는 이번 시험으로 알 수 없다.</p>
+<p class="">각 조건에서 192회씩 총 7,680회 전송했고 경로 추정과 자동 선택, 실제 채널 정보를 제공한 시험에 같은 수신 신호를 썼다. 신경망은 다시 학습하지 않았다. 자동 선택 규칙과 조건별 부호율은 validation set 에서 미리 정했다. 전송할 때마다 검출기만 새로 골라 해당 전송의 모든 PRB 에 적용했다.</p>
+<p class="">자동 선택과 비교하면 AI 의 goodput 은 간섭이 강할 때 2.37% 높았고 약할 때 0.75% 낮았다. 전체 조건을 합쳐 구한 이득의 95% 신뢰구간은 +0.26~+1.09%였다.</p>
+<p class="">조건별 사전 선택을 기준으로 계산한 자동 선택의 goodput 이득은 −0.12%였지만 95% 신뢰구간이 −0.32~+0.12%여서 차이를 확인하지 못했다. test set 에서 첫 전송 성공률 목표인 90%에 미달한 조건은 자동 선택이 7개, AI 가 11개였다.</p>
+</details>
+<details><summary>정확히 말하면 · 실제 채널을 정확히 안다면?</summary>
+<p class="">경로가 12개이고 첫 경로와 마지막 경로의 지연 차이가 720 ns 인 채널을 사용했다. 여기서는 처음 시험의 자동 선택 규칙을 썼다. 간섭원이 +10 dB 로 16QAM 신호를 보낼 때 단말은 MCS 9로 전송했다. genie-aided 수신기에만 단말과 간섭원의 실제 채널 계수와 간섭원의 변조 방식을 제공했다. 전송한 비트는 이 수신기도 직접 복호해야 한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 198" role="img" aria-label="실제 채널을 정확히 아는 수신기는 전 대역 AI 보다 61회 더 복호에 성공했다. 실제 기지국에서는 두 송신기의 채널을 오차 없이 알 수 없다." style="min-width:0px"><text x="4" y="18" class="t tb keep" text-anchor="start">192회 중 복호 성공</text><text x="4" y="50" class="t keep" text-anchor="start">사전 선택</text><text x="354" y="50" class="t tn tb" text-anchor="end">94 / 192</text><rect x="4" y="57" width="350" height="9" rx="4" fill="var(--faint)"/><rect x="4" y="57" width="171.35416666666666" height="9" rx="4" fill="var(--bluegreen)"/><text x="4" y="91" class="t keep" text-anchor="start">자동 선택</text><text x="354" y="91" class="t tn tb" text-anchor="end">95 / 192</text><rect x="4" y="98" width="350" height="9" rx="4" fill="var(--faint)"/><rect x="4" y="98" width="173.17708333333334" height="9" rx="4" fill="var(--bluegreen)"/><text x="4" y="132" class="t keep" text-anchor="start">전 대역 AI</text><text x="354" y="132" class="t tn tb" text-anchor="end">124 / 192</text><rect x="4" y="139" width="350" height="9" rx="4" fill="var(--faint)"/><rect x="4" y="139" width="226.04166666666666" height="9" rx="4" fill="var(--accent)"/><text x="4" y="173" class="t keep" text-anchor="start">genie-aided</text><text x="354" y="173" class="t tn tb" text-anchor="end">185 / 192</text><rect x="4" y="180" width="350" height="9" rx="4" fill="var(--faint)"/><rect x="4" y="180" width="337.2395833333333" height="9" rx="4" fill="var(--bluegreen)"/></svg></div><figcaption>실제 채널을 정확히 아는 수신기는 전 대역 AI 보다 61회 더 복호에 성공했다. 실제 기지국에서는 두 송신기의 채널을 오차 없이 알 수 없다.</figcaption></figure>
+<p class="">genie-aided 수신기도 심볼 조합마다 예상 수신값을 계산한다. 여기서 쓴 max-log 검출기는 각 비트가 0일 때와 1일 때 각각 실제 수신값에 가장 가까운 조합을 찾는다. 각 거리를 제곱한 뒤 그 차이로 LLR 을 계산한다. 이 결과는 해당 검출기에 정확한 채널 정보를 제공했을 때의 성능이다. 다른 검출기의 성능 한계까지 알 수는 없다.</p>
+</details>
+</section>
+<section id="cost" aria-labelledby="h-cost"><h2 id="h-cost">계산을 더 할 만큼 이득이 클까?</h2>
+<p class="">간섭이 0 dB 이상일 때 goodput 은 1.2~3.0% 늘었지만 계산 시간은 2.7~4.7배였다. 전 대역 AI 는 전송마다 검출기 여섯 개를 모두 실행하고, 신경망으로 출력을 섞는 비율을 정한다. 기존 수신기는 규칙으로 고른 검출기 하나만 실행한다. 신호를 받은 뒤 복호기에 LLR 을 넘기기까지 걸리는 시간을 CPU 코어 하나에서 측정했다.</p>
+<div class="tight"><div class="tbl-scroll pin"><table><caption>0.5 ms 슬롯 하나를 처리하는 시간. 6개 조건에서 40회씩 측정한 중앙값이다. 범위는 어느 검출기를 고르느냐에 따른 차이다.</caption><thead><tr><th scope="col">수신 방식</th><th scope="col" class="r">시간 (ms)</th><th scope="col" class="r">AI 의 배수</th></tr></thead><tbody><tr><th scope="row">규칙으로 고른 검출기 하나</th><td class="r">3.2~5.7</td><td class="r">2.7~4.7배</td></tr><tr><th scope="row">두 검출기의 LLR 평균</th><td class="r">4.6~7.2</td><td class="r">2.1~3.3배</td></tr><tr><th scope="row">전 대역 AI</th><td class="r">15.2</td><td class="r">—</td></tr></tbody></table></div></div>
+<p class="">전 대역 AI 가 쓴 15.2 ms 중 신경망 계산은 0.6 ms 였다. 나머지는 대부분 검출기 여섯 개를 실행하는 데 들었다. 계산을 줄이려면 신경망의 크기보다 실행할 검출기의 수를 먼저 줄여야 한다.</p>
+<p class="note">최적화하지 않은 연구용 Python 코드로 측정했으므로 실제 기지국의 처리 시간으로 볼 수 없다. GPU 에서는 배수도 달라질 수 있다. 여기서는 방식끼리의 계산량을 비교하는 데만 썼다.</p>
+<h3>그래서 AI 수신기를 쓸까?</h3>
+<p class="">해석 · 간섭이 약한 셀에서는 쓸 이유를 찾지 못했다. −6 dB 에서는 기존 수신기의 goodput 이 더 높았고 계산도 적었다. 간섭이 0 dB 이상인 셀에서는 goodput 이 1.2~3.0% 늘어나는 것이 추가 계산을 감수할 만한 이득인지 따져야 한다.</p>
+<p class="">그 전에 기존 수신기부터 개선하는 편이 낫다. 수신 신호를 보고 검출기를 고르게 하고, 중간 세기의 간섭까지 포함해 규칙을 조정한다. +3 dB 에서는 검출기 두 개의 LLR 을 평균하는 것만으로도 AI 와의 격차가 절반가량 줄었다. 계산 시간은 AI 의 절반 이하였다. 다만 +10 dB 에서는 평균을 내면 오히려 goodput 이 낮아졌으므로 간섭 세기에 따라 평균을 쓸지 정해야 한다.</p>
+<p class="">같은 수신기라도 기지국이 어떤 MCS 를 고르느냐에 따라 goodput 이 달라진다. MCS 선택은 <a href="/ko/ai-ran/mcs-choice/">채널 품질이 같은데 AI 는 왜 다른 MCS 를 고를까?</a>에서 다룬다.</p>
+</section>
+<section id="check" aria-labelledby="h-check"><h2 id="h-check">AI 수신기 시험 결과를 읽을 때 확인할 일곱 가지</h2>
+<p class="">지금까지 본 것처럼 이득은 무엇과 어떻게 비교했는지에 따라 크게 달라진다. 다른 AI 수신기의 시험 결과를 볼 때도 다음을 확인해 보자.</p>
+<div class="check"><ol><li>두 수신기가 같은 신호를 처리했나? 채널 추정에 쓴 대역폭도 같은가?</li><li>시험 채널의 경로 수와 지연이 특정 수신기의 가정에만 잘 맞는가?</li><li>기존 수신기도 검출기를 바꿀 수 있는가? 규칙을 조정할 때 제외한 간섭 세기에서도 시험했나?</li><li>간섭 세기를 양 끝에서만 시험하지 않았나? 중간 세기에서도 같은 결론이 나오는가?</li><li>MCS 를 고정했을 때의 성공률과 부호율을 따로 정했을 때의 goodput 을 모두 제시했나?</li><li>AI 의 성능이 더 낮거나 성공률 목표에 미달한 조건도 공개했나?</li><li>같은 장비에서 측정한 계산 시간도 함께 비교했나?</li></ol></div>
+<details><summary>정확히 말하면 · 공개된 실드룸 시험에도 해당할까?</summary>
+<p class="">공개된 실드룸 시험의 기존 수신기는 이미 경로 지연을 추정하고 간섭과 잡음의 공분산을 보정했다. 그 시험에서는 두 수신기를 따로 운용하면서 무선 환경에 따라 MCS 를 조정했다. 여기서 살펴본 경로 수 제한이 실드룸 시험에서도 AI 의 이득을 설명하는지는 확인할 수 없다.</p>
+</details>
+</section>
+<section id="try" aria-labelledby="h-try"><h2 id="h-try">직접 해 보기 · 비교 대상을 바꿔 보자</h2>
+<p class="">실습에서는 한 번에 PRB 하나만 처리하는 첫 번째 AI 의 결과를 사용한다. 먼저 채널을 그대로 두고 기존 수신기만 바꿔 보자. AI 의 goodput 이 같은데도 이득이 양수에서 음수로 바뀌는지 확인한 다음 채널 조건을 바꿔 보자.</p>
+<div class="lab"><div class="rxform">
+<label for="rx-case">채널과 간섭 변조<select id="rx-case"><option value="28">12경로 · 720 ns · QPSK</option><option value="24">12경로 · 180 ns · QPSK</option><option value="0">on-grid · 180 ns · QPSK</option><option value="8">off-grid · 180 ns · QPSK</option><option value="30">12경로 · 720 ns · 16QAM</option><option value="38">TDL-A · 720 ns · 16QAM</option></select></label>
+<label for="rx-ref">비교 대상<select id="rx-ref"><option value="B">3경로 · 5 ns</option><option value="C">MMSE 보간 · IRC</option><option value="Cbest">보간 · 검출기 사전 선택</option></select></label>
+</div><output id="rx-result" aria-live="polite" aria-atomic="true"></output><button id="rx-reset" type="button">처음 조건으로</button></div>
+<p class="note">강한 간섭 조건마다 512회씩 시험한 결과를 불러온다. 이득은 반올림 전 goodput 으로 계산했다. 처음 설정에서 goodput 은 AI 가 77.69 Mbps, 세 경로만 찾는 수신기가 31.39 Mbps 였다.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">delay grid 를 1 ns 로 좁혀도 해결할 수 없는 문제는?</span><span class="a" id="ca0">경로가 12개인데 수신기가 세 개만 찾는 문제</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">강한 간섭에서 조건별로 검출기를 미리 고른 수신기와 비교했다. MCS 7에서 전 대역 AI 의 goodput 이득은?</span><span class="a" id="ca1">+0.37%</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">첫 시험의 +3 dB 에서 검출기 선택과 LLR 평균을 각각 기준으로 삼으면 전 대역 AI 의 goodput 이득은?</span><span class="a" id="ca2">조정한 규칙 대비 +2.85%, 단순 평균 대비 +1.25%</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">간섭이 가장 약한 −6 dB 에서는 어느 수신기가 앞섰나?</span><span class="a" id="ca3">기존 수신기의 goodput 이 더 높았고 계산도 더 적었다.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">전 대역 AI 의 계산 시간은 대부분 어디에 들었나?</span><span class="a" id="ca4">검출기 여섯 개를 실행하는 데 들었다. 신경망 계산은 15.2 ms 중 0.6 ms 였다.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>실드룸 시험: <a href="https://www.softbank.jp/en/corp/technology/research/topics/238/" target="_blank" rel="noopener">상향링크 수신기 비교 · §3~6</a></span><span>TDL-A: <a href="https://www.etsi.org/deliver/etsi_tr/138900_138999/138901/18.00.00_60/tr_138901v180000p.pdf#page=75" target="_blank" rel="noopener">3GPP TR 38.901 · Table 7.7.2-1</a></span><span>MCS: <a href="https://www.etsi.org/deliver/etsi_ts/138200_138299/138214/18.05.00_60/ts_138214v180500p.pdf#page=37" target="_blank" rel="noopener">3GPP TS 38.214 · Table 5.1.3.1-1</a></span><span>2026-12-23에 확인했다. 그림과 실습의 수치는 직접 만든 시뮬레이션에서 계산했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="uplink-receiver-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "답 보기", "hide": "답 가리기", "value": "가려진 값", "figure": "그림의 값이 가려져 있다. Enter 를 누르면 모두 보인다."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>
+(function(){
+  const rows={"0-B": [74.1, 79.65046875, -6.96853243566129, -9.128294369518919, -4.577300493312675, 92.7734375, 90.4296875], "0-C": [74.1, 78.96234375, -6.1578006921812145, -8.377757951339504, -3.7137821727388, 92.7734375, 89.6484375], "0-Cbest": [74.1, 97.563125, -24.049173291650927, -25.349823741173317, -22.628873882848012, 92.7734375, 89.84375], "8-B": [73.32, 60.763125, 20.665288363625134, 17.585558461399348, 23.910368468601504, 91.796875, 89.84375], "8-C": [73.32, 79.134375, -7.347470678829538, -9.705501298490027, -4.865706500583888, 91.796875, 89.84375], "8-Cbest": [73.32, 96.92684375, -24.355320813796755, -25.813548213369376, -22.769801167360527, 91.796875, 89.2578125], "24-B": [86.3596875, 42.3140625, 104.09216794062259, 98.09660567884298, 111.19552319163164, 98.046875, 87.890625], "24-C": [86.3596875, 91.067625, -5.169715911664541, -6.715441189103865, -3.3729315815697603, 98.046875, 94.53125], "24-Cbest": [86.3596875, 107.95571875, -20.004527319216237, -20.948611005618858, -19.209016890104035, 98.046875, 99.4140625], "28-B": [77.688, 31.3895625, 147.49628160634606, 143.0588758583744, 152.032873326218, 97.265625, 97.265625], "28-C": [77.688, 72.783125, 6.7390277622731976, 5.238679982482219, 8.239375542064176, 97.265625, 98.6328125], "28-Cbest": [77.688, 102.204, -23.987319478689674, -24.755393139219617, -23.222916421077443, 97.265625, 97.8515625], "30-B": [57.087375, 31.3895625, 81.867380279671, 78.92029874939243, 84.83362738933559, 96.09375, 97.265625], "30-C": [57.087375, 72.494875, -21.25322652118511, -22.52161816355096, -20.130310082179083, 96.09375, 98.2421875], "30-Cbest": [57.087375, 93.3255, -38.829821431441566, -39.45146958762611, -38.332502906493936, 96.09375, 96.875], "38-B": [52.39515625, 51.422875, 1.8907563025210017, 0.20661157024792765, 3.7735849056603765, 94.7265625, 92.96875], "38-C": [52.39515625, 75.66, -30.749198717948712, -31.317993800347487, -30.17450327162463, 94.7265625, 94.7265625], "38-Cbest": [52.39515625, 80.257125, -34.71588192325604, -35.512666925907524, -34.04117764858186, 94.7265625, 95.5078125]};
+  const ko=true;
+  const get=id=>document.getElementById('rx-'+id);
+  const sign=x=>(x>0?'+':'')+x.toFixed(2).replace('-','−')+'%';
+  function draw(){
+    const [a,b,g,lo,hi,sa,sb]=rows[get('case').value+'-'+get('ref').value];
+    const out=get('result');
+    out.replaceChildren();
+    function show(value,cls){
+      const v=document.createElement('span'); v.textContent=value; v.className=cls||'';out.append(v);
+    }
+    function meter(title,value,rate,c){
+      show(title+'  '+value.toFixed(2)+' Mbps · '+rate.toFixed(2)+'%');
+      const bar=document.createElement('span'),fill=document.createElement('i');
+      bar.className='meter '+c;bar.setAttribute('aria-hidden','true');fill.style.width=(100*value/112.736)+'%';
+      bar.append(fill);out.append(bar);
+    }
+    show(ko?'goodput · 첫 전송 성공률':'Goodput · first-attempt success');
+    meter(ko?'단일 PRB AI':'Single-PRB AI',a,sa,'ai');meter(ko?'기존':'Base',b,sb,'base');
+    show((ko?'단일 PRB AI 이득  ':'Single-PRB AI gain  ')+sign(g),'gain');
+    show(ko?'95% 신뢰구간  '+sign(lo).slice(0,-1)+'~'+sign(hi):'95% interval  '+sign(lo)+' … '+sign(hi));
+    if(lo<=0 && hi>=0)show(ko?'차이를 확인하지 못했다.':'No clear difference.');
+    if(sa<90||sb<90)show(ko?'첫 전송 성공률이 90%에 못 미치는 수신기가 있다.':'At least one success rate is below 90%.');
+  }
+  ['case','ref'].forEach(id=>get(id).addEventListener('change',draw));
+  get('reset').addEventListener('click',()=>{get('case').selectedIndex=0;get('ref').selectedIndex=0;draw()});
+  draw();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 5 / 10</a> <a class="site-order-pn" href="/ko/ai-ran/uplink-pairing/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">두 단말이 같은 주파수로 동시에 전송하면 처리량도 두 배가 될까?</span></a> <a class="site-order-pn" href="/ko/ai-ran/uplink-harq/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">첫 전송의 절반이 실패해도 괜찮을까?</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-23 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

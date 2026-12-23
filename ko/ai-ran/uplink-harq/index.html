@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>첫 전송의 절반이 실패해도 괜찮을까?</title>
+<meta name="description" content="상향링크 첫 전송과 HARQ 재전송에 PRB 를 얼마나 할당할지 정해 본다. HARQ RTT 와 지연 기준에 따라 유리한 할당이 어떻게 달라지는지, AI 로 자원을 더 아낄 수 있는지 살펴본다."><meta property="og:title" content="첫 전송의 절반이 실패해도 괜찮을까?"><meta property="og:description" content="상향링크 첫 전송과 HARQ 재전송에 PRB 를 얼마나 할당할지 정해 본다. HARQ RTT 와 지연 기준에 따라 유리한 할당이 어떻게 달라지는지, AI 로 자원을 더 아낄 수 있는지 살펴본다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/uplink-harq/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/uplink-harq/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/uplink-harq/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#126860;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#79d9c4; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#79d9c4; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+.wrap>*{min-width:0}
+.wrap a.try{color:var(--link);font-weight:700;padding:10px 0;width:fit-content}
+.wrap .strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:640px){.wrap .strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wrap ol{padding-left:1.5em;margin:0}
+.wrap li+li{margin-top:.5em}
+.wrap .plate{box-sizing:border-box;width:100%;max-width:570px;margin:0}
+.wrap .fig-scroll{max-width:475px;margin:0 auto}
+.wrap svg text{font-size:15px}
+.wrap caption{text-align:left;font-weight:700;padding:10px 12px}
+.wrap details{max-width:86ch;background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:14px}
+.wrap details>*+*{margin-top:14px}
+.wrap details p{font-size:14px}
+.wrap summary{cursor:pointer;font-weight:bold;color:var(--accent)}
+.wrap .conclusion{border-left:4px solid var(--sea);padding:8px 14px;background:var(--sheet)}
+.wrap .lab{max-width:645px;padding:14px;border:1px solid var(--rule);border-radius:14px;background:var(--sheet)}
+.fields,.scores{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.fields label{font-weight:600;display:flex;flex-direction:column;justify-content:space-between;font-size:14px;gap:5px}
+.fields select{color:var(--ink);background:var(--paper);border:1px solid var(--rule);font:inherit;border-radius:8px;padding:4px;min-height:44px;width:100%;font-size:16px}
+#output{margin:16px auto 10px;font-size:14px;font-variant-numeric:tabular-nums}
+.scores>div{display:flex;flex-direction:column;gap:3px}
+.scores b{font:600 22px var(--f-mono);color:var(--sea)}
+.scores small{font-size:13px}
+.track{height:9px;background:var(--faint);border-radius:6px}
+.track>i{height:100%;display:block;border-radius:6px;background:var(--sea)}
+.track.over>i{background:var(--accent)}
+#output strong{display:block;border-top:1px solid var(--rule);padding-top:8px;margin-top:8px}
+#output .bad{color:var(--accent)}
+#output .good{color:var(--sea)}
+#reset{min-height:44px;padding:7px 18px}
+#lab{scroll-margin-top:10px}
+@media(max-width:480px){.fields label{font-size:13px}.wrap .lab{padding:10px}.fields select{padding:1px}.scores b{font-size:19px}}
+.stable{min-width:0;max-width:100%}
+.tabletitle{font-weight:700;line-height:1.5;padding:0 0 9px;max-width:100%;overflow-wrap:break-word}
+.bound{max-width:615px;display:grid;gap:8px;padding:14px;background:var(--sheet);border-left:4px solid var(--sea)}
+.bound label{font-weight:700}
+.bound input{box-sizing:border-box;font-size:16px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);padding:6px;color:var(--ink);min-height:44px;width:125px}
+.bound output{font-size:15px;font-weight:600;color:var(--sea)}
+#lab select:disabled{opacity:1;color:var(--muted);background:var(--faint)}
+.wrap h3{margin:10px 0 0;font-size:18px}
+#lab .fields label[for="due"]{grid-column:1/-1}
+#lab .fields label[for="due"] select{max-width:100%}
+@media(min-width:700px){#lab .fields{grid-template-columns:repeat(3,minmax(0,1fr))}#lab .fields label[for="due"]{grid-column:auto}}
+@media(max-width:699px){#lab .fields label[for="env"]{grid-column:1/-1}#lab .fields label[for="due"]{grid-column:auto}}
+@media(max-width:380px){.wrap details{padding:14px 9px}}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/en/ai-ran/uplink-harq/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("uplink-harq-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 06 HARQ</div><h1>첫 전송의 절반이 실패해도 괜찮을까?</h1>
+<p class="lede">단말 하나에 주파수를 넉넉히 할당하면 전송이 한 번에 끝날 가능성이 높다. 대신 다른 단말이 쓸 주파수가 줄어든다. 처음에는 적게 할당하고 실패했을 때만 더 할당하면 어떨까?</p>
+<p class="">상향링크 시뮬레이션으로 확인했다. 단말이 데이터를 보내고 기지국이 복호에 실패하면 같은 데이터를 다시 보낸다. 전송은 최대 세 번이다. 기지국은 주파수를 <b>PRB</b>(Physical Resource Block) 단위로 할당하며, 이 시험의 전체 대역은 273 PRB 다.</p>
+<a class="try jsonly" href="#lab">PRB 할당과 HARQ RTT 를 직접 바꿔 보기 ↘</a>
+<div class="qbox"><b>핵심 세 가지</b><ol><li>123 PRB 만 할당하면 첫 전송의 절반 이상이 실패했다. 그래도 데이터 하나를 전달하는 데 쓴 자원은 159 PRB 를 할당할 때보다 적었다. 문제는 지연이다. 재전송을 기다리느라 평균 지연이 기준을 넘었다.</li><li>전송을 시작한 뒤 재전송을 시작하기까지 걸리는 시간(HARQ RTT)이 짧을수록 기회가 많다. 2.5 ms 안에 전달해야 할 때 이 시간이 1 ms 면 세 번, 2 ms 면 두 번 보낼 수 있다. 2.5 ms 면 한 번뿐이라 시험한 방식이 모두 기준을 지키지 못했다.</li><li>재전송 PRB 수를 미리 정해 두지 않고, 첫 전송이 실패한 뒤 최신 정보로 정하자 자원이 1.81% 줄었다. 이 결정에 쓰는 간단한 통계 모델을 신경망으로 바꿔도 자원이 더 줄어든다는 근거는 찾지 못했다.</li></ol></div>
+<p class="note"><span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">52.7%</b><span>매번 123 PRB · 첫 전송 실패율</span></div><div><b class="k">22.2%</b><span>매번 159 PRB · 첫 전송 실패율</span></div><div><b class="k">2.68×</b><span>두 번째도 실패한 건수 · 재전송을 159에서 123 PRB 로 줄였을 때</span></div><div><b class="k">1.81%</b><span>실패한 뒤 재전송 PRB 수를 다시 정해 줄인 자원</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#soft">soft combining</a></li><li><a href="#time">시간과 자원</a></li><li><a href="#plans">PRB 할당</a></li><li><a href="#gap">HARQ RTT</a></li><li><a href="#lab">실습</a></li><li><a href="#adapt">재전송 할당</a></li><li><a href="#model">신경망의 효과</a></li><li><a href="#limits">한계</a></li><li><a href="#answer">결론</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="soft" aria-labelledby="h-soft"><h2 id="h-soft">처음 받은 신호를 버리면 얼마나 손해일까?</h2>
+<p class="">복호에 실패해도 건질 정보는 남는다. 기지국은 수신한 비트마다 0과 1 중 어느 쪽일 가능성이 얼마나 더 큰지 계산한다. 이 값이 <b>LLR</b>(Log-Likelihood Ratio)이다. 단말이 한 번에 보내는 데이터 단위인 <b>TB</b>(Transport Block)를 복호하지 못했더라도 비트별 LLR 은 저장해 둘 수 있다.</p>
+<p class="">같은 TB 를 다시 받으면 저장해 둔 LLR 과 새로 얻은 LLR 을 같은 비트끼리 더한 뒤 다시 복호한다. 이 과정이 <b>soft combining</b>이다. 잘 들리지 않은 말을 한 번 더 듣는 것과 비슷하다. 처음에 들은 내용을 기억하고 있으면 두 번째에는 알아듣기 쉽다. 이렇게 오류 정정 부호와 재전송을 결합한 방식을 <b>HARQ</b>(Hybrid Automatic Repeat Request)라고 한다.</p>
+<p class="">재전송할 때는 처음과 다른 비트를 보낼 수도 있다. 부호화한 비트(coded bit)는 circular buffer 에 들어 있고, <b>RV</b>(Redundancy Version)는 그중 어디부터 읽을지 정한다. RV 를 바꾸면 처음에 보내지 못한 비트까지 보낼 수 있다.</p>
+<p class="">그러면 얼마나 차이가 날까? 12,288건을 159 PRB 로 보내자 첫 전송에서 2,723건이 실패했다. 이 2,723건을 같은 PRB 수로 다시 보냈다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 224" role="img" aria-label="처음 받은 LLR 을 버리면 1,446건이 또 실패한다. LLR 을 더하자 251건으로 줄었고, RV 까지 바꾸자 116건만 남았다." style="min-width:0px"><text x="6" y="21" fill="var(--ink)" text-anchor="start" class="keep tb">두 번 모두 복호에 실패한 TB</text><text x="6" y="53" fill="var(--ink)" text-anchor="start" class="keep ">이전 LLR 폐기 · RV 0</text><text x="352" y="53" fill="var(--ink)" text-anchor="end" class="tb">1,446</text><rect x="6" y="62" width="346" height="13" rx="4" fill="var(--faint)"/><rect x="6" y="62" width="333.54" height="13" rx="4" fill="var(--accent)"/><text x="6" y="115" fill="var(--ink)" text-anchor="start" class="keep ">이전 LLR 합산 · RV 0</text><text x="352" y="115" fill="var(--ink)" text-anchor="end" class="tb">251</text><rect x="6" y="124" width="346" height="13" rx="4" fill="var(--faint)"/><rect x="6" y="124" width="57.9" height="13" rx="4" fill="var(--sea)"/><text x="6" y="177" fill="var(--ink)" text-anchor="start" class="keep ">이전 LLR 합산 · RV 2</text><text x="352" y="177" fill="var(--ink)" text-anchor="end" class="tb">116</text><rect x="6" y="186" width="346" height="13" rx="4" fill="var(--faint)"/><rect x="6" y="186" width="26.76" height="13" rx="4" fill="var(--sea)"/></svg></div><figcaption>처음 받은 LLR 을 버리면 1,446건이 또 실패한다. LLR 을 더하자 251건으로 줄었고, RV 까지 바꾸자 116건만 남았다.</figcaption></figure>
+<details><summary>coded bit 를 합치는 방법과 실패한 전송의 특징</summary>
+<p class="">LLR 은 비트가 0일 가능성과 1일 가능성의 비에 로그를 취한 값이다. 같은 비트에서 처음에 +2, 다음에 −1을 얻으면 합은 +1이다. 처음에 받지 못한 비트의 LLR 은 0에서 시작한다. 기지국은 합한 LLR 로 다시 복호한다.</p>
+<p class="">첫 전송은 모두 RV 0이다. 그림의 위 두 경우에는 재전송도 RV 0이라 같은 coded bit 를 다시 보냈고, 마지막 경우에는 RV 2로 바꿔 읽는 위치를 옮겼다. 채널과 잡음, 간섭은 세 경우 모두 같다.</p>
+<p class="">첫 전송 실패는 신호가 약할 때 몰렸다. 두 가지 신호 세기로 6,144건씩 보냈는데 실패의 76.8%가 약한 쪽에서 나왔다. 두 신호 세기를 합쳐 보면, 처음 받은 LLR 을 버렸을 때 재전송한 2,723건 중 1,446건(53.1%)이 또 실패했다.</p>
+</details>
+</section>
+<section id="time" aria-labelledby="h-time"><h2 id="h-time">자원은 전송할 때만 쓰지만 지연은 기다리는 동안에도 늘어난다</h2>
+<p class="">재전송을 하면 무엇이 늘어날까? 자원과 지연은 늘어나는 방식이 다르다. 전송 한 번은 한 슬롯, 즉 0.5 ms 다. 앞선 전송을 시작한 뒤 재전송을 시작하기까지 걸리는 시간이 <b>HARQ RTT</b>(Round-Trip Time)다. 먼저 이 값을 2 ms 로 두고 시험했다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 251" role="img" aria-label="실패했을 때만 재전송 자원을 할당한다. 두 번째 전송이 끝날 때까지 2.5 ms 가 걸려도 이 TB 에 쓴 슬롯은 두 개뿐이다." style="min-width:0px"><text x="6" y="18" fill="var(--ink)" text-anchor="start" class="keep tb">159 PRB 씩 할당한 예</text><rect x="7.0" y="60" width="35" height="35" rx="4" fill="var(--sea)"/><text x="24.0" y="49" fill="var(--ink)" text-anchor="middle" class="keep ">RV 0</text><text x="24.0" y="83" fill="var(--sheet)" text-anchor="middle" class="keep tb">1</text><text x="24.0" y="117" fill="var(--ink)" text-anchor="middle" class="tb">0.5</text><rect x="45.5" y="60" width="35" height="35" rx="4" fill="var(--faint)"/><rect x="84.0" y="60" width="35" height="35" rx="4" fill="var(--faint)"/><text x="101.0" y="82" fill="var(--ink)" text-anchor="middle" class="keep ">대기</text><rect x="122.5" y="60" width="35" height="35" rx="4" fill="var(--faint)"/><rect x="161.0" y="60" width="35" height="35" rx="4" fill="var(--sea)"/><text x="178.0" y="49" fill="var(--ink)" text-anchor="middle" class="keep ">RV 2</text><text x="178.0" y="83" fill="var(--sheet)" text-anchor="middle" class="keep tb">2</text><text x="178.0" y="117" fill="var(--ink)" text-anchor="middle" class="tb">2.5</text><rect x="199.5" y="60" width="35" height="35" rx="4" fill="var(--faint)"/><rect x="238.0" y="60" width="35" height="35" rx="4" fill="var(--faint)"/><text x="255.0" y="82" fill="var(--ink)" text-anchor="middle" class="keep ">대기</text><rect x="276.5" y="60" width="35" height="35" rx="4" fill="var(--faint)"/><rect x="315.0" y="60" width="35" height="35" rx="4" fill="var(--sea)"/><text x="332.0" y="49" fill="var(--ink)" text-anchor="middle" class="keep ">RV 3</text><text x="332.0" y="83" fill="var(--sheet)" text-anchor="middle" class="keep tb">3</text><text x="332.0" y="117" fill="var(--ink)" text-anchor="middle" class="tb">4.5</text><text x="180" y="143" fill="var(--ink)" text-anchor="middle" class="keep ">각 전송이 끝난 시점 (ms)</text><text x="7" y="179" fill="var(--ink)" text-anchor="start" class="keep ">1회 만에 성공</text><text x="353" y="179" fill="var(--sea)" text-anchor="end" class="tb">159 PRB·slot</text><text x="7" y="208" fill="var(--ink)" text-anchor="start" class="keep ">2회 만에 성공</text><text x="353" y="208" fill="var(--sea)" text-anchor="end" class="tb">318 PRB·slot</text><text x="7" y="237" fill="var(--ink)" text-anchor="start" class="keep ">3회 만에 성공</text><text x="353" y="237" fill="var(--sea)" text-anchor="end" class="tb">477 PRB·slot</text></svg></div><figcaption>실패했을 때만 재전송 자원을 할당한다. 두 번째 전송이 끝날 때까지 2.5 ms 가 걸려도 이 TB 에 쓴 슬롯은 두 개뿐이다.</figcaption></figure>
+<p class="">한 슬롯에 159 PRB 를 할당하면 자원을 159 <b>PRB⁠·slot</b> 썼다고 계산한다. 모든 전송에 쓴 자원을 더해 성공한 TB 수로 나눈 값이 <b>성공당 자원</b>이다. TB 하나를 제대로 전달하는 데 자원이 평균 얼마나 들었는지 보여 준다. 끝까지 실패한 TB 에 쓴 자원도 포함한다.</p>
+<p class="">이제 어떤 할당이 좋은지 판단할 기준이 필요하다. 이 시험을 위해 세 가지를 직접 정했다.</p>
+<ul class="plain"><li>평균 지연은 1.0 ms 이하여야 한다.</li><li>2.5 ms 안에 99% 이상을 전달한다. HARQ RTT 가 2 ms 면 두 번 안에 성공해야 한다는 뜻이다.</li><li>세 번 안에 99.9% 이상을 전달한다.</li></ul>
+<p class="">뒤에 나오는 표에서는 두 숫자를 보면 된다. 12,288건을 보낼 때 <b>두 번째도 실패</b>한 건수는 122건까지, 세 번 모두 실패한 <b>최종 실패</b>는 12건까지 허용된다. 첫 전송이 실패한 비율은 <b>initial BLER</b>(Block Error Rate)라고 한다.</p>
+<details><summary>매번 159 PRB 를 할당하면 성공당 자원은 얼마일까?</summary>
+<p class="">12,288건 중 2,723건을 재전송했고, 그중 116건은 세 번째까지 보냈다. 최종 실패는 5건이었다.</p>
+<p class="">총자원은 159 × (12,288 + 2,723 + 116) = 2,405,193 PRB⁠·slot 이다. 성공한 12,283건으로 나누면 성공당 195.8 PRB⁠·slot 이다.</p>
+<p class="">평균 지연은 0.5 + 2 × (2,723 + 116) ÷ 12,288 = 0.962 ms 다. 지연은 실패한 TB 까지 포함해 평균한다.</p>
+<p class="">이 글의 전송은 순서대로 RV 0, 2, 3을 쓴다. 세 번 모두 실패한 TB 의 지연은 세 번째 전송이 끝나는 시점인 4.5 ms 로 계산한다. 재전송까지 마친 뒤에도 남은 실패 비율은 residual BLER 라고 한다. 두 번째도 실패한 건수에는 세 번째에 성공한 건도 들어간다.</p>
+</details>
+</section>
+<section id="plans" aria-labelledby="h-plans"><h2 id="h-plans">첫 전송에 PRB 를 얼마나 할당할까?</h2>
+<p class="">이 시험에서는 매번 159 PRB 를 할당하는 방식이 세 기준을 모두 지키면서 자원을 가장 적게 썼다. 이처럼 모든 TB 에 같은 순서로 PRB 를 할당하는 것을 ‘고정 방식’이라고 부르고 23가지를 비교했다.</p>
+<p class="">TB 크기는 모두 같으므로 PRB 를 적게 할당하면 오류를 정정할 여유가 줄어든다. 그만큼 실패가 늘지만 전송 한 번에 쓰는 자원은 적다. 표의 화살표는 첫 전송부터 차례로 할당할 PRB 수를 나타내며, 앞에서 성공하면 뒤의 할당은 쓰지 않는다. 방식을 고를 때 쓰지 않은 데이터(test set)로 시험한 결과다.</p>
+<div class="stable"><div id="table-title-38" class="tabletitle">✓ 는 세 기준을 모두 지킨 방식 · test set 12,288건 · 자원 단위는 PRB⁠·slot</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-38" style="--tw:31.6em"><colgroup><col style="--w:8.7em"><col style="--w:5.9em"><col style="--w:4.9em"><col style="--w:4.1em"><col style="--w:3.3em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">PRB 할당 순서</th><th scope="col" class="r">성공당 자원</th><th scope="col" class="r">initial BLER</th><th scope="col" class="r">두 번째도 실패</th><th scope="col" class="r">최종 실패</th><th scope="col" class="r">평균 ms</th></tr></thead><tbody><tr><th scope="row">273 → 273 → 273</th><td class="r">279.8 ✓</td><td class="r">2.5%</td><td class="r">1</td><td class="r">0</td><td class="r">0.550</td></tr><tr><th scope="row">222 → 222 → 222</th><td class="r">238.5 ✓</td><td class="r">7.4%</td><td class="r">7</td><td class="r">0</td><td class="r">0.648</td></tr><tr><th scope="row">186 → 186 → 186</th><td class="r">211.9 ✓</td><td class="r">13.7%</td><td class="r">30</td><td class="r">0</td><td class="r">0.779</td></tr><tr><th scope="row">159 → 159 → 159</th><td class="r">195.8 ✓</td><td class="r">22.2%</td><td class="r">116</td><td class="r">5</td><td class="r">0.962</td></tr><tr><th scope="row">159 → 123 → 273</th><td class="r">193.2</td><td class="r">22.2%</td><td class="r">311</td><td class="r">3</td><td class="r">0.994</td></tr><tr><th scope="row">123 → 123 → 123</th><td class="r">191.6</td><td class="r">52.7%</td><td class="r">365</td><td class="r">10</td><td class="r">1.612</td></tr></tbody></table></div></div>
+<p class=""><b>매번 123 PRB 를 할당하면</b> 첫 전송의 절반 이상이 실패한다. 그래도 성공당 자원은 매번 159 PRB 를 할당할 때보다 2.17% 적다. 실패한 TB 만 다시 보내면 되기 때문이다. 문제는 지연이다. 실패할 때마다 2 ms 가 더 걸려 평균 지연이 1.61 ms 로 늘었고, 365건은 두 번째도 실패해 2.5 ms 를 넘겼다.</p>
+<p class="">재전송에 전 대역을 할당해도 평균 지연 문제는 해결되지 않는다. 두 번째에 거의 다 성공하더라도, 첫 전송이 실패한 시점에 이미 2 ms 를 더 기다려야 하기 때문이다.</p>
+<p class=""><b>첫 전송을 159 PRB 로 늘리면</b> 세 기준을 모두 지킨다. 여기서 두 번째를 123 PRB 로 줄이고 세 번째를 273 PRB 로 늘리면 자원은 1.33% 더 줄지만, 두 번째도 실패한 건수가 116건에서 311건으로 늘어 99% 기준을 지키지 못한다.</p>
+<h3>initial BLER 를 10%에 맞추면 어떨까?</h3>
+<p class="">10%는 익숙한 목표다. 단말이 하향링크 채널 품질을 보고할 때 쓰는 CQI(Channel Quality Indicator) 표도 네 개 중 세 개가 이 값을 기준으로 한다. 하지만 상향링크의 initial BLER 는 기지국이 따로 정할 수 있다.</p>
+<p class="">이 시험에서는 10%보다 더 실패하게 두는 편이 나았다. 할당을 186 PRB 에서 159 PRB 로 줄이면 initial BLER 는 13.7%에서 22.2%로 올라간다. 그래도 soft combining 덕분에 세 기준을 모두 지켰고 성공당 자원은 7.60% 줄었다.</p>
+<details><summary>PRB 수와 MCS 는 어떻게 대응할까?</summary>
+<p class="">MCS 는 변조 방식과 부호율의 조합을 가리키는 번호다. 부호율은 coded bit 중 정보 비트가 차지하는 비율이다. TB 크기는 모두 25,608 bit 로 맞추고 변조 방식은 QPSK 로 고정했다. PRB 하나에 데이터 심볼 162개가 들어가고 QPSK 심볼 하나에 coded bit 두 개를 실으므로, 한 번에 보내는 coded bit 수는 PRB 수의 324배다.</p>
+<div class="stable"><div id="table-title-47" class="tabletitle">한 layer 로 같은 크기의 TB 를 보내는 여섯 가지 조합</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-47"><thead><tr><th scope="col">MCS</th><th scope="col" class="r">PRB</th><th scope="col" class="r">coded bit 수</th></tr></thead><tbody><tr><th scope="row">4</th><td class="r">273</td><td class="r">88,452</td></tr><tr><th scope="row">5</th><td class="r">222</td><td class="r">71,928</td></tr><tr><th scope="row">6</th><td class="r">186</td><td class="r">60,264</td></tr><tr><th scope="row">7</th><td class="r">159</td><td class="r">51,516</td></tr><tr><th scope="row">8</th><td class="r">141</td><td class="r">45,684</td></tr><tr><th scope="row">9</th><td class="r">123</td><td class="r">39,852</td></tr></tbody></table></div></div>
+<p class="">TB 크기를 계산할 때는 PRB 당 데이터용 RE(Resource Element)를 최대 156개까지 반영한다. 실제로 보낸 coded bit 수는 할당한 데이터용 RE 162개로 계산했다.</p>
+</details>
+<details><summary>나머지 할당 방식과 신뢰구간</summary>
+<div class="stable"><div id="table-title-51" class="tabletitle">앞의 표에서 뺀 방식</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-51" style="--tw:31.6em"><colgroup><col style="--w:8.7em"><col style="--w:5.9em"><col style="--w:4.9em"><col style="--w:4.1em"><col style="--w:3.3em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">PRB 할당 순서</th><th scope="col" class="r">성공당 자원</th><th scope="col" class="r">initial BLER</th><th scope="col" class="r">두 번째도 실패</th><th scope="col" class="r">최종 실패</th><th scope="col" class="r">평균 ms</th></tr></thead><tbody><tr><th scope="row">159 → 273 → 273</th><td class="r">219.7 ✓</td><td class="r">22.2%</td><td class="r">10</td><td class="r">0</td><td class="r">0.945</td></tr><tr><th scope="row">159 → 186 → 273</th><td class="r">201.4 ✓</td><td class="r">22.2%</td><td class="r">52</td><td class="r">0</td><td class="r">0.952</td></tr><tr><th scope="row">123 → 273 → 273</th><td class="r">267.1</td><td class="r">52.7%</td><td class="r">14</td><td class="r">0</td><td class="r">1.555</td></tr><tr><th scope="row">123 → 123 → 273</th><td class="r">195.9</td><td class="r">52.7%</td><td class="r">365</td><td class="r">3</td><td class="r">1.612</td></tr></tbody></table></div></div>
+<p class="">95% 신뢰구간은 표본을 다시 뽑았을 때 결과가 얼마나 달라질 수 있는지 보여 주는 범위다. 매번 159 PRB 를 할당할 때와 비교한 자원 절감률의 95% 신뢰구간은 매번 123 PRB 일 때 0.69~3.65%, 159 → 123 → 273일 때 0.49~2.07%였다. 186 PRB 고정에서 159 PRB 고정으로 바꿨을 때는 6.66~8.48%였다.</p>
+<p class="">매번 123 PRB 를 할당하면 159 → 123 → 273보다 자원을 더 아낄 수 있을까? 사용량은 0.85% 적었지만 차이의 95% 신뢰구간이 −2.20~+0.53%로 0을 포함해 차이를 확인하지 못했다. 평균 지연 기준은 159 → 123 → 273만 지켰고, 2.5 ms 안에 99%를 전달하는 기준은 둘 다 지키지 못했다.</p>
+<p class="">세 번째 할당만 바꾸면 어떻게 될까? 처음 두 번에 123 PRB 씩 할당하면 세 번째 전송이 필요한 건수는 365건으로 같다. 세 번째 할당을 123 PRB 에서 273 PRB 로 늘리면 최종 실패가 10건에서 3건으로 줄어든다.</p>
+<p class="">CQI 표 1⁠·2⁠·4에서는 TB 오류 확률이 10%를 넘지 않는 가장 높은 CQI 를 고르고, 표 3에서는 0.001%를 기준으로 쓴다. 10%에 가장 가까운 고정 방식은 222 PRB(7.4%)와 186 PRB(13.7%)였다.</p>
+</details>
+<details><summary>99%를 전달할 시간을 늘리면 선택이 달라질까?</summary>
+<p class="">지연 기준을 바꾸면 선택도 달라진다. 별도로 준비한 validation set 1,792건으로 고정 방식 23개를 비교했다. 평균 지연과 최종 성공률 기준은 그대로 두고 99%를 전달해야 하는 시간만 바꿨다.</p>
+<div class="stable"><div id="table-title-59" class="tabletitle">validation set 에서 세 기준을 지키면서 자원을 가장 적게 쓴 방식</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-59" style="--tw:30.4em"><colgroup><col style="--w:4.6em"><col style="--w:10.7em"><col style="--w:4.1em"><col style="--w:6.3em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">99% 전달 기준</th><th scope="col" class="r">선택한 PRB</th><th scope="col" class="r">통과한 방식</th><th scope="col" class="r">validation 자원</th><th scope="col" class="r">test 자원</th></tr></thead><tbody><tr><th scope="row">2.5 ms</th><td class="r">159 → 159 → 159</td><td class="r">12</td><td class="r">192.5</td><td class="r">195.8</td></tr><tr><th scope="row">4.5 ms</th><td class="r">159 → 123 → 273</td><td class="r">15</td><td class="r">189.2</td><td class="r">193.2</td></tr></tbody></table></div></div>
+<p class="">99%를 전달할 시간을 4.5 ms 로 늘리면 최종 성공률 99.9%를 지킬 때 이 조건도 함께 충족한다. 그래도 평균 지연 기준은 남으므로 매번 123 PRB 를 할당하는 방식은 여전히 탈락한다.</p>
+</details>
+</section>
+<section id="gap" aria-labelledby="h-gap"><h2 id="h-gap">HARQ RTT 를 줄이면 어떻게 될까?</h2>
+<p class="">같은 시간 안에 재전송할 기회가 늘어나고, 기다리는 시간이 줄어 평균 지연도 짧아진다. 다만 첫 전송을 방해한 간섭이 재전송할 때까지 남아 있을 수도 있다.</p>
+<p class="">첫 전송이 얼마나 실패해도 되는지는 간단히 계산할 수 있다. 첫 전송에 0.5 ms 가 걸리므로 평균 지연 1.0 ms 까지 0.5 ms 가 남는다. 실패할 때마다 HARQ RTT 만큼 더 걸리니 <b>initial BLER 의 상한은 0.5 ms ÷ HARQ RTT</b>다. RTT 가 2 ms 면 25%, 1 ms 면 50%다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 238" role="img" aria-label="점선까지 끝나는 전송만 2.5 ms 기준 안에 들어간다. HARQ RTT 가 1 ms 면 세 번째 전송이 정확히 2.5 ms 에 끝난다." style="min-width:0px"><text x="8" y="19" fill="var(--ink)" text-anchor="start" class="keep tb">HARQ RTT</text><text x="218" y="19" fill="var(--accent)" text-anchor="middle" class="keep tb">2.5 ms 기준</text><text x="8" y="63" fill="var(--ink)" text-anchor="start" class="keep tb">1 ms</text><rect x="111" y="45" width="21.5" height="23" rx="3" fill="var(--sea)"/><text x="121.75" y="62" fill="var(--sheet)" text-anchor="middle" class="keep tb">1</text><text x="121.75" y="86" fill="var(--ink)" text-anchor="middle" class="">0.5</text><rect x="154" y="45" width="21.5" height="23" rx="3" fill="var(--sea)"/><text x="164.75" y="62" fill="var(--sheet)" text-anchor="middle" class="keep tb">2</text><text x="164.75" y="86" fill="var(--ink)" text-anchor="middle" class="">1.5</text><rect x="197" y="45" width="21.5" height="23" rx="3" fill="var(--sea)"/><text x="207.75" y="62" fill="var(--sheet)" text-anchor="middle" class="keep tb">3</text><text x="203" y="86" fill="var(--ink)" text-anchor="middle" class="">2.5</text><text x="8" y="117" fill="var(--ink)" text-anchor="start" class="keep tb">2 ms</text><rect x="111" y="99" width="21.5" height="23" rx="3" fill="var(--sea)"/><text x="121.75" y="116" fill="var(--sheet)" text-anchor="middle" class="keep tb">1</text><text x="121.75" y="140" fill="var(--ink)" text-anchor="middle" class="">0.5</text><rect x="197" y="99" width="21.5" height="23" rx="3" fill="var(--sea)"/><text x="207.75" y="116" fill="var(--sheet)" text-anchor="middle" class="keep tb">2</text><text x="203" y="140" fill="var(--ink)" text-anchor="middle" class="">2.5</text><rect x="283" y="99" width="21.5" height="23" rx="3" fill="var(--faint)"/><text x="293.75" y="116" fill="var(--ink)" text-anchor="middle" class="keep tb">3</text><text x="293.75" y="140" fill="var(--ink)" text-anchor="middle" class="">4.5</text><text x="8" y="171" fill="var(--ink)" text-anchor="start" class="keep tb">2.5 ms</text><rect x="111.0" y="153" width="21.5" height="23" rx="3" fill="var(--sea)"/><text x="121.75" y="170" fill="var(--sheet)" text-anchor="middle" class="keep tb">1</text><text x="121.75" y="194" fill="var(--ink)" text-anchor="middle" class="">0.5</text><rect x="218.5" y="153" width="21.5" height="23" rx="3" fill="var(--faint)"/><text x="229.25" y="170" fill="var(--ink)" text-anchor="middle" class="keep tb">2</text><text x="233.5" y="194" fill="var(--ink)" text-anchor="middle" class="">3</text><rect x="326.0" y="153" width="21.5" height="23" rx="3" fill="var(--faint)"/><text x="336.75" y="170" fill="var(--ink)" text-anchor="middle" class="keep tb">3</text><text x="336.75" y="194" fill="var(--ink)" text-anchor="middle" class="">5.5</text><path d="M219 27V201" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="4 3"/><text x="224" y="226" fill="var(--ink)" text-anchor="middle" class="keep ">전송이 끝난 시점 (ms)</text></svg></div><figcaption>점선까지 끝나는 전송만 2.5 ms 기준 안에 들어간다. HARQ RTT 가 1 ms 면 세 번째 전송이 정확히 2.5 ms 에 끝난다.</figcaption></figure>
+<div class="stable"><div id="table-title-67" class="tabletitle">새 test set · 2.5 ms 안에 99% 이상, 최종 99.9% 이상, 평균 1.0 ms 이하</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-67" style="--tw:31.5em"><colgroup><col style="--w:4.6em"><col style="--w:10.7em"><col style="--w:4.7em"><col style="--w:3.5em"><col style="--w:3.3em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">HARQ RTT</th><th scope="col" class="r">선택한 PRB</th><th scope="col" class="r">성공당 자원</th><th scope="col" class="r">2.5 ms 초과</th><th scope="col" class="r">최종 실패</th><th scope="col" class="r">평균 ms</th></tr></thead><tbody><tr><th scope="row">1 ms</th><td class="r">159 → 123 → 273</td><td class="r">194.7</td><td class="r">0</td><td class="r">0</td><td class="r">0.751</td></tr><tr><th scope="row">2 ms</th><td class="r">159 → 159 → 159</td><td class="r">195.3</td><td class="r">115</td><td class="r">1</td><td class="r">0.957</td></tr><tr><th scope="row">2.5 ms</th><td class="r">없음 (참고: 매번 273)</td><td class="r">280.1</td><td class="r">321</td><td class="r">0</td><td class="r">0.565</td></tr></tbody></table></div></div>
+<p class=""><b>RTT 가 1 ms 면</b> 두 번째 전송을 123 PRB 로 줄여도 됐다. 392건이 두 번째도 실패했지만, 세 번째 전송이 2.5 ms 안에 끝나 모두 전달했다. RTT 가 2 ms 일 때와 비교하면 자원은 거의 그대로였고, 평균 지연은 0.96 ms 에서 0.75 ms 로 줄었다.</p>
+<p class="">매번 123 PRB 를 할당하는 방식은 RTT 가 1 ms 여도 탈락했다. initial BLER 가 51.8%로 상한인 50%를 넘었다.</p>
+<p class=""><b>RTT 가 2.5 ms 면</b> 첫 전송만으로 99%를 전달해야 한다. 두 번째 전송은 3.0 ms 에 끝나기 때문이다. 전 대역을 할당해도 321건이 실패해 한도인 122건을 넘었다. 시험한 23개 방식 중 기준을 지킨 것은 없었다.</p>
+<details><summary>RTT 를 바꾸면서 무엇을 다시 계산했을까?</summary>
+<p class="">세 RTT 에서 첫 전송은 똑같이 두고, 재전송은 실제 전송 시점의 채널과 간섭을 적용해 다시 복호했다. RTT 마다 validation set 1,792건으로 고정 방식을 고르고 <b>새로 생성한 test set 12,288건</b>으로 확인했다. 앞 표와 건수는 같지만 채널과 잡음을 새로 뽑았다.</p>
+<p class="">initial BLER 의 상한은 평균 지연만 고려한 값이다. 세 번째까지 보내는 TB 가 있으면 그 비율만큼 상한이 더 낮아진다. RTT 1 ms 에서 매번 123 PRB 를 할당하면 평균 지연은 1.057 ms 였고, 최종 실패도 23건으로 한도인 12건을 넘었다.</p>
+<p class="">부반송파 간격이 30 kHz 면 한 슬롯은 0.5 ms 다. 예를 들어 DDDSU 패턴에서 마지막 U 슬롯만 상향링크에 쓴다면 전송 기회는 다섯 슬롯마다 온다. 여기서는 RTT 만 바꿔 비교했다. 실제 TDD 프레임에 맞춘 스케줄링과 단말의 준비 시간은 시뮬레이션하지 않았다.</p>
+<p class="">세 번째 전송은 RTT 순서대로 2.5, 4.5, 5.5 ms 에 끝난다. 159 → 123 → 273으로 할당했을 때 두 번째도 실패한 건수는 RTT 2 ms 에서 363건, 1 ms 에서 392건이었다. 비율로는 1 ms 쪽이 0.24%p 높았다(95% 신뢰구간 +0.06~+0.42%p). 간섭이 남아 있었기 때문인지는 이 비교만으로 알 수 없다.</p>
+<p class="">validation set 에서는 매번 123 PRB 를 할당했을 때 initial BLER 가 예상보다 낮은 48.9%였다. 그래도 세 번째까지 보낸 60건 때문에 RTT 1 ms 에서 평균 지연이 1.023 ms 로 기준을 넘었다.</p>
+</details>
+</section>
+<section id="lab" aria-labelledby="h-lab"><h2 id="h-lab">실습 · HARQ RTT 와 PRB 할당을 바꿔 보자</h2>
+<p class="">첫 전송은 159 PRB 로 두고 두 번째와 세 번째를 123 → 273으로 바꿔 보자. RTT 를 2 ms 에서 1 ms 로 줄이면 두 번째도 실패한 건수와 지연 기준을 넘긴 건수는 각각 어떻게 달라질까?</p>
+<div class="lab jsonly"><div class="fields">
+<label for="env">데이터<select id="env"><option value="fresh">새 test set · RTT 세 가지</option><option value="confirm">처음 test set · RTT 2 ms</option><option value="shift">간섭 변경 · RTT 2 ms</option><option value="weak">약한 신호 · RTT 2 ms</option></select></label>
+<label for="gapselect">HARQ RTT<select id="gapselect"><option value="4">2 ms</option><option value="2">1 ms</option><option value="5">2.5 ms</option></select></label>
+<label for="due">99% 전달 기준<select id="due"><option value="2">2.5 ms</option><option value="3">4.5 ms</option></select></label>
+<label for="first">첫 전송 (PRB)<select id="first"><option value="159">159</option><option value="123">123</option><option value="141">141</option><option value="186">186</option><option value="222">222</option><option value="273">273</option></select></label>
+<label for="retry">두 번째 → 세 번째 (PRB)<select id="retry"><option value="159-159">159 → 159</option></select></label>
+</div><div id="output" role="status" aria-live="polite" aria-atomic="true"></div><button type="button" id="reset">처음으로</button></div>
+<div class="bound jsonly"><label for="custom">내 시스템의 HARQ RTT (ms)</label><input id="custom" type="number" inputmode="decimal" min="0.5" step="any" value="2"><output id="ceiling" for="custom" aria-live="polite"></output></div>
+<p class="jsonly">직접 입력한 RTT 에서는 지연으로 정해지는 상한만 계산한다. 실제로 복호한 결과는 위 실습의 세 가지 RTT 에서 확인할 수 있다.</p>
+<noscript>JavaScript 를 켜면 23개 방식을 직접 고를 수 있다. 위 표에서도 같은 두 방식의 수치를 비교할 수 있다.</noscript>
+<details><summary>고를 수 없는 조합이 있는 이유는?</summary>
+<p class="">첫 전송 여섯 가지와 두 번째 전송 세 가지(273, 186, 123 PRB)를 조합하고 세 번째를 273 PRB 로 고정하면 18가지다. 세 번 모두 같은 PRB 수를 할당하는 여섯 가지를 더하면 273 PRB 고정이 한 번 겹쳐 모두 23가지다.</p>
+<p class="">세 가지 RTT 는 새 test set 에서만 고를 수 있다. 처음 test set, 간섭을 바꾼 데이터, 신호를 낮춘 데이터는 RTT 2 ms 로만 시험했다. 99% 전달 기준만 바꾸면 자원 사용량은 그대로다. 지연 기준을 넘긴 건수에는 최종 실패도 들어간다.</p>
+</details>
+</section>
+<section id="adapt" aria-labelledby="h-adapt"><h2 id="h-adapt">첫 전송이 실패한 뒤 재전송 할당을 다시 정하면 어떨까?</h2>
+<p class="">자원을 더 아낄 수 있었다. 지금까지는 신호가 좋든 나쁘든 모든 TB 에 같은 PRB 를 할당했다. 다시 HARQ RTT 2 ms 로 돌아가, 이번에는 기지국이 채널 상태를 보고 TB 마다 PRB 수를 정하게 했다. 재전송에는 첫 전송과 같은 수를 할당했다. 이것만으로도 성공당 자원이 195.8에서 184.2 PRB⁠·slot 으로 줄었다.</p>
+<p class="">재전송 할당까지 다시 정하면 어떨까? 기지국이 첫 전송을 복호하지 못한 상황을 여기서는 <b>NACK</b>이라고 부른다. 이때는 첫 전송에서 얻은 정보와 이웃 셀의 최근 부하도 알 수 있다. 재전송 PRB 수를 첫 전송 전에 미리 정할 때와 NACK 뒤에 정할 때를 비교했다.</p>
+<p class="">TB 마다 실패할 확률은 <b>로지스틱 회귀</b>로 예측했다. 입력마다 가중치를 곱해 더한 값을 확률로 바꾸는 간단한 모델이다.</p>
+<div class="stable"><div id="table-title-100" class="tabletitle">로지스틱 회귀 · test set 12,288건 · 아래 두 행은 TB 마다 첫 전송이 같다</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-100" style="--tw:29.5em"><colgroup><col style="--w:7.4em"><col style="--w:5.3em"><col style="--w:4.7em"><col style="--w:4.1em"><col style="--w:3.3em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">방식</th><th scope="col" class="r">성공당 자원</th><th scope="col" class="r">첫 전송 실패</th><th scope="col" class="r">두 번째도 실패</th><th scope="col" class="r">최종 실패</th><th scope="col" class="r">평균 ms</th></tr></thead><tbody><tr><th scope="row">첫 할당 유지</th><td class="r">184.15</td><td class="r">2,454</td><td class="r">107</td><td class="r">2</td><td class="r">0.917</td></tr><tr><th scope="row">미리 결정</th><td class="r">185.34</td><td class="r">2,249</td><td class="r">51</td><td class="r">0</td><td class="r">0.874</td></tr><tr><th scope="row">NACK 뒤 결정</th><td class="r">181.98</td><td class="r">2,249</td><td class="r">30</td><td class="r">0</td><td class="r">0.871</td></tr></tbody></table></div></div>
+<p class=""><b>아래 두 행만 비교해 보자.</b> 첫 전송이 같고 재전송에서 고를 수 있는 PRB 수도 같다. NACK 뒤에 정하자 성공당 자원이 1.81% 줄었고, 두 번째도 실패한 건수도 51건에서 30건으로 줄었다.</p>
+<details><summary>기지국은 언제 어떤 정보를 썼을까?</summary>
+<p class="">기지국은 로지스틱 회귀로 PRB 수에 따른 실패 확률을 예측했다. 예상 자원 사용량에 지연 페널티와 최종 실패 페널티를 더한 값이 가장 작은 조합을 골랐다. 두 방식은 실패 확률을 예측하는 모델도 다르다. 1.81%는 정보와 모델을 함께 바꾼 결과다.</p>
+<p class="">첫 전송을 정할 때는 1.5 ms 전과 3 ms 전의 수신 이력, 이웃 셀의 트래픽과 버퍼 상태, PRB 사용량, 단말의 속도와 방향을 썼다. NACK 뒤에 정할 때는 첫 전송의 PRB 수와 수신 결과도 썼다. 두 방식 모두 할당한 PRB 수와 관계없이 처음 123 PRB 에서 얻은 수신 정보를 썼다.</p>
+<p class="">이웃 셀 정보는 첫 전송을 정할 때와 NACK 뒤에 정할 때 모두 썼다. 각 전송을 시작하기 0.5 ms 전과 1 ms 전의 값을 제때 받는다고 가정했다. 이 시뮬레이션에서 NACK 은 기지국의 복호 실패를 뜻하며, NACK 을 무선으로 주고받는 시간은 따로 측정하지 않았다.</p>
+<p class="">NACK 뒤에 정하는 방식은 첫 할당을 유지하는 방식보다 자원을 1.18% 적게 썼다. 그런데 첫 전송 실패부터 2,249건과 2,454건으로 다르다. 이 차이에는 첫 전송의 할당을 다르게 고른 효과도 들어 있다.</p>
+<p class="">미리 정할 때와 비교한 절감률 1.81%의 95% 신뢰구간은 1.54~2.08%다. 두 방식 모두 세 번째 전송에는 273 PRB 를 할당한다.</p>
+</details>
+</section>
+<section id="model" aria-labelledby="h-model"><h2 id="h-model">신경망은 어느 결정에서 도움이 됐을까?</h2>
+<p class="">재전송 할당을 정할 때는 도움이 된다는 근거를 찾지 못했다. 로지스틱 회귀와 신경망에 같은 정보를 입력하고, 첫 전송과 재전송의 PRB 수를 각각 어느 모델로 정할지 바꿔 봤다.</p>
+<div class="stable"><div id="table-title-112" class="tabletitle">첫 전송 → 재전송 · test set 12,288건 · 네 방식 모두 세 기준을 지킴</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-112" style="--tw:30.1em"><colgroup><col style="--w:7.9em"><col style="--w:5.3em"><col style="--w:4.7em"><col style="--w:4.1em"><col style="--w:3.3em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">방식</th><th scope="col" class="r">성공당 자원</th><th scope="col" class="r">첫 전송 실패</th><th scope="col" class="r">두 번째도 실패</th><th scope="col" class="r">최종 실패</th><th scope="col" class="r">평균 ms</th></tr></thead><tbody><tr><th scope="row">회귀 → 회귀</th><td class="r">181.98</td><td class="r">2,249</td><td class="r">30</td><td class="r">0</td><td class="r">0.871</td></tr><tr><th scope="row">회귀 → 신경망</th><td class="r">182.14</td><td class="r">2,249</td><td class="r">50</td><td class="r">0</td><td class="r">0.874</td></tr><tr><th scope="row">신경망 → 회귀</th><td class="r">181.29</td><td class="r">2,108</td><td class="r">27</td><td class="r">0</td><td class="r">0.847</td></tr><tr><th scope="row">신경망 → 신경망</th><td class="r">181.41</td><td class="r">2,108</td><td class="r">55</td><td class="r">0</td><td class="r">0.852</td></tr></tbody></table></div></div>
+<p class="">첫 전송은 회귀로 정하고 <b>재전송만 신경망으로 정하면</b> 자원을 0.09% 더 썼다. 둘 다 신경망으로 정하면 둘 다 회귀로 정할 때보다 0.31% 적게 썼다. 표본을 다시 뽑으면 어느 쪽이 앞설지 바뀔 수 있을 만큼 작은 차이여서, 두 경우 모두 차이를 확인하지 못했다.</p>
+<h3>신경망의 이득이 뚜렷하지 않은 이유는 뭘까?</h3>
+<p class="">두 모델이 비슷한 전송을 위험하다고 예측했다는 점이 한 가지 단서다. 첫 전송이 실패할 확률을 두 모델로 예측해 비교하니 상관계수가 0.95였다. 같은 정보를 보고 비슷한 판단을 한 셈이다. 재전송을 정할 때도 그랬는지는 이 비교만으로 알 수 없다.</p>
+<p class="">자원을 더 줄일 여지는 남아 있다. 결과를 미리 알고 TB 마다 자원을 가장 적게 쓰는 방식을 고를 수 있다면 약 15%를 더 줄일 수 있다. 지금 쓰는 정보가 부족한지, 모델이 정보를 충분히 활용하지 못했는지는 구분할 수 없다.</p>
+<details><summary>두 모델의 예측은 얼마나 비슷했을까?</summary>
+<p class="">재전송만 신경망으로 정했을 때 자원 변화의 95% 신뢰구간은 −0.08~+0.26%, 둘 다 신경망으로 정했을 때 절감률의 95% 신뢰구간은 −0.06~+0.68%로 모두 0을 포함한다.</p>
+<p class="">네 조합 중 자원을 가장 적게 쓴 것은 첫 전송을 신경망으로, 재전송을 회귀로 정한 경우다. 첫 전송을 신경망으로 정한 두 행을 비교해도 재전송까지 신경망으로 바꿀 이유는 뚜렷하지 않다.</p>
+<p class="">두 모델의 예측은 따로 비교했다. 재전송까지 미리 정하는 별도 모델로, 159 PRB 로 처음 보낼 때의 실패 확률을 예측했다. 실패한 TB 와 성공한 TB 를 하나씩 뽑았을 때 실패한 쪽의 예측 확률이 더 높을 확률을 AUC 라고 한다. 두 값이 같으면 0.5로 계산한다.</p>
+<p class="">AUC 는 회귀가 0.863, 신경망이 0.867이었다. 두 예측값의 상관계수는 0.95였다. 같은 정보로 첫 전송의 실패를 예측하는 능력이 비슷했다는 뜻이다. 재전송을 정할 때도 비슷했는지는 이 비교만으로 알 수 없다.</p>
+<p class="">결과를 미리 안다고 가정하고 23개 방식 중 TB 마다 자원을 가장 적게 쓰는 방식을 고르면 성공당 154.3 PRB⁠·slot 이다. 회귀로 NACK 뒤에 정한 방식은 182.0 PRB⁠·slot 이다.</p>
+</details>
+<details><summary>random seed 를 바꿔도 결과가 같을까?</summary>
+<p class="">AUC 를 비교한 두 모델은 첫 전송 전에 18개 조합 중 하나를 골랐고, 기준에 따로 여유를 두지 않았다. 회귀는 성공당 182.19 PRB⁠·slot 을 썼지만 156건이 두 번째도 실패했다. 신경망도 137건으로, 둘 다 한도인 122건을 넘었다.</p>
+<p class="">같은 구조의 신경망을 random seed 만 바꿔 일곱 번 학습하고 매번 페널티를 다시 골랐다. 성공당 자원은 181.19~183.37 PRB⁠·slot 이었고, 세 기준을 모두 지킨 것은 다섯 번뿐이었다. random seed 는 초기 가중치와 학습 순서를 정한다.</p>
+</details>
+<details><summary>기준에 여유를 두지 않고 고르면?</summary>
+<p class="">위 네 방식은 validation set 에서 평균 0.9 ms 이하, 두 번 안에 99.5% 이상, 최종 99.95% 이상이라는 더 엄격한 기준으로 골랐다. 별도 비교에서는 원래 기준으로 골랐다. 이때 재전송 모델은 회귀와 신경망에서 하나씩 고정하고 페널티만 조정했다.</p>
+<div class="stable"><div id="table-title-130" class="tabletitle">여유를 두지 않고 고른 두 방식 · test set 12,288건</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-130" style="--tw:26.5em"><colgroup><col style="--w:4.4em"><col style="--w:5.3em"><col style="--w:4.7em"><col style="--w:4.1em"><col style="--w:3.3em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">방식</th><th scope="col" class="r">성공당 자원</th><th scope="col" class="r">첫 전송 실패</th><th scope="col" class="r">두 번째도 실패</th><th scope="col" class="r">최종 실패</th><th scope="col" class="r">평균 ms</th></tr></thead><tbody><tr><th scope="row">회귀</th><td class="r">179.96</td><td class="r">2,631</td><td class="r">121</td><td class="r">0</td><td class="r">0.948</td></tr><tr><th scope="row">신경망</th><td class="r">180.72</td><td class="r">2,290</td><td class="r">113</td><td class="r">1</td><td class="r">0.891</td></tr></tbody></table></div></div>
+<p class="">이 비교에서는 회귀가 179.96 PRB⁠·slot 으로 가장 적게 썼다. 신경망은 자원을 0.42% 더 썼다(95% 신뢰구간 +0.10~+0.75%). 다만 회귀는 두 번째도 실패한 건수가 121건으로 한도보다 한 건 적을 뿐이었다.</p>
+<p class="">간섭 패턴이 달라지자 둘 다 2.5 ms 기준을 지키지 못했다. 두 번째도 실패한 건수는 2,048건 중 20건까지 허용되는데 회귀는 34건, 신경망은 25건이었다.</p>
+</details>
+<details><summary>절감률과 신뢰구간은 어떻게 계산했을까?</summary>
+<p class="">절감률과 증가율은 모두 비교 기준이 되는 방식의 성공당 자원으로 나눠 구했다.</p>
+<p class="">test set 은 채널 384개에서 각각 TB 32개를 보낸 결과다. 같은 채널의 32건을 한꺼번에 뽑는 bootstrap 을 6,000회 반복했고, 비교하는 두 방식에는 같은 채널을 적용했다. 고정 방식과 HARQ RTT 를 비교할 때는 전체 채널에서 뽑았다. 재전송 할당 시점과 신경망을 비교할 때는 속도와 신호 세기로 나눈 여덟 그룹 안에서 뽑았다. 95% 신뢰구간은 2.5와 97.5 백분위수로 정했다.</p>
+<p class="">NACK 뒤에 정하는 방식은 앞선 결과를 본 뒤 추가로 분석했다. 신뢰구간은 이 데이터 안에서 결과가 얼마나 달라질 수 있는지를 보여 준다. 새 데이터에서도 같은 효과가 나는지는 따로 확인해야 한다.</p>
+</details>
+</section>
+<section id="limits" aria-labelledby="h-limits"><h2 id="h-limits">간섭이 달라져도 같은 할당을 쓰면 될까?</h2>
+<p class="">앞에서 고른 할당을 그대로 쓰면 기준을 지키지 못할 수 있다. 이웃 셀에서 트래픽이 몰리는 빈도와 지속 시간, 한 번에 처리할 수 있는 양을 바꾸고 앞서 고른 설정으로 다시 시험했다.</p>
+<div class="stable"><div id="table-title-142" class="tabletitle">간섭 패턴 변경 · 2,048건 · 아래 세 방식은 여유를 두고 고른 설정</div><div class="tbl-scroll pin"><table aria-labelledby="table-title-142"><thead><tr><th scope="col">방식</th><th scope="col" class="r">성공당 자원</th><th scope="col" class="r">두 번째도 실패</th><th scope="col" class="r">최종 실패</th><th scope="col" class="r">평균 ms</th></tr></thead><tbody><tr><th scope="row">159 고정</th><td class="r">195.18</td><td class="r">23</td><td class="r">0</td><td class="r">0.9551</td></tr><tr><th scope="row">159 → 123 → 273</th><td class="r">195.07</td><td class="r">71</td><td class="r">0</td><td class="r">1.0020</td></tr><tr><th scope="row">첫 할당 유지</th><td class="r">185.54</td><td class="r">27</td><td class="r">0</td><td class="r">0.9980</td></tr><tr><th scope="row">회귀 → 회귀</th><td class="r">183.52</td><td class="r">13</td><td class="r">0</td><td class="r">0.9482</td></tr><tr><th scope="row">신경망 → 신경망</th><td class="r">186.55</td><td class="r">18</td><td class="r">0</td><td class="r">0.9463</td></tr></tbody></table></div></div>
+<p class="">다섯 방식 중 마지막 둘만 세 기준을 모두 지켰다. 재전송 할당을 NACK 뒤에 정하고, 고를 때부터 기준에 여유를 둔 방식이다. 매번 159 PRB 를 할당하면 2,048건 중 23건이 두 번째도 실패해 한도인 20건을 넘었다. 이번에는 신경망이 회귀보다 자원을 1.65% 더 썼다.</p>
+<p class=""><b>신호 자체가 약하면 할당을 잘 골라도 기준을 지키기 어렵다.</b> 신호 대 잡음비(SNR)를 8 또는 10 dB 에서 3 또는 6 dB 로 낮췄다. 그리고 결과를 미리 알고 TB 마다 23개 방식 중 가장 빨리 끝나는 것을 고른다고 가정했다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 360 185" role="img" aria-label="신호가 약하면 세 번 모두 보내도 162건이 남는다. 최종 실패 한도는 3건이다." style="min-width:0px"><text x="6" y="22" fill="var(--ink)" text-anchor="start" class="keep tb">23개 방식이 모두 실패한 건수</text><text x="6" y="55" fill="var(--ink)" text-anchor="start" class="keep ">첫 전송 후</text><text x="353" y="55" fill="var(--ink)" text-anchor="end" class="tb">2,003 / 3,584</text><rect x="6" y="63" width="347" height="11" rx="4" fill="var(--faint)"/><rect x="6" y="63" width="193.93" height="11" rx="4" fill="var(--accent)"/><text x="6" y="103" fill="var(--ink)" text-anchor="start" class="keep ">두 번째 후</text><text x="353" y="103" fill="var(--ink)" text-anchor="end" class="tb">726 / 3,584</text><rect x="6" y="111" width="347" height="11" rx="4" fill="var(--faint)"/><rect x="6" y="111" width="70.29" height="11" rx="4" fill="var(--accent)"/><text x="6" y="151" fill="var(--ink)" text-anchor="start" class="keep ">세 번째 후</text><text x="353" y="151" fill="var(--ink)" text-anchor="end" class="tb">162 / 3,584</text><rect x="6" y="159" width="347" height="11" rx="4" fill="var(--faint)"/><rect x="6" y="159" width="15.68" height="11" rx="4" fill="var(--accent)"/></svg></div><figcaption>신호가 약하면 세 번 모두 보내도 162건이 남는다. 최종 실패 한도는 3건이다.</figcaption></figure>
+<p class="">평균 지연도 2.023 ms 로 기준의 두 배가 넘었다. 이런 조건에서는 어떤 할당을 고를지 더 정확하게 예측해도 소용이 없다.</p>
+<details><summary>실제 기지국에 적용하기 전에 확인할 것</summary>
+<p class="">3.5 GHz, 부반송파 간격 30 kHz, 수신 안테나 4개, 경로 세 개를 가정했다. 단말 속도는 0, 3, 15, 30 m/s 였다. TB 를 code block 네 개로 나누고 LDPC 복호를 최대 12회 반복했다. code block 마다 CRC 를 확인하고 복호한 비트를 원래 비트와 비교했다.</p>
+<p class="">PRB 당 수신 전력을 일정하게 뒀으므로 PRB 를 늘리면 총 수신 전력도 늘어난다. 단말이 이미 최대 송신전력으로 보내고 있을 때도 같은 결과가 나오는지는 확인해야 한다.</p>
+<p class="">지연은 첫 상향링크 전송을 시작할 때부터 마지막 전송이 끝날 때까지 걸린 시간이다. 단말 버퍼에서 기다린 시간, 제어 신호 오류, 추론 시간, 다른 단말과의 자원 경쟁은 반영하지 않았다. 절약한 PRB 를 다른 단말이 쓸 수 있는지, 애플리케이션의 왕복 지연은 얼마인지도 따로 확인해야 한다.</p>
+<p class="">HARQ RTT 2 ms 와 RV 순서는 이 시뮬레이션에서 정한 값이다. 실제 망에서는 기지국의 스케줄링 시간, 단말의 준비 시간, 상향링크 슬롯 위치를 확인해야 한다.</p>
+<p class="">간섭 패턴을 바꾼 시험에서 신경망이 회귀보다 더 쓴 자원 1.65%의 95% 신뢰구간은 +0.70~+2.66%였다. 159 → 123 → 273은 99%를 전달할 시간을 4.5 ms 로 늘려도 평균 지연이 1.002 ms 라서 탈락했다. 약한 신호 시험의 SNR 은 간섭을 더하기 전의 값이다.</p>
+</details>
+</section>
+<section id="answer" aria-labelledby="h-answer"><h2 id="h-answer">그래서 첫 전송의 절반이 실패해도 괜찮을까?</h2>
+<p class="conclusion"><b>자원만 보면 괜찮고, 지연까지 보면 괜찮지 않았다.</b> 첫 전송의 절반이 실패해도 TB 하나를 전달하는 데 쓴 자원은 오히려 적었다. 하지만 실패할 때마다 HARQ RTT 만큼 기다려야 한다. RTT 가 2 ms 일 때 평균 지연 1.0 ms 를 지키려면 첫 전송의 실패가 25%를 넘지 않아야 한다. RTT 를 1 ms 로 줄이면 상한이 50%로 올라가지만, 매번 123 PRB 를 할당하면 그래도 기준을 지키지 못했다.</p>
+<p class="">PRB 를 얼마나 할당할지는 다음 순서로 정할 수 있다.</p>
+<ol><li><b>HARQ RTT 를 확인한다.</b> 2.5 ms 안에 몇 번 보낼 수 있는지가 여기서 정해진다. 한 번밖에 보낼 수 없으면 첫 전송에서 99%가 성공해야 한다.</li><li><b>평균 지연 기준으로 initial BLER 의 상한을 계산한다.</b> 이 시험에서는 RTT 가 2 ms 이면 25%, 1 ms 이면 50%였다.</li><li><b>세 기준을 지키는 할당 중에서 자원을 적게 쓰는 것을 고른다.</b> 상한 안에 있어도 2.5 ms 안에 99%를 전달하는지 따로 확인해야 한다. RTT 가 2 ms 일 때 고른 고정 방식은 매번 159 PRB 였다.</li><li><b>첫 전송이 실패하면 최신 정보로 재전송 할당을 다시 정한다.</b> 미리 정해 둘 때보다 자원이 1.81% 줄었다.</li><li><b>신경망은 그다음에 검토한다.</b> 이 시험에서는 로지스틱 회귀를 신경망으로 바꿔도 자원이 더 줄어든다는 근거를 찾지 못했다.</li></ol>
+<p class="">이 글에서는 데이터 크기를 고정하고 PRB 수를 바꿨다. 반대로 PRB 수를 고정하고 한 번에 보낼 데이터 크기, 즉 MCS 를 고르는 문제는 <a href="/ko/ai-ran/mcs-choice/">채널 품질이 같은데 AI 는 왜 다른 MCS 를 고를까?</a>에서 다룬다.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">복호에 실패한 전송에서도 남는 정보는?</span><span class="a" id="ca0">비트별 LLR 이다. 저장해 두었다가 재전송에서 얻은 LLR 과 더한다.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">HARQ RTT 가 2 ms 일 때 두 번 안에 99%를 전달하려고 고른 고정 방식은?</span><span class="a" id="ca1">매번 159 PRB 를 할당하고 성공하면 멈춘다.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">HARQ RTT 가 2 ms 이고 initial BLER 가 25%일 때 세 번째까지 보내도 평균 1.0 ms 를 지킬 수 있을까?</span><span class="a" id="ca2">지킬 수 없다. 두 번째 전송까지 이미 평균 1.0 ms 를 다 썼다.</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">자원을 1.81% 줄인 방법은?</span><span class="a" id="ca3">첫 전송은 그대로 두고 NACK 뒤에 최신 정보로 재전송 PRB 수를 정했다. 재전송만 신경망으로 바꾼 효과는 확인하지 못했다.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>3GPP TS 38.214 §5.2.2.1: <a href="https://www.etsi.org/deliver/etsi_ts/138200_138299/138214/18.06.00_60/ts_138214v180600p.pdf#page=107" target="_blank" rel="noopener">하향링크 CQI 와 TB 오류 확률</a></span><span>3GPP TS 38.300 §5.3.5.4: <a href="https://www.etsi.org/deliver/etsi_ts/138300_138399/138300/18.06.00_60/ts_138300v180600p.pdf#page=49" target="_blank" rel="noopener">상향링크 HARQ 와 자원 할당</a></span><span>3GPP TS 38.321 §5.4.2.2: <a href="https://www.etsi.org/deliver/etsi_ts/138300_138399/138321/18.06.00_60/ts_138321v180600p.pdf#page=73" target="_blank" rel="noopener">단말의 HARQ 버퍼</a></span><span>3GPP TS 38.212 §5.4.2.1: <a href="https://www.etsi.org/deliver/etsi_ts/138200_138299/138212/18.06.00_60/ts_138212v180600p.pdf#page=33" target="_blank" rel="noopener">RV 와 bit selection</a></span><span>3GPP TS 38.214 §6.1.4: <a href="https://www.etsi.org/deliver/etsi_ts/138200_138299/138214/18.06.00_60/ts_138214v180600p.pdf#page=221" target="_blank" rel="noopener">MCS 와 TB 크기</a></span><span>Release 18 v18.6.0 원문을 2026-12-23에 확인했다. 그림, 표, 실습의 수치는 직접 만든 상향링크 시뮬레이션에서 계산했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="uplink-harq-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "답 보기", "hide": "답 가리기", "value": "가려진 값", "figure": "그림의 값이 가려져 있다. Enter 를 누르면 모두 보인다."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>(function(){
+"use strict";
+const data={"confirm":{"273-273-273":[12288,306,1,0,3438435],"273-186-273":[12288,306,9,0,3413997],"273-123-273":[12288,306,84,0,3415194],"222-273-273":[12288,905,7,0,2976912],"222-186-273":[12288,905,23,0,2902545],"222-123-273":[12288,905,213,1,2897400],"186-273-273":[12288,1682,9,0,2747211],"186-186-273":[12288,1682,30,0,2606610],"186-123-273":[12288,1682,276,1,2567802],"159-273-273":[12288,2723,10,0,2699901],"159-186-273":[12288,2723,52,0,2474466],"159-123-273":[12288,2723,311,3,2373624],"141-273-273":[12288,5029,13,0,3109074],"141-186-273":[12288,5029,65,0,2685747],"141-123-273":[12288,5029,353,3,2447544],"123-273-273":[12288,6470,14,0,3281556],"123-186-273":[12288,6470,81,0,2736957],"123-123-273":[12288,6470,365,3,2406879],"222-222-222":[12288,905,7,0,2930400],"186-186-186":[12288,1682,30,0,2604000],"159-159-159":[12288,2723,116,5,2405193],"141-141-141":[12288,5029,221,6,2472858],"123-123-123":[12288,6470,365,10,2352129]},"shift":{"273-273-273":[2048,55,0,0,574119],"273-186-273":[2048,55,1,0,569607],"273-123-273":[2048,55,15,0,569964],"222-273-273":[2048,149,0,0,495333],"222-186-273":[2048,149,4,0,483462],"222-123-273":[2048,149,44,0,484995],"186-273-273":[2048,292,1,0,460917],"186-186-273":[2048,292,8,0,437424],"186-123-273":[2048,292,61,0,433497],"159-273-273":[2048,443,2,0,447117],"159-186-273":[2048,443,10,0,410760],"159-123-273":[2048,443,71,0,399504],"141-273-273":[2048,766,2,0,498432],"141-186-273":[2048,766,15,0,435339],"141-123-273":[2048,766,71,0,402369],"123-273-273":[2048,1040,4,0,536916],"123-186-273":[2048,1040,15,0,449439],"123-123-273":[2048,1040,78,0,401118],"222-222-222":[2048,149,1,0,487956],"186-186-186":[2048,292,8,0,436728],"159-159-159":[2048,443,23,0,399726],"141-141-141":[2048,766,45,0,403119],"123-123-123":[2048,1040,78,2,389418]},"weak":{"273-273-273":[3584,2003,726,162,1723449],"273-186-273":[3584,2003,1153,247,1665759],"273-123-273":[3584,2003,1556,522,1649589],"222-273-273":[3584,2481,881,218,1713474],"222-186-273":[3584,2481,1361,351,1628667],"222-123-273":[3584,2481,1916,677,1623879],"186-273-273":[3584,2910,1054,254,1748796],"186-186-273":[3584,2910,1458,384,1605918],"186-123-273":[3584,2910,2113,703,1601403],"159-273-273":[3584,2971,1215,288,1712634],"159-186-273":[3584,2971,1539,426,1542609],"159-123-273":[3584,2971,2225,763,1542714],"141-273-273":[3584,3490,1293,295,1811103],"141-186-273":[3584,3490,1620,456,1596744],"141-123-273":[3584,3490,2292,795,1560330],"123-273-273":[3584,3584,1338,318,1784538],"123-186-273":[3584,3584,1653,494,1558725],"123-123-273":[3584,3584,2334,831,1518846],"222-222-222":[3584,2481,1001,327,1568652],"186-186-186":[3584,2910,1458,611,1479072],"159-159-159":[3584,2971,1704,908,1313181],"141-141-141":[3584,3490,2058,1142,1287612],"123-123-123":[3584,3584,2334,1315,1168746]},"gap2":{"273-273-273":[12288,321,0,0,3442257],"273-186-273":[12288,321,15,0,3418425],"273-123-273":[12288,321,97,0,3420588],"222-273-273":[12288,933,4,0,2983737],"222-186-273":[12288,933,30,0,2909664],"222-123-273":[12288,933,240,0,2908215],"186-273-273":[12288,1751,10,0,2766321],"186-186-273":[12288,1751,44,0,2623266],"186-123-273":[12288,1751,320,0,2588301],"159-273-273":[12288,2693,14,0,2692803],"159-186-273":[12288,2693,65,0,2472435],"159-123-273":[12288,2693,392,0,2392047],"141-273-273":[12288,5012,14,0,3104706],"141-186-273":[12288,5012,82,0,2687226],"141-123-273":[12288,5012,419,1,2463471],"123-273-273":[12288,6370,24,0,3256986],"123-186-273":[12288,6370,101,0,2723817],"123-123-273":[12288,6370,474,2,2424336],"222-222-222":[12288,933,8,0,2936838],"186-186-186":[12288,1751,44,0,2619438],"159-159-159":[12288,2693,139,2,2404080],"141-141-141":[12288,5012,231,9,2471871],"123-123-123":[12288,6370,474,23,2353236]},"gap4":{"273-273-273":[12288,321,1,0,3442530],"273-186-273":[12288,321,12,0,3417606],"273-123-273":[12288,321,88,0,3418131],"222-273-273":[12288,933,5,0,2984010],"222-186-273":[12288,933,25,0,2908299],"222-123-273":[12288,933,229,0,2905212],"186-273-273":[12288,1751,10,0,2766321],"186-186-273":[12288,1751,36,0,2621082],"186-123-273":[12288,1751,300,0,2582841],"159-273-273":[12288,2693,10,0,2691711],"159-186-273":[12288,2693,56,0,2469978],"159-123-273":[12288,2693,363,0,2384130],"141-273-273":[12288,5012,11,0,3103887],"141-186-273":[12288,5012,70,0,2683950],"141-123-273":[12288,5012,393,0,2456373],"123-273-273":[12288,6370,19,0,3255621],"123-186-273":[12288,6370,93,0,2721633],"123-123-273":[12288,6370,428,0,2411778],"222-222-222":[12288,933,10,0,2937282],"186-186-186":[12288,1751,36,0,2617950],"159-159-159":[12288,2693,115,1,2400264],"141-141-141":[12288,5012,208,5,2468628],"123-123-123":[12288,6370,428,11,2347578]},"gap5":{"273-273-273":[12288,321,0,0,3442257],"273-186-273":[12288,321,10,0,3417060],"273-123-273":[12288,321,84,0,3417039],"222-273-273":[12288,933,2,0,2983191],"222-186-273":[12288,933,23,0,2907753],"222-123-273":[12288,933,218,0,2902209],"186-273-273":[12288,1751,4,0,2764683],"186-186-273":[12288,1751,32,0,2619990],"186-123-273":[12288,1751,296,0,2581749],"159-273-273":[12288,2693,9,0,2691438],"159-186-273":[12288,2693,52,0,2468886],"159-123-273":[12288,2693,336,0,2376759],"141-273-273":[12288,5012,9,0,3103341],"141-186-273":[12288,5012,62,0,2681766],"141-123-273":[12288,5012,371,0,2450367],"123-273-273":[12288,6370,15,0,3254529],"123-186-273":[12288,6370,82,0,2718630],"123-123-273":[12288,6370,406,0,2405772],"222-222-222":[12288,933,5,0,2936172],"186-186-186":[12288,1751,32,0,2617206],"159-159-159":[12288,2693,108,0,2399151],"141-141-141":[12288,5012,191,5,2466231],"123-123-123":[12288,6370,406,14,2344872]}}, ko=true, L=(k,e)=>ko?k:e;
+const el=id=>document.getElementById(id), first=el("first"), retry=el("retry"), due=el("due"), env=el("env"), out=el("output");
+const gap=el("gapselect"),custom=el("custom"),ceiling=el("ceiling");
+function ceilingText(){
+  const value=custom.valueAsNumber;
+  if(!Number.isFinite(value)||value<.5){
+    ceiling.textContent=L("0.5 ms 이상으로 입력하세요.","Enter an RTT of at least 0.5 ms.");
+    return;
+  }
+  const count=value<=1?3:value<=2?2:1;
+  const raw=50/value;
+  const show=x=>x<.01?"< 0.01%":Number(x.toFixed(3))+"%";
+  ceiling.textContent=L("평균 지연만 고려한 initial BLER 상한 ","Mean delay caps initial BLER at ")+show(raw)+L(" · 2.5 ms 안에 최대 "," · Attempts by 2.5 ms ")+count+L("회","")+
+    (count===1?L(" · 99% 전달 기준까지 고려한 상한 "," · Ceiling with the 99% delivery target ")+show(Math.min(1,raw)):"");
+}
+const fmt=x=>x.toLocaleString("en-US");
+function put(parent,tag,text,cls){
+  const node=document.createElement(tag);
+  if(text)node.textContent=text;
+  if(cls)node.className=cls;
+  parent.appendChild(node);
+  return node;
+}
+function draw(){
+  gap.disabled=env.value!=="fresh";
+  if(gap.disabled)gap.value="4";
+  const slot=Number(gap.value),g=slot/2;
+  const key=gap.disabled?env.value:"gap"+gap.value;
+  const end=0.5+slot;
+  if(slot===2)due.value="2";
+  due.disabled=slot===2;
+  due.options[1].text=end+" ms"+L(" (최종)"," (final)");
+  const id=first.value+"-"+retry.value, [n,a,b,c,total]=data[key][id];
+  const miss=due.value==="3"||slot===2?c:slot===4?b:a, budget=Math.floor(n/100), maxloss=Math.floor(n/1000);
+  const cost=total/(n-c), time=.5+g*(a+b)/n;
+  out.replaceChildren();
+  const scores=put(out,"div","","scores");
+  const weak=env.value==="weak", range=weak?600:300, maxPct=weak||slot===5?100:5;
+  function metric(name,val,sub,x,over){
+    const box=put(scores,"div");
+    put(box,"span",name);put(box,"b",val);
+    const line=put(box,"div","",over?"track over":"track");
+    put(line,"i").style.width=(100*x)+"%";
+    put(box,"small",sub);
+  }
+  metric(L("성공당 자원","Cost per delivery"),cost.toFixed(1),L("PRB·slot","PRB·slots"),cost/range,false);
+  metric(L("지연 기준 초과","Over the delay target"),(100*miss/n).toFixed(3)+"%",fmt(miss)+" / "+fmt(n),100*miss/n/maxPct,miss>budget);
+  put(out,"small",L("막대 눈금 상한 ","Bar limits ")+range+L(" PRB·slot / "," PRB·slots / ")+maxPct+"%");
+  put(out,"div",L("첫 전송 실패 ","First failed ")+fmt(a)+L(" · 두 번째도 실패 "," · Failed twice ")+fmt(b));
+  put(out,"div",L("최종 실패 ","Final losses ")+fmt(c)+L(" · 평균 "," · Mean ")+time.toFixed(4)+" ms");
+  put(out,"div",L("세 번째 전송이 끝나는 시점 ","Third attempt ends at ")+end+" ms");
+  const fails=[];
+  if(miss>budget)fails.push(L("99% 전달","99% delivery")+" ("+fmt(miss)+" > "+budget+")");
+  if(c>maxloss)fails.push(L("최종 실패","Losses")+" ("+fmt(c)+" > "+maxloss+")");
+  if(slot*(a+b)>n)fails.push(L("평균 지연","Mean delay")+" (> 1 ms)");
+  const verdict=put(out,"strong",fails.length?L("기준 초과 · ","Exceeded · ")+fails.join(" / "):L("세 기준 모두 통과","All three targets met"),fails.length?"bad":"good");
+  verdict.dataset.pass=String(!fails.length);
+  out.dataset.plan=id;
+}
+function options(){
+  const w=first.value,old=retry.value;
+  const paths=Object.keys(data.confirm).filter(p=>p.startsWith(w+"-")).map(p=>p.slice(4));
+  retry.replaceChildren();
+  for(const path of paths)retry.add(new Option(path.replace("-"," → "),path));
+  retry.value=paths.includes(old)?old:w+"-"+w;
+  draw();
+}
+function reset(){first.value="159";env.value="fresh";gap.value="4";due.value="2";custom.value="2";ceilingText();retry.replaceChildren();options()}
+first.addEventListener("change",options);
+custom.addEventListener("input",ceilingText);
+for(const x of [env,retry,due,gap])x.addEventListener("change",draw);
+el("reset").addEventListener("click",reset);
+reset();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 6 / 10</a> <a class="site-order-pn" href="/ko/ai-ran/uplink-receiver/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">AI 수신기의 이득은 왜 비교 대상에 따라 달라질까?</span></a> <a class="site-order-pn" href="/ko/ai-ran/standards/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">AI-RAN 규격과 기술 동향, 3GPP와 O-RAN은 무엇을 정했을까?</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-23 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

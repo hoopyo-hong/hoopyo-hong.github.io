@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Can a base station share its GPU with AI?</title>
+<meta name="description" content="A base station’s GPU is often idle. Experiments show why running AI on it can delay radio processing, how to divide it, and how quickly the base station can take it back when traffic rises."><meta property="og:title" content="Can a base station share its GPU with AI?"><meta property="og:description" content="A base station’s GPU is often idle. Experiments show why running AI on it can delay radio processing, how to divide it, and how quickly the base station can take it back when traffic rises."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/ai-ran/gpu-sharing/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/gpu-sharing/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/gpu-sharing/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#14756e;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap>*{min-width:0}
+.wrap{overflow-wrap:break-word}
+.qbox ol{margin:0;padding-left:1.45em;max-width:74ch}
+.qbox li+li{margin-top:8px}
+.wrap section>ol,.wrap section>ul{padding-left:1.45em;margin:0;max-width:70ch}
+.wrap section>ol>li+li,.wrap section>ul>li+li{margin-top:.6em}
+.wrap details{border:1px solid var(--rule);border-radius:9px;padding:11px 15px;background:var(--sheet);min-width:0}
+.wrap summary{cursor:pointer;color:var(--accent);font-weight:700}
+.wrap details>*+*{margin-top:10px}
+.wrap details p{font-size:14px}
+.wrap caption{padding:10px 12px;text-align:left;font-weight:700}
+.narrow .fig-scroll{width:100%;max-width:470px;margin:auto}
+.narrow figcaption{margin:0 auto;max-width:62ch}
+.narrow svg text{font-size:14px}
+.narrow svg .tb{font-size:14.5px}
+.narrow svg .sm{font-size:12.5px}
+@media(max-width:560px){.wrap{gap:32px}}
+
+.lab{display:grid;gap:10px}
+.lab .controls label{display:block;flex:1 1 100%;font-weight:700}
+.lab input{display:block;width:100%;max-width:470px;margin-top:8px;accent-color:var(--accent);min-height:32px}
+.lab .res{background:var(--accent-soft);border-radius:7px;padding:10px 13px;font-size:15px}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/ko/ai-ran/gpu-sharing/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("gpu-sharing-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 10 GPU sharing</div><h1>Can a base station share its GPU with AI?</h1>
+<p class="lede">A base station is given enough GPU for its busiest hour, and at night most of it is idle. Running AI services on the spare capacity sounds attractive. Will calls and data slow down?</p>
+<p>It can be shared, but low utilisation does not mean you can lend out everything that looks idle. The two workloads compete for memory, and the base station cannot take the GPU back at once when it gets busy. Interpretation · It is safer to start with a fixed split and with AI jobs that can stop at any time. The experiments below show why.</p>
+<div class="qbox"><b>Three things to remember</b><ol><li><b>Low utilisation can still mean no room.</b> In one experiment radio processing hit its deadline while using only about 60% of the GPU’s compute.</li><li><b>Dividing only the compute cores is not enough,</b> because memory bandwidth is still shared. Next to an AI model that reads a lot of memory, more than half of the radio processing was late in one experiment.</li><li><b>Keep enough in reserve for the time it takes to get the GPU back.</b> In one experiment, repartitioning a GPU took about a second on average. In that time a base station has 2,000 slots of signal to process.</li></ol></div>
+<p class="note"><span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">0.5 ms</b><span>Length of a slot, the unit in which a base station works</span></div><div><b class="k">53%</b><span>Share of slots late next to a video analysis model · DGX Spark experiment</span></div><div><b class="k">0.17%</b><span>Share late in a test that managed memory use too · same study</span></div><div><b class="k">1.06 s</b><span>Time to change a fixed MIG split · H200 experiment</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#spare">Spare GPU</a></li><li><a href="#clash">Side by side</a></li><li><a href="#split">Ways to split</a></li><li><a href="#back">Taking it back</a></li><li><a href="#who">Who gets it</a></li><li><a href="#test">What to test</a></li><li><a href="#cards">Cards</a></li><li><a href="#src">Sources</a></li></ul></nav>
+<section id="spare" aria-labelledby="h-spare"><h2 id="h-spare">How much of the GPU is spare?</h2>
+<p>Results vary, but at least about 40% was idle. That does not mean you can lend all of it to AI.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Who</th><th scope="col">Workload</th><th scope="col">GPU use</th></tr></thead><tbody><tr><th scope="row">Edinburgh et al.</th><td>Error-correction decoding, DGX Spark</td><td>15–60%</td></tr><tr><th scope="row">Duke</th><td>Uplink physical layer, 20 cells, H200</td><td>About 60%</td></tr><tr><th scope="row">NVIDIA</th><td>Typical equipment (not measured)</td><td>33%</td></tr></tbody></table></div>
+<p class="note">Sources: <a href="https://arxiv.org/pdf/2609.35276" target="_blank" rel="noopener">Weaver</a>, <a href="https://arxiv.org/pdf/2610.02522" target="_blank" rel="noopener">Beaver</a>, <a href="https://developer.nvidia.com/blog/ai-ran-goes-live-and-unlocks-a-new-ai-opportunity-for-telcos/" target="_blank" rel="noopener">NVIDIA</a>. The Edinburgh team replayed recorded traffic from a live network, and NVIDIA’s figure is its own statement. In the Duke experiment, memory bandwidth use stayed below 10%. Both papers are preprints from September and October 2026.</p>
+<p>When the Duke team kept adding cells, compute use levelled off near 60%. Yet at 32 cells the processing time reached its deadline. Signal processing runs in stages, and many cannot start until the previous one ends, so idle cores do not make it faster. The GPU looked 40% free, but there was no room left.</p>
+<p>Interpretation · So do not ask how much of the GPU is in use. Ask how much radio processing needs to finish on time. In the same experiment, 20 cells needed 72 of the 132 compute cores.</p>
+<details><summary>In detail · Why not read GPU utilisation from nvidia-smi?</summary>
+<p>According to <a href="https://docs.nvidia.com/deploy/nvidia-smi/index.html" target="_blank" rel="noopener">NVIDIA’s documentation</a>, it is the share of the sampling period in which at least one job was running. A job that uses a single core can show 100%. What is left over is not the share of idle cores.</p>
+<p>In its outdoor trial in Fujisawa, SoftBank <a href="https://www.softbank.jp/en/corp/set/data/technology/research/topics/126/img/pdf/SoftBank_AI_RAN_Whitepaper_December2024.pdf#page=24" target="_blank" rel="noopener">recorded</a> GPU utilisation while 100 devices streamed video. It stayed high for a while after radio resource use had fallen. The chart has no scale, so the values are unknown. It does not show the GPU load with no devices connected either.</p>
+</details>
+</section>
+<section id="clash" aria-labelledby="h-clash"><h2 id="h-clash">What goes wrong when they run together?</h2>
+<p>Radio processing misses its deadline. The main cause turned out to be memory, not compute cores.</p>
+<p>A base station receives new signal every 0.5 ms. This unit is called a slot. If a slot is not processed in time, its data is dropped and the device has to send it again. Enough of these and connections fail. When a Rice University team ran a base station and AI on one GPU server with no control at all, <a href="https://arxiv.org/pdf/2610.15404" target="_blank" rel="noopener">the base station stalled</a> about 120 seconds into the test.</p>
+<p>Researchers at Korea University and DGIST <a href="https://arxiv.org/pdf/2612.23636" target="_blank" rel="noopener">separated the causes</a>. They gave radio processing 12 compute cores and the other job 36, then changed only the other job.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 164" role="img" aria-label="Share of radio processing that missed its deadline: heavy computation only 0.03%, heavy memory access only 50%, video analysis AI 53%." style="min-width:0px"><text x="4" y="22" class="t sm keep" text-anchor="start">Heavy computation only</text><rect x="4" y="29" width="2.0" height="18" rx="3" fill="var(--muted)"/><text x="14.0" y="43" class="t tb" text-anchor="start">0.03%</text><text x="4" y="74" class="t sm keep" text-anchor="start">Heavy memory access only</text><rect x="4" y="81" width="230.0" height="18" rx="3" fill="var(--accent)"/><text x="242.0" y="95" class="t tb" text-anchor="start">50%</text><text x="4" y="126" class="t sm keep" text-anchor="start">Video analysis AI (YOLO26x)</text><rect x="4" y="133" width="243.8" height="18" rx="3" fill="var(--accent)"/><text x="255.8" y="147" class="t tb" text-anchor="start">53%</text></svg></div><figcaption>Share of slots that missed the deadline, for one cell with emulated load on a DGX Spark. PULSE paper, December 2026, preprint.</figcaption></figure>
+<p>With the cores divided, heavy computation barely mattered. Heavy memory access did, because all the cores still share the GPU’s memory bandwidth. Running a large model, such as video analysis or a large language model, reads memory constantly. Those are the very AI services operators hope to sell.</p>
+<p>A data centre GPU gave the same result. On an H200 with only the cores divided, the Duke team saw up to 99.8% of slots late in the worst case. In a test that also <a href="https://arxiv.org/pdf/2610.02522" target="_blank" rel="noopener">controlled</a> when the AI could use memory, 13 cells ran next to a language model with under 0.1% late, and the model kept 74% of its normal throughput.</p>
+<details><summary>In detail · The deadlines differ between experiments</summary>
+<p>For the uplink, PULSE uses 2 ms from the start of the slot, Beaver 1.5 ms and Eunoia 3 ms. The GPUs and the number of cells differ too, so do not compare the percentages with each other. PULSE and Beaver agree that memory is the cause.</p>
+<p>PULSE’s 0.17% comes from a test with seven phones connected, while the percentages in the figure used emulated load. PULSE changes the AI model and video quality, and also limits how much data each slot may carry.</p>
+</details>
+<details><summary>In detail · Is a lighter AI model safe?</summary>
+<p>Run time alone will not tell you. In the <a href="https://arxiv.org/pdf/2610.23072#page=10" target="_blank" rel="noopener">ScaleRAN experiment</a>, 99.91% of slots met the deadline next to ResNet-152, which takes 6.39 ms per inference. Next to another model that takes only 2.66 ms, the figure dropped to 91.72%. The shorter model used many cores at once and got in the way more. Test every model you plan to run alongside.</p>
+<p>ScaleRAN ran only error-correction decoding with simulated load and a 0.5 ms deadline. It is not a result for a complete DU.</p>
+</details>
+</section>
+<section id="split" aria-labelledby="h-split"><h2 id="h-split">How should the GPU be divided?</h2>
+<p>The safer a method is, the harder it is to change. The easier it is to change, the more the two workloads can interfere.</p>
+<p>MIG and MPS are features of NVIDIA GPUs. MIG divides a GPU into independent partitions. MPS lets several programs share one GPU and limits the share of cores each may use, but it does not divide memory bandwidth. Controlling memory as well is still at the research stage.</p>
+<div class="tbl-scroll pin"><table style="--tw:25.1em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:6.7em"></colgroup><thead><tr><th scope="col">Method</th><th scope="col">What is separated</th><th scope="col">Time to change</th></tr></thead><tbody><tr><th scope="row">Separate servers</th><td>Everything</td><td>No figure</td></tr><tr><th scope="row">MIG</th><td>Cores and memory</td><td>1.06 s</td></tr><tr><th scope="row">MPS</th><td>Cores only</td><td>0.56 s</td></tr><tr><th scope="row">Memory control</th><td>Cores, timing of memory use</td><td>Every slot</td></tr></tbody></table></div>
+<p class="note">Times are averages from the <a href="https://arxiv.org/pdf/2610.02522" target="_blank" rel="noopener">Beaver</a> experiments. Green contexts, like MPS, divide only the cores. With separate servers you have to empty a server and change its role, and I found no published figure for how long that takes. SK Telecom and NTT DOCOMO also report in their <a href="https://www.docomo.ne.jp/english/binary/pdf/corporate/technology/rd/docomo6g/vRAN_AIRANWhitePaper_30March2026.pdf#page=24" target="_blank" rel="noopener">white paper</a> that the GPU is interrupted while MIG is reconfigured.</p>
+<p>Published trials include some with a fixed split. In Fujisawa, SoftBank <a href="https://developer.nvidia.com/blog/ai-ran-goes-live-and-unlocks-a-new-ai-opportunity-for-telcos/" target="_blank" rel="noopener">assigned fixed shares</a> of the GPU to RAN and AI. Researchers at the Singapore University of Technology and Design served 20 AI clients at once on a GPU divided with MIG and saw <a href="https://arxiv.org/pdf/2602.23722" target="_blank" rel="noopener">no decline in radio measures</a>. That test loaded only the downlink, though. The uplink, which needs more GPU work, still has to be checked.</p>
+<p>Interpretation · For a first deployment, separate servers or a fixed MIG split are safer. Sizing for the busiest hour wastes some capacity, but radio processing keeps its cores and memory whatever the AI runs. Changing the split in real time looks more rewarding, but all the results I found come from research labs.</p>
+<details><summary>In detail · NVIDIA’s “up to 3x” utilisation</summary>
+<p><a href="https://developer.nvidia.com/blog/ai-ran-goes-live-and-unlocks-a-new-ai-opportunity-for-telcos/" target="_blank" rel="noopener">NVIDIA’s claim</a> is that utilisation rises from 33% with RAN alone to nearly 100% with AI added. It does not say how often radio processing missed its deadline in Fujisawa. As shown above, not everything that looks idle can be lent, so treat 3x as an upper limit.</p>
+<p>In 2025 SoftBank and Nokia <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2025/20250303_02/" target="_blank" rel="noopener">ran</a> AI and base station software on one GPU server. Part of the base station’s work ran on the network card, and the release does not say whether the two shared a GPU. Distinguish “one server” from “one GPU”.</p>
+</details>
+</section>
+<section id="back" aria-labelledby="h-back"><h2 id="h-back">Can the base station take the GPU back at once?</h2>
+<p>Not at once. You have to keep enough free to handle the extra load that arrives while you wait.</p>
+<p>Taking the GPU back has three steps, and each takes time.</p>
+<ol><li><b>Notice.</b> See that the base station’s load is rising. If you check once a minute, you may be a minute late.</li><li><b>Clear.</b> Wait for the running AI job to finish, or stop it. A computation already started on the GPU is hard to interrupt. In the video model above, a single one took up to 4.8 ms, nearly ten slots.</li><li><b>Reassign.</b> Change the split of cores and memory, and get the base station ready to use them.</li></ol>
+<p>My example · The base station is using 40% of the GPU’s capacity. Its load grows by 5 percentage points a second, and taking the GPU back takes 2 seconds. How much can you lend to AI? Change the values.</p>
+<div class="lab"><div class="controls"><label for="now">Capacity the base station uses now: <output id="nowv" for="now">40%</output><input id="now" type="range" min="10" max="90" step="5" value="40"></label><label for="up">How fast the load grows: <output id="upv" for="up"></output><input id="up" type="range" min="0" max="20" step="1" value="5"></label><label for="sec">Time to take it back: <output id="secv" for="sec"></output><input id="sec" type="range" min="0" max="10" step="0.5" value="2"></label></div>
+<figure class="plate narrow" id="labfig"><div class="fig-scroll"><svg class="live" viewBox="0 0 348 142" role="img" aria-label="A bar dividing GPU capacity into what the base station uses, what must stay free, and what can be lent to AI." style="min-width:0px"><text x="4" y="15" class="tm sm keep" text-anchor="start">100% = what can be processed on time</text><rect class="seg" data-k="now" x="4" y="26" width="0" height="32" fill="var(--sea)"/><rect class="seg" data-k="keep" x="4" y="26" width="0" height="32" fill="var(--accent)"/><rect class="seg" data-k="lend" x="4" y="26" width="0" height="32" fill="var(--link)"/><rect x="4" y="73" width="13" height="13" rx="2" fill="var(--sea)"/><text x="24" y="84" class="t sm keep" text-anchor="start">Used by the base station</text><text class="t tb sm keep val" data-k="now" x="300" y="84" text-anchor="end"></text><rect x="4" y="97" width="13" height="13" rx="2" fill="var(--accent)"/><text x="24" y="108" class="t sm keep" text-anchor="start">Keep free</text><text class="t tb sm keep val" data-k="keep" x="300" y="108" text-anchor="end"></text><rect x="4" y="121" width="13" height="13" rx="2" fill="var(--link)"/><text x="24" y="132" class="t sm keep" text-anchor="start">Can be lent to AI</text><text class="t tb sm keep val" data-k="lend" x="300" y="132" text-anchor="end"></text></svg></div><figcaption>My calculation. Capacity to keep free = growth rate × time to take it back, assuming steady growth.</figcaption></figure>
+<p class="res" id="labres" role="status"></p></div>
+<p>The faster you can take it back, the more you can lend. When you compare products that share a GPU with AI, do not ask what utilisation they reach. Ask how many seconds pass between the load rising and the base station meeting its deadlines again.</p>
+<p>This holds only when the load grows at a steady rate. If a neighbouring server fails and you take over all its sites, the load jumps at once. The capacity for that must be free from the start, or lent only to jobs that can be stopped immediately.</p>
+<details><summary>In detail · Can you add 1.06 s and 4.8 ms?</summary>
+<p>No. The 1.06 seconds covers only repartitioning MIG on an H200, and the 4.8 ms is one computation in a video analysis model on a DGX Spark. Neither includes noticing the load or the time until the base station software uses the new resources. Measure the whole sequence on the equipment you plan to deploy.</p>
+<p>Beaver reports 1.8 µs to switch to a partition prepared in advance. That is fast enough to change every slot, but it is a research method that adds stopping points to the AI program’s code.</p>
+</details>
+</section>
+<section id="who" aria-labelledby="h-who"><h2 id="h-who">Who should get the spare GPU?</h2>
+<p>Interpretation · Start with jobs that can stop at any time. Do not promise the base station’s reserve to services that must not be interrupted.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">AI work</th><th scope="col">Example</th><th scope="col">Capacity it can use</th></tr></thead><tbody><tr><th scope="row">Can stop at any time</th><td>Overnight log analysis, training with checkpoints</td><td>Even the reserve</td></tr><tr><th scope="row">Can move elsewhere</th><td>Summaries, chatbots</td><td>Spare capacity in quiet hours</td></tr><tr><th scope="row">Must not be interrupted</th><td>Robot control, safety monitoring</td><td>Dedicated capacity only</td></tr></tbody></table></div>
+<p>If you sell AI customers the GPU you keep for failures, then on the day something fails either the base station or the customer stops. You promised the same capacity twice. The <a href="/en/ai-ran/market/">market article</a> helps you check whether the investment still pays back without it.</p>
+<p>SoftBank <a href="https://www.softbank.jp/en/corp/technology/research/topics/200/" target="_blank" rel="noopener">describes</a> a similar order. It first secures what the base station and its own AI need, then offers only what is left in quiet hours, such as at night, to outside users. The operator’s orchestrator decides how much, not the external platform. SoftBank does not say how quickly outside jobs can be cleared when the busy hours return.</p>
+<details><summary>In detail · Does the GPU have to be nearby?</summary>
+<p>Radio processing can run only on a server connected to the RU over the fronthaul. AI requests can be handled in another office or a data centre. When GPUs run short, move the AI first. The <a href="/en/ai-ran/ran-fabric/">fronthaul article</a> explains which servers can run a DU.</p>
+</details>
+</section>
+<section id="test" aria-labelledby="h-test"><h2 id="h-test">What should you test before deploying?</h2>
+<p>Interpretation · Run the AI service you actually plan to sell, then raise the base station’s load suddenly. Judge by the share of slots that miss their deadline, not by GPU utilisation.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Test</th><th scope="col">How</th><th scope="col">What it decides</th></tr></thead><tbody><tr><th scope="row">Lowest load</th><td>Cells on, no devices connected</td><td>The most you can lend at night</td></tr><tr><th scope="row">Deadline misses side by side</th><td>Vary the AI model and the number of requests</td><td>Which AI models to allow</td></tr><tr><th scope="row">Time to take it back</th><td>From the rise in load until every slot is on time again</td><td>How much to keep free</td></tr><tr><th scope="row">Failure</th><td>Turn off the next server and take over its sites</td><td>Whether to lend the reserve</td></tr></tbody></table></div>
+<p>I found no published figures on how often a base station misses its deadlines while sharing a GPU with AI on a live network. In 2027 SoftBank and Nokia <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2026/20261020_01/" target="_blank" rel="noopener">plan to check</a> communication quality while running AI and base stations together on a commercial network. I will revisit the advice here when those results are out.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">At 60% compute use, can you lend out 40%?</span><span class="a" id="ca0">No. In the Duke experiment the deadline was reached at around 60%.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Why does AI interfere even when the cores are divided?</span><span class="a" id="ca1">They share memory bandwidth. Next to a job that only reads memory, 50% of slots were late.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How long did it take to change a MIG split?</span><span class="a" id="ca2">1.06 s on average, more than 2,000 slots of 0.5 ms</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How do you work out the capacity to keep free?</span><span class="a" id="ca3">Growth rate × time to take it back. 5 points a second × 2 s = 10 points</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which AI jobs can use the reserve?</span><span class="a" id="ca4">Those that can stop immediately at any time</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Spare GPU: <a href="https://arxiv.org/pdf/2609.35276" target="_blank" rel="noopener">Weaver (2026-09)</a> · <a href="https://arxiv.org/pdf/2610.02522" target="_blank" rel="noopener">Beaver (2026-10)</a> · <a href="https://developer.nvidia.com/blog/ai-ran-goes-live-and-unlocks-a-new-ai-opportunity-for-telcos/" target="_blank" rel="noopener">NVIDIA, Fujisawa trial</a> · <a href="https://www.softbank.jp/en/corp/set/data/technology/research/topics/126/img/pdf/SoftBank_AI_RAN_Whitepaper_December2024.pdf#page=24" target="_blank" rel="noopener">SoftBank white paper (2024-12), Figure 11</a> · <a href="https://docs.nvidia.com/deploy/nvidia-smi/index.html" target="_blank" rel="noopener">NVIDIA, nvidia-smi documentation</a></span><span>Running side by side: <a href="https://arxiv.org/pdf/2612.23636" target="_blank" rel="noopener">PULSE (2026-12)</a> · <a href="https://arxiv.org/pdf/2610.15404" target="_blank" rel="noopener">Eunoia (2026-10)</a> · <a href="https://arxiv.org/pdf/2610.23072#page=10" target="_blank" rel="noopener">ScaleRAN, Figure 10 (2026-10)</a> · <a href="https://arxiv.org/pdf/2602.23722" target="_blank" rel="noopener">SUTD, trial with MIG (2026-02)</a></span><span>Operators: <a href="https://www.docomo.ne.jp/english/binary/pdf/corporate/technology/rd/docomo6g/vRAN_AIRANWhitePaper_30March2026.pdf#page=24" target="_blank" rel="noopener">SK Telecom and NTT DOCOMO white paper (2026-03) §3.3</a> · <a href="https://www.softbank.jp/en/corp/technology/research/topics/200/" target="_blank" rel="noopener">SoftBank, AITRAS Orchestrator (2026-03)</a> · <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2025/20250303_02/" target="_blank" rel="noopener">SoftBank, Nokia (2025-03-03)</a> · <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2026/20261020_01/" target="_blank" rel="noopener">SoftBank, Nokia (2026-10-20)</a></span><span>Checked on 23 December 2026. I read the papers as arXiv manuscripts. The SUTD paper was accepted at an INFOCOM 2026 workshop. “Compute core” means an SM on an NVIDIA GPU. Figures, “my example” and “my calculation” are my own, and “Interpretation” marks my judgement.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="gpu-sharing-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "Show answer", "hide": "Hide answer", "value": "Hidden value", "figure": "The values in this figure are hidden. Press Enter to show them all."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>
+(function(){
+ const ko=false,T=3.4,g=id=>document.getElementById(id),pt=ko?'%포인트':' points';
+ function draw(){
+   const now=+g('now').value,up=+g('up').value,sec=+g('sec').value,need=up*sec,keep=Math.min(need,100-now),v={now:now,keep:keep,lend:100-now-keep};let x=4;
+   for(const k of ['now','keep','lend']){
+     const el=document.querySelector('#labfig .seg[data-k='+k+']');el.setAttribute('x',x.toFixed(1));el.setAttribute('width',(v[k]*T).toFixed(1));x+=v[k]*T;
+     document.querySelector('#labfig .val[data-k='+k+']').textContent=+v[k].toFixed(1)+'%';
+   }
+   g('nowv').textContent=now+'%';g('upv').textContent=ko?'1초에 '+up+pt:up+pt+' a second';g('secv').textContent=ko?sec+'초':sec+' s';
+   g('labres').textContent=v.lend<=0?(ko?'돌려받는 동안 부하가 '+need+pt+' 늘어나 남은 용량을 모두 쓴다. 지금은 AI 에 빌려주면 안 된다.':'Load would grow by '+need+pt+' while you wait and use up everything that is left. Do not lend any to AI now.')
+     :(ko?'AI 에 '+v.lend+'%까지 빌려줄 수 있다. 돌려받는 동안 늘어날 '+need+pt+'는 비워 둔다.':'You can lend up to '+v.lend+'% to AI. Keep '+need+pt+' free for the growth while you wait.');
+ }
+ for(const i of ['now','up','sec'])g(i).addEventListener('input',draw);draw();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-ai-ran"><span class="site-order-u">Reading order</span> · AI-RAN · 10 of 10</a> <a class="site-order-pn" href="/en/ai-ran/ran-fabric/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">Fronthaul: which server can run a base station’s DU?</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-23 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

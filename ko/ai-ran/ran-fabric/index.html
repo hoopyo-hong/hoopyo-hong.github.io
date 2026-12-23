@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>통신사는 AI 데이터센터의 설계 원리를 AI-RAN에 어떻게 적용할까?</title>
-<meta name="description" content="통신사는 어느 기지국의 DU를 한 국사에 모을 수 있을까? SoftBank 사례와 NVIDIA 참조 구조를 비교하고, O-RAN의 지연·동기 조건에 따라 프런트홀을 구성하고 GPU를 배분한다."><meta property="og:title" content="통신사는 AI 데이터센터의 설계 원리를 AI-RAN에 어떻게 적용할까?"><meta property="og:description" content="통신사는 어느 기지국의 DU를 한 국사에 모을 수 있을까? SoftBank 사례와 NVIDIA 참조 구조를 비교하고, O-RAN의 지연·동기 조건에 따라 프런트홀을 구성하고 GPU를 배분한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/ran-fabric/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/ran-fabric/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/ran-fabric/">
+<title>프런트홀: 어느 서버가 기지국의 DU 를 맡을 수 있을까?</title>
+<meta name="description" content="GPU 서버가 남아 있어도 기지국의 신호 처리를 바로 맡길 수는 없다. 안테나와 서버 사이의 거리, 스위치에서 기다리는 시간, 시각 오차를 계산해 DU 를 둘 수 있는 서버를 찾는다."><meta property="og:title" content="프런트홀: 어느 서버가 기지국의 DU 를 맡을 수 있을까?"><meta property="og:description" content="GPU 서버가 남아 있어도 기지국의 신호 처리를 바로 맡길 수는 없다. 안테나와 서버 사이의 거리, 스위치에서 기다리는 시간, 시각 오차를 계산해 DU 를 둘 수 있는 서버를 찾는다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/ran-fabric/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/ran-fabric/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/ran-fabric/">
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
 <style>:root{
-  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ai:#185a96;--fh:#006850;--tm:#965307;--short:#a11d36;
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#14756e;
   --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ai:#91c6ff;--fh:#59d9b2;--tm:#ffc37b;--short:#ff93aa; color-scheme:dark}}
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}}
 :root[data-theme="dark"]{
-  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ai:#91c6ff;--fh:#59d9b2;--tm:#ffc37b;--short:#ff93aa; color-scheme:dark}
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}
 
 body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
@@ -90,65 +90,34 @@ th.r{text-align:right;white-space:nowrap}
 .qbox .q{font-weight:700}
 code{font-family:var(--f-mono);font-size:.92em}
 
-#fh-answer{font:600 16px/1.55 var(--f-sans, sans-serif);white-space:normal;display:block;overflow-wrap:normal;font-variant-numeric:tabular-nums}@media (max-width:600px){#takeover ~ .tbl-scroll table{table-layout:fixed}#takeover ~ .tbl-scroll :is(th,td){padding:10px 6px}#takeover ~ .tbl-scroll thead th:first-child{width:29%}#takeover ~ .tbl-scroll thead th:nth-child(2){width:35%}}
+.wrap>*{min-width:0}
+.wrap{overflow-wrap:break-word}
+.qbox ol{margin:0;padding-left:1.45em;max-width:74ch}
+.qbox li+li{margin-top:8px}
+.wrap section>ol,.wrap section>ul{padding-left:1.45em;margin:0;max-width:70ch}
+.wrap section>ol>li+li,.wrap section>ul>li+li{margin-top:.6em}
+.wrap details{border:1px solid var(--rule);border-radius:9px;padding:11px 15px;background:var(--sheet);min-width:0}
+.wrap summary{cursor:pointer;color:var(--accent);font-weight:700}
+.wrap details>*+*{margin-top:10px}
+.wrap details p{font-size:14px}
+.wrap caption{padding:10px 12px;text-align:left;font-weight:700}
+.narrow .fig-scroll{width:100%;max-width:470px;margin:auto}
+.narrow figcaption{margin:0 auto;max-width:62ch}
+.narrow svg text{font-size:14px}
+.narrow svg .tb{font-size:14.5px}
+.narrow svg .sm{font-size:12.5px}
+@media(max-width:560px){.wrap{gap:32px}}
 
-.wrap{gap:32px;min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+.lab{display:grid;gap:10px}
+.lab .controls label{display:block;flex:1 1 100%;font-weight:700}
+.lab input{display:block;width:100%;max-width:470px;margin-top:8px;accent-color:var(--accent);min-height:32px}
+.lab .res{background:var(--accent-soft);border-radius:7px;padding:10px 13px;font-size:15px}
 
-header h1{line-height:1.33;max-width:100%;text-wrap:balance}
-.lede,p,figcaption{max-width:83ch}
-header ol{margin:0;padding-left:20px}
-section h2{line-height:1.48;border-top:1px solid var(--rule);padding-top:18px}
-section h2 .num,.eyebrow strong{font:500 14px var(--f-mono);color:var(--accent);margin-right:10px}
-.eyebrow{letter-spacing:.04em;font-family:var(--f-sans, sans-serif)}.eyebrow strong{white-space:nowrap}.calc output{font-family:inherit}
-.flow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.flow span{padding:6px 10px;background:var(--sheet);border:1px solid var(--rule);border-radius:6px}
-.flow b{color:var(--accent)}
-.annotation,details,.calc{border:1px solid var(--rule);border-radius:9px;padding:14px 18px;background:var(--sheet)}
-.annotation{border-left:4px solid var(--accent)}
-summary{cursor:pointer;color:var(--accent);font-weight:600}
-details p{margin-top:9px;font-size:14px}
-svg text{font-size:15px;fill:var(--ink)}
-svg .small{font-size:13px;fill:var(--muted)}
-svg .hd{font-weight:700}
-svg .gline{stroke:var(--rule);stroke-width:1}
-svg .node{stroke-width:1.5;fill:var(--sheet)}
-svg .tr{fill:none;stroke-width:2.3;stroke-linejoin:round}
-.calc label{font-weight:600}
-.calc input{width:100%;margin:16px 0;accent-color:var(--accent);cursor:pointer}
-.calc output{font:500 18px var(--f-mono);color:var(--accent)}
-.level{width:100%;height:18px;background:var(--faint);border-radius:4px;position:relative;overflow:hidden}
-#budgetbar{height:100%;background:var(--fh);position:absolute;right:0}
-#budgetmsg{margin-top:12px}
-.tick{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;gap:4px}
-details+details{margin-top:8px}.memo .note:not(.shown-all):not(.shown) a,.memo .plate:not(.shown-all) figcaption:not(.shown) a{color:inherit} .plate{margin:0} .wrap .calc label{display:block} .calc .tick{font-size:13px} .calc output{white-space:nowrap}
-.call{color:var(--accent);font-weight:700}
-.foot{font-size:13px;color:var(--muted)}
-@media(max-width:600px){.wrap{gap:24px}h2{font-size:19px}.strip{grid-template-columns:repeat(2,1fr)}.calc,.annotation,details{padding:12px}.plate{padding:8px}nav a{font-size:12px}}
-.strip .k>span{font:inherit;color:inherit}
-.rf-hide{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media print{.js .card .a{visibility:visible!important}#memoBtn,.controls,.jsonly,.js .card .cbtn{display:none!important}.fig-scroll svg{min-width:0!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,table{break-inside:avoid}table{min-width:0;width:100%}
-  .memo #ran-plan :is(td,figcaption,.note,.strip .k){color:var(--ink)!important;background:transparent}
-  .memo #ran-plan svg text{fill:var(--ink)!important;stroke:none!important}
-}
-
-.branch{margin:18px 0;display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));line-height:1.55}
-.branch>div{border:1px solid var(--rule);padding:12px 16px;border-radius:9px;background:var(--sheet);border-top:3px solid var(--ai)}
-.branch .shared{grid-column:1/-1;text-align:center;border-color:var(--rule);border-top-color:var(--fh)}
-.branch b,.branch strong,.branch span{display:block}
-.branch b{color:var(--ai);font-size:15px}
-.branch .shared b{color:var(--fh)}
-.branch span{font-size:14px;margin-top:5px}
-.branch strong{font-variant-numeric:tabular-nums;margin-top:4px}
-@media(max-width:540px){.branch{grid-template-columns:1fr}.branch .shared{text-align:left}}
-#sync{scroll-margin-top:85px}
-#budgetbar{left:0;right:auto}
-.level:after{content:"";position:absolute;left:66.6667%;top:0;bottom:0;border-left:2px solid var(--ink)}
-.card .a{font-family:inherit;font-size:14px}
-#maxdl input:disabled,#maxdl input:disabled+.tick{display:none}
-#maxdl .baseline{font-size:14px}
-#maxdl:has(input:enabled) .baseline{display:none}
-@media print{#maxdl input,#maxdl input+.tick,#fh-load input{display:none!important}#fh-load{break-inside:avoid}}
-
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
 </style>
 <style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
 <style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
@@ -157,154 +126,112 @@ details+details{margin-top:8px}.memo .note:not(.shown-all):not(.shown) a,.memo .
 <nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/en/ai-ran/ran-fabric/" hreflang="en" lang="en">English</a></nav>
 <script>document.documentElement.classList.add("js");try{if(localStorage.getItem("ran-fabric-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
 <button id="memoBtn" type="button" aria-pressed="false">외우기</button>
-<main class="wrap" id="ran-plan">
-<header><div class="eyebrow"><strong>AI DC &nbsp; / &nbsp; RAN</strong> 통신망 설계 &nbsp; 2026-12-12</div><h1>통신사는 AI 데이터센터의 설계 원리를 AI-RAN에 어떻게 적용할까?</h1>
-<p class="lede">스마트폰에서 같은 앱으로 두 가지 질문을 보냈다. 하나는 인터넷의 AI가, 다른 하나는 통신사 엣지의 AI가 답했다. SoftBank는 어떻게 한 단말에서 두 경로를 열었을까? 엣지의 GPU가 무선 신호도 처리한다면 통신사는 그 자원을 어디까지 함께 쓸 수 있을까?</p>
-<div class="qbox"><span class="q">핵심 세 가지</span><ol><li>AI 데이터센터에서 배울 점은 서버가 주고받는 데이터에 맞춰 망을 구성하고 작업을 배분하는 방법이다.</li><li>어느 서버가 DU를 맡을 수 있는지는 RU까지의 연결과 프런트홀의 전송 지연, 동기 오차에 달려 있다.</li><li>SoftBank는 AI 요청이 갈 경로를 단말에서 고르고, 외부 AI에 내줄 연산 자원은 통신망의 오케스트레이터에서 정하는 두 기능을 각각 공개했다.</li></ol></div></header>
-<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">7.2x</b><span>O-RAN 기능 분할</span></div><div><b class="k">LLS-C3</b><span>동기 구성 예시</span></div><div><b class="k">100 µs</b><span>High100 편도 상한</span></div><div><b class="k">2</b><span>LLM 시연의 PDU 세션 수</span></div></div>
-<nav aria-label="이 글의 절"><ul><li><a href="#base">1 · 설계 질문</a></li><li><a href="#nvidia">2 · NVIDIA</a></li><li><a href="#aitras">3 · AITRAS</a></li><li><a href="#delay">4 · 지연과 동기</a></li><li><a href="#choice">5 · 망 구성</a></li><li><a href="#allocate">6 · GPU 배분</a></li><li><a href="#check">7 · 검증</a></li><li><a href="#src">출처</a></li></ul></nav>
-<section id="base" aria-labelledby="h-base"><h2 id="h-base"><span class="num">01</span>통신사는 어느 서버에 어떤 일을 맡길까?</h2>
-<p>먼저 안테나가 있는 곳을 지도에 표시한다. 안테나 쪽의 무선 장치가 <b>RU</b>다. 기지국의 분산 장치인 <b>DU</b>는 현장이나 여러 기지국의 광회선이 모이는 통신사 시설인 <b>국사</b>에 둘 수 있다. 두 장치를 잇는 망이 프런트홀이다.</p>
-<p>이 글에서 다루는 <b>AI-and-RAN</b>은 무선 접속망과 AI가 연산 자원을 공유하는 방식이다. 예를 들어 국사에서 기지국 신호를 처리하고 남는 GPU에 영상 추론을 배정할 수 있다.</p>
-<p>SoftBank는 자사의 AI-RAN 플랫폼 <b>AITRAS</b>에서 두 방식을 구현했다. 여러 기지국을 모으는 <b>C-RAN</b>은 중앙 장치(CU)와 DU를 서로 다른 서버에 둔다. RU가 적은 현장을 위해 <b>D-RAN</b>도 구현했다. 서버 한 대가 현장에서 CU와 DU를 모두 맡아 프런트홀이 현장 안에서 끝난다. <a href="#src">통신사 사례</a></p>
-<figure class="plate"><div class="fig-scroll" tabindex="0"><svg viewBox="0 0 948 335" role="img" aria-label="C-RAN은 지역 국사로 프런트홀이 이어진다. D-RAN은 현장의 한 서버에서 DU와 CU를 실행한다." style="min-width:750px"><text class="hd keep" x="18" y="23" text-anchor="start" style="fill:var(--fh)">C-RAN   /   여러 기지국의 DU를 지역 국사에 배치</text><path class="tr" stroke="var(--fh)" d="M162 69 H225 V88 H315 M162 147 H225 V128 H315"/><path class="tr" stroke="var(--ai)" d="M518 108 H612 M745 108 H807"/><rect class="node" x="16" y="44" width="146" height="50" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="89.0" y="74.0" text-anchor="middle" style="fill:var(--fh)">기지국 1 · RU</text><rect class="node" x="16" y="122" width="146" height="50" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="89.0" y="152.0" text-anchor="middle" style="fill:var(--fh)">기지국 2 · RU</text><text class="small keep" x="237" y="55" text-anchor="middle" style="fill:var(--fh)">프런트홀</text><rect class="node" x="315" y="67" width="203" height="82" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="416.5" y="102.5" text-anchor="middle" style="fill:var(--fh)">지역 국사</text><text class="small keep" x="416.5" y="123.5" text-anchor="middle">DU 서버</text><rect class="node" x="612" y="77" width="133" height="62" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="678.5" y="113.0" text-anchor="middle" style="fill:var(--ai)">CU 서버</text><rect class="node" x="807" y="77" width="125" height="62" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="869.5" y="113.0" text-anchor="middle" style="fill:var(--ai)">5G 코어</text><text class="small keep" x="564" y="97" text-anchor="middle" style="fill:var(--ai)">F1</text><text class="small keep" x="776" y="97" text-anchor="middle" style="fill:var(--ai)">NG</text><path class="gline" d="M16 194 H932"/><text class="hd keep" x="18" y="226" text-anchor="start" style="fill:var(--fh)">D-RAN   /   기지국 현장에서 무선 처리</text><path class="tr" stroke="var(--fh)" d="M162 282 H315"/><path class="tr" stroke="var(--ai)" d="M518 282 H807"/><rect class="node" x="16" y="256" width="146" height="52" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="89.0" y="287.0" text-anchor="middle" style="fill:var(--fh)">기지국 · RU</text><rect class="node" x="315" y="247" width="203" height="70" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="416.5" y="276.5" text-anchor="middle" style="fill:var(--fh)">현장의 한 서버</text><text class="small keep" x="416.5" y="297.5" text-anchor="middle">DU와 CU</text><rect class="node" x="807" y="251" width="125" height="62" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="869.5" y="287.0" text-anchor="middle" style="fill:var(--ai)">5G 코어</text><text class="small keep" x="238" y="270" text-anchor="middle" style="fill:var(--fh)">프런트홀</text><text class="small keep" x="663" y="270" text-anchor="middle" style="fill:var(--ai)">NG · 백홀</text></svg></div><figcaption>그림 1 · SoftBank가 설명한 두 배치에서 녹색 프런트홀이 끝나는 위치를 비교했다. 기지국 수는 설명을 위해 줄였다. <a href="#src">통신사 사례</a></figcaption></figure>
-<p>서버 여러 대를 묶어 작업을 나누는 것과, 한 서버에 AI와 DU를 함께 올리는 것은 다르다. 가속기가 여럿인 서버라면 <b>어느 장치를 함께 썼는지</b>도 확인해야 한다.</p>
-<details class="exact"><summary>정확히 말하면 · 기능 분할과 실제 설치 장소</summary><p>O-RAN 7.2x에서는 RU가 Low-PHY를, DU가 High-PHY를 맡는다. 프런트홀에는 무선 신호의 디지털 표본인 IQ 데이터와 제어 정보가 흐른다. DU와 CU는 F1으로, CU와 5G 코어는 NG로 연결된다. 같은 서버에 기능을 모아도 논리적 역할은 구분한다. 통신사마다 CU와 DU를 어디에 둘지는 달라질 수 있다. <a href="#src">기능 분할 출처</a></p></details>
-<details class="exact"><summary>정확히 말하면 · 데이터센터와 지역 국사를 함께 쓰는 이유</summary><p>SoftBank가 2026년 3월 발표한 Telco AI Cloud 구상은 대규모 GPU 클라우드와 AI-RAN을 활용하는 엣지 컴퓨팅을 연결한다. 통신사 입장에서는 데이터센터와 기지국 근처의 연산 자원을 함께 관리하면서, 서비스에 맞춰 처리 위치를 고르는 것이 목표다. <a href="#src">통신사 사례 · 연동</a></p></details>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 09 프런트홀</div><h1>프런트홀: 어느 서버가 기지국의 DU 를 맡을 수 있을까?</h1>
+<p class="lede">통신사 국사에 GPU 서버가 남아 있다. 10 km 떨어진 기지국의 신호 처리를 이 서버에 맡기면 현장 장비를 줄일 수 있을 것 같다. 맡겨도 될까?</p>
+<p>GPU 가 남는 것만으로는 부족하다. 안테나에서 보낸 신호가 제때 서버에 도착해야 하고, 안테나 장비와 서버의 시각이 맞아야 한다. 두 조건은 서버 성능이 아니라 둘 사이의 망에 달려 있다. 거리, 스위치, 시각 동기를 차례로 확인해 보자.</p>
+<div class="qbox"><b>핵심 세 가지</b><ol><li><b>신호가 늦게 도착하면 GPU 가 빨라도 소용없다.</b> 안테나 장비와 서버 사이의 편도 지연은 보통 100 µs 까지 허용한다. 광섬유만 따져도 약 20 km 면 다 쓴다.</li><li><b>평균 속도에 여유가 있어도 늦을 수 있다.</b> 100G 포트를 55%만 써도, 기지국 여덟 곳의 패킷이 한꺼번에 몰리면 약 12 µs 를 기다린다.</li><li><b>한곳에 많이 모을수록 고장에 대비하기 어렵다.</b> 런던 중심부를 계산한 모형에서 큰 국사 여덟 곳에 모으자, 예비 경로까지 100 µs 안에 드는 기지국은 71%였다.</li></ol></div>
+<p class="note"><span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">100 µs</b><span>안테나 장비와 서버 사이의 편도 지연 한도</span></div><div><b class="k">20 km</b><span>광섬유만으로 100 µs 를 쓰는 거리</span></div><div><b class="k">11.7 µs</b><span>RU 8대가 100G 포트 하나에 몰릴 때 가장 긴 대기 · 내 계산</span></div><div><b class="k">71%</b><span>큰 국사에 모을 때 예비 경로까지 한도 안에 드는 기지국 · 런던 모형</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#place">DU 의 위치</a></li><li><a href="#time">도착 시각</a></li><li><a href="#queue">포트당 RU 수</a></li><li><a href="#sync">시각 동기</a></li><li><a href="#share">AI 와 망 공유</a></li><li><a href="#check">측정할 것</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="place" aria-labelledby="h-place"><h2 id="h-place">DU 는 어디에 둘 수 있을까?</h2>
+<p>기지국 현장에 둘 수도 있고, 여러 기지국의 DU 를 국사(기지국들의 회선이 모이는 통신사 건물)에 모을 수도 있다. 앞의 방식을 D-RAN, 뒤의 방식을 C-RAN 이라고 한다.</p>
+<p>안테나 쪽에서 전파를 주고받는 장비가 RU(무선 장치)이고, 그 신호를 실시간으로 처리하는 장비가 DU(분산 장치)다. 둘을 잇는 망을 <b>프런트홀</b>이라고 한다. DU 를 국사로 옮기면 프런트홀이 그만큼 길어진다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 300" role="img" aria-label="D-RAN 은 기지국 현장에서 RU 와 DU 서버를 짧은 프런트홀로 잇는다. C-RAN 은 여러 기지국의 RU 를 긴 프런트홀로 국사의 DU 서버에 연결한다." style="min-width:0px"><text x="4" y="15" class="t tb keep" text-anchor="start">D-RAN · 현장에서 처리</text><rect x="4" y="25" width="196" height="66" rx="9" fill="none" stroke="var(--muted)" stroke-dasharray="4 4"/><path d="M66 58H92" fill="none" stroke="var(--sea)" stroke-width="3"/><rect x="12" y="36" width="54" height="44" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="39.0" y="63.0" class="t tb keep" text-anchor="middle">RU</text><rect x="92" y="36" width="100" height="44" rx="7" fill="var(--faint)" stroke="var(--accent)" stroke-width="1.6"/><text x="142.0" y="63.0" class="t tb keep" text-anchor="middle">DU 서버</text><path d="M200 58H278" fill="none" stroke="var(--muted)" stroke-width="3"/><rect x="278" y="36" width="66" height="44" rx="7" fill="var(--faint)" stroke="var(--muted)" stroke-width="1.6"/><text x="311.0" y="63.0" class="t tb keep" text-anchor="middle">코어망</text><text x="4" y="124" class="t tb keep" text-anchor="start">C-RAN · 국사에 모아서 처리</text><rect x="12" y="136" width="54" height="38" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="39.0" y="160.0" class="t tb keep" text-anchor="middle">RU</text><rect x="12" y="184" width="54" height="38" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="39.0" y="208.0" class="t tb keep" text-anchor="middle">RU</text><rect x="12" y="232" width="54" height="38" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="39.0" y="256.0" class="t tb keep" text-anchor="middle">RU</text><path d="M66 155H92L160 193M66 203H160M66 251H92L160 213" fill="none" stroke="var(--sea)" stroke-width="3"/><rect x="152" y="140" width="96" height="126" rx="9" fill="var(--sheet)" stroke="var(--muted)" stroke-dasharray="4 4"/><text x="200" y="160" class="tm sm keep" text-anchor="middle">국사</text><rect x="160" y="174" width="80" height="58" rx="7" fill="var(--faint)" stroke="var(--accent)" stroke-width="1.6"/><text x="200.0" y="208.0" class="t tb keep" text-anchor="middle">DU 서버</text><text x="200" y="254" class="tm sm keep" text-anchor="middle">AI 와 공유</text><path d="M248 203H278" fill="none" stroke="var(--muted)" stroke-width="3"/><rect x="278" y="181" width="66" height="44" rx="7" fill="var(--faint)" stroke="var(--muted)" stroke-width="1.6"/><text x="311.0" y="208.0" class="t tb keep" text-anchor="middle">코어망</text><path d="M12 288H40" fill="none" stroke="var(--sea)" stroke-width="3"/><text x="48" y="293" class="t sm keep" text-anchor="start">프런트홀</text><path d="M140 288H168" fill="none" stroke="var(--muted)" stroke-width="3"/><text x="176" y="293" class="t sm keep" text-anchor="start">나머지 통신망</text></svg></div><figcaption>초록색이 프런트홀이다. C-RAN 에서는 기지국에서 국사까지 이어진다.</figcaption></figure>
+<p>모으면 서버를 나눠 쓸 수 있다. 기지국마다 바쁜 시간이 다르기 때문이다. SK텔레콤과 NTT 도코모가 상용망 트래픽으로 <a href="https://www.docomo.ne.jp/english/binary/pdf/corporate/technology/rd/docomo6g/vRAN_AIRANWhitePaper_30March2026.pdf#page=16" target="_blank" rel="noopener">계산해 보니</a>, 5G 기지국의 물리 계층 처리를 여러 서버가 나눠 맡으면 필요한 서버가 55%로 줄었다. 서버 사이에서 일을 언제든 옮길 수 있다고 가정한 이상적인 계산이다.</p>
+<p>두 방식은 함께 쓸 수 있다. SoftBank 는 GPU 서버로 <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2025/20250303_05/" target="_blank" rel="noopener">둘 다 구현했다</a>. 기지국이 많은 지역에는 C-RAN 을, 작은 현장에는 서버 한 대로 끝나는 D-RAN 을 쓰려는 것이다. 이 글은 DU 를 국사에 모을 때 생기는 문제를 다룬다.</p>
+<details><summary>정확히 말하면 · 서버가 55%로 줄어든다는 계산의 조건</summary>
+<p>5G 셀 709개를 처리하는 거점 한 곳에서 일주일 동안 5분 간격으로 모은 하향링크 사용률로 계산했다. 셀마다 최대 용량에 맞춰 서버를 갖춘 경우가 100%다. L2 까지 함께 나누면 26%로 줄어든다. L1 의 연산량은 무선 자원 사용률에, L2 는 접속 단말 수에 비례한다고 가정했고, 일을 옮길 때 생기는 overhead 는 넣지 않았다.</p>
+</details>
+<details><summary>정확히 말하면 · DU 를 다른 서버로 옮기려면</summary>
+<p>RU 가 새 서버와도 연결돼 있어야 한다. 그래서 RU 와 서버를 케이블로 직접 잇지 않고 프런트홀 스위치를 거치게 한다. 셀을 다른 서버로 옮기는 동안에는 서비스가 <a href="https://www.docomo.ne.jp/english/binary/pdf/corporate/technology/rd/docomo6g/vRAN_AIRANWhitePaper_30March2026.pdf#page=14" target="_blank" rel="noopener">잠시 끊길 수 있다</a>.</p>
+<p>해석 · 새 서버에서는 RU 의 MAC 주소와 VLAN, 안테나 스트림을 구분하는 eAxC ID 를 이어받고, CU 와 F1 연결을 다시 맺은 뒤 셀 상태를 복구해야 한다. 시각을 받는 경로가 바뀌는지도 확인한다.</p>
+</details>
+<details><summary>정확히 말하면 · 프런트홀에는 무엇이 흐를까?</summary>
+<p>사용자의 데이터가 아니라 무선 신호를 숫자로 바꾼 IQ 데이터가 흐른다. O-RAN 의 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=29" target="_blank" rel="noopener">7.2x 분할</a>에서는 물리 계층의 일부를 RU 가, 나머지를 DU 가 처리한다. 그래서 단말이 실제로 주고받는 데이터보다 양이 훨씬 많다.</p>
+</details>
 </section>
-<section id="nvidia" aria-labelledby="h-nvidia"><h2 id="h-nvidia"><span class="num">02</span>NVIDIA의 두 설계에서 연산망은 무엇을 연결할까?</h2>
-<p>AI 데이터센터에서는 GPU끼리 중간 결과를 주고받는 연산망과 추론 요청을 전달하는 서비스망을 구분한다. 통신사는 여기에 <b>RU와 DU가 무선 심벌마다 지켜야 할 시간</b>을 설계 조건으로 더한다.</p>
-<p>NVIDIA의 두 참조 구조는 모두 <b>Compute Fabric</b>이라는 이름을 쓴다. 양쪽에 연결된 장비를 따라가 보자.</p>
-<figure class="plate"><div class="fig-scroll" tabindex="0"><svg viewBox="0 0 948 308" role="img" aria-label="AI Factory의 연산망은 GPU 서버 사이를, AI-RAN의 연산망은 RU와 AI-RAN 서버 사이를 연결한다." style="min-width:750px"><text class="hd keep" x="18" y="22" text-anchor="start" style="fill:var(--ai)">A    AI Factory   /   GB300 NVL72 구성 예시</text><path class="tr" stroke="var(--ai)" d="M166 76 H214 M418 76 H502 M666 76 H748"/><rect class="node" x="18" y="44" width="148" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="92.0" y="81.0" text-anchor="middle" style="fill:var(--ai)">GPU 서버 1</text><rect class="node" x="214" y="44" width="204" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="316.0" y="70.5" text-anchor="middle" style="fill:var(--ai)">Compute Fabric</text><text class="small keep" x="316.0" y="91.5" text-anchor="middle">GPU 간 데이터 교환</text><rect class="node" x="502" y="44" width="164" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="584.0" y="81.0" text-anchor="middle" style="fill:var(--ai)">GPU 서버 2</text><rect class="node" x="748" y="44" width="182" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="839.0" y="70.5" text-anchor="middle" style="fill:var(--ai)">서비스망</text><text class="small keep" x="839.0" y="91.5" text-anchor="middle">추론 요청과 응답</text><path class="gline" d="M18 136 H930"/><text class="hd keep" x="18" y="170" text-anchor="start" style="fill:var(--fh)">B    NVIDIA AI-RAN   /   FAQ 그림 3을 연결 대상별로 다시 그린 모습</text><path class="tr" stroke="var(--fh)" d="M166 224 H214 M418 224 H502"/><path class="tr" stroke="var(--ai)" d="M666 224 H748"/><rect class="node" x="18" y="192" width="148" height="64" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="92.0" y="229.0" text-anchor="middle" style="fill:var(--fh)">RU · 집선 라우터</text><rect class="node" x="214" y="192" width="204" height="64" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="316.0" y="218.5" text-anchor="middle" style="fill:var(--fh)">Compute Fabric</text><text class="small keep" x="316.0" y="239.5" text-anchor="middle">프런트홀 Leaf–Spine</text><rect class="node" x="502" y="192" width="164" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="584.0" y="218.5" text-anchor="middle" style="fill:var(--ai)">AI-RAN 서버</text><text class="small keep" x="584.0" y="239.5" text-anchor="middle">DU · AI</text><rect class="node" x="748" y="192" width="182" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="839.0" y="218.5" text-anchor="middle" style="fill:var(--ai)">Converged Fabric</text><text class="small keep" x="839.0" y="239.5" text-anchor="middle">미드홀 · 백홀 · AI</text><text class="small keep" x="315" y="286" text-anchor="middle" style="fill:var(--fh)">RU 쪽 Leaf ↔ Spine ↔ 서버 쪽 Leaf</text></svg></div><figcaption>그림 2 · 위는 GPU 서버 2, 아래는 AI-RAN 서버에서 본 두 망이다. 서버 1의 서비스망 연결과 관리⁠·이중화 링크는 생략했다. <a href="#src">출처 1⁠·2</a></figcaption></figure>
-<p>NVIDIA의 AI-RAN 예에서는 RU 트래픽이 집선 라우터와 프런트홀 전용 Leaf–Spine을 거쳐 서버에 도달한다. 서버 반대편 망은 미드홀(DU–CU), 백홀(CU–코어)과 AI 트래픽을 전달한다.</p>
-<p>프런트홀 Leaf는 LLS-C3 구성에서 PTP로 RU와 DU에 시각을 전달한다. <b>BlueField-3 한 장</b>의 200GbE 두 포트 중 하나는 프런트홀에, 다른 하나는 미드홀⁠·백홀과 AI에 쓴다. NVIDIA는 송신과 수신 경로가 각각 4개인 4T4R, 최대 20셀을 예로 든다. <a href="#src">출처 2a</a></p>
-<details class="exact"><summary>정확히 말하면 · 포트 두 개로 프런트홀을 이중화할 수 있을까?</summary><p>한 카드의 포트를 용도별로 나누면 카드 장애 때 두 경로가 함께 끊긴다. NVIDIA의 이중화 예에서는 BlueField-3 두 장에서 프런트홀 포트를 하나씩 쓴다. 망에서는 EVPN 멀티호밍으로 두 경로를 모두 활성화한다. 서버는 가상 DU에 논리 인터페이스 하나를 제공한다. 프런트홀 포트 하나가 고장 나도 다른 포트로 RU에 도달할 수 있다. 해석 · 나머지 트래픽과 스위치⁠·광 경로⁠·시계의 장애 복구는 별도로 검증해야 한다.</p></details>
-<details class="exact"><summary>정확히 말하면 · AI 데이터센터의 어떤 설계 방식을 적용할까?</summary><p>해석 · 서버를 Leaf에 연결하고 여러 Leaf를 Spine으로 연결하는 구조와, 작업별로 서버를 배정하는 방식을 참고한다. 소규모 AI Factory에서는 연산망과 서비스망을 물리적으로 합치기도 한다. AI-RAN에서는 프런트홀에 어떤 스위치와 큐를 거칠지 별도로 결정한다. NVIDIA Aerial은 GPU의 무선 신호 처리를 지원한다. 서버 배정은 오케스트레이터가 맡는다.</p></details>
+<section id="time" aria-labelledby="h-time"><h2 id="h-time">신호는 언제까지 도착해야 할까?</h2>
+<p>정해진 시간창 안에 도착해야 한다. 늦으면 그 순간의 신호를 처리하지 못한다. 너무 일러도 받을 준비가 되지 않아 버려질 수 있다.</p>
+<p>O-RAN 규격에 나온 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=63" target="_blank" rel="noopener">예</a>를 보자. RU 는 안테나로 신호를 받은 뒤 늦어도 150 µs 안에 DU 로 보낸다. DU 는 250 µs 까지 받는다. 둘의 차이인 100 µs 가 망이 쓸 수 있는 시간이다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 184" role="img" aria-label="상향링크 시간창의 예. RU 는 50~150 µs 사이에 보내고 DU 는 50~250 µs 사이에 받는다. 망이 쓸 수 있는 시간은 100 µs 다." style="min-width:0px"><rect x="182.0" y="8" width="112.0" height="128" fill="var(--accent-soft)"/><text x="14" y="24" class="t sm keep" text-anchor="start">RU 가 보내는 시간</text><rect x="70.0" y="32" width="112.0" height="20" rx="3" fill="var(--sea)"/><text x="14" y="74" class="t sm keep" text-anchor="start">DU 가 받는 시간</text><rect x="70.0" y="82" width="224.0" height="20" rx="3" fill="var(--link)"/><path d="M186.0 120H290.0m-7 -5l7 5 -7 5" fill="none" stroke="var(--accent)" stroke-width="2"/><text x="238.0" y="26" class="t tb sm keep" text-anchor="middle">망에 남는</text><text x="238.0" y="44" class="t tb sm keep" text-anchor="middle">100 µs</text><path d="M14.0 136H338.8" fill="none" stroke="var(--muted)" stroke-width="1.5"/><path d="M14.0 132V141" fill="none" stroke="var(--muted)" stroke-width="1.5"/><text x="14.0" y="157" class="tm sm keep" text-anchor="start">0</text><path d="M70.0 132V141" fill="none" stroke="var(--muted)" stroke-width="1.5"/><text x="70.0" y="157" class="tm sm keep" text-anchor="middle">50</text><path d="M182.0 132V141" fill="none" stroke="var(--muted)" stroke-width="1.5"/><text x="182.0" y="157" class="tm sm keep" text-anchor="middle">150</text><path d="M294.0 132V141" fill="none" stroke="var(--muted)" stroke-width="1.5"/><text x="294.0" y="157" class="tm sm keep" text-anchor="middle">250 µs</text><text x="14" y="176" class="tm sm keep" text-anchor="start">안테나로 신호를 받은 뒤 지난 시간</text></svg></div><figcaption>상향링크의 예다. 실제 값은 RU 와 DU 의 사양에서 확인한다.</figcaption></figure>
+<p>100 µs 를 거리로 바꿔 보자. 빛은 광섬유 1 km 를 약 5 µs 에 지나가므로 <a href="https://www.nokia.com/asset/f/210448" target="_blank" rel="noopener">최대 20 km</a> 까지 갈 수 있다. 스위치를 거치거나 큐에서 기다리면 갈 수 있는 거리는 더 짧아진다.</p>
+<p>그러면 실제 도시에서는 기지국을 얼마나 모을 수 있을까? 영국 에식스대학교와 BT 의 연구진이 런던 중심부의 기지국 1,090곳을 <a href="https://repository.essex.ac.uk/43728/1/Fronthaul%20Resiliency%20in%20Latency%20Constrained%20C-RAN.pdf" target="_blank" rel="noopener">모형으로 계산했다</a>.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">DU 를 모으는 곳</th><th scope="col">100 µs 안에 드는 기지국</th><th scope="col">예비 경로까지</th><th scope="col">국사 한 곳당 기지국</th></tr></thead><tbody><tr><th scope="row">작은 국사 95곳 (local exchange)</th><td>99%</td><td>96%</td><td>평균 18곳</td></tr><tr><th scope="row">큰 국사 8곳 (regional exchange)</th><td>92%</td><td>71%</td><td>평균 114곳</td></tr></tbody></table></div>
+<p>해석 · 크게 모을수록 서버를 나눠 쓰기 쉽다. 대신 국사 한 곳이 멈췄을 때 다른 국사로 넘길 수 있는 기지국이 줄어든다. DU 를 둘 곳은 평소에 쓰는 경로만 보고 고르지 말고, 예비 경로의 거리까지 계산한 뒤에 정하는 편이 안전하다.</p>
+<details><summary>정확히 말하면 · 100 µs 는 모든 기지국에 적용될까?</summary>
+<p>그렇지는 않다. eCPRI 의 <a href="https://cpri.info/downloads/Requirements_for_the_eCPRI_Transport_Network_V1_2_2018_06_25.pdf#page=8" target="_blank" rel="noopener">전송망 요구 사항</a>에는 편도 지연이 25, 100, 200, 500 µs 인 등급이 있다. 100 µs 는 LTE 나 NR 의 성능을 온전히 내기 위한 등급이고, 200 µs 는 광섬유가 40 km 안팎인 곳을 위한 등급이다. 에식스대 논문에 따르면 100 µs 는 주로 LTE 를 지원하기 위한 조건이고, 5G 만 쓰면 완화할 수 있다. 실제 한도는 RU 와 DU 의 사양을 보고 정한다.</p>
+</details>
+<details><summary>정확히 말하면 · 런던 모형의 조건</summary>
+<p>국사와 도로의 공개 자료로 광케이블 길이를 추정했다. 광섬유는 1 km 에 4.95 µs, 스위치는 한 번에 16.5 µs 로 계산했다. 다른 국사의 기지국까지 넘겨받으려면 처리 용량을 작은 국사는 평균 89%, 큰 국사는 78% 더 갖춰야 한다. 런던은 국사 사이가 가까워 다른 도시보다 유리하다고 논문에 적혀 있다.</p>
+</details>
+<details><summary>정확히 말하면 · 시간창을 식으로 확인하기</summary>
+<p>상향링크는 Ta4_max ≥ Ta3_max + T34_max, Ta4_min ≤ Ta3_min + T34_min 을 만족해야 한다. Ta3 은 RU 가 보내는 시각, Ta4 는 DU 가 받는 시각, T34 는 망의 지연이다. 하향링크는 T1a_max ≤ T2a_max + T12_min, T1a_min ≥ T2a_min + T12_max 다. T1a 와 T2a 는 무선으로 송신할 때까지 남은 시간이라 값이 클수록 이르다. 제어 패킷에는 시간창이 따로 있다. 자료: <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=39" target="_blank" rel="noopener">TS 103 859 §4.4.2</a>.</p>
+<p>가장 긴 지연과 함께 가장 짧은 지연도 확인한다. 받는 시간창은 보내는 시간창에 두 지연의 차이를 더한 것보다 길어야 한다. 그보다 짧으면 보내는 시각을 어떻게 맞춰도 이르거나 늦은 패킷이 생긴다. <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=57" target="_blank" rel="noopener">같은 규격의 예</a>에서는 변동 폭 100 µs 까지 수용한다.</p>
+</details>
 </section>
-<section id="aitras" aria-labelledby="h-aitras"><h2 id="h-aitras"><span class="num">03</span>SoftBank의 20셀 시험에는 서버가 몇 대 쓰였을까?</h2>
-<p>SoftBank는 2024년 일본 후지사와에서 4.9 GHz 대역, 대역폭 100 MHz, 4T4R, 최대 4개 공간 계층으로 시험했다. <b>한 대의 처리 성능</b>과 <b>시험망에 배치한 서버 수</b>를 구분해 보자.</p>
-<div tabindex="0" class="tbl-scroll pin"><table style="--tw:30.1em"><caption>후지사와 시험 · 출처의 20셀 시험과 백서 그림 9</caption><colgroup><col style="--w:8.7em"><col style="--w:11.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">비교 항목</th><th scope="col">시험 결과와 배치</th><th scope="col">근거</th></tr></thead><tbody><tr><th scope="row">물리 계층(L1) 성능</th><td>GH200 서버 한 대에서 20셀의 기저대역 신호를 처리했다.</td><td>SoftBank L1 발표</td></tr><tr><th scope="row">RAN 배치</th><td>무선 프로토콜의 L2⁠·L3까지 처리하기 위해 GH200 서버 두 대를 배치했다.</td><td>Impress 기술 해설 13쪽</td></tr><tr><th scope="row">AI용 GH200 배치</th><td>가나가와에 AI용 GH200 네 대, 도쿄 다케시바에 다섯 대를 배치했다.</td><td>SoftBank 백서 그림 9</td></tr></tbody></table></div>
-<p class="annotation note">두 자료에 모두 20셀이 등장해도 SoftBank가 NVIDIA 예시와 같은 포트를 썼다고 볼 근거는 없다. <b>AI용 GPU는 두 지역에 있었다.</b> 도쿄에서도 후지사와의 DU를 맡을 수 있었을까?</p>
-<details class="exact"><summary>정확히 말하면 · 다른 국사에서도 한 대에 20셀씩 넣을 수 있을까?</summary><p>해석 · 20셀은 해당 무선 구성에서 확인한 처리 규모다. 셀마다 대역폭과 안테나 수, 공간 계층 수가 달라질 수 있다. 서버 수를 산정하려면 처리할 프로토콜 계층, 상⁠·하향 부하와 처리 기한, 장애 때 인계할 부하까지 맞춰서 비교해야 한다.</p></details>
+<section id="queue" aria-labelledby="h-queue"><h2 id="h-queue">RU 를 몇 대까지 한 포트에 모을 수 있을까?</h2>
+<p>평균 속도로 정하면 안 된다. 여러 RU 의 패킷이 한꺼번에 몰렸을 때 가장 늦게 나가는 패킷이 얼마나 기다리는지로 정해야 한다.</p>
+<p>기지국은 모두 같은 시각에 맞춰 동작하므로 RU 도 거의 동시에 신호를 보낸다. 이 패킷들이 서버로 가는 포트 하나에 몰리면 스위치의 큐에서 차례를 기다린다. 기다린 만큼 갈 수 있는 거리가 줄어든다.</p>
+<p>내 예시 · 국사에서 10 km 떨어진 기지국의 RU 를 서버 한 대가 네 대 맡고 있다. 옆 서버가 고장 나 네 대를 더 맡아야 한다. RU 수를 8로 바꿔 보자.</p>
+<div class="lab"><div class="controls"><label for="ru">100G 포트 하나에 모으는 RU: <output id="ruv" for="ru">4</output><input id="ru" type="range" min="1" max="12" step="1" value="4"></label><label for="km">광섬유 길이: <output id="kmv" for="km">10 km</output><input id="km" type="range" min="0" max="20" step="1" value="10"></label><label for="rest">나머지 지연과 여유: <output id="restv" for="rest">40 µs</output><input id="rest" type="range" min="10" max="70" step="5" value="40"></label></div>
+<figure class="plate narrow" id="labfig"><div class="fig-scroll"><svg class="live" viewBox="0 0 348 162" role="img" aria-label="편도 지연을 광섬유, 나머지 지연과 여유, 큐 대기로 나눠 100 µs 한도와 비교하는 막대." style="min-width:0px"><text x="4" y="15" class="tm sm keep" text-anchor="start">편도 지연</text><rect class="seg" data-k="fib" x="4" y="26" width="0" height="30" fill="var(--sea)"/><rect class="seg" data-k="rest" x="4" y="26" width="0" height="30" fill="var(--muted)"/><rect class="seg" data-k="que" x="4" y="26" width="0" height="30" fill="var(--accent)"/><path d="M284.0 18V66" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 3"/><text x="284.0" y="82" class="t tb sm keep" text-anchor="middle">한도 100 µs</text><rect x="4" y="93" width="13" height="13" rx="2" fill="var(--sea)"/><text x="24" y="104" class="t sm keep" text-anchor="start">광섬유</text><text class="t tb sm keep val" data-k="fib" x="300" y="104" text-anchor="end"></text><rect x="4" y="117" width="13" height="13" rx="2" fill="var(--muted)"/><text x="24" y="128" class="t sm keep" text-anchor="start">나머지 지연과 여유</text><text class="t tb sm keep val" data-k="rest" x="300" y="128" text-anchor="end"></text><rect x="4" y="141" width="13" height="13" rx="2" fill="var(--accent)"/><text x="24" y="152" class="t sm keep" text-anchor="start">큐에서 기다리는 시간</text><text class="t tb sm keep val" data-k="que" x="300" y="152" text-anchor="end"></text></svg></div><figcaption>내 계산. 스위치 실측값이 아니다. RU 는 25G, 서버는 100G 로 연결하고 모든 RU 가 동시에 보낸다고 봤다.</figcaption></figure>
+<p class="res" id="labres" role="status"></p></div>
+<p>RU 를 여덟 대로 늘리면 포트는 55%만 쓰는데도 한도를 넘는다. 큐에서 기다리는 시간이 1.8 µs 에서 11.7 µs 로 늘기 때문이다. RU 는 두 배인데 대기는 여섯 배가 넘는다. 이때 GPU 를 더 넣어도 해결되지 않는다. 예비 서버를 다른 포트에 연결해 네 대씩 나누거나, 더 가까운 국사로 옮겨야 한다.</p>
+<details><summary>정확히 말하면 · RU 한 대는 얼마나 보낼까?</summary>
+<p>내 계산 · 대역폭 100 MHz, 부반송파 간격 30 kHz, 상향링크 안테나 스트림 네 개를 모두 쓰는 RU 다. 자원 블록은 <a href="https://www.etsi.org/deliver/etsi_ts/138100_138199/138104/17.14.00_60/ts_138104v171400p.pdf#page=39" target="_blank" rel="noopener">273개</a>, 1초에 보내는 심볼은 <a href="https://www.etsi.org/deliver/etsi_ts/138200_138299/138211/18.10.00_60/ts_138211v181000p.pdf#page=15" target="_blank" rel="noopener">28,000개</a>다. IQ 를 9비트로 압축하면 자원 블록 하나가 28바이트이므로 한 스트림은 7,644바이트다. 헤더와 프레임 간격까지 더하면 7,702바이트가 된다. RU 한 대는 심볼마다 이런 프레임 네 개, 환산하면 6.9 Gbps 를 보낸다. 상향링크 심볼이 계속 이어질 때의 값이라, 하향링크와 번갈아 쓰는 TDD 의 평균은 이보다 낮다.</p>
+<p>안테나가 64개라고 64배를 보내지는 않는다. RU 가 안테나 신호를 합쳐 필요한 스트림만 보내기 때문이다. 스트림 수와 압축 방식을 장비 사양에서 확인한다.</p>
+</details>
+<details><summary>정확히 말하면 · 왜 두 배보다 훨씬 오래 기다릴까?</summary>
+<p>내 계산 · 100G 포트가 프레임 하나를 내보내는 데 0.616 µs 가 걸린다. 25G 로 들어오는 RU 한 대의 프레임 간격은 그 네 배다. RU 가 네 대면 다음 프레임이 오기 전에 앞의 네 개를 다 내보낸다. 여덟 대면 절반이 남고, 그 위에 다음 프레임이 쌓인다. 네 번 쌓인 뒤 마지막 프레임은 앞의 19개가 나갈 때까지 기다린다.</p>
+<p>일부 RU 가 늦게 보내게 해도 이 상황은 해결되지 않는다. 큐는 짧아지지만 RU 에서 기다린 만큼 늦게 출발하므로 마지막 프레임의 도착 시각은 그대로다.</p>
+</details>
 </section>
-<section id="delay" aria-labelledby="h-delay"><h2 id="h-delay"><span class="num">04</span>O-RAN 프런트홀에서 지연과 동기를 어떻게 확인할까?</h2>
-<p>여러 RU가 동시에 송신하는 상향링크(UL)에서는 서버로 나가는 스위치 포트에 패킷이 몰릴 수 있다. 하향링크(DL)에서는 100G 서버가 보낸 패킷이 RU로 향하는 25G 출력 포트에서 대기할 수 있다. 너무 이른 패킷은 버려질 수 있고, 늦으면 해당 무선 심벌을 놓칠 수 있다.</p>
-<div tabindex="0" class="tbl-scroll pin"><table style="--tw:27.3em"><colgroup><col style="--w:8.7em"><col style="--w:5.1em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">검사 항목</th><th scope="col">방향</th><th scope="col">비교할 시간</th></tr></thead><tbody><tr><th scope="row">DL 사용자 데이터</th><td>DU → RU</td><td>무선 송신 시각에서 거꾸로 계산한다. DU 송신 시점 T1a와 전송 지연 T12를 이용해 RU 수신 시간창 T2a를 지킨다.</td></tr><tr><th scope="row">UL 사용자 데이터</th><td>RU → DU</td><td>무선 수신 후 RU 송신 시점 Ta3에 전송 지연 T34를 더한다. DU 수신 시간창 Ta4가 이 범위를 포함해야 한다.</td></tr><tr><th scope="row">C-plane 제어</th><td>DU → RU</td><td>UL 스케줄을 알리는 제어 패킷도 DU에서 출발한다. 방향별 제어 시간창과 DL 제어 정보의 도착 기한을 확인한다.</td></tr></tbody></table></div>
-<p class="annotation note"><b>100 µs의 의미.</b> eCPRI 전송망 규격 표 1A에는 우선순위가 높은 트래픽에 대해 최대 편도 프레임 지연이 25⁠·100⁠·200⁠·500 µs인 네 등급이 있다. High100을 선택하면 광섬유 전파와 스위칭을 포함해 최대 100 µs다. 실제 DU⁠·RU 조합에서는 O-RAN 송수신 시간창도 만족해야 한다. <a href="#src">출처 3⁠·4</a></p>
-<h3>100 µs는 최대 지연일까, 지연 변동 폭일까?</h3>
-<p>O-RAN 규격 §4.4.5의 예는 <b>패킷별 전송 지연의 최댓값과 최솟값 차이</b>를 다룬다. 송신 측 하위 등급 .06과 수신 측 .16을 조합하면 한 방향에서 수용할 수 있는 최대 지연 변동 폭의 하한은 (16 − 6) × 10 = <b>100 µs</b>다. 점 뒤의 숫자는 10 µs 단위로 읽는다. <a href="#src">출처 4a</a></p>
-<p>이어지는 동적 조정 예에서 DU는 측정한 최대 지연에 맞춰 송신 시각을 조정한다. 장비 조합이 지원하는 최대 지연은 250 µs, 측정한 최댓값은 200 µs다. 최소 지연이 짧아질수록 두 지연의 차이가 커진다.</p>
-<div class="calc" id="maxdl"><p class="baseline">규격의 계산 예</p><label for="mindl">하향 최소 편도 지연 T12_min</label> &nbsp; <output id="delayval" for="mindl" aria-live="off">100 µs</output>
-<input type="range" id="mindl" min="50" max="200" value="100" step="1" aria-describedby="budgetmsg" disabled><div class="tick"><span>50 µs</span><span>200 µs</span></div>
-<p class="foot">막대는 지연 변동 폭이다. 세로선은 예시 장비가 적어도 100 µs까지 수용함을 나타낸다.</p><div class="level" aria-hidden="true"><div id="budgetbar" style="width:66.6667%"></div></div>
-<div class="tick"><span>0 µs</span><span>150 µs</span></div>
-<p id="budgetmsg" aria-live="polite">200 − 100 = 100 µs. 예시에서 보장하는 변동 폭과 같다.</p></div>
-<p>최소 지연이 100 µs일 때 <b>변동 폭 100 µs</b>는 예시 장비가 수용할 수 있다. <b>최대 지연 200 µs</b>는 High100의 편도 상한 100 µs를 넘는다.</p>
-<details class="exact"><summary>정확히 말하면 · 전송 시점이 고정된 DU라면?</summary><p>위 계산은 §4.4.5의 동적 조정 예에서 하향 변동 폭만 비교한다. 100 µs를 넘으면 실제 장비의 허용 범위를 확인해야 한다. §4.4.6은 DU의 송수신 시간창이 고정된 경우를 다룬다. 각 방향에서 송신 시각과 최소⁠·최대 지연을 조합해 도착 범위를 구한다. 하향 패킷은 RU의 수신 시간창에, 상향 패킷은 DU의 수신 시간창에 들어와야 한다.</p></details>
-<details class="exact"><summary>정확히 말하면 · 송수신 시간창을 식으로 확인하기</summary><p>하향 T1a와 T2a는 무선 송신까지 남은 시간이다. 값이 클수록 이른 시각이다. DL U-plane에서 T1a_max ≤ T2a_max + T12_min, T1a_min ≥ T2a_min + T12_max다. 송신에 쓸 수 있는 최대 폭은 (T2a_max − T2a_min) − (T12_max − T12_min)이다. 음수면 공통 구간이 없다. 일정한 전파 지연이 늘면 송신 시점이 앞당겨지고, 지연 변동 폭이 커지면 송신 구간이 짧아진다. 실제 여유를 계산할 때는 두 시계의 오차와 DU 처리 한계도 반영한다.</p><p>UL U-plane은 Ta4_min ≤ Ta3_min + T34_min, Ta4_max ≥ Ta3_max + T34_max다. UL의 T34는 별도로 측정한다.</p></details>
-<details class="exact"><summary>정확히 말하면 · 제어 패킷은 언제 도착해야 할까?</summary><p>하향 제어 패킷은 RU의 C-plane 수신 시간창에 들어와야 한다. 또 대응하는 첫 U-plane 패킷이 도착할 수 있는 가장 늦은 시각에서 Tcp_adv_dl을 뺀 시각까지 도착해야 한다. Tcp_adv_dl은 0으로 설정할 수도 있다. 실제 두 패킷의 도착 간격은 원인 분석에 유용하다. <a href="#src">출처 4</a></p></details>
-<details class="exact"><summary>정확히 말하면 · Cut-through 스위치를 써야 할까?</summary><p>해석 · 9,000바이트 프레임의 직렬화 시간은 25G에서 2.88 µs, 100G에서 0.72 µs다. 25G 입력을 100G로 중단 없이 송신하면 첫 비트를 받은 뒤 최소 2.16 µs를 기다려야 한다. 프레임 길이가 입출력에서 같다면 수신과 송신을 겹쳐 store-and-forward보다 단축할 수 있는 시간은 이상적으로 최대 0.72 µs다. 반대 방향에서는 느린 출력 포트의 큐도 확인한다. 이 계산에는 프레임 외 오버헤드와 ASIC 처리 시간이 빠져 있다. 속도가 달라지면 장비가 프레임 전체를 받은 뒤 전달할 수도 있다. 실제 동작 모드와 지연을 포트 조합과 부하별로 확인한다.</p></details>
-<details class="exact"><summary>정확히 말하면 · 7.2x 프런트홀에서 DU가 받는 데이터</summary><p>SoftBank는 별도의 5G 시험에서 단말이 데이터를 올리는 동안 RU가 보낸 상향링크 신호를 DU에서 분석했다. RU는 수신 신호를 주파수 영역으로 변환한 뒤 선택한 무선 자원의 데이터를 보낸다. 해석 · 이 데이터가 제때 도착했는지는 해당 심벌의 수신 시간창과 실제 도착 시각을 비교해야 알 수 있다. 초당 전송량만으로는 늦은 패킷을 가려내기 어렵다. <a href="#src">프런트홀 시험</a></p></details>
-<h3 id="burst">100G 출력에 RU 여덟 대를 연결해도 될까?</h3>
-<p>내 예시 · 그림 4에서 살펴볼 국사 한 곳을 확장해 보자. 서버 두 대가 RU 네 대씩을 맡는다. 서버 하나가 멈추면 RU 여덟 대가 100G 출력 한 곳을 쓴다. 환산 속도는 55.21 Gbps지만 최장 큐 대기는 11.71 µs다.</p>
-<p>각 RU는 상향 심벌마다 프레임 네 개를 25G로 연달아 보낸다. 스위치는 각 RU의 첫 프레임을 동시에 다 받는다. 프레임을 다 받은 순서로 전달한다. 큐는 처음에 비어 있고 다른 트래픽은 없다.</p>
-<div tabindex="0" class="tbl-scroll pin"><table><caption>내 계산 · 같은 상향 심벌을 반복할 때의 속도와 출력 대기</caption><thead><tr><th scope="col">출력당 RU</th><th scope="col">환산 속도</th><th scope="col">최장 큐 대기</th></tr></thead><tbody><tr><th scope="row">4</th><td>27.60 Gbps</td><td>1.85 µs</td></tr><tr><th scope="row">6</th><td>41.41 Gbps</td><td>6.78 µs</td></tr><tr><th scope="row">7</th><td>48.31 Gbps</td><td>9.24 µs</td></tr><tr><th scope="row">8</th><td>55.21 Gbps</td><td>11.71 µs</td></tr></tbody></table></div>
-<p>O-RAN 예시에서 RU는 안테나 수신 후 늦어도 150 µs에 보내고 DU는 250 µs까지 받는다. 내 계산 · 전파, 직렬화, 다른 장비의 지연과 여유 시간에 90 µs를 쓰면 이 큐에 10 µs가 남는다. 여덟 대면 1.71 µs 초과다. <a href="#src">출처 9</a></p>
-<div class="calc" id="fh-load" hidden><label for="fh-ru">100G 출력 한 곳에 연결한 RU 수 · <span id="fh-count">8</span></label><input id="fh-ru" type="range" min="1" max="8" step="1" value="8"><label for="fh-other">나머지 지연과 여유 시간 · <span id="fh-rest">90 µs</span></label><input id="fh-other" type="range" min="80" max="100" step="1" value="90"><output id="fh-answer" for="fh-ru fh-other" aria-live="polite"></output><p class="foot">계산 범위 · 전환이 끝난 뒤의 상향 출력 큐 한 곳. 스위치 실측값은 없다.</p></div>
-<script>
-    (function(){
-      const byId=id=>document.getElementById(id),ko=document.documentElement.lang==='ko';
-      const ru=byId('fh-ru'),other=byId('fh-other');
-      function update(){
-        const n=Number(ru.value), d=Number(other.value), q=7702*8/100000;
-        const w=(n-1)*q+3*Math.max(0,n*q-4*q),left=100-d-w;
-        byId('fh-count').textContent=n;
-        byId('fh-rest').textContent=d+' µs';
-        other.setAttribute('aria-valuetext',d+(ko?' 마이크로초':' microseconds'));
-        byId('fh-answer').textContent=(n*6.900992).toFixed(2)+'\u00a0Gbps · '+(ko?'대기 ':'wait ')+w.toFixed(2)+'\u00a0µs · '+(left<0?(ko?'초과 ':'over by '):(ko?'여유 ':'remaining '))+Math.abs(left).toFixed(2)+'\u00a0µs';
-      }
-      [ru,other].forEach(el=>el.addEventListener('input',update));
-      update();byId('fh-load').hidden=false;
-    })();
-    </script>
-<details class="exact"><summary>정확히 말하면 · 안테나가 64개면 64배를 보낼까?</summary><p>하향에서는 Category A의 DU가 프리코딩을 한다. Category B는 RU에서 프리코딩할 수 있으므로 레이어별 IQ와 가중치 전송을 따진다. 상향에서는 RU가 안테나 신호를 어떻게 결합하는지 확인한다. 이 예는 4T4R에서 상향 데이터 흐름(eAxC) 네 개가 각각 한 반송파의 전체 대역을 차지한다. 흐름별로 같은 심벌에서 실제로 쓰는 PRB 수를 합산한다. <a href="#src">출처 10</a></p></details>
-<details class="exact"><summary>정확히 말하면 · 프레임 하나에 몇 바이트를 보낼까?</summary><p>내 계산 · FR1 100 MHz, 부반송파 간격 30 kHz에서 물리 자원 블록(PRB)은 최대 273개다. 일반 CP에서 초당 28,000심벌이다. I와 Q를 각각 9비트로 고정한 BFP 압축에서 PRB 하나는 12 × 18 ÷ 8 + 지수 정보 1 = 28바이트다. 한 흐름은 7,644바이트다. eCPRI 8, 공통 헤더 4, 섹션 헤더 4, VLAN 태그를 포함한 이더넷 헤더 18, FCS 4를 더하면 7,682바이트다. 프리앰블과 프레임 간격 등 20바이트를 더한 7,702바이트로 링크 점유 시간을 구한다. 한 흐름을 섹션 하나와 점보 프레임 하나에 담았다. 별도 제어⁠·동기 패킷은 제외했다. TDD 전체의 평균 부하와는 차이가 있다. <a href="#src">출처 10~12</a></p></details>
-<details class="exact"><summary>정확히 말하면 · 왜 4대와 8대의 대기 시간 차이가 클까?</summary><p>내 계산 · 출력에서 프레임 한 개가 차지하는 시간 q는 7,702 × 8 ÷ 100,000 = 0.61616 µs다. 각 입력에서는 4q마다 다음 프레임이 도착한다. RU가 N대면 처음 N개 중 마지막은 (N−1)q를 기다린다. 다음 세 번은 매번 Nq가 4q보다 긴 만큼 더 밀린다. 여덟 대면 7q + 3 × 4q = 19q다. 같은 프레임을 25G에서 100G로 전달할 때 cut-through로 앞당길 수 있는 이상적인 시작 시각은 최대 0.615 µs다. 이미 출력이 사용 중이면 이득이 줄어든다.</p></details>
-<details class="exact"><summary>정확히 말하면 · 대기가 짧아져도 도착이 늦을 수 있을까?</summary><p>내 계산 · 여덟 대 중 네 대가 9.86 µs 뒤에 전송을 시작하면 최장 큐 대기는 1.85 µs로 줄지만 마지막 출력 완료 시각은 그대로다. 뒤 네 대가 RU에서 기다렸기 때문이다. 해석 · RU의 송신 시간창과 DU의 수신 시간창을 함께 본다. 90 µs는 예시이고 실제 다른 지연과 여유 시간의 합이 약 88.29 µs 이하면 여덟 대도 이 큐의 조건을 만족한다. 지연 상한을 더한 결과로 실제 지각 빈도는 알 수 없다.</p></details>
-<h3 id="sync"><span id="h-sync">S-plane에서 시각과 주파수는 어떤 경로로 전달될까?</span></h3>
-<p>패킷이 제때 도착해도 두 RU의 송신 시각이 어긋날 수 있다. O-RAN의 <b>LLS-C3</b>에서 프런트홀 망이 동기를 전달하고 경로상의 모든 스위치가 참여하는 <b>Full Timing Support</b> 구성을 보자.</p>
-<figure class="plate"><div class="fig-scroll" tabindex="0"><svg viewBox="0 0 948 193" role="img" aria-label="하나의 기준원에서 프런트홀 스위치를 거쳐 DU와 RU에 시각을 분배하는 LLS-C3 예시." style="min-width:750px"><path class="tr" stroke="var(--tm)" d="M191 96 H279 M470 96 H531 V48 H652 M531 96 V145 H652" stroke-dasharray="5 5"/><rect class="node" x="14" y="63" width="177" height="66" rx="8" style="stroke:var(--tm)"/><text class="hd keep" x="102.5" y="90.5" text-anchor="middle" style="fill:var(--tm)">PRTC / T-GM</text><text class="small keep" x="102.5" y="111.5" text-anchor="middle">PTP · 주파수 기준</text><rect class="node" x="279" y="63" width="191" height="66" rx="8" style="stroke:var(--tm)"/><text class="hd keep" x="374.5" y="90.5" text-anchor="middle" style="fill:var(--tm)">프런트홀 스위치</text><text class="small keep" x="374.5" y="111.5" text-anchor="middle">T-BC 예시</text><rect class="node" x="652" y="16" width="275" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="789.5" y="42.5" text-anchor="middle" style="fill:var(--ai)">DU 측 동기 수신</text><text class="small keep" x="789.5" y="63.5" text-anchor="middle">서버 NIC · PTP 시각</text><rect class="node" x="652" y="113" width="275" height="64" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="789.5" y="139.5" text-anchor="middle" style="fill:var(--fh)">RU 측 동기 수신</text><text class="small keep" x="789.5" y="160.5" text-anchor="middle">PTP 시각 · SyncE 주파수</text><text class="small keep" x="110" y="157" text-anchor="middle" style="fill:var(--tm)">GNSS 등 기준원</text><text class="small keep" x="370" y="157" text-anchor="middle" style="fill:var(--tm)">PTP + 물리 계층 주파수 동기</text></svg></div><figcaption>그림 3 · 점선은 동기 전달 경로다. 같은 스위치를 쓰더라도 IQ 데이터 경로와 동기 전달 경로를 따로 그린다. DU가 별도 기준원에 동기하는 LLS-C3 구성도 가능하다.</figcaption></figure>
-<p>PTP는 시각과 위상을 맞추며, 여기서는 통신용 프로파일 G.8275.1을 쓴다. 주파수는 물리 계층에서 전달한다. Ethernet에서는 보통 SyncE를 쓴다. 스위치의 T-BC는 상위 시계에 동기한 뒤 하위 장비에 시각을 분배하는 경계 시계다.</p>
-<div tabindex="0" class="tbl-scroll pin"><table style="--tw:31.5em"><caption>ETSI TS 103 859 V17.1.0 동기 요구 사항 표 · 적용할 무선 기능과 측정 지점에 따라 선택</caption><colgroup><col style="--w:6.4em"><col style="--w:11.6em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">무선 구간 목표</th><th scope="col">측정 대상</th><th scope="col">LLS-C3에서 점검할 항목</th></tr></thead><tbody><tr><th scope="row">주파수 오차</th><td>50 ppb 이하 · 광역 기지국(Wide Area BS)의 절대 주파수 오차, 1 ms 관측</td><td>기준원과 RU의 주파수 오차, 전달 경로의 주파수 안정성</td></tr><tr><th scope="row">Cat C</th><td>1.5 µs 이하 · 안테나 시각의 절대 오차</td><td>일반적인 동기 경로를 가정하면 RU 입력에서 망에 허용하는 저주파 시간 오차는 최대 1,100 ns다.</td></tr><tr><th scope="row">Cat B</th><td>260 ns 이하 · 함께 설치한 NR RU 사이의 송신 시간 정렬 오차</td><td>일반 RU 두 대면 망의 상대 시간 오차 한도는 100 ns, 향상형이면 190 ns다.</td></tr><tr><th scope="row">Cat A</th><td>130 ns 이하 · 더 정밀한 정렬이 필요한 NR RU 사이의 송신 시간 정렬 오차</td><td>향상형 RU 두 대를 쓰는 예에서 망의 상대 시간 오차 한도는 60 ns다.</td></tr></tbody></table></div>
-<p class="annotation note"><b>스위치를 몇 대까지 거칠까?</b> Cat B는 무선 정렬 조건, Class는 시계 등급이다. 부록 H의 Cat B 일반 RU 두 대를 예로 들면, 마지막 공통 Class C T-BC 이후 각 분기에 Class C T-BC를 최대 3대 더 둘 수 있다. 모두 Class B라면 추가로 둘 수 없다. <a href="#src">출처 5</a></p>
-<details class="exact"><summary>정확히 말하면 · 어느 시계부터 셀까?</summary><p>해석 · 정렬 대상인 두 RU의 동기 경로를 상위로 따라가면서 처음 만나는 공통 T-BC를 찾는다. 그림 3은 DU와 RU로 분기하는 예다. 그림 4에서 A와 B의 RU는 T-GM만 공유한다. 이 두 그림에 부록 H의 추가 T-BC 수를 그대로 적용할 수 없다.</p></details>
-<details class="exact"><summary>정확히 말하면 · 260 ns를 실제 장비에 나누는 방법</summary><p>일반 RU 한 대의 오차를 최대 80 ns로 두면 두 RU에 160 ns, 망에 100 ns를 배분한다. 80 + 100 + 80 = 260 ns다. 향상형은 35 + 190 + 35 = 260 ns다. NR의 Cat A⁠·B는 함께 설치한 RU에 대한 적용 조건을 먼저 확인한다. Cat A⁠·B⁠·C는 무선 정렬 요구 범주이며 T-BC의 Class B⁠·C는 시계 성능 등급이다. 두 분류는 서로 다르다.</p></details>
-<details class="exact"><summary>정확히 말하면 · 구성별로 추가로 확인할 조건</summary><p>§4.4.1에서는 지연 관리를 위해 DU와 RU의 S-plane 측정 신호 간 상대 시각 오차를 3 µs 이내로 권고한다. Cat C의 경우 DU 망 접속점(UNI)에서 측정한 절대 시각 오차는 1.5 µs 미만이어야 한다. RU 입력의 1,100 ns는 일반적인 망 구성 예다. 같은 표에 향상된 SyncE와 Class C 클럭을 쓰는 600 ns 예와 짧은 경로의 100 ns 예도 있다. T-BC 수를 정할 때는 주파수⁠·시간 예산 중 더 엄격한 조건을 적용한다. 광 경로 비대칭, 포트 간 오차, 기준원 전환과 홀드오버도 확인한다. PTP 상태가 LOCKED여도 오차는 별도로 측정해야 한다.</p><p>LLS-C3에서 Full Timing Support를 적용하면 망은 모든 스위치와 RU에 물리 계층 주파수 동기 신호(PLFS)를 공급해야 한다. DU와 RU의 애플리케이션은 PTP만으로 주파수와 시각을 모두 맞출 수도 있다. T-BC 대신 T-TC를 쓰는 경우도 있다. Partial Timing Support에는 G.8275.2를 적용하며 이 경우의 성능 예산은 §11.2.2.3의 범위 밖이다. 위의 T-BC 대수 예시를 그대로 적용하지 않는다.</p></details>
-<p>도쿄에서 후지사와의 DU를 맡을 수 있을까? SoftBank 백서 그림 9에는 두 지역 사이의 프런트홀 지연 범위와 동기 경로가 없어 판정할 수 없다.</p>
+<section id="sync" aria-labelledby="h-sync"><h2 id="h-sync">시각은 얼마나 정확해야 할까?</h2>
+<p>기준 시각과의 차이는 1.5 µs 안이어야 한다. 한곳에 설치한 RU 들을 함께 쓰려면 서로 260 ns, 더 까다로운 기능은 130 ns 안에서 맞아야 한다.</p>
+<p>5G 는 같은 주파수로 송신과 수신을 번갈아 하는 일이 많다. 시각이 어긋나면 한 기지국이 송신하는 동안 이웃 기지국은 수신하게 되어 간섭이 생긴다. 여러 RU 가 한 단말에 함께 신호를 보낼 때는 더 정확해야 한다.</p>
+<p>서버와 RU 에 GPS 수신기를 하나씩 달 필요는 없다. 프런트홀 스위치가 시각을 분배할 수 있다. O-RAN 에서는 이 방식을 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=322" target="_blank" rel="noopener">LLS-C3</a> 라고 한다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 264" role="img" aria-label="기준 시계가 프런트홀 스위치에 시각을 전달하고, 스위치가 DU 서버와 RU 두 대에 다시 분배한다." style="min-width:0px"><rect x="84" y="6" width="180" height="46" rx="7" fill="var(--faint)" stroke="var(--accent)" stroke-width="1.6"/><text x="174.0" y="25.0" class="t tb keep" text-anchor="middle">기준 시계</text><text x="174.0" y="43.0" class="tm sm keep" text-anchor="middle">GPS 등에서 시각을 받음</text><path d="M174 52V84m-6 -8l6 8 6 -8" fill="none" stroke="var(--accent)" stroke-width="2.2"/><rect x="64" y="86" width="220" height="50" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="174.0" y="107.0" class="t tb keep" text-anchor="middle">프런트홀 스위치</text><text x="174.0" y="125.0" class="tm sm keep" text-anchor="middle">시각을 맞춘 뒤 다시 전달</text><path d="M103 136L56 172" fill="none" stroke="var(--accent)" stroke-width="2.2"/><path d="M174 136L174 172" fill="none" stroke="var(--accent)" stroke-width="2.2"/><path d="M245 136L292 172" fill="none" stroke="var(--accent)" stroke-width="2.2"/><rect x="8" y="172" width="96" height="46" rx="7" fill="var(--faint)" stroke="var(--accent)" stroke-width="1.6"/><text x="56.0" y="200.0" class="t tb keep" text-anchor="middle">DU 서버</text><rect x="126" y="172" width="96" height="46" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="174.0" y="200.0" class="t tb keep" text-anchor="middle">RU 1</text><rect x="244" y="172" width="96" height="46" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="292.0" y="200.0" class="t tb keep" text-anchor="middle">RU 2</text><path d="M126 236H340" fill="none" stroke="var(--muted)" stroke-width="1.5"/><text x="233" y="254" class="t sm tb keep" text-anchor="middle">서로 260 ns 또는 130 ns</text></svg></div><figcaption>선은 시각이 전달되는 경로다. IQ 데이터의 경로와는 따로 확인한다.</figcaption></figure>
+<p>스위치를 하나 지날 때마다 오차가 조금씩 쌓인다. 그래서 망에 허용하는 오차와 거칠 수 있는 스위치 수가 정해져 있다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">무엇을 맞출까</th><th scope="col">허용 오차</th><th scope="col">그중 망에 배정한 오차</th></tr></thead><tbody><tr><th scope="row">안테나와 기준 시각 사이</th><td>1.5 µs</td><td>1.1 µs</td></tr><tr><th scope="row">한곳에 설치한 RU 사이</th><td>260 ns</td><td>100 ns</td></tr><tr><th scope="row">더 까다로운 기능을 쓰는 RU 사이</th><td>130 ns</td><td>60 ns</td></tr></tbody></table></div>
+<p class="note">O-RAN 규격의 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=337" target="_blank" rel="noopener">LLS-C3 표</a>에서 일반적인 구성의 값을 옮겼다. 130 ns 는 오차가 작은 향상형 RU 를 쓸 때다.</p>
+<details><summary>정확히 말하면 · 스위치를 몇 대까지 거칠 수 있을까?</summary>
+<p>260 ns 와 일반 RU 를 기준으로 하면, 두 RU 의 경로가 갈라진 뒤에 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=488" target="_blank" rel="noopener">스위치를 세 대까지</a> 더 거칠 수 있다. 스위치의 시계가 정밀한 Class C 일 때다. 한 등급 낮은 Class B 면 한 대도 더 둘 수 없다. 오차가 작은 향상형 RU 를 쓰면 각각 여섯 대와 두 대로 늘어난다. 송신용과 수신용 광섬유의 길이 차이와 스위치 포트 사이의 오차는 이 계산에 들어 있지 않다.</p>
+</details>
+<details><summary>정확히 말하면 · 260 ns 를 어떻게 나눌까?</summary>
+<p>일반 RU 두 대에 80 ns 씩, 망에 100 ns 를 배정한다. 오차가 35 ns 인 향상형 RU 를 쓰면 망에 190 ns 까지 줄 수 있다.</p>
+<p>기준 시각과의 오차가 작아도 RU 끼리는 어긋날 수 있다. 한 대가 200 ns 빠르고 다른 한 대가 200 ns 느리면 둘 다 1.5 µs 안에 들지만, 서로는 400 ns 차이가 난다. 고장으로 시각을 받는 경로가 바뀔 때 특히 확인해야 한다.</p>
+<p>시각과 별도로 주파수도 맞아야 한다. 무선 구간의 주파수 오차 한도는 10억 분의 50(50 ppb)이다. 스위치에서는 시각을 PTP 로, 주파수를 보통 SyncE 로 전달한다. 용어는 <a href="/ko/timing/dc-clocks/">데이터센터의 clock</a> 글에 정리했다.</p>
+</details>
+<details><summary>정확히 말하면 · 스위치가 시각을 분배할 수 없다면</summary>
+<p>RU 옆에 GPS 수신기를 두고 그곳에서 직접 시각을 받는 방법도 있다. O-RAN 에서는 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=324" target="_blank" rel="noopener">LLS-C4</a> 라고 한다. 스위치 조건은 가벼워지지만 현장마다 수신기와 안테나를 설치해야 하고, GPS 신호가 끊겼을 때의 대비도 현장마다 필요하다. 어느 쪽이든 DU 도 RU 와 맞는 시각을 받아야 한다.</p>
+</details>
 </section>
-<section id="choice" aria-labelledby="h-choice"><h2 id="h-choice"><span class="num">05</span>AI 요청은 어디로 가고, DU는 어디까지 옮길 수 있을까?</h2>
-<p>이제 첫 질문으로 돌아가자. SoftBank가 2025년에 공개한 별도 시연에서 스마트폰의 AI 에이전트가 입력 내용의 기밀성을 판단했다. 일반 질문은 공개 대규모 언어 모델(LLM)로, 기밀 정보는 폐쇄망의 AITRAS 엣지 서버에 있는 모델로 보냈다. <a href="#src">경로 선택 사례</a></p>
-<p>5G에서 단말이 데이터망에 연결되는 논리적인 통로를 <b>PDU 세션</b>이라고 한다. 이 앱은 세션 두 개를 동시에 이용했다. 단말의 경로 선택 정책인 <b>URSP</b>가 앱 트래픽을 알맞은 세션에 연결한다. 문장의 기밀성을 판단한 주체는 단말의 AI 에이전트다.</p>
-<div class="branch"><div class="shared"><b>두 요청이 거치는 무선 구간</b><strong>단말 → RU → DU → CU-UP</strong><span>RU와 DU 사이에는 해당 무선 신호의 IQ 데이터가 흐른다.</span></div>
-<div><b>인터넷용 세션</b><strong>N3 → UPF → N6 → 인터넷</strong><span>일반 질문 → 공개 LLM</span></div>
-<div><b>엣지용 세션</b><strong>N3 → 로컬 UPF → N6 → 폐쇄망</strong><span>기밀 질문 → 엣지 LLM</span></div>
+<section id="share" aria-labelledby="h-share"><h2 id="h-share">AI 데이터센터 망을 함께 쓰면 안 될까?</h2>
+<p>해석 · AI 요청을 주고받는 망은 함께 써도 된다. 프런트홀은 지연과 시각을 지킬 수 있는 경로를 따로 마련하는 편이 쉽다.</p>
+<p>AI 트래픽은 짧은 순간에 한꺼번에 몰리는 일이 많다. VLAN 으로 나눠도 같은 포트로 나가면 프런트홀 패킷이 그 뒤에서 기다릴 수 있다. 게다가 프런트홀이 시각도 전달하려면 지나는 스위치가 모두 통신용 동기 기능을 갖춰야 한다. 연결하는 방법은 크게 세 가지다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">연결 방법</th><th scope="col">좋은 점</th><th scope="col">확인할 점</th></tr></thead><tbody><tr><th scope="row">AI 와 같은 스위치</th><td>장비와 포트가 가장 적게 든다</td><td>AI 트래픽이 몰릴 때도 시간창을 지키는지</td></tr><tr><th scope="row">프런트홀 전용 망</th><td>어느 랙의 서버든 DU 를 맡을 수 있다</td><td>거치는 스위치가 늘어 지연과 시각 오차가 쌓인다</td></tr><tr><th scope="row">서버 그룹마다 전용 스위치</th><td>경로가 짧고 단순하다</td><td>다른 그룹의 서버가 DU 를 대신 맡지 못한다</td></tr></tbody></table></div>
+<p>마지막 방법에서는 GPU 가 남아도 쓰지 못하는 일이 생긴다. A 그룹의 서버가 고장 났다고 하자. B 의 서버는 A 가 받던 AI 요청을 대신 받을 수 있다. 하지만 A 의 DU 는 맡을 수 없다. B 에서 A 의 RU 로 가는 프런트홀이 없기 때문이다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 300" role="img" aria-label="두 GPU 서버는 AI 공용망을 함께 쓰지만 프런트홀 스위치는 그룹마다 따로 있다. 서버 A 가 고장 나도 서버 B 는 A 의 RU 로 가는 경로가 없어 DU 를 대신 맡지 못한다." style="min-width:0px"><rect x="4" y="6" width="340" height="40" rx="7" fill="var(--faint)" stroke="var(--link)" stroke-width="1.6"/><text x="174.0" y="31.0" class="t tb keep" text-anchor="middle">AI 요청이 오가는 공용망</text><path d="M81 46V74" fill="none" stroke="var(--link)" stroke-width="3"/><rect x="4" y="74" width="154" height="48" rx="7" fill="var(--faint)" stroke="var(--muted)" stroke-width="1.6"/><text x="81.0" y="94.0" class="t tb keep" text-anchor="middle">GPU 서버 A</text><text x="81.0" y="112.0" class="tm sm keep" text-anchor="middle">고장</text><path d="M81 122V164" fill="none" stroke="var(--sea)" stroke-width="3"/><rect x="4" y="164" width="154" height="42" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="81.0" y="190.0" class="t tb keep" text-anchor="middle">프런트홀 스위치 A</text><path d="M41 206V232M121 206V232" fill="none" stroke="var(--sea)" stroke-width="3"/><rect x="11" y="232" width="60" height="36" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="41.0" y="255.0" class="t tb keep" text-anchor="middle">RU</text><rect x="91" y="232" width="60" height="36" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="121.0" y="255.0" class="t tb keep" text-anchor="middle">RU</text><path d="M267 46V74" fill="none" stroke="var(--link)" stroke-width="3"/><rect x="190" y="74" width="154" height="48" rx="7" fill="var(--faint)" stroke="var(--accent)" stroke-width="1.6"/><text x="267.0" y="94.0" class="t tb keep" text-anchor="middle">GPU 서버 B</text><text x="267.0" y="112.0" class="tm sm keep" text-anchor="middle">GPU 여유 있음</text><path d="M267 122V164" fill="none" stroke="var(--sea)" stroke-width="3"/><rect x="190" y="164" width="154" height="42" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="267.0" y="190.0" class="t tb keep" text-anchor="middle">프런트홀 스위치 B</text><path d="M227 206V232M307 206V232" fill="none" stroke="var(--sea)" stroke-width="3"/><rect x="197" y="232" width="60" height="36" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="227.0" y="255.0" class="t tb keep" text-anchor="middle">RU</text><rect x="277" y="232" width="60" height="36" rx="7" fill="var(--faint)" stroke="var(--sea)" stroke-width="1.6"/><text x="307.0" y="255.0" class="t tb keep" text-anchor="middle">RU</text><path d="M212 122L136 160" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-dasharray="5 4"/><path d="M167 134l14 14m0 -14l-14 14" stroke="var(--accent)" stroke-width="3"/><text x="174" y="292" class="t sm tb keep" text-anchor="middle" style="fill:var(--accent)">B 에서 A 의 RU 로 가는 경로가 없다</text></svg></div><figcaption>내 예시. 파란색은 AI 요청, 초록색은 프런트홀이다.</figcaption></figure>
+<p>NVIDIA 가 AI-RAN 용으로 공개한 <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=12" target="_blank" rel="noopener">참조 구조</a>도 프런트홀을 나머지 망과 분리한다. 서버의 200G 포트 두 개 가운데 하나는 프런트홀에, 다른 하나는 나머지 통신과 AI 에 쓰고, 이 구성으로 셀 <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=18" target="_blank" rel="noopener">20개까지</a>를 예로 든다.</p>
+<details><summary>정확히 말하면 · 포트가 두 개면 이중화가 될까?</summary>
+<p>용도를 나눈 두 포트가 한 카드에 있으면 카드가 고장 날 때 함께 끊긴다. NVIDIA 의 이중화 예에서는 네트워크 카드 두 장에 프런트홀 포트를 하나씩 두고, EVPN 멀티호밍으로 두 경로를 함께 쓴다. NVIDIA 는 프런트홀과 다른 트래픽을 한 카드로 보내면 다른 트래픽의 성능이 10%쯤 <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=18" target="_blank" rel="noopener">떨어질 것으로 추정한다</a>.</p>
+<p>해석 · 스위치 한 대가 고장 나도 서비스를 유지하려면 RU 도 두 경로로 연결할 수 있어야 하고, 광케이블이 지나는 길과 기준 시계도 따로 있어야 한다.</p>
+</details>
+</section>
+<section id="check" aria-labelledby="h-check"><h2 id="h-check">구축 전에 무엇을 측정할까?</h2>
+<p>해석 · 평균 지연이 아니라 가장 나쁜 순간을 측정한다. RU 를 모두 동시에 송신하게 하고, AI 트래픽을 함께 보내고, 장비를 하나씩 끊어 본다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">측정할 것</th><th scope="col">어떻게</th><th scope="col">무엇을 정할까</th></tr></thead><tbody><tr><th scope="row">가장 긴 지연과 짧은 지연</th><td>RU 를 모두 동시에 송신, AI 트래픽 추가</td><td>한 포트에 모을 RU 수</td></tr><tr><th scope="row">늦거나 이른 패킷 수</th><td>RU 와 DU 의 수신 카운터</td><td>시간창 설정</td></tr><tr><th scope="row">시각 오차</th><td>기준 시계를 바꾸거나 끊은 동안, 독립된 시계로 측정</td><td>거칠 스위치 수</td></tr><tr><th scope="row">고장 뒤 복구 시간</th><td>서버, 스위치, 광케이블을 하나씩 차단</td><td>예비 서버를 둘 곳</td></tr></tbody></table></div>
+<p>여기까지 확인하면 어느 서버가 DU 를 맡을 수 있는지 알 수 있다. 그 서버의 GPU 를 AI 와 얼마나 나눠 쓸지는 <a href="/ko/ai-ran/gpu-sharing/">기지국의 GPU 를 AI 와 나눠 쓸 수 있을까?</a>에서 이어진다.</p>
+<details><summary>정확히 말하면 · 측정할 때 놓치기 쉬운 것</summary>
+<p>PTP 상태가 LOCKED 라고 오차가 한도 안에 있다는 뜻은 아니다. 오차는 따로 측정한다. 지연은 양쪽 장비의 시각을 맞춘 뒤 하드웨어 타임스탬프로 측정하고, 남은 시각 오차를 결과에 반영한다. 고장 시험은 장비를 끊기 전부터 복구된 뒤까지 끊김 없이 기록해야 신호를 몇 개 놓쳤는지 셀 수 있다.</p>
+</details>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">GPU 가 남는 서버면 어디서나 DU 를 맡을 수 있을까?</span><span class="a" id="ca0">아니다. RU 까지 지연과 시각 조건을 만족하는 프런트홀이 있어야 한다.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">100 µs 로 광섬유를 몇 km 갈 수 있을까?</span><span class="a" id="ca1">약 20 km. 1 km 에 약 5 µs. 스위치와 큐가 있으면 더 짧다.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">포트를 55%만 쓰는데 왜 늦을까?</span><span class="a" id="ca2">RU 의 패킷이 동시에 몰려 큐에서 기다리기 때문</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">한곳에 설치한 RU 사이의 시각 차이 한도는?</span><span class="a" id="ca3">260 ns, 더 까다로운 기능은 130 ns</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">DU 를 둘 국사를 고를 때 하나 더 계산할 것은?</span><span class="a" id="ca4">예비 경로의 거리. 런던 모형의 큰 국사에서는 92%가 71%로 줄었다.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>DU 의 위치: <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2025/20250303_05/" target="_blank" rel="noopener">SoftBank, C-RAN 과 D-RAN (2025-03-03)</a> · <a href="https://www.docomo.ne.jp/english/binary/pdf/corporate/technology/rd/docomo6g/vRAN_AIRANWhitePaper_30March2026.pdf#page=16" target="_blank" rel="noopener">SK텔레콤⁠·NTT 도코모 백서 (2026-03) §3.2</a></span><span>거리와 예비 경로: <a href="https://repository.essex.ac.uk/43728/1/Fronthaul%20Resiliency%20in%20Latency%20Constrained%20C-RAN.pdf" target="_blank" rel="noopener">에식스대학교⁠·BT, Fronthaul Resiliency (2026)</a> · <a href="https://www.nokia.com/asset/f/210448" target="_blank" rel="noopener">Nokia, 프런트홀 응용 문서</a> · <a href="https://cpri.info/downloads/Requirements_for_the_eCPRI_Transport_Network_V1_2_2018_06_25.pdf#page=8" target="_blank" rel="noopener">eCPRI Transport Network V1.2 표 1A</a></span><span>시간창: ETSI TS 103 859 V17.1.0 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=63" target="_blank" rel="noopener">표 4.7.2.2-1</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=39" target="_blank" rel="noopener">§4.4.2</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=57" target="_blank" rel="noopener">§4.4.5</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=29" target="_blank" rel="noopener">§4.2</a></span><span>데이터의 양: <a href="https://www.etsi.org/deliver/etsi_ts/138100_138199/138104/17.14.00_60/ts_138104v171400p.pdf#page=39" target="_blank" rel="noopener">TS 38.104 표 5.3.2-1</a> · <a href="https://www.etsi.org/deliver/etsi_ts/138200_138299/138211/18.10.00_60/ts_138211v181000p.pdf#page=15" target="_blank" rel="noopener">TS 38.211 표 4.3.2-1</a></span><span>시각 동기: ETSI TS 103 859 V17.1.0 <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=322" target="_blank" rel="noopener">LLS-C3</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=324" target="_blank" rel="noopener">LLS-C4</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=337" target="_blank" rel="noopener">표 11.3.2.2-1</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=488" target="_blank" rel="noopener">부록 H</a></span><span>망 구성: <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=12" target="_blank" rel="noopener">NVIDIA AI-RAN FAQ (2025) 그림 3</a> · <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=18" target="_blank" rel="noopener">§3.6</a></span><span>2026-12-23에 확인했다. ETSI TS 103 859 는 O-RAN 의 프런트홀 규격을 ETSI 가 발행한 문서다. 그림과 ‘내 예시’, ‘내 계산’은 직접 만들었고, ‘해석’은 자료를 읽고 내린 내 판단이다.</span></div></section>
 </div>
-<p>위는 SoftBank의 시연을 5G 사용자 데이터 경로에 맞춰 단순화한 그림이다. CU에서 사용자 데이터를 처리하는 기능이 <b>CU-UP</b>이다. N3는 기지국과 5G 코어의 사용자 평면 기능(<b>UPF</b>)을 잇고, N6는 UPF와 데이터망을 잇는다. 단말이 같은 셀에 머물러도 두 세션을 통해 다른 AI 서버에 요청을 보낼 수 있다. <a href="#src">5G 데이터 경로</a></p>
-<details class="exact"><summary>정확히 말하면 · 세션 한 개에서도 경로를 나눌 수 있을까?</summary><p>3GPP TS 23.548 §4.3은 여러 PDU 세션을 쓰는 방식과 한 세션에서 일부 트래픽을 로컬로 보내는 Session Breakout을 구분한다. 후자에서는 상향 트래픽 분류기(UL CL) 등을 쓸 수 있다. SoftBank 엣지 라우팅 백서 그림 5의 LLM 전환은 두 세션을 쓴 사례다. 그림 6의 공장 안에서만 서비스를 쓰는 사례는 지역 데이터망(LADN)을 활용한 별도 시험이다. <a href="#src">경로 선택 사례</a></p></details>
-<h3>국사 안에서 프런트홀을 어떻게 구성할까?</h3>
-<p>같은 단말의 AI 목적지를 바꿀 때는 DU를 옮길 필요가 없다. 반대로 DU를 다른 서버에서 실행하려면 그 서버에서 RU까지의 프런트홀과 동기 경로가 모두 필요하다. 이 조건을 기준으로 국사 안의 세 가지 연결 방식을 비교해 보자.</p>
-<div tabindex="0" class="tbl-scroll pin"><table style="--tw:34.6em"><colgroup><col style="--w:8.7em"><col style="--w:12.4em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">연결 방식</th><th scope="col">유리한 조건</th><th scope="col">설계가 달라지는 조건</th></tr></thead><tbody><tr><th scope="row">Leaf 공용</th><td>한 Leaf에 AI 트래픽과 프런트홀을 수용하고 포트와 동기 조건을 충족한다.</td><td>AI 버스트와 장애 우회 중에도 시간창을 지켜야 한다. VLAN을 나눠도 같은 출력 큐에서 대기할 수 있다.</td></tr><tr><th scope="row">프런트홀 전용 패브릭</th><td>여러 랙의 서버에 DU를 배치하거나 다른 랙으로 복구해야 한다.</td><td>집선⁠·Leaf⁠·Spine을 포함해 각 경로에서 지연과 클럭 체인을 확인한다. NVIDIA FAQ 그림 3과 가깝다.</td></tr><tr><th scope="row">그룹별 전용 스위치</th><td>25G RU를 집선하고 DU 후보를 같은 프런트홀 스위치에 연결한 서버로 제한한다.</td><td>별도 포트와 스위치가 필요하다. 다른 그룹의 예비 서버로 바로 복구하기 어렵다.</td></tr></tbody></table></div>
-<h3>AI 연산망을 공유하고 프런트홀은 그룹별로 나누면 어떻게 될까?</h3>
-<figure class="plate"><div class="fig-scroll" tabindex="0"><svg viewBox="0 0 948 410" role="img" aria-label="지역 국사의 A와 B는 GPU 연산망과 서비스망을 공유한다. 각 그룹의 RU는 별도 프런트홀로 해당 그룹의 DU 서버에 연결된다. 공통 T-GM에서 동기를 분배한다. 서버 프런트홀 포트는 100G, RU 포트는 각각 25G인 예다." style="min-width:750px"><rect class="node" x="16" y="12" width="445" height="58" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="238.5" y="35.5" text-anchor="middle" style="fill:var(--ai)">국사 공용 GPU 연산망</text><text class="small keep" x="238.5" y="56.5" text-anchor="middle">학습 · 분산 추론</text><rect class="node" x="487" y="12" width="445" height="58" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="709.5" y="35.5" text-anchor="middle" style="fill:var(--ai)">서비스망 · 미드홀 연결</text><text class="small keep" x="709.5" y="56.5" text-anchor="middle">AI 요청과 응답 · CU로 가는 F1</text><path class="tr" stroke="var(--ai)" d="M140 70 V125 M377 70 V86 H555 V99 M555 113 V125 M615 70 V106 H365 V125 M803 70 V125"/><path stroke="var(--sheet)" stroke-width="9" d="M555 99 Q571 106 555 113" fill="none"/><path class="tr" stroke="var(--ai)" d="M555 99 Q571 106 555 113"/><text class="hd keep" x="16" y="112" text-anchor="start" style="fill:var(--fh)">그룹 A</text><text class="hd keep" x="932" y="112" text-anchor="end" style="fill:var(--fh)">그룹 B</text><rect class="node" x="16" y="125" width="416" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="224.0" y="151.5" text-anchor="middle" style="fill:var(--ai)">GPU 서버 그룹 A</text><text class="small keep" x="224.0" y="172.5" text-anchor="middle">연산망 포트  ·  서비스망 포트  ·  별도 프런트홀 포트</text><path class="tr" stroke="var(--fh)" d="M224 189 V240 M224 300 V326 H119 V352 M224 326 H329 V352"/><text class="small keep" x="236" y="219" text-anchor="start" style="fill:var(--fh)">서버 포트 100G</text><text class="small keep" x="224" y="345" text-anchor="middle" style="fill:var(--fh)">각 25G</text><rect class="node" x="56" y="240" width="336" height="60" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="224.0" y="264.5" text-anchor="middle" style="fill:var(--fh)">프런트홀 스위치 A</text><text class="small keep" x="224.0" y="285.5" text-anchor="middle">PTP · SyncE / T-BC 예시</text><rect class="node" x="42" y="352" width="154" height="42" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="119.0" y="378.0" text-anchor="middle" style="fill:var(--fh)">O-RU A1</text><rect class="node" x="252" y="352" width="154" height="42" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="329.0" y="378.0" text-anchor="middle" style="fill:var(--fh)">O-RU A2</text><rect class="node" x="516" y="125" width="416" height="64" rx="8" style="stroke:var(--ai)"/><text class="hd keep" x="724.0" y="151.5" text-anchor="middle" style="fill:var(--ai)">GPU 서버 그룹 B</text><text class="small keep" x="724.0" y="172.5" text-anchor="middle">연산망 포트  ·  서비스망 포트  ·  별도 프런트홀 포트</text><path class="tr" stroke="var(--fh)" d="M724 189 V240 M724 300 V326 H619 V352 M724 326 H829 V352"/><text class="small keep" x="736" y="219" text-anchor="start" style="fill:var(--fh)">서버 포트 100G</text><text class="small keep" x="724" y="345" text-anchor="middle" style="fill:var(--fh)">각 25G</text><rect class="node" x="556" y="240" width="336" height="60" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="724.0" y="264.5" text-anchor="middle" style="fill:var(--fh)">프런트홀 스위치 B</text><text class="small keep" x="724.0" y="285.5" text-anchor="middle">PTP · SyncE / T-BC 예시</text><rect class="node" x="542" y="352" width="154" height="42" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="619.0" y="378.0" text-anchor="middle" style="fill:var(--fh)">O-RU B1</text><rect class="node" x="752" y="352" width="154" height="42" rx="8" style="stroke:var(--fh)"/><text class="hd keep" x="829.0" y="378.0" text-anchor="middle" style="fill:var(--fh)">O-RU B2</text><path class="tr" stroke="var(--tm)" d="M393 270 H417 M531 270 H555" stroke-dasharray="5 5"/><rect class="node" x="417" y="246" width="114" height="48" rx="8" style="stroke:var(--tm)"/><text class="hd keep" x="474.0" y="275.0" text-anchor="middle" style="fill:var(--tm)">T-GM</text></svg></div><figcaption>그림 4 · 그룹별로 프런트홀을 분리한 설계 예다. 국사 공용망은 파란색, 프런트홀은 녹색, 동기는 점선이다. 포트 속도는 연결 예시다. 스위치부터는 그림 3처럼 동기를 분배한다.</figcaption></figure>
-<p>이 안에서는 IQ 데이터와 무선 동기가 AI Spine을 거치지 않는다. 프런트홀 때문에 모든 Spine에 통신용 동기 기능을 넣을 필요가 없다. 대신 A의 스위치가 고장 나면 A에 예비 GPU가 있어도 RU에 도달할 수 없다.</p>
-<p>그림 4에서 B의 서버는 공용 서비스망을 통해 AI 요청을 받는다. 이 서버가 A의 DU를 맡을 수 있을까? 녹색 선을 따라가면 B의 RU에만 닿는다.</p>
-<p class="annotation note"><b>DU는</b> RU까지 4절 조건을 충족하는 서버에 배치한다. <b>AI는</b> 두 그룹에서 모델을 담을 메모리와 응답 시간을 확인해 서비스망으로 연결된 서버에 배정한다.</p>
-<details class="exact"><summary>정확히 말하면 · 작업에 따라 후보가 달라지는 이유</summary><p>해석 · DU를 복구할 서버도 해당 RU까지 프런트홀 지연⁠·동기 조건을 충족해야 한다. 여러 GPU가 한 모델을 학습한다면 GPU 사이에 오가는 데이터의 양과 서로 기다리는 시간까지 확인한다.</p></details>
-<details class="exact"><summary>정확히 말하면 · 25G RU를 연결할 스위치 예시 · UfiSpace S9510-28DC</summary><p>S9510-28DC는 1/10/25GbE 포트 24개, 40/100GbE 포트 2개, 100/400GbE 포트 2개와 PTP⁠·SyncE를 지원한다. 제조사 표기 스위칭 용량은 800 Gbps다. 포트 조합, NOS, 클럭 등급, 속도별 지연은 따로 확인한다. 각 포트의 최고 속도를 더하면 1,600 Gbps다. 모든 포트에서 동시에 이 속도를 낼 수 있다는 뜻은 아니다. 동기 기능에는 NOS 연동이 필요하다. 데이터시트에서 cut-through 여부와 부하 시 지연 상한은 확인하지 못했다. <a href="#src">출처 6</a></p></details>
-<details class="exact"><summary>정확히 말하면 · 비용과 이중화 조건</summary><p>해석 · 25G 링크 네 개가 한 방향으로 최대 속도를 내면 100G다. 실제 수용량은 안테나 스트림 수, IQ 압축, 동시 버스트에 따라 달라진다. 단일 스위치 장애에도 서비스를 유지하려면 RU의 이중 연결 지원, 별도 광 경로, 두 번째 스위치⁠·NIC와 동기 기준원을 확인한다. 같은 가용성 목표에서 포트⁠·광모듈⁠·전력⁠·예비 서버⁠·회선 비용을 비교해야 한다. 그룹별 스위치가 더 저렴한지는 견적과 경로 설계에 달려 있다.</p></details>
-</section>
-<section id="allocate" aria-labelledby="h-allocate"><h2 id="h-allocate"><span class="num">06</span>통신사는 DU와 AI에 GPU를 어떻게 배분할까?</h2>
-<h3>단말 100대가 영상을 재생할 때 GPU 사용률은 어떻게 변했을까?</h3>
-<p>SoftBank는 일본 가나가와현 후지사와시의 옥외 시험에서 20개 셀에 단말(UE)을 5대씩 배치했다. 100대가 동시에 영상을 재생한 뒤 접속 대수가 점차 줄었다. <b>백서 그림 11</b>에는 이때 측정한 여섯 가지 지표가 같은 시간 순서로 나온다. <a href="https://www.softbank.jp/en/corp/set/data/technology/research/topics/126/img/pdf/SoftBank_AI_RAN_Whitepaper_December2024.pdf#page=24" target="_blank" rel="noopener">백서 24쪽에서 그래프 보기</a></p>
-<div tabindex="0" class="tbl-scroll pin"><table><caption>SoftBank 백서 그림 11을 읽는 순서. 그래프에 수치 눈금이 없어 곡선의 모양만 비교했다.</caption><thead><tr><th scope="col">함께 볼 지표</th><th scope="col">기록에서 보이는 변화</th></tr></thead><tbody><tr><th scope="row">접속 단말 수와 처리량</th><td>접속 단말 수가 높은 수준을 유지하는 동안 처리량은 초기에 정점을 찍고 내려간다.</td></tr><tr><th scope="row">무선 자원과 GPU 사용률</th><td>물리 자원 블록(PRB) 사용률이 내려간 뒤에도 GPU 사용률은 그래프 초반보다 한동안 높다.</td></tr><tr><th scope="row">CPU 사용률과 DU 소비전력</th><td>두 곡선은 같은 구간에서 처리량 곡선에 비해 평탄해 보인다.</td></tr></tbody></table></div>
-<p class="annotation note"><b>접속 단말 수가 비슷해도 처리량과 GPU 사용률은 다르게 움직인다.</b> 이 그래프만으로는 AI에 배정할 수 있는 GPU 용량도, 접속 단말이 0대일 때의 부하도 알 수 없다.</p>
-<h3>외부 AI에 내줄 자원은 누가 정할까?</h3>
-<p>NVIDIA에 따르면 후지사와에서 AI와 RAN을 동시에 실행할 때 GH200 자원을 <b>고정 배분</b>했다. <a href="#src">출처 7 · NVIDIA</a></p>
-<details class="exact"><summary>정확히 말하면 · GPU 한 장을 배분하는 방법도 있을까?</summary><p>NVIDIA는 GPU 전체를 배정하거나, GPU 하나를 연산 코어와 메모리가 분리된 인스턴스로 나누는 MIG(Multi-Instance GPU)를 쓸 수 있다고 설명한다. 해석 · 어떤 단위로 나누느냐와 얼마마다 배정을 바꾸느냐는 별개다. 이 설명으로 후지사와 시험의 인스턴스별 사용 비율을 알 수는 없다. <a href="#src">출처 7 · NVIDIA 그림 1 아래</a></p></details>
-<p><b>서버 한 대</b> · 2025년 SoftBank와 Nokia는 GPU 서버 한 대에서 AI와 가상화한 RAN(vRAN)을 함께 실행했다. SmartNIC가 가상 DU 처리의 일부를 맡았다. 같은 GPU에서 두 작업이 실행됐는지는 이 발표로 알 수 없다. AITRAS는 MantaRay NM의 접속 단말 수 같은 지표로 수요를 예측하고 작업 시작과 중지를 제어했다. <a href="#src">출처 7a</a></p>
-<p><b>여러 거점의 자원 중 외부 고객에게 얼마나 내줄까?</b> SoftBank는 2026년에 외부 AI 플랫폼과 연동하는 과정을 공개했다. 통신사의 오케스트레이터가 언제 얼마를 제공할지 정한다. 외부 플랫폼은 AI 요청을 받아 엣지와 데이터센터에서 제공받은 자원을 통합해 배정한다. <a href="#src">출처 7 · SoftBank 그림 2⁠·3</a></p>
-<ol><li><b>관찰</b> · RAN과 사내 AI의 수요, GPU 사용률과 할당 상태, 외부에서 요청한 연산량을 계속 확인한다.</li><li><b>배정</b> · 주기적으로 RAN과 사내 AI에 필요한 자원을 먼저 확인한다. 외부 플랫폼에 제공할 수 있는 용량과 사용 조건을 알린다.</li><li><b>적용</b> · 서버의 역할과 작업을 배치할 규칙을 바꾼다. 다음 주기에 수요와 실행 상태를 다시 확인한다.</li></ol>
-<details class="exact"><summary>정확히 말하면 · 자원 배정이 바뀌면 실행 중인 AI는 어떻게 될까?</summary><p>AITRAS 오케스트레이터가 서버 역할과 배치 정책을 Git에 기록하면 클러스터가 설정을 반영한다(GitOps). 해석 · 정책을 적용하는 주기와 DU가 무선 슬롯마다 신호를 처리하는 주기는 별개다. 이 설명만으로는 실행 중인 추론을 끝낼지, 중단할지, 다른 서버로 옮길지 알 수 없다. RAN이 자원을 다시 쓰기까지 걸린 시간도 제시하지 않았다. <a href="#src">출처 7 · SoftBank §5</a></p></details>
-<details class="exact"><summary>정확히 말하면 · 여러 클러스터를 어떻게 비교할까?</summary><p>SoftBank가 공개한 방식에서는 각 클러스터가 현지에서 측정한 값으로 점수를 계산하고 중앙에서 모아 비교한다. 예를 들어 AI를 추가할 때 전력 한도를 넘을지 예측해 GPU 구성을 고를 수 있다. 해석 · 그림 4에서 A의 DU를 배치할 때에는 이 비교에 앞서 A의 RU로 가는 경로부터 확인해야 한다. <a href="#src">출처 7a</a></p></details>
-<p><b>그림 4의 A그룹만 보자.</b> 무선 트래픽이 줄어 A의 GPU에 AI 작업을 맡겼다고 하자. 트래픽이 다시 늘면 AI가 자원을 언제 내줄 수 있을까? 그 뒤 A의 DU가 제때 신호를 처리할 수 있을까?</p>
-<h3 id="takeover">예비 서버를 언제 AI에 빌려줄 수 있을까?</h3>
-<p><b>해석 · 먼저 어떤 장애를 감당할지 정한다.</b> 4절의 예에서 RU 여덟 대를 한 곳에 모으면 10 µs를 배정한 큐에서 1.71 µs가 모자란다. B가 A의 AI 요청을 대신 받아도 이 대기 시간은 그대로다.</p>
-<div tabindex="0" class="tbl-scroll pin"><table><caption>내 예시 · 경로 전환이 끝난 뒤의 배치</caption><thead><tr><th scope="col">장애</th><th scope="col">남은 경로</th><th scope="col">판단</th></tr></thead><tbody><tr><th scope="row">서버 한 대</th><td>100G 출력 하나에 8대</td><td>현재 예시에서는 큐 조건 초과</td></tr><tr><th scope="row">서버 한 대</th><td>별도 100G 예비 출력과 서버가 4대 인계</td><td>출력별 1.85 µs. DU 상태 복구도 필요</td></tr><tr><th scope="row">스위치 A</th><td>그림 4의 프런트홀 단절</td><td>별도 RU 경로가 없으면 DU 후보 0대</td></tr></tbody></table></div>
-<details class="exact"><summary>정확히 말하면 · 셀을 넘겨받을 때 확인할 항목</summary><p>해석 · RU의 MAC 주소, VLAN과 eAxC 매핑을 확인한다. 새 서버의 DU가 CU와 F1 연결을 맺고 셀 상태를 복구할 수 있어야 한다. 동기 경로도 바뀌었다면 두 RU가 마지막으로 공유하는 시계부터 다시 센다. 예를 들어 기준보다 한쪽은 200 ns 빠르고 다른 쪽은 200 ns 느리면 절대 오차는 각각 1.5 µs 안에 들어도 상대 오차는 400 ns라서 Cat B의 260 ns를 넘는다. <a href="#sync">4절 동기 조건</a></p></details>
-<p><b>같은 GPU에 어떤 AI를 허용할까?</b> ScaleRAN 연구팀은 DGX Spark에서 상향 오류 정정 부호(LDPC) 복호와 AI 추론을 함께 실행했다. 추론 시간만으로는 복호 기한을 얼마나 자주 놓칠지 알 수 없었다. <a href="#src">출처 13</a></p>
-<div tabindex="0" class="tbl-scroll pin"><table><caption>ScaleRAN 그림 10 · LDPCSim 모의 부하, SM 48개, 선제 배분 정책 Conformal P99, 슬롯별 복호 기한 0.5 ms</caption><thead><tr><th scope="col">AI 모델</th><th scope="col">추론 1회</th><th scope="col">복호 기한 준수율</th></tr></thead><tbody><tr><th scope="row">ResNet-152</th><td>6.39 ms</td><td>99.91%</td></tr><tr><th scope="row">MLP 40층 · 너비 1,024</th><td>1.04 ms</td><td>99.73%</td></tr><tr><th scope="row">MLP 40층 · 너비 2,048</th><td>2.66 ms</td><td>91.72%</td></tr></tbody></table></div>
-<details class="exact"><summary>정확히 말하면 · 이 실험에서 무엇을 측정했을까?</summary><p>2026년 10월 공개된 논문에서 LDPCSim으로 복호 부하를 만들고 cuPHY 커널 실행 요청부터 완료까지 호스트에서 측정했다. 조기 종료를 끄고 최대 35회로 설정했다. GPU 연산 단위(SM) 48개를 나누는 선제 배분 정책의 예측 기준이 P99다. 비율은 복호 기한을 지킨 슬롯의 비율이다. 추론 시간은 그림 10 하단의 모델별 값이다. 이 그림은 추론 시간의 집계 방식이나 모델별 배치 크기를 밝히지 않는다. 해석 · 추론 한 번에 여러 커널이 실행된다. 자원을 돌려줄 때 실행 중인 커널의 길이와 SM 점유 범위도 살펴야 한다. 이 실험으로 DU 전체의 성능을 알 수 없다. <a href="#src">출처 13</a></p></details>
-<p><b>해석 · 부하가 오르기 시작해도 기존 DU가 기한을 지킬 수 있는 시간이 얼마나 남을까?</b> 그 안에 수요 증가를 감지하고 AI에서 자원을 회수한 뒤 DU가 늘어난 부하를 처리할 준비까지 마쳐야 한다.</p>
-<details class="exact"><summary>정확히 말하면 · 증가하는 부하와 갑작스러운 장애</summary><p>내 계산 · 순차 처리라면 감지 시간 + 회수 시간 + 준비 시간 ≤ 현재 여유 용량으로 버틸 수 있는 시간이다. 수요가 처리 한도 대비 초당 5%포인트씩 늘고 세 단계가 2초 걸리면 10%포인트를 미리 남겨야 한다. GPU 사용률과 처리량이 비례한다고 가정하지 않았다. 단계가 겹치면 전체 완료 시간을 측정한다. 서버 고장으로 부하가 한꺼번에 늘면 무중단 운용에 필요한 용량과 셀 상태가 이미 준비돼 있어야 한다.</p></details>
-<details class="exact"><summary>정확히 말하면 · GPU를 나누는 단위와 자원을 회수하는 시간</summary><p>해석 · GPU 전체나 MIG 인스턴스를 고정 배정하면 해당 범위 안에서 무선 처리 기한을 확인한다. 같은 GPU의 두 인스턴스는 GPU 장애를 함께 겪는다. 동시 실행은 AI 모델과 배치 크기별로 검증한다. 서버 역할을 전환할 때는 새 작업 접수를 멈춘 시각부터 처리 중인 요청이 끝나고 DU가 목표 부하를 감당하는 시각까지 본다. 복구에 꼭 필요한 여유 용량을 중단할 수 없는 AI 고객에게 이중으로 약속할 수 없다.</p></details>
-<p>함께 읽기 · <a href="/ko/ai-ran/market/">예비 용량을 제외하고 유료 수요를 계산하는 방법</a></p>
-</section>
-<section id="check" aria-labelledby="h-check"><h2 id="h-check"><span class="num">07</span>구축 전에 무엇을 검증할까?</h2>
-<p><b>후속 실습</b> · 백서 그림 11의 여섯 지표와 함께 수요가 늘어난 시점, AI가 자원을 내준 시점, DU가 목표 부하에서 슬롯별 처리 기한을 지키기 시작한 시점을 기록한다.</p>
-<div tabindex="0" class="tbl-scroll pin"><table style="--tw:30.5em"><colgroup><col style="--w:7.3em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">후속 Hands-on</th><th scope="col">함께 기록할 값</th><th scope="col">설계에 미치는 영향</th></tr></thead><tbody><tr><th scope="row">프런트홀 부하</th><td>T12⁠·T34 범위, 조기⁠·지연⁠·누락 패킷 수, 같은 심벌의 DL 제어 패킷과 첫 데이터 패킷의 도착 시각</td><td>Leaf와 큐를 공용할 수 있는가?</td></tr><tr><th scope="row">동기 경로</th><td>정상⁠·기준원 전환⁠·홀드오버 중 주파수 오차, 절대 시각 오차, RU 간 정렬 오차</td><td>공통 클럭의 위치와 분기별 T-BC 수가 적절한가?</td></tr><tr><th scope="row">DU 단독 부하</th><td>UE 0대, 접속 유지⁠·데이터 없음, DL, UL, 양방향 부하에서 GPU 활동⁠·메모리⁠·전력⁠·L1 기한</td><td>어느 조건에서 GPU 부하가 실제로 감소하는가?</td></tr><tr><th scope="row">배치 전환</th><td>서버 할당과 회수 시간, 셀 연속성, 첫 정상 슬롯과 목표 부하 처리 시점, AI 요청 지연과 실패</td><td>전용 할당으로 충분한가? 추가 예비 서버나 분할이 필요한가?</td></tr></tbody></table></div>
-<details class="exact"><summary>정확히 말하면 · 지연 측정과 장애 시험 조건</summary><p>공통 기준에 맞춘 하드웨어 타임스탬프를 사용하고 잔여 시각 오차와 측정 불확도를 반영한다. 25G RU와 100G DU를 연결해 여러 RU의 동시 송신을 재현한다. 상하향 각각 혼잡을 유발할 출력 포트와 큐를 정하고 카운터로 부하를 확인한다. AI 버스트와 장애 주입 전부터 패킷 도착 시각과 동기 오차를 연속 측정한다. 그림 4의 단일 스위치 구성에서는 정해진 관찰 시간 동안 해당 RU와의 연결이 끊기는지 확인한다. 이중화 구성에서는 독립 경로로 복구할 때까지 걸린 시간을 잰다. 누락된 심벌 수와 서비스 중단 시간을 허용치와 비교한다. 안테나의 절대 시각 오차는 같은 장애의 영향을 받지 않고 UTC까지 추적할 수 있는 독립 기준 시계로 잰다.</p><p>RU에서 DL 제어와 UL 스케줄링용 제어 패킷의 도착 시각을 각각의 C-plane 수신 시간창과 비교한다. DL 제어 패킷의 선행 시간(Tcp_adv_dl)은 해당 심벌의 첫 U-plane 패킷이 도착할 수 있는 가장 늦은 시각을 기준으로 판정한다. 실제 두 패킷의 도착 시각 차이도 기록한다. Tcp_adv_dl은 0일 수도 있다(§4.4.3).</p></details>
-<details class="exact"><summary>정확히 말하면 · 시각 오차와 자원 회수는 어디서부터 잴까?</summary><p>기준원 전환 중 DU의 UNI에서 절대 시각 오차를 재고 DU와 RU의 S-plane 측정 신호 사이의 상대 오차도 기록한다. 4절의 요구 사항과 권고에 각각 대조한다. 자원 배분 정책을 확인한 직후에 부하를 올려 다음 주기까지의 대기도 포함한다. 같은 시계로 수요 증가부터 DU가 목표 부하에서 처리 기한을 계속 만족할 때까지 잰다.</p></details>
-<details class="exact"><summary>정확히 말하면 · UE가 없을 때 GPU 부하를 측정하는 이유</summary><p>후속 시험에서는 셀을 켜 두고 SSB를 주기적으로 송신하며 설정한 PRACH 수신 기회를 유지한다. Aerial cuPHY에서는 슬롯마다 예약한 채널에 따라 처리 과정이 달라진다. UE 데이터가 없을 때 전체 연산 부하와 GPU 부하가 각각 얼마나 줄어드는지는 따로 측정해야 한다. GPU-Util은 표본 구간 중 하나 이상의 커널이 실행된 시간 비율이다. 이 수치의 나머지를 AI 처리 용량으로 환산할 수 없다. <a href="#src">출처 8</a></p></details>
-<p class="annotation note"><b>남은 질문</b> · 단말이 모두 접속을 끊은 뒤에도 셀이 켜져 있다면 GPU 부하는 어디까지 내려갈까? 그 상태에서 새 단말이 접속해도 무선 처리가 늦어지지 않는 범위에서 AI 작업을 얼마나 받을 수 있을까?</p>
-<details class="exact"><summary>정확히 말하면 · 2026년에 공개한 절차와 2027년 시험 계획</summary><p>SoftBank와 Ericsson은 2026년 2월 AITRAS가 선택한 클러스터에서 Ericsson의 무선망 관리 플랫폼(SMO)이 관리용 애플리케이션(rApp)을 실행하고 자원을 반납하는 절차를 공개했다. <a href="#src">통신사 사례 · 연동</a> 같은 해 10월 SoftBank와 Nokia는 2027년 상용망에서 Nokia의 anyRAN을 AITRAS에 올리고 AI와 RAN을 함께 관리하면서 통신 품질과 신뢰성을 확인하겠다고 발표했다. <a href="#src">통신사 사례</a></p></details>
-<p>함께 읽기 · <a href="/ko/timing/dc-clocks/">데이터센터의 시계</a> · <a href="/ko/net/switch-burst/">스위치와 버스트</a></p>
-</section>
-<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">복습 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">NVIDIA의 두 연산망은 각각 무엇을 잇는가?</span><span class="a" id="ca0">AI Factory는 GPU 서버끼리, AI-RAN은 RU와 서버를 잇는다.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">그림 4에서 B의 서버가 A의 AI 요청과 DU를 모두 맡을 수 있을까?</span><span class="a" id="ca1">AI 요청은 받을 수 있다. A의 RU로 가는 프런트홀이 없어 DU는 맡을 수 없다.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">지연이 100~200 µs라면 High100을 만족할까?</span><span class="a" id="ca2">최대 지연 200 µs가 한도를 넘는다. 변동 폭은 100 µs다.</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">두 LLM 중 어디로 보낼지 누가 정할까?</span><span class="a" id="ca3">단말의 AI 에이전트가 판단하고 URSP가 세션 선택을 돕는다.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">외부 AI에 제공할 용량은 누가 정할까?</span><span class="a" id="ca4">AITRAS 오케스트레이터가 RAN과 사내 AI 수요를 먼저 확인해 정한다.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">접속 단말이 0대일 때 GPU 사용률을 그림 11에서 읽을 수 있을까?</span><span class="a" id="ca5">수치 눈금이 없다. 별도 측정이 필요하다.</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">답 보기</button></div></div></section>
-<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>통신사 사례: <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2025/20250303_05/" target="_blank" rel="noopener">SoftBank · AITRAS 집중형과 분산형 (2025)</a> · <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2026/20261020_01/" target="_blank" rel="noopener">SoftBank · Nokia와의 시험 계획 (2026)</a></span><span>백서 그림 9~11: <a href="https://www.softbank.jp/en/corp/set/data/technology/research/topics/126/img/pdf/SoftBank_AI_RAN_Whitepaper_December2024.pdf#page=23" target="_blank" rel="noopener">SoftBank · 옥외 시험과 측정 기록 (2024, 23~24쪽)</a></span><span>20셀 시험: <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2024/20241113_03/" target="_blank" rel="noopener">SoftBank · L1 성능</a> · <a href="https://www.softbank.jp/en/corp/technology/research/topics/224/" target="_blank" rel="noopener">무선 구성과 실증</a> · <a href="https://www.softbank.jp/en/corp/set/data/technology/research/topics/122/pdf/impress_en_aitras_20250310.pdf#page=13" target="_blank" rel="noopener">Impress · RAN 서버 구성 13쪽</a></span><span>경로 선택 사례: <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2025/20250303_04/" target="_blank" rel="noopener">SoftBank · 단말 에이전트와 URSP</a> · <a href="https://www.softbank.jp/corp/set/data/technology/research/story-event/wp_0303/pdf/softbank-airan-whitepaper-on-edge-ai-workload-routing-in-mobile-networks.pdf#page=12" target="_blank" rel="noopener">SoftBank · 엣지 라우팅 백서 12~13쪽</a></span><span>5G 데이터 경로: <a href="https://www.etsi.org/deliver/etsi_ts/123500_123599/123548/19.04.00_60/ts_123548v190400p.pdf#page=12" target="_blank" rel="noopener">3GPP TS 23.548 V19.4.0 §4.3 및 그림 4.3-1</a></span><span>통신사 사례 · 연동: <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2026/20260302_03/" target="_blank" rel="noopener">SoftBank · Telco AI Cloud 구상</a> · <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2026/20260227_02/" target="_blank" rel="noopener">SoftBank · Ericsson SMO와 rApp</a></span><span>프런트홀 시험: <a href="https://www.softbank.jp/en/corp/technology/research/topics/240/" target="_blank" rel="noopener">SoftBank · 7.2x 상향링크 데이터</a></span><span>기능 분할: <a href="https://www.etsi.org/deliver/etsi_ts/138400_138499/138401/19.03.00_60/ts_138401v190300p.pdf#page=18" target="_blank" rel="noopener">3GPP TS 38.401 §6.1</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=29" target="_blank" rel="noopener">ETSI TS 103 859 §4.2 · 7-2x</a></span><span>1 · AI DC: <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA · GB300 NVL72 Network Logical Architecture</a></span><span>2 · NVIDIA AI-RAN: <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=11" target="_blank" rel="noopener">AI-RAN FAQ (2025) §2.2 · 그림 3</a></span><span>2a · 포트와 이중화: <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=12" target="_blank" rel="noopener">NVIDIA · LLS-C3</a> · <a href="https://docs.nvidia.com/aerial-resources/2025_AI-RAN_FAQ.pdf#page=18" target="_blank" rel="noopener">§3.6 · BlueField-3</a></span><span>3 · 프레임 지연 등급: <a href="https://cpri.info/downloads/Requirements_for_the_eCPRI_Transport_Network_V1_2_2018_06_25.pdf#page=8" target="_blank" rel="noopener">eCPRI Transport Network V1.2 · 표 1A</a></span><span>4 · O-RAN 송수신 시간창: <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=39" target="_blank" rel="noopener">ETSI TS 103 859 V17.1.0 §4.4.1</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=41" target="_blank" rel="noopener">§4.4.3 · Tcp_adv_dl</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=47" target="_blank" rel="noopener">표 4.4.3-2⁠·3</a></span><span>4a · 지연 변동 폭: <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=57" target="_blank" rel="noopener">§4.4.5 · 동적 조정과 계산 예</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=58" target="_blank" rel="noopener">§4.4.6 · 고정 시간창</a></span><span>5 · O-RAN 동기: <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=322" target="_blank" rel="noopener">§11.2.2.3 LLS-C3</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=324" target="_blank" rel="noopener">§11.2.3–4</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=337" target="_blank" rel="noopener">표 11.3.2.2-1과 주석</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=488" target="_blank" rel="noopener">표 H.3-2 주 3</a></span><span>6 · 장비 예시: <a href="https://www.ufispace.com/files/1r/UfiSpace-Disaggregated-Cell-Site-Gateway-S9510-28DC-Datasheet.pdf#page=2" target="_blank" rel="noopener">UfiSpace S9510-28DC</a></span><span>7 · 자원 배분: <a href="https://developer.nvidia.com/blog/ai-ran-goes-live-and-unlocks-a-new-ai-opportunity-for-telcos/" target="_blank" rel="noopener">NVIDIA · Fujisawa field trial</a> · <a href="https://www.softbank.jp/en/corp/technology/research/topics/200/" target="_blank" rel="noopener">SoftBank · AITRAS Orchestrator</a></span><span>7a · 수요 예측과 배치: <a href="https://www.softbank.jp/en/corp/news/press/sbkk/2025/20250303_02/" target="_blank" rel="noopener">SoftBank · Nokia와 단일 서버에서 AI와 vRAN 동시 실행</a> · <a href="https://www.softbank.jp/en/corp/technology/research/topics/196/" target="_blank" rel="noopener">SoftBank · 클러스터 평가 방법</a></span><span>8 · 측정 계획: <a href="https://docs.nvidia.com/aerial/cuda-accelerated-ran/latest/cubb/cuphy_developer_guide/cuphy_components.html" target="_blank" rel="noopener">NVIDIA Aerial cuPHY Components</a> · <a href="https://docs.nvidia.com/deploy/nvidia-smi/index.html" target="_blank" rel="noopener">NVIDIA System Management Interface · Utilization</a></span><span>9 · 시간창 예시: <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=63" target="_blank" rel="noopener">ETSI TS 103 859 V17.1.0 · Table 4.7.2.2-1</a></span><span>10 · 기능 분할과 IQ: <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=31" target="_blank" rel="noopener">CUS §4.2.2</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=34" target="_blank" rel="noopener">§4.2.3</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=67" target="_blank" rel="noopener">§5.1</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=286" target="_blank" rel="noopener">§8.3.2</a> · <a href="https://www.etsi.org/deliver/etsi_ts/103800_103899/103859/17.01.00_60/ts_103859v170100p.pdf#page=290" target="_blank" rel="noopener">§8.3.3.15</a></span><span>11 · 자원 블록: <a href="https://www.etsi.org/deliver/etsi_ts/138100_138199/138104/17.14.00_60/ts_138104v171400p.pdf#page=39" target="_blank" rel="noopener">TS 38.104 · Table 5.3.2-1</a></span><span>11a · 심벌: <a href="https://www.etsi.org/deliver/etsi_ts/138200_138299/138211/18.10.00_60/ts_138211v181000p.pdf#page=15" target="_blank" rel="noopener">TS 38.211 · Table 4.3.2-1</a></span><span>12 · 프레임 간격: <a href="https://sec.cloudapps.cisco.com/security/center/resources/network_performance_metrics.html" target="_blank" rel="noopener">Cisco · Ethernet performance metrics</a></span><span>13 · GPU 공유 실험: <a href="https://arxiv.org/pdf/2610.23072#page=10" target="_blank" rel="noopener">Hamard et al. · ScaleRAN · §VI, Fig. 10 (2026.10)</a></span><span>2026-12-13 원문 확인. 그림 1~3은 각각 SoftBank, NVIDIA, O-RAN의 공개 자료를 바탕으로 다시 그렸다. 그림 4는 앞에서 살펴본 조건을 적용해 본 설계 예다. 6절의 측정 기록은 SoftBank 백서 그림 11에 있다. ‘해석’은 공개 자료에서 도출한 판단이다. ‘내 예시’는 설명용 상황이고 ‘내 계산’은 본문에 명시한 입력으로 계산한 값이다. 7절의 실습은 후속 검증 계획이다.</span></div></section>
-</main>
 <script>
 (function(){
-  var STR={"memo": "외우기", "maskHint": "가려짐. Enter로 모두 보기", "maskShown": "모두 보임. Enter로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="ran-fabric-memo", root=document.documentElement;
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="ran-fabric-memo", root=document.documentElement;
   root.classList.add('js');
   // memorise: masks drawing text, captions, table cells, notes and the key numbers.
   // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
@@ -334,7 +261,7 @@ details+details{margin-top:8px}.memo .note:not(.shown-all):not(.shown) a,.memo .
     if(!k) return;
     var b=k.closest('[data-memo]');
     if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
-    if(k===b) setAll(b,true); else k.classList.toggle('shown');
+    k.classList.toggle('shown');
   });
   document.addEventListener('keydown',function(e){
     if(!root.classList.contains('memo')||e.key!=='Enter') return;
@@ -361,81 +288,78 @@ details+details{margin-top:8px}.memo .note:not(.shown-all):not(.shown) a,.memo .
 </script>
 <script>
 (()=>{
-  const root=document.documentElement, ko=root.lang==='ko';
-  const boxes=[...document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip')];
-  const targets=[...document.querySelectorAll('figcaption,.tbl-scroll td,.note,.strip .k')].map(item=>{
-    const text=document.createElement('span'), hint=document.createElement('span');
-    hint.className='rf-hide';
-    hint.textContent=item.matches('.note')?(ko?'가려진 설명':'Hidden note'):(ko?'가려진 값':'Hidden value');
-    text.append(...item.childNodes);
-    item.append(text,hint);
-    return {item,text,hint,box:item.closest('figure.plate,.tbl-scroll,.note,.strip')};
-  });
-  const cards=[...document.querySelectorAll('.card')];
-  const labels=[...document.querySelectorAll('.plate svg:not(.live) text:not(.keep)')];
-  const paper=window.matchMedia('print');
-  let printing=false;
+  const root=document.documentElement, T={"show": "답 보기", "hide": "답 가리기", "value": "가려진 값", "figure": "그림의 값이 가려져 있다. Enter 를 누르면 모두 보인다."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
   function sync(){
-    const memo=root.classList.contains('memo')&&!printing&&!paper.matches;
-    for(const label of labels){
-      if(memo&&!label.matches('.shown')&&!label.closest('.shown-all'))label.setAttribute('aria-hidden','true');
-      else label.removeAttribute('aria-hidden');
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
     }
-    boxes.forEach(b=>{
-      if(b.classList.contains('tbl-scroll')||memo)b.tabIndex=0;
-    });
-    for(const {item,text,hint,box} of targets){
-      const hide=memo&&!box.classList.contains('shown-all')&&!item.classList.contains('shown');
-      hint.hidden=!hide;
-      if(hide)text.setAttribute('aria-hidden','true');else text.removeAttribute('aria-hidden');
-      for(const a of text.querySelectorAll('a')){
-        if(hide)a.tabIndex=-1;else a.removeAttribute('tabindex');
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
       }
     }
-    for(const c of cards){
-      const btn=c.querySelector('.cbtn'), open=c.classList.contains('open');
-      if(btn)btn.textContent=ko?(open?'답 가리기':'답 보기'):(open?'Hide answer':'Show answer');
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
     }
   }
-  document.addEventListener('click',e=>{
-    if(!root.classList.contains('memo'))return;
-    const link=e.target.closest('.note a,figcaption a');
-    if(!link)return;
-    if(link.closest('[aria-hidden="true"]'))e.preventDefault();
-    else e.stopPropagation();
-  },true);
-  document.addEventListener('auxclick',e=>{
-    if(e.button!==1||!root.classList.contains('memo'))return;
-    const link=e.target.closest('.note a,figcaption a');
-    if(!link||!link.closest('[aria-hidden="true"]'))return;
-    e.preventDefault();
-    link.closest('.note,figcaption').click();
-  },true);
-  window.addEventListener('beforeprint',()=>{printing=true;sync();});
-  window.addEventListener('afterprint',()=>{printing=false;sync();});
-  paper.addEventListener('change',sync);
-  const observer=new MutationObserver(sync);
-  observer.observe(root,{attributeFilter:['class'],subtree:true});
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
   sync();
 })();
 </script>
 <script>
-(()=>{
- const el=id=>document.getElementById(id), q=el('mindl'), ko=document.documentElement.lang==='ko';
- function update(){
-    const m=+q.value, spread=200-m, left=100-spread;
-    el('delayval').textContent=m+' µs';
-    q.setAttribute('aria-valuetext', m+' '+(ko?'마이크로초':'microseconds'));
-    el('budgetbar').style.width=(100*spread/150)+'%';
-    el('budgetbar').style.background=left<0?'var(--short)':'var(--fh)';
-    el('budgetmsg').textContent='200 − '+m+' = '+spread+' µs. '+(ko?
-       (left>0?'보장된 변동 폭까지 '+left+' µs가 남는다.':left<0?'예시에서 보장하는 폭보다 '+(-left)+' µs 크다. 장비의 실제 허용 범위를 확인한다.':'예시에서 보장하는 변동 폭과 같다.'):
-       (left>0?left+' µs below the guaranteed spread.':left<0?(-left)+' µs above the guaranteed spread. Check the actual endpoint capabilities.':'This matches the guaranteed spread in the example.'));
+(function(){
+ const W=[0.0, 0.6162, 1.2323, 1.8485, 4.3131, 6.7778, 9.2424, 11.707, 14.1717, 16.6363, 19.101, 21.5656],G=[6.9, 13.8, 20.7, 27.6, 34.5, 41.41, 48.31, 55.21, 62.11, 69.01, 75.91, 82.81],T=2.8,ko=true,g=id=>document.getElementById(id),f=v=>v.toFixed(1);
+ function draw(){
+   const n=+g('ru').value,km=+g('km').value,r=+g('rest').value,v={fib:km*5,rest:r,que:W[n-1]},sum=v.fib+v.rest+v.que;let x=4;
+   for(const k of ['fib','rest','que']){
+     const el=document.querySelector('#labfig .seg[data-k='+k+']');el.setAttribute('x',x.toFixed(1));el.setAttribute('width',(Math.max(0,Math.min(v[k],(340-x)/T))*T).toFixed(1));x+=v[k]*T;
+     document.querySelector('#labfig .val[data-k='+k+']').textContent=f(v[k])+' \u00b5s';
+   }
+   g('ruv').textContent=n;g('kmv').textContent=km+' km';g('restv').textContent=r+' \u00b5s';
+   const d=sum-100,u=Math.round(G[n-1])+'%';
+   g('labres').textContent=ko?'포트 사용률은 '+u+', 편도 지연은 '+f(sum)+' \u00b5s 다. '+(d>0?'한도를 '+f(d)+' \u00b5s 넘는다.':'한도까지 '+f(-d)+' \u00b5s 남는다.')
+     :'The port is '+u+' used and one-way delay is '+f(sum)+' \u00b5s, '+(d>0?f(d)+' \u00b5s over the limit.':f(-d)+' \u00b5s within the limit.');
  }
- q.disabled=false;q.addEventListener('input', update);update();
+ for(const i of ['ru','km','rest'])g(i).addEventListener('input',draw);draw();
 })();
 </script>
-<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 1 / 5</a> <a class="site-order-pn" href="/ko/ai-ran/ran-basics/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">AI-RAN이란 무엇일까? 무선망과 AI가 만나는 세 가지 방식</span></a></div>
-<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-12 — 최초 게시</li><li>2026-12-13 — SoftBank의 서버 배치와 단말의 AI 요청 경로를 따라가며 프런트홀 지연⁠·동기 조건과 GPU 배분 과정을 설명했다.</li><li>2026-12-13 — RU 집선과 장애 후 출력 대기를 계산하고 GPU 회수와 동시 실행의 조건을 추가</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 9 / 10</a> <a class="site-order-pn" href="/ko/ai-ran/xapp-rapp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">xApp 과 rApp 은 무선망을 어떻게 제어할까?</span></a> <a class="site-order-pn" href="/ko/ai-ran/gpu-sharing/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">기지국의 GPU 를 AI 와 나눠 쓸 수 있을까?</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-12 — 최초 게시</li><li>2026-12-13 — SoftBank의 서버 배치와 단말의 AI 요청 경로를 따라가며 프런트홀 지연⁠·동기 조건과 GPU 배분 과정을 설명했다.</li><li>2026-12-13 — RU 집선과 장애 후 출력 대기를 계산하고 GPU 회수와 동시 실행의 조건을 추가</li><li>2026-12-23 — 프런트홀만 다루는 글로 다시 쓰고 GPU 를 나누는 내용은 새 글로 옮겼다. 런던 모형의 예비 경로 계산과 서버를 모을 때의 이득을 더하고, 거리와 RU 수를 한 번에 바꿔 보는 계산을 넣었다.</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
 </body>
 </html>
