@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LACP: 케이블 두 개를 link 하나로</title>
+<meta name="description" content="케이블 여러 개를 link 하나로 쓰는 LACP 의 협상 과정과 SONiC 내부의 처리를 실습망에서 확인한다. 한 방향만 끊긴 케이블을 감지하는 시간을 slow rate 와 fast rate 로 측정하고, 서버 하나를 leaf 두 대에 연결할 때 LACP 만으로는 부족한 이유를 살펴본다."><meta property="og:title" content="LACP: 케이블 두 개를 link 하나로"><meta property="og:description" content="케이블 여러 개를 link 하나로 쓰는 LACP 의 협상 과정과 SONiC 내부의 처리를 실습망에서 확인한다. 한 방향만 끊긴 케이블을 감지하는 시간을 slow rate 와 fast rate 로 측정하고, 서버 하나를 leaf 두 대에 연결할 때 LACP 만으로는 부족한 이유를 살펴본다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/lacp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/lacp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/lacp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/lacp/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("lacp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 4 · link 와 neighbor</span>
+<h1>LACP: 케이블 두 개를 link 하나로</h1>
+<p class="lede">두 장비 사이에 케이블을 여러 개 연결하고 link 하나처럼 쓰는 것을 LAG(link aggregation group)라고 한다. LACP(Link Aggregation Control Protocol)는 어느 케이블을 LAG 에 넣을지 양쪽 장비가 합의하고, 그 케이블을 계속 쓸 수 있는지 확인하는 프로토콜이다. 이 글에서는 협상 과정, SONiC 내부의 처리, 장애를 감지하는 시간을 <a href="/ko/net/sonic-lab/">실습망</a>에서 확인하고, 서버 하나를 leaf 두 대에 연결할 때 무엇이 더 필요한지 살펴본다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
+<div class="qbox"><span class="q">핵심 세 가지</span><ol class="keep3">
+<li>flow 하나는 케이블 하나만 쓴다. 케이블을 두 개로 늘리면 전체 대역폭은 두 배가 되지만 flow 하나의 속도는 그대로다.</li>
+<li>케이블이 끊기면 거의 바로 다른 케이블로 옮겨진다. 한 방향만 끊기면 포트가 up 이므로 LACP 의 timeout 을 기다려야 한다. fast rate 에서 5.7초, slow rate 에서 77.6초가 걸렸다.</li>
+<li>서버 하나를 leaf 두 대에 연결하려면 두 leaf 가 같은 system ID 를 써야 한다. 그것만으로는 부족하다. ARP 와 MAC 정보도 두 leaf 가 함께 알아야 한다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">30 s</b><span>slow rate 의 LACPDU 간격 (기본값)</span></div><div><b class="k">1 s</b><span>fast rate 의 LACPDU 간격</span></div><div><b class="k">3회</b><span>이만큼 받지 못하면 timeout (90초, 3초)</span></div><div><b class="k">77.6 s</b><span>한 방향만 끊겼을 때, slow rate</span></div><div><b class="k">5.7 s</b><span>한 방향만 끊겼을 때, fast rate</span></div><div><b class="k">124 B</b><span>LACPDU frame 의 크기</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#big">큰 그림</a></li><li><a href="#nego">협상</a></li><li><a href="#inside">SONiC 내부</a></li><li><a href="#hash">hash</a></li><li><a href="#time">감지 시간</a></li><li><a href="#wrong">부족하거나 잘못된 케이블</a></li><li><a href="#two">leaf 두 대</a></li><li><a href="#warm">teamd 재시작</a></li><li><a href="#fail">장애와 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="big" aria-labelledby="h-big"><h2 id="h-big">1. 큰 그림</h2>
+<p>차선이 하나인 도로를 두 개로 넓히면 같은 시간에 두 배의 차가 지나간다. 하지만 차 한 대가 두 배로 빨라지지는 않는다. 차 한 대는 차선 하나만 쓰기 때문이다. 한 차선이 막히면 차들은 다른 차선으로 옮긴다. LAG 도 같다. 차가 flow 이고 차선이 케이블이다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 206" role="img" aria-label="정상일 때는 flow 여덟 개가 케이블 두 개에 나뉘고, 하나가 끊기면 모두 남은 케이블로 전달된다" style="min-width:780px"><rect x="8.0" y="8.0" width="446.0" height="190.0" rx="6" class="bx inner"/><text x="24.0" y="32.0" class="t tb keep" text-anchor="start">정상</text><rect x="24.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="72.0" y="78.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="72.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.0</text><rect x="342.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="390.0" y="78.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="390.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.1</text><rect x="126" y="66" width="210" height="98" rx="46" class="bx ctl"/><text x="231.0" y="58.0" class="t tb sm keep" text-anchor="middle">PortChannel01</text><line x1="120" y1="96" x2="342" y2="96" class="gone"/><text x="231.0" y="89.0" class="t sm" text-anchor="middle">flow 1, 3, 5, 7</text><text x="231.0" y="111.0" class="tm sm tn" text-anchor="middle">Ethernet8</text><line x1="120" y1="136" x2="342" y2="136" class="gone"/><text x="231.0" y="129.0" class="t sm" text-anchor="middle">flow 2, 4, 6, 8</text><text x="231.0" y="151.0" class="tm sm tn" text-anchor="middle">Ethernet12</text><rect x="486.0" y="8.0" width="446.0" height="190.0" rx="6" class="bx inner"/><text x="502.0" y="32.0" class="t tb keep" text-anchor="start">케이블 하나가 끊기면</text><rect x="502.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="550.0" y="78.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="550.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.0</text><rect x="820.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="868.0" y="78.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="868.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.1</text><rect x="604" y="66" width="210" height="98" rx="46" class="bx ctl"/><text x="709.0" y="58.0" class="t tb sm keep" text-anchor="middle">PortChannel01</text><line x1="598" y1="96" x2="820" y2="96" class="ar dash"/><text x="709.0" y="89.0" class="t sm" text-anchor="middle">끊김</text><text x="709.0" y="111.0" class="tm sm tn" text-anchor="middle">Ethernet8</text><line x1="598" y1="136" x2="820" y2="136" class="gone"/><text x="709.0" y="129.0" class="t sm" text-anchor="middle">flow 1 ~ 8</text><text x="709.0" y="151.0" class="tm sm tn" text-anchor="middle">Ethernet12</text></svg></div><figcaption>그림 1. LAG 의 동작. 케이블 두 개가 IP 주소 하나를 쓰는 link 하나가 된다. flow 하나는 케이블 하나로만 전달되고, 케이블이 끊기면 그 케이블의 flow 가 남은 케이블로 옮겨진다. flow 의 번호는 5절의 측정에서 확인한 것이다.</figcaption></figure>
+<p>LACP 없이 양쪽에 LAG 설정만 해도 트래픽은 흐른다. 이것을 static LAG 라고 한다. 하지만 케이블 하나가 다른 장비에 잘못 연결되어 있어도 알 수 없고, 그 케이블로 보낸 트래픽은 손실된다. LACP 를 쓰면 상대 장비를 확인한 케이블만 사용한다.</p>
+<p>AI 데이터센터에서는 구간에 따라 LACP 를 쓰기도 하고 쓰지 않기도 한다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:26.0em"><colgroup><col style="--w:8.7em"><col style="--w:10.9em"><col style="--w:6.4em"></colgroup><thead><tr><th scope="col">구간</th><th scope="col">케이블 여러 개를 쓰는 방법</th><th scope="col">LACP</th></tr></thead><tbody><tr><th scope="row">leaf – spine</th><td data-l="케이블 여러 개를 쓰는 방법">케이블마다 BGP 를 연결하고 ECMP 로 나눈다</td><td data-l="LACP">쓰지 않는다</td></tr><tr><th scope="row">GPU 의 NIC – leaf (NVIDIA GB300 NVL72)</th><td data-l="케이블 여러 개를 쓰는 방법">독립된 망(plane) 두 개에 연결하고 NCCL 과 ConnectX-8 이 나눈다</td><td data-l="LACP">쓰지 않는다</td></tr><tr><th scope="row">GPU 의 NIC – leaf (Alibaba HPN)</th><td data-l="케이블 여러 개를 쓰는 방법">NIC 의 포트 두 개를 leaf 두 대에 연결한다</td><td data-l="LACP">쓴다</td></tr><tr><th scope="row">서버의 관리⁠·storage 망</th><td data-l="케이블 여러 개를 쓰는 방법">포트 두 개를 leaf 두 대에 연결해 이중화한다</td><td data-l="LACP">많이 쓴다</td></tr></tbody></table></div>
+<p>NVIDIA 는 GB300 NVL72 의 설계 문서에서 GPU 망에 LAG 를 쓰지 않는 이유를 설명한다. LAG 는 각 장비가 자기 link 만 보고 정해진 hash 로 나누는데, AI 트래픽은 flow 의 종류가 적어 고르게 나뉘지 않는다는 것이다. Alibaba 는 반대로 GPU 망에도 LACP 를 쓴다. leaf 한 대가 고장 나도 학습을 계속하기 위해서다. 7절에서 자세히 다룬다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>NVIDIA 의 설명은 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">NVL72 AI Factory 설계 문서의 Networking Physical Topologies</a> 에 있다("static hash-based distribution which is suboptimal for AI workloads due to low entropy"). 같은 문서에서 CPU 쪽 망은 tray 마다 400 Gb/s 포트 두 개를 서로 다른 스위치 두 대에 연결한다. 이 두 포트에 LACP 를 쓰는지는 적혀 있지 않다.</li><li>LACP 의 표준은 IEEE 802.1AX 다. 처음에는 802.3ad 였고 Linux bonding 의 설정 이름에 아직 남아 있다. LAG 는 제품에 따라 port channel, bond, team 이라고도 한다. SONiC 에서는 PortChannel 이다.</li><li>LACP 메시지의 목적지는 01:80:C2:00:00:02 이고 스위치는 이 주소의 frame 을 다른 포트로 전달하지 않는다. LLDP 와 마찬가지로 케이블 양 끝의 장비끼리만 주고받는다.</li></ul></details>
+</section>
+<section id="nego" aria-labelledby="h-nego"><h2 id="h-nego">2. 협상</h2>
+<p>실습은 실습망 만들기 글의 4절까지 실행한 상태에서 시작한다. 명령은 같은 폴더에서 root 로 실행한다. leaf1 과 leaf2 사이에는 케이블이 두 개 있다. 이 둘을 PortChannel01 로 만들면서 첫 번째 케이블의 LACP 메시지(LACPDU)를 캡처한다. 필요한 파일은 네 개다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">lacpdus.py</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-lacpdus-py" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-lacpdus-py" translate="no"><code>cat &gt; lacpdus.py &lt;&lt;&#x27;END_OF_LACPDUS&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;LACPDUs on one cable of the lab.   (run as root)   usage: lacpdus.py leaf1:3 SECONDS
+Prints a message only when it differs from the previous one of the same switch.
+State letters, bit 0 first: A active, T short timeout, G aggregatable, S in sync, C collecting, D distributing, F defaulted, E expired.&quot;&quot;&quot;
+import socket
+import sys
+import time
+
+end = sys.argv[1]
+wire = [w for w in map(str.split, open(&quot;run/wires&quot;)) if end in w][-1]
+here, there = end.split(&quot;:&quot;)[0], (set(wire) - {end}).pop().split(&quot;:&quot;)[0]
+bits = lambda b: &quot;&quot;.join(c if b &gt;&gt; i &amp; 1 else &quot;-&quot; for i, c in enumerate(&quot;ATGSCDFE&quot;))
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))      # 3 = every protocol, both directions
+s.bind((end.replace(&quot;:&quot;, &quot;-p&quot;), 0))
+start, last = time.time(), {}
+print(&quot;  time  from    key  port  own state  what it knows about the other side&quot;)
+while (left := start + float(sys.argv[2]) - time.time()) &gt; 0:
+    s.settimeout(left)
+    try:
+        f, addr = s.recvfrom(2048)
+    except TimeoutError:
+        break
+    if f[12:15] != b&quot;\x88\x09\x01&quot;:                                          # slow protocols, subtype 1 = LACP
+        continue
+    who = there if addr[2] == socket.PACKET_OUTGOING else here
+    side = lambda i: (f[i + 4:i + 10].hex(&quot;:&quot;), int.from_bytes(f[i + 10:i + 12], &quot;big&quot;), int.from_bytes(f[i + 14:i + 16], &quot;big&quot;), bits(f[i + 16]))
+    me, peer = side(16), side(36)                                            # actor and partner
+    if last.get(who) != (me, peer):
+        print(f&quot;{time.time() - start:6.2f}  {who:7} {me[1]:3}  {me[2]:4}  {me[3]}   {peer[3]}  system {peer[0]}&quot;, flush=True)
+    last[who] = (me, peer)
+END_OF_LACPDUS
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">flows.py</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-flows-py" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-flows-py" translate="no"><code>cat &gt; flows.py &lt;&lt;&#x27;END_OF_FLOWS&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;Eight flows between two switches.   usage: flows.py serve | flows.py send SECONDS | flows.py hash
+serve   answers on 10.99.3.1 to 10.99.3.8
+send    one packet every 20 ms to each address; tells how long each flow got no answer
+hash    64 flows to one address, then 64 flows to eight addresses; counts the packets on each cable&quot;&quot;&quot;
+import select
+import socket
+import sys
+import time
+
+new = lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+to = lambda i: (f&quot;10.99.3.{i}&quot;, 7777)
+sent = lambda: [int(open(f&quot;/sys/class/net/{p}/statistics/tx_packets&quot;).read()) for p in (&quot;Ethernet8&quot;, &quot;Ethernet12&quot;)]
+s = new()
+if sys.argv[1] == &quot;serve&quot;:
+    s.setsockopt(socket.IPPROTO_IP, 8, 1)                                    # 8 = IP_PKTINFO: answer from the address that was asked
+    s.bind((&quot;0.0.0.0&quot;, 7777))
+    while True:
+        d, anc, _, a = s.recvmsg(64, 64)
+        s.sendmsg([d], [(socket.IPPROTO_IP, 8, bytes(4) + anc[0][2][8:12] + bytes(4))], 0, a)
+elif sys.argv[1] == &quot;hash&quot;:
+    for name, n in ((&quot;64 flows, 1 address&quot;, 1), (&quot;64 flows, 8 addresses&quot;, 8)):
+        a = sent()
+        for i in range(64):
+            f = new()
+            f.bind((&quot;&quot;, 20000 + i))
+            for _ in range(50):
+                f.sendto(b&quot;0 0&quot;, to(i % n + 1))
+        time.sleep(0.5)
+        print(f&quot;{name:22} Ethernet8 {sent()[0] - a[0]:5}   Ethernet12 {sent()[1] - a[1]:5}&quot;)
+else:
+    n, start, got = int(float(sys.argv[2]) / 0.02), time.time(), {i: set() for i in range(1, 9)}
+    for q in range(n):
+        for i in got:
+            try:
+                s.sendto(b&quot;%d %d&quot; % (i, q), to(i))
+            except OSError:                                                  # no route at this moment
+                pass
+        while (left := start + (q + 1) * 0.02 - time.time()) &gt; 0:
+            if select.select([s], [], [], left)[0]:
+                i, k = map(int, s.recv(64).split())
+                got[i].add(k)
+    for i, g in got.items():
+        miss = [q for q in range(n - 25) if q not in g]
+        print(f&quot;flow {i}   no answer for {len(miss) * 0.02:6.2f} s&quot; + (f&quot;, first at {miss[0] * 0.02:5.2f} s&quot; if miss else &quot;&quot;))
+END_OF_FLOWS
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">lag.sh</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-lag-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-lag-sh" translate="no"><code>cat &gt; lag.sh &lt;&lt;&#x27;END_OF_LAG&#x27;
+#!/bin/bash
+# lag.sh slow|fast: remove PortChannel01 on both leaves and make it again with this LACP rate.   (run as root)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+rate=false; [ &quot;$1&quot; = fast ] &amp;&amp; rate=true
+one() { ./lab.sh sh &quot;$1&quot; &quot;
+  sudo config route del prefix 10.99.3.0/24 nexthop 10.1.99.1
+  sudo config interface ip remove PortChannel01 $2
+  for p in 8 12; do sudo config portchannel member del PortChannel01 Ethernet\$p; done
+  sudo config portchannel del PortChannel01; sleep 3
+  sudo config portchannel add PortChannel01 --fast-rate $rate
+  for p in 8 12; do sudo config portchannel member add PortChannel01 Ethernet\$p; done
+  sudo config interface ip add PortChannel01 $2&quot; &gt; /dev/null 2&gt;&amp;1; }
+one leaf1 10.1.99.0/31 &amp; one leaf2 10.1.99.1/31 &amp; wait
+./lab.sh sh leaf1 &#x27;sudo config route add prefix 10.99.3.0/24 nexthop 10.1.99.1&#x27;
+sleep 10; ./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | grep PortChannel01
+END_OF_LAG
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">server.sh</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-server-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-server-sh" translate="no"><code>cat &gt; server.sh &lt;&lt;&#x27;END_OF_SERVER&#x27;
+#!/bin/bash
+# server.sh: a server (network namespace) with one bond over two cables, one to each leaf.   (run as root)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+ns() { ip netns exec server1 &quot;$@&quot;; }
+modprobe bonding max_bonds=0; ip netns add server1
+for i in 1 2; do
+  ip link add &quot;server1-p$i&quot; type veth peer name &quot;eth$i&quot; netns server1
+  ip link set &quot;server1-p$i&quot; mtu 9216 up; ./lab.sh wire &quot;server1:$i&quot; &quot;leaf$i:5&quot;
+done
+ns ip link add bond0 address 02:00:00:00:50:10 type bond mode 802.3ad miimon 100 xmit_hash_policy layer3+4
+for i in 1 2; do ns ip link set &quot;eth$i&quot; down; ns ip link set &quot;eth$i&quot; master bond0; ns ip link set &quot;eth$i&quot; up; done
+ns ip link set lo up; ns ip link set bond0 up
+ns ip addr add 10.1.50.10/24 dev bond0; ns ip route add default via 10.1.50.1
+END_OF_SERVER
+</code></pre></div></details>
+<details class="exact fold"><summary>실행 권한 설정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x lacpdus.py lag.sh server.sh
+</code></pre></div></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lacpdus.py leaf1:3 12 &gt; pdu.txt &amp; sleep 1
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+  sudo config portchannel add PortChannel01
+  sudo config portchannel member add PortChannel01 Ethernet8
+  sudo config portchannel member add PortChannel01 Ethernet12&#x27; &amp; done; wait</b>
+<span class="pr">pc# </span><b>cat pdu.txt</b>
+  time  from    key  port  own state  what it knows about the other side
+  2.51  leaf2   101     9  A-G----E   -T------  system 00:00:00:00:00:00
+  2.54  leaf1   101     9  A-G----E   -T------  system 00:00:00:00:00:00
+  2.54  leaf2   101     9  A-GS----   A-G----E  system 22:7c:b1:96:9a:6d
+  2.54  leaf1   101     9  A-GSCD--   A-GS----  system 22:9e:3c:20:57:8d
+  2.55  leaf2   101     9  A-GSCD--   A-GSCD--  system 22:7c:b1:96:9a:6d</pre></div>
+<p>LACPDU 에는 보낸 장비의 상태와, 그 장비가 상대에게서 받은 상태가 함께 들어 있다. 상태는 8 bit 이고 글자 하나가 bit 하나다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">bit</th><th scope="col">이름</th><th scope="col">뜻</th></tr></thead><tbody><tr><th scope="row">A</th><td data-l="이름">Activity</td><td data-l="뜻">상대를 기다리지 않고 LACPDU 를 보낸다</td></tr><tr><th scope="row">T</th><td data-l="이름">Timeout</td><td data-l="뜻">1초마다 보내 달라고 상대에 요청한다 (fast rate). 없으면 30초</td></tr><tr><th scope="row">G</th><td data-l="이름">Aggregation</td><td data-l="뜻">LAG 에 넣을 수 있는 포트다</td></tr><tr><th scope="row">S</th><td data-l="이름">Synchronization</td><td data-l="뜻">이 케이블을 LAG 에 넣기로 했다</td></tr><tr><th scope="row">C</th><td data-l="이름">Collecting</td><td data-l="뜻">이 케이블에서 트래픽을 수신한다</td></tr><tr><th scope="row">D</th><td data-l="이름">Distributing</td><td data-l="뜻">이 케이블로 트래픽을 송신한다</td></tr><tr><th scope="row">F</th><td data-l="이름">Defaulted</td><td data-l="뜻">상대의 LACPDU 가 없어 기본값을 쓴다</td></tr><tr><th scope="row">E</th><td data-l="이름">Expired</td><td data-l="뜻">timeout 안에 LACPDU 를 받지 못했다</td></tr></tbody></table></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 342" role="img" aria-label="두 leaf 가 상대를 모르는 상태에서 시작해 Sync, Collecting, Distributing 순서로 상태를 바꾸는 sequence diagram" style="min-width:700px"><defs><marker id="ah-ng" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="270.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1 Ethernet8</text><line x1="270" y1="46" x2="270" y2="334" class="life"/><text x="710.0" y="20.0" class="t tb keep" text-anchor="middle">leaf2 Ethernet8</text><line x1="710" y1="46" x2="710" y2="334" class="life"/><rect x="8" y="44" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="58.0" class="t tb sm keep" text-anchor="start">상대를 아직 모른다</text><text x="14.0" y="95.0" class="t tn" text-anchor="start">0 ms</text><line x1="706.0" y1="91.0" x2="274.0" y2="91.0" class="ar" marker-end="url(#ah-ng)"/><rect x="432.3" y="73.0" width="115.4" height="14" class="bg"/><text x="490.0" y="84.0" class="t" text-anchor="middle">내 system ID 와 key</text><rect x="438.8" y="95.0" width="102.3" height="14" class="bg"/><text x="490.0" y="106.0" class="tm sm" text-anchor="middle">A-G----E · -T------</text><text x="14.0" y="137.0" class="t tn" text-anchor="start">30 ms</text><line x1="274.0" y1="133.0" x2="706.0" y2="133.0" class="ar" marker-end="url(#ah-ng)"/><rect x="432.3" y="115.0" width="115.4" height="14" class="bg"/><text x="490.0" y="126.0" class="t" text-anchor="middle">내 system ID 와 key</text><rect x="438.8" y="137.0" width="102.3" height="14" class="bg"/><text x="490.0" y="148.0" class="tm sm" text-anchor="middle">A-G----E · -T------</text><rect x="8" y="154" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="168.0" class="t tb sm keep" text-anchor="start">상대를 확인했다 (Sync)</text><text x="14.0" y="205.0" class="t tn" text-anchor="start">30 ms</text><line x1="706.0" y1="201.0" x2="274.0" y2="201.0" class="ar" marker-end="url(#ah-ng)"/><rect x="422.2" y="183.0" width="135.6" height="14" class="bg"/><text x="490.0" y="194.0" class="t" text-anchor="middle">같은 LAG 에 넣을 수 있다</text><rect x="436.2" y="205.0" width="107.6" height="14" class="bg"/><text x="490.0" y="216.0" class="tm sm" text-anchor="middle">A-GS---- · A-G----E</text><rect x="8" y="222" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="236.0" class="t tb sm keep" text-anchor="start">수신과 송신을 시작한다 (Collecting, Distributing)</text><text x="14.0" y="273.0" class="t tn" text-anchor="start">30 ms</text><line x1="274.0" y1="269.0" x2="706.0" y2="269.0" class="ar" marker-end="url(#ah-ng)"/><rect x="432.9" y="251.0" width="114.1" height="14" class="bg"/><text x="490.0" y="262.0" class="t" text-anchor="middle">이 케이블을 사용한다</text><rect x="433.6" y="273.0" width="112.9" height="14" class="bg"/><text x="490.0" y="284.0" class="tm sm" text-anchor="middle">A-GSCD-- · A-GS----</text><text x="14.0" y="315.0" class="t tn" text-anchor="start">40 ms</text><line x1="706.0" y1="311.0" x2="274.0" y2="311.0" class="ar" marker-end="url(#ah-ng)"/><rect x="432.9" y="293.0" width="114.1" height="14" class="bg"/><text x="490.0" y="304.0" class="t" text-anchor="middle">이 케이블을 사용한다</text><rect x="430.9" y="315.0" width="118.2" height="14" class="bg"/><text x="490.0" y="326.0" class="tm sm" text-anchor="middle">A-GSCD-- · A-GSCD--</text></svg></div><figcaption>그림 2. 케이블 하나의 협상. 화살표 아래는 자신의 상태와, 상대에게서 받은 상태다. 첫 메시지를 0 ms 로 계산했다. 양쪽을 동시에 설정했기 때문에 매우 빨리 끝났다.</figcaption></figure>
+<p>상대가 S 를 보낸 뒤에만 C 와 D 를 켠다. 한쪽만 준비된 상태에서 트래픽을 보내면 손실되기 때문이다.</p>
+<p><b>어느 케이블을 같은 LAG 에 넣는가.</b> 두 값으로 판단한다. system ID 는 장비를 나타내는 MAC 주소이고, key 는 그 장비 안의 LAG 번호다. 상대의 system ID 와 key 가 모두 같은 케이블만 같은 LAG 에 넣는다. SONiC 의 key 는 PortChannel 번호 앞에 1을 붙인 값이다. PortChannel01 의 key 는 101이다. 6절과 7절의 문제는 모두 이 규칙에서 생긴다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>timeout 40 tcpdump -i leaf1-p3 -Q in -nn -e -c 1 -v ether proto 0x8809 2&gt; /dev/null | grep -v 0x0</b>
+22:11:25.154370 22:7c:b1:96:9a:6d &gt; 01:80:c2:00:00:02, ethertype Slow Protocols (0x8809), length 124: LACPv1, length 110
+	  System 22:7c:b1:96:9a:6d, System Priority 65535, Key 101, Port 9, Port Priority 255
+	  State Flags [Activity, Aggregation, Synchronization, Collecting, Distributing]
+	  System 22:9e:3c:20:57:8d, System Priority 65535, Key 101, Port 9, Port Priority 255
+	  State Flags [Activity, Aggregation, Synchronization, Collecting, Distributing]
+	  Max Delay 0
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27;</b>
+Flags: A - active, I - inactive, Up - up, Dw - Down, N/A - not available,
+       S - selected, D - deselected, * - not synced
+  No.  Team Dev       Protocol     Ports
+-----  -------------  -----------  --------------------------
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)</pre></div>
+<p><code class="nb" translate="no">(Up)</code> 은 LAG 를 사용할 수 있다는 뜻이고 <code class="nb" translate="no">(S)</code> 는 LAG 에서 사용 중인 케이블이다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><code class="nb" translate="no">lacpdus.py</code> 는 같은 장비의 이전 메시지와 달라진 LACPDU 만 출력한다. 시간의 단위는 0.01초다.</li><li>협상은 40 ms 만에 끝났다. 상태가 바뀌면 30초를 기다리지 않고 바로 보내기 때문이다. 한쪽을 늦게 설정하면 먼저 설정한 쪽은 그동안 LAG 를 사용하지 않고 기다린다.</li><li>SONiC 의 key 계산은 teammgr.cpp 의 <code class="nb" translate="no">generateLacpKey()</code> 에 있다. 표준에서는 system ID 앞에 priority 가 있고, 같은 장비인지 판단할 때 함께 비교한다.</li></ul></details>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">3. SONiC 내부</h2>
+<p><code class="nb" translate="no">teamd</code> 컨테이너에는 LAG 마다 <code class="nb" translate="no">teamd</code> 프로세스가 하나씩 있다. LACP 를 처리하는 오픈소스 프로그램(libteam)이다. SONiC 이 만든 세 프로그램은 설정을 teamd 에 전달하고 결과를 DB 에 기록한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec teamd ps -eo pid,args&#x27; | grep -E &#x27;team&#x27; | cut -c1-230</b>
+     15 /usr/bin/supervisor-proc-exit-listener-rs --container-name teamd
+     26 /usr/bin/teammgrd
+     27 /usr/bin/tlm_teamd
+     30 /usr/bin/teamsyncd
+     41 /usr/bin/teamd -r -t PortChannel01 -c {&quot;device&quot;:&quot;PortChannel01&quot;,&quot;hwaddr&quot;:&quot;22:7c:b1:96:9a:6d&quot;,&quot;runner&quot;:{&quot;active&quot;:true,&quot;name&quot;:&quot;lacp&quot;,&quot;min_ports&quot;:1}} -L /var/warmboot/teamd/ -g -d</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 344" role="img" aria-label="CONFIG_DB 를 읽은 teammgrd 가 teamd 를 실행하고, teamd 의 판단이 kernel 과 teamsyncd 를 거쳐 APPL_DB 와 ASIC 에 반영된다" style="min-width:800px"><defs><marker id="ah-in" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="236.0" y="8.0" width="424.0" height="230.0" rx="6" class="bx inner"/><text x="252.0" y="30.0" class="t tb keep" text-anchor="start">teamd 컨테이너</text><rect x="8.0" y="48.0" width="186.0" height="56.0" rx="6" class="bx task"/><text x="101.0" y="73.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="101.0" y="91.0" class="tm sm" text-anchor="middle">PORTCHANNEL, _MEMBER</text><rect x="8.0" y="160.0" width="186.0" height="56.0" rx="6" class="bx task"/><text x="101.0" y="185.0" class="t tb keep" text-anchor="middle">ASIC, 포트</text><text x="101.0" y="203.0" class="tm sm" text-anchor="middle">LACPDU 0x8809</text><rect x="252.0" y="48.0" width="170.0" height="56.0" rx="6" class="bx ctl"/><text x="337.0" y="73.0" class="t tb keep" text-anchor="middle">teammgrd</text><text x="337.0" y="91.0" class="tm sm" text-anchor="middle">설정대로 teamd 를 실행</text><rect x="252.0" y="160.0" width="170.0" height="56.0" rx="6" class="bx node"/><text x="337.0" y="185.0" class="t tb keep" text-anchor="middle">teamd</text><text x="337.0" y="203.0" class="tm sm" text-anchor="middle">LAG 마다 프로세스 하나</text><rect x="474.0" y="48.0" width="170.0" height="56.0" rx="6" class="bx ctl"/><text x="559.0" y="73.0" class="t tb keep" text-anchor="middle">tlm_teamd</text><text x="559.0" y="91.0" class="tm sm" text-anchor="middle">LACP 상태를 기록</text><rect x="474.0" y="160.0" width="170.0" height="56.0" rx="6" class="bx ctl"/><text x="559.0" y="185.0" class="t tb keep" text-anchor="middle">teamsyncd</text><text x="559.0" y="203.0" class="tm sm" text-anchor="middle">member 의 변화를 기록</text><rect x="252.0" y="286.0" width="392.0" height="48.0" rx="6" class="bx task"/><text x="448.0" y="307.0" class="t tb keep" text-anchor="middle">kernel 의 team device</text><text x="448.0" y="325.0" class="tm sm" text-anchor="middle">PortChannel01</text><rect x="728.0" y="48.0" width="204.0" height="56.0" rx="6" class="bx task"/><text x="830.0" y="73.0" class="t tb keep" text-anchor="middle">STATE_DB</text><text x="830.0" y="91.0" class="tm sm" text-anchor="middle">telemetry 용 상태</text><rect x="728.0" y="160.0" width="204.0" height="56.0" rx="6" class="bx task"/><text x="830.0" y="185.0" class="t tb keep" text-anchor="middle">APPL_DB</text><text x="830.0" y="203.0" class="tm sm" text-anchor="middle">LAG_TABLE, LAG_MEMBER_TABLE</text><rect x="728.0" y="286.0" width="204.0" height="48.0" rx="6" class="bx node"/><text x="830.0" y="307.0" class="t tb keep" text-anchor="middle">orchagent, syncd</text><text x="830.0" y="325.0" class="tm sm" text-anchor="middle">SAI LAG 객체를 ASIC 에</text><line x1="196.0" y1="76.0" x2="250.0" y2="76.0" class="ar" marker-end="url(#ah-in)"/><line x1="196.0" y1="180.0" x2="250.0" y2="180.0" class="ar" marker-end="url(#ah-in)"/><line x1="250.0" y1="198.0" x2="196.0" y2="198.0" class="ar" marker-end="url(#ah-in)"/><line x1="337.0" y1="106.0" x2="337.0" y2="158.0" class="ar" marker-end="url(#ah-in)"/><line x1="424.0" y1="172.0" x2="484.0" y2="106.0" class="ar" marker-end="url(#ah-in)"/><line x1="337.0" y1="218.0" x2="337.0" y2="284.0" class="ar" marker-end="url(#ah-in)"/><text x="330.0" y="262.0" class="tm sm hl" text-anchor="end">member 사용, 중단</text><line x1="559.0" y1="284.0" x2="559.0" y2="218.0" class="ar" marker-end="url(#ah-in)"/><text x="568.0" y="262.0" class="tm sm tn hl" text-anchor="start">netlink</text><line x1="646.0" y1="76.0" x2="726.0" y2="76.0" class="ar" marker-end="url(#ah-in)"/><line x1="646.0" y1="188.0" x2="726.0" y2="188.0" class="ar" marker-end="url(#ah-in)"/><line x1="830.0" y1="218.0" x2="830.0" y2="284.0" class="ar" marker-end="url(#ah-in)"/></svg></div><figcaption>그림 3. SONiC 내부의 LACP 처리. LACP 메시지를 주고받는 것은 teamd 이고, ASIC 에는 kernel, teamsyncd, APPL_DB, orchagent 를 거쳐 반영된다.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sonic-db-cli CONFIG_DB hgetall &quot;PORTCHANNEL|PortChannel01&quot;
+  sonic-db-cli CONFIG_DB keys &quot;PORTCHANNEL_MEMBER|*&quot;
+  sonic-db-cli APPL_DB hgetall LAG_TABLE:PortChannel01
+  sonic-db-cli APPL_DB hgetall LAG_MEMBER_TABLE:PortChannel01:Ethernet8&#x27;</b>
+{&#x27;admin_status&#x27;: &#x27;up&#x27;, &#x27;fast_rate&#x27;: &#x27;false&#x27;, &#x27;lacp_key&#x27;: &#x27;auto&#x27;, &#x27;min_links&#x27;: &#x27;1&#x27;, &#x27;mtu&#x27;: &#x27;9100&#x27;}
+PORTCHANNEL_MEMBER|PortChannel01|Ethernet8
+PORTCHANNEL_MEMBER|PortChannel01|Ethernet12
+{&#x27;admin_status&#x27;: &#x27;up&#x27;, &#x27;oper_status&#x27;: &#x27;up&#x27;, &#x27;mtu&#x27;: &#x27;9100&#x27;, &#x27;state&#x27;: &#x27;ok&#x27;}
+{&#x27;status&#x27;: &#x27;enabled&#x27;}</pre></div>
+<p>CPU 와 ASIC 의 역할이 다르다는 점이 중요하다. LACPDU 를 주고받고 어느 케이블을 쓸지 정하는 것은 CPU 의 teamd 다. packet 을 케이블에 나누어 보내는 것은 ASIC 이다. teamd 가 중단돼도 ASIC 은 마지막으로 받은 설정대로 계속 전달한다. 이 때문에 생기는 문제를 8절에서 확인한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 564" role="img" aria-label="teamd 실행, LAG 객체 생성, member 추가와 차단, 협상 뒤 허용 순서의 sequence diagram" style="min-width:800px"><defs><marker id="ah-it" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="160.0" y="20.0" class="t tb keep" text-anchor="middle">teammgrd</text><text x="160.0" y="38.0" class="tm keep" text-anchor="middle">teamd 컨테이너</text><line x1="160" y1="46" x2="160" y2="556" class="life"/><text x="390.0" y="20.0" class="t tb keep" text-anchor="middle">teamd, teamsyncd</text><text x="390.0" y="38.0" class="tm keep" text-anchor="middle">teamd 컨테이너</text><line x1="390" y1="46" x2="390" y2="556" class="life"/><text x="620.0" y="20.0" class="t tb keep" text-anchor="middle">orchagent</text><text x="620.0" y="38.0" class="tm keep" text-anchor="middle">swss 컨테이너</text><line x1="620" y1="46" x2="620" y2="556" class="life"/><text x="834.0" y="20.0" class="t tb keep" text-anchor="middle">syncd, ASIC</text><text x="834.0" y="38.0" class="tm keep" text-anchor="middle">SAI</text><line x1="834" y1="46" x2="834" y2="556" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">config portchannel add</text><text x="14.0" y="115.0" class="t tn" text-anchor="start"></text><line x1="164.0" y1="111.0" x2="386.0" y2="111.0" class="ar" marker-end="url(#ah-it)"/><rect x="242.4" y="93.0" width="65.1" height="14" class="bg"/><text x="275.0" y="104.0" class="t" text-anchor="middle">teamd 실행</text><rect x="207.8" y="115.0" width="134.4" height="14" class="bg"/><text x="275.0" y="126.0" class="tm sm" text-anchor="middle">teamd -t PortChannel01</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">0 ms</text><line x1="394.0" y1="157.0" x2="616.0" y2="157.0" class="ar" marker-end="url(#ah-it)"/><rect x="467.0" y="139.0" width="76.0" height="14" class="bg"/><text x="505.0" y="150.0" class="t" text-anchor="middle">LAG_TABLE</text><rect x="455.3" y="161.0" width="99.3" height="14" class="bg"/><text x="505.0" y="172.0" class="tm sm" text-anchor="middle">oper_status:down</text><text x="14.0" y="207.0" class="t tn" text-anchor="start">1 ms</text><line x1="624.0" y1="203.0" x2="830.0" y2="203.0" class="ar" marker-end="url(#ah-it)"/><rect x="685.9" y="185.0" width="82.1" height="14" class="bg"/><text x="727.0" y="196.0" class="t" text-anchor="middle">LAG 객체 생성</text><rect x="658.1" y="207.0" width="137.7" height="14" class="bg"/><text x="727.0" y="218.0" class="tm sm" text-anchor="middle">SAI_OBJECT_TYPE_LAG</text><rect x="8" y="226" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="240.0" class="t tb sm keep" text-anchor="start">config portchannel member add</text><text x="14.0" y="279.0" class="t tn" text-anchor="start"></text><line x1="164.0" y1="275.0" x2="386.0" y2="275.0" class="ar" marker-end="url(#ah-it)"/><rect x="228.4" y="257.0" width="93.2" height="14" class="bg"/><text x="275.0" y="268.0" class="t" text-anchor="middle">Ethernet8 추가</text><rect x="215.5" y="279.0" width="119.1" height="14" class="bg"/><text x="275.0" y="290.0" class="tm sm" text-anchor="middle">teamdctl port config</text><text x="14.0" y="325.0" class="t tn" text-anchor="start">480 ms</text><line x1="394.0" y1="321.0" x2="616.0" y2="321.0" class="ar" marker-end="url(#ah-it)"/><rect x="440.9" y="303.0" width="128.2" height="14" class="bg"/><text x="505.0" y="314.0" class="t" text-anchor="middle">LAG_MEMBER_TABLE</text><rect x="457.6" y="325.0" width="94.7" height="14" class="bg"/><text x="505.0" y="336.0" class="tm sm" text-anchor="middle">status:disabled</text><text x="14.0" y="371.0" class="t tn" text-anchor="start">486 ms</text><line x1="624.0" y1="367.0" x2="830.0" y2="367.0" class="ar" marker-end="url(#ah-it)"/><rect x="649.3" y="349.0" width="155.4" height="14" class="bg"/><text x="727.0" y="360.0" class="t" text-anchor="middle">member 를 추가하고 차단한다</text><rect x="630.5" y="371.0" width="192.9" height="14" class="bg"/><text x="727.0" y="382.0" class="tm sm" text-anchor="middle">INGRESS, EGRESS_DISABLE=true</text><rect x="8" y="390" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="404.0" class="t tb sm keep" text-anchor="start">LACP 협상이 끝나면</text><text x="14.0" y="443.0" class="t tn" text-anchor="start">497 ms</text><line x1="394.0" y1="439.0" x2="616.0" y2="439.0" class="ar" marker-end="url(#ah-it)"/><rect x="467.0" y="421.0" width="76.0" height="14" class="bg"/><text x="505.0" y="432.0" class="t" text-anchor="middle">LAG_TABLE</text><rect x="461.2" y="443.0" width="87.6" height="14" class="bg"/><text x="505.0" y="454.0" class="tm sm" text-anchor="middle">oper_status:up</text><text x="14.0" y="489.0" class="t tn" text-anchor="start">500 ms</text><line x1="394.0" y1="485.0" x2="616.0" y2="485.0" class="ar" marker-end="url(#ah-it)"/><rect x="440.9" y="467.0" width="128.2" height="14" class="bg"/><text x="505.0" y="478.0" class="t" text-anchor="middle">LAG_MEMBER_TABLE</text><rect x="460.6" y="489.0" width="88.8" height="14" class="bg"/><text x="505.0" y="500.0" class="tm sm" text-anchor="middle">status:enabled</text><text x="14.0" y="535.0" class="t tn" text-anchor="start">501 ms</text><line x1="624.0" y1="531.0" x2="830.0" y2="531.0" class="ar" marker-end="url(#ah-it)"/><rect x="677.0" y="513.0" width="100.0" height="14" class="bg"/><text x="727.0" y="524.0" class="t" text-anchor="middle">트래픽을 허용한다</text><rect x="627.6" y="535.0" width="198.8" height="14" class="bg"/><text x="727.0" y="546.0" class="tm sm" text-anchor="middle">INGRESS, EGRESS_DISABLE=false</text></svg></div><figcaption>그림 4. 명령을 실행한 뒤 ASIC 에 반영될 때까지. 시간은 leaf1 의 swss.rec 와 sairedis.rec 에서 계산했고, LAG_TABLE 이 처음 기록된 때가 0이다. 둘째 명령은 약 0.5초 뒤에 실행됐다. 협상이 끝날 때까지 member 는 트래픽을 받지도 보내지도 않는다.</figcaption></figure>
+<p>orchagent 는 member 를 추가하면서 먼저 송수신을 차단하고(<code class="nb" translate="no">EGRESS_DISABLE</code>, <code class="nb" translate="no">INGRESS_DISABLE</code>), 협상이 끝난 뒤에 허용한다. LACPDU 의 C 와 D 가 ASIC 에서는 이 두 값이 된다.</p>
+<details class="exact fold"><summary>leaf1 의 로그와 기록 전체 보기</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo grep -hE &quot;addLag|LagMember&quot; /var/log/syslog | cut -c1-118
+  sudo grep -hE &quot;LAG&quot; /var/log/swss/swss.rec
+  sudo grep -hE &quot;\|[cs]\|SAI_OBJECT_TYPE_LAG&quot; /var/log/swss/sairedis.rec&#x27; | cut -c1-190</b>
+2026 Dec 23 22:10:54.821014 leaf1 NOTICE swss#orchagent: :- addLag: Create an empty LAG PortChannel01 lid:20000000005e
+2026 Dec 23 22:10:54.844989 leaf1 NOTICE teamd#teammgrd: :- addLag: Start port channel PortChannel01 with teamd
+2026 Dec 23 22:10:55.305053 leaf1 NOTICE swss#orchagent: :- addLagMember: Add member Ethernet8 to LAG PortChannel01 li
+2026 Dec 23 22:10:55.306374 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Disable distribution on LAG me
+2026 Dec 23 22:10:55.308489 leaf1 NOTICE teamd#teammgrd: :- addLagMember: Add Ethernet8 to port channel PortChannel01
+2026 Dec 23 22:10:55.311416 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Disable collection on LAG member
+2026 Dec 23 22:10:55.319296 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Enable collection on LAG member
+2026 Dec 23 22:10:55.323119 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Enable distribution on LAG mem
+2026 Dec 23 22:10:55.800311 leaf1 NOTICE swss#orchagent: :- addLagMember: Add member Ethernet12 to LAG PortChannel01 l
+2026 Dec 23 22:10:55.802733 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Disable distribution on LAG me
+2026 Dec 23 22:10:55.805614 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Disable collection on LAG member
+2026 Dec 23 22:10:55.805946 leaf1 NOTICE teamd#teammgrd: :- addLagMember: Add Ethernet12 to port channel PortChannel01
+2026 Dec 23 22:10:55.813692 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Disable distribution on LAG me
+2026 Dec 23 22:10:55.814649 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Disable collection on LAG member
+2026 Dec 23 22:10:55.819429 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Enable collection on LAG member
+2026 Dec 23 22:10:55.820978 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Enable distribution on LAG mem
+2026-12-23.22:10:54.818777|LAG_TABLE:PortChannel01|SET|admin_status:down|oper_status:down|mtu:1500|state:ok
+2026-12-23.22:10:54.866459|LAG_TABLE:PortChannel01|SET|mtu:1500|admin_status:down|oper_status:down|state:ok
+2026-12-23.22:10:54.868839|LAG_TABLE:PortChannel01|SET|admin_status:up|oper_status:down|mtu:9100|state:ok
+2026-12-23.22:10:55.298432|LAG_MEMBER_TABLE:PortChannel01:Ethernet8|SET|status:disabled
+2026-12-23.22:10:55.315840|LAG_TABLE:PortChannel01|SET|admin_status:up|oper_status:up|mtu:9100|state:ok
+2026-12-23.22:10:55.318539|LAG_MEMBER_TABLE:PortChannel01:Ethernet8|SET|status:enabled
+2026-12-23.22:10:55.793470|LAG_MEMBER_TABLE:PortChannel01:Ethernet12|SET|status:disabled
+2026-12-23.22:10:55.807858|LAG_MEMBER_TABLE:PortChannel01:Ethernet12|SET|status:disabled
+2026-12-23.22:10:55.818490|LAG_MEMBER_TABLE:PortChannel01:Ethernet12|SET|status:enabled
+2026-12-23.22:10:54.819423|c|SAI_OBJECT_TYPE_LAG:oid:0x20000000005e9|NULL=NULL
+2026-12-23.22:10:55.303669|c|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_LAG_ID=oid:0x20000000005e9|SAI_LAG_MEMBER_ATTR_PORT_ID=oid:0x1000000000004|SAI_LAG_MEMBER_ATT
+2026-12-23.22:10:55.305112|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=true
+2026-12-23.22:10:55.306388|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=true
+2026-12-23.22:10:55.318589|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=false
+2026-12-23.22:10:55.319309|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=false
+2026-12-23.22:10:55.797067|c|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_LAG_ID=oid:0x20000000005e9|SAI_LAG_MEMBER_ATTR_PORT_ID=oid:0x1000000000005|SAI_LAG_MEMBER_ATT
+2026-12-23.22:10:55.800411|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=true
+2026-12-23.22:10:55.802749|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=true
+2026-12-23.22:10:55.807905|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=true
+2026-12-23.22:10:55.813740|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=true
+2026-12-23.22:10:55.818541|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=false
+2026-12-23.22:10:55.819465|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=false</pre></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>소스: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/teammgr.cpp" target="_blank" rel="noopener">teammgrd</a>, <a href="https://github.com/sonic-net/sonic-swss/blob/202611/teamsyncd/teamsync.cpp" target="_blank" rel="noopener">teamsyncd</a>, <a href="https://github.com/jpirko/libteam/blob/master/teamd/teamd_runner_lacp.c" target="_blank" rel="noopener">teamd 의 LACP 처리</a>.</li><li>LAG 자체에도 CPU 를 거치는 트래픽이 있다. 스위치가 직접 보내는 ping 과 BGP 는 kernel 의 team device 가 케이블을 고른다. 이 글의 실습은 모두 가상 스위치에서 실행했으므로 전달되는 트래픽도 kernel 이 나눈다.</li></ul></details>
+</section>
+<section id="hash" aria-labelledby="h-hash"><h2 id="h-hash">4. 어느 케이블로 보내는가</h2>
+<p>packet 을 두 케이블에 번갈아 보내면 부하는 똑같이 나뉘지만 도착하는 순서가 바뀔 수 있다. TCP 와 RDMA 는 순서가 바뀌면 느려진다. 그래서 LAG 는 header 의 값으로 hash 를 계산해 케이블을 정한다. 같은 flow 의 packet 은 항상 같은 케이블로 간다.</p>
+<p>leaf1 에서 leaf2 로 UDP flow 64개를 보내고 케이블마다 packet 수를 센다. 처음에는 목적지 주소를 하나만 쓰고, 다음에는 여덟 개를 쓴다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;
+  sudo config interface ip add PortChannel01 10.1.99.1/31
+  for i in 1 2 3 4 5 6 7 8; do sudo ip addr add 10.99.3.$i/32 dev Loopback0; done&#x27;
+./lab.sh sh leaf1 &#x27;
+  sudo config interface ip add PortChannel01 10.1.99.0/31
+  sudo config route add prefix 10.99.3.0/24 nexthop 10.1.99.1&#x27;
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;cat &gt; flows.py&#x27; &lt; flows.py; done
+./lab.sh sh leaf2 &#x27;nohup python3 flows.py serve &gt; /dev/null 2&gt;&amp;1 &lt; /dev/null &amp;&#x27;</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;python3 flows.py hash&#x27;</b>
+64 flows, 1 address    Ethernet8     0   Ethernet12  3206
+64 flows, 8 addresses  Ethernet8  1624   Ethernet12  1618</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 160" role="img" aria-label="목적지 주소가 하나이면 한 케이블에 몰리고 여덟 개이면 나뉜다" style="min-width:700px"><text x="14.0" y="42.0" class="t tb keep" text-anchor="start">flow 64개, 목적지 주소 1개</text><text x="318.0" y="29.0" class="tm sm tn" text-anchor="end">Ethernet8</text><rect x="330" y="14" width="2.0" height="20" rx="3" class="bar hot"/><text x="340.0" y="29.0" class="t sm tn hl" text-anchor="start">0</text><text x="318.0" y="57.0" class="tm sm tn" text-anchor="end">Ethernet12</text><rect x="330" y="42" width="520.0" height="20" rx="3" class="bar hot"/><text x="858.0" y="57.0" class="t sm tn hl" text-anchor="start">3,206</text><text x="14.0" y="118.0" class="t tb keep" text-anchor="start">flow 64개, 목적지 주소 8개</text><text x="318.0" y="105.0" class="tm sm tn" text-anchor="end">Ethernet8</text><rect x="330" y="90" width="263.4" height="20" rx="3" class="bar hot"/><text x="601.4" y="105.0" class="t sm tn hl" text-anchor="start">1,624</text><text x="318.0" y="133.0" class="tm sm tn" text-anchor="end">Ethernet12</text><rect x="330" y="118" width="262.4" height="20" rx="3" class="bar hot"/><text x="600.4" y="133.0" class="t sm tn hl" text-anchor="start">1,618</text></svg></div><figcaption>그림 5. 케이블마다 전송한 packet 수. 두 경우 모두 flow 는 64개, packet 은 3,200개다. 목적지가 하나이면 hash 에 쓰는 주소가 모두 같아 케이블 하나로만 전송됐다.</figcaption></figure>
+<p>UDP 포트 번호가 서로 다른 flow 64개가 모두 케이블 하나로 갔다. 가상 스위치의 kernel 은 MAC 과 IP 주소만으로 hash 를 계산하기 때문이다. 실제 스위치의 ASIC 은 보통 포트 번호도 쓴다. SONiC 에서는 어떤 값을 쓸지 설정할 수 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo config switch-hash global lag-hash SRC_IP DST_IP IP_PROTOCOL L4_SRC_PORT L4_DST_PORT
+  sudo config switch-hash global lag-hash-algorithm CRC_CCITT; sleep 2
+  sonic-db-cli CONFIG_DB hgetall &quot;SWITCH_HASH|GLOBAL&quot;
+  sudo grep -hE &quot;s\|.*(HASH_FIELD_LIST|LAG_DEFAULT_HASH_ALGORITHM)&quot; /var/log/swss/sairedis.rec | cut -d&quot;|&quot; -f3-&#x27;</b>
+{&#x27;lag_hash@&#x27;: &#x27;SRC_IP,DST_IP,IP_PROTOCOL,L4_SRC_PORT,L4_DST_PORT&#x27;, &#x27;lag_hash_algorithm&#x27;: &#x27;CRC_CCITT&#x27;}
+SAI_OBJECT_TYPE_HASH:oid:0x1c0000000001ca|SAI_HASH_ATTR_NATIVE_HASH_FIELD_LIST=5:SAI_NATIVE_HASH_FIELD_SRC_IP,SAI_NATIVE_HASH_FIELD_DST_IP,SAI_NATIVE_HASH_FIELD_IP_PROTOCOL,SAI_NATIVE_HASH_FIELD_L4_SRC_PORT,SAI_NATIVE_HASH_FIELD_L4_DST_PORT
+SAI_OBJECT_TYPE_SWITCH:oid:0x21000000000000|SAI_SWITCH_ATTR_LAG_DEFAULT_HASH_ALGORITHM=SAI_HASH_ALGORITHM_CRC_CCITT</pre></div>
+<p>hash 는 flow 의 크기를 모른다. flow 가 수천 개이면 평균적으로 고르게 나뉘지만, AI 학습처럼 큰 flow 몇 개가 대역폭을 거의 다 쓰면 한 케이블은 가득 차고 다른 케이블은 비어 있을 수 있다. ECMP 도 hash 로 나누므로 같은 문제가 있다. 이 문제를 줄이는 방법은 ECMP 와 adaptive routing 을 다루는 글에서 살펴본다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>packet 수가 3,200 보다 몇 개 많은 것은 측정하는 동안 LACPDU 같은 다른 packet 도 전송되기 때문이다.</li><li>hash 설정이 ASIC_DB 에 기록되는 것까지 확인했다. 가상 스위치는 이 설정대로 나누지 않으므로 실제 분배 결과는 확인하지 못했다.</li><li>서버에서 RDMA 를 쓰면 Linux bond 의 <code class="nb" translate="no">xmit_hash_policy</code> 를 바꿔도 RoCE 트래픽의 분배가 달라지지 않을 수 있다. NIC 가 직접 포트를 고르기 때문이다. ConnectX-7 에서 이 문제를 겪고 NIC 의 설정을 <code class="nb" translate="no">queue_affinity</code> 로 바꿔 해결한 <a href="https://forums.developer.nvidia.com/t/hashing-of-egress-rocev2-connections-over-link-aggregates/290688" target="_blank" rel="noopener">NVIDIA 개발자 포럼의 사례</a> 가 있다. 직접 재현하지는 않았다.</li></ul></details>
+</section>
+<section id="time" aria-labelledby="h-time"><h2 id="h-time">5. 장애를 감지하는 시간</h2>
+<p><b>케이블이 끊기면</b> 양쪽 포트가 down 된다. teamd 는 LACPDU 를 기다리지 않고 바로 그 케이블을 LAG 에서 뺀다. 20 ms 마다 packet 을 보내면서 케이블을 뽑아 본다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;python3 flows.py send 12&#x27; &amp; sleep 5; ./lab.sh cut leaf1:3; wait
+./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1; ./lab.sh join leaf1:3</b>
+leaf1:3 off
+leaf2:3 off
+flow 1   no answer for   0.00 s
+flow 2   no answer for   0.00 s
+flow 3   no answer for   0.00 s
+flow 4   no answer for   0.00 s
+flow 5   no answer for   0.00 s
+flow 6   no answer for   0.00 s
+flow 7   no answer for   0.00 s
+flow 8   no answer for   0.00 s
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(D)
+leaf1:3 on
+leaf2:3 on</pre></div>
+<p>여덟 개 flow 모두 packet 을 하나도 잃지 않았다. 뽑은 케이블을 쓰던 flow 는 다음 packet 을 보내기 전에 다른 케이블로 옮겨졌다.</p>
+<p><b>한 방향만 끊기면</b> 다르다. 이번에는 leaf1 에서 leaf2 로 가는 방향만 막는다. 포트는 양쪽 모두 up 이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;python3 flows.py send 110&#x27; &amp; sleep 5
+tc filter del dev leaf1-p3 ingress; wait
+./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
+flow 1   no answer for  77.64 s, first at  4.32 s
+flow 2   no answer for   0.00 s
+flow 3   no answer for  77.64 s, first at  4.32 s
+flow 4   no answer for   0.00 s
+flow 5   no answer for  77.64 s, first at  4.32 s
+flow 6   no answer for   0.00 s
+flow 7   no answer for  77.64 s, first at  4.32 s
+flow 8   no answer for   0.00 s
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S*)</pre></div>
+<p>막힌 케이블을 쓰던 flow 네 개가 77.6초 동안 끊겼다. leaf1 은 이 케이블로 LACPDU 를 계속 받고 있으므로 이상을 알 수 없다. 문제를 알 수 있는 것은 leaf2 다. 그런데 기본값인 slow rate 에서는 LACPDU 가 30초마다 하나씩 오므로 세 번을 놓칠 때까지 90초를 기다린다. fast rate 로 바꾸고 같은 시험을 한다. SONiC 에서는 LAG 를 만들 때만 rate 를 정할 수 있으므로 LAG 를 다시 만든다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lag.sh fast</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)
+<span class="pr">pc# </span><b>./lacpdus.py leaf1:3 16 &gt; pdu.txt &amp; ./lab.sh sh leaf1 &#x27;python3 flows.py send 20&#x27; &amp; sleep 5
+tc filter del dev leaf1-p3 ingress; wait
+./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
+flow 1   no answer for   1.52 s, first at  8.32 s
+flow 2   no answer for   5.40 s, first at  4.62 s
+flow 3   no answer for   1.52 s, first at  8.32 s
+flow 4   no answer for   5.42 s, first at  4.62 s
+flow 5   no answer for   1.54 s, first at  8.32 s
+flow 6   no answer for   5.42 s, first at  4.62 s
+flow 7   no answer for   1.52 s, first at  8.32 s
+flow 8   no answer for   5.42 s, first at  4.62 s
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S*)
+<span class="pr">pc# </span><b>cat pdu.txt</b>
+  time  from    key  port  own state  what it knows about the other side
+  0.05  leaf2   101     9  ATGSCD--   ATGSCD--  system 22:7c:b1:96:9a:6d
+  0.25  leaf1   101     9  ATGSCD--   ATGSCD--  system 22:9e:3c:20:57:8d
+  7.25  leaf2   101     9  ATGS---E   ATG-CD--  system 22:7c:b1:96:9a:6d
+  7.25  leaf1   101     9  ATGSCD--   ATGS---E  system 22:9e:3c:20:57:8d
+ 10.25  leaf2   101     9  ATG---F-   -T------  system 00:00:00:00:00:00
+ 10.25  leaf1   101     9  ATGS----   ATG---F-  system 22:9e:3c:20:57:8d</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 206" role="img" aria-label="leaf2 는 current, expired, defaulted 순서로 바뀌고 leaf1 은 그 뒤에 송신을 멈춘다" style="min-width:780px"><line x1="200.0" y1="30" x2="200.0" y2="196" class="grid"/><text x="200.0" y="20.0" class="tm sm tn" text-anchor="middle">0초</text><line x1="287.5" y1="30" x2="287.5" y2="196" class="grid"/><text x="287.5" y="20.0" class="tm sm tn" text-anchor="middle">1</text><line x1="375.0" y1="30" x2="375.0" y2="196" class="grid"/><text x="375.0" y="20.0" class="tm sm tn" text-anchor="middle">2</text><line x1="462.5" y1="30" x2="462.5" y2="196" class="grid"/><text x="462.5" y="20.0" class="tm sm tn" text-anchor="middle">3</text><line x1="550.0" y1="30" x2="550.0" y2="196" class="grid"/><text x="550.0" y="20.0" class="tm sm tn" text-anchor="middle">4</text><line x1="637.5" y1="30" x2="637.5" y2="196" class="grid"/><text x="637.5" y="20.0" class="tm sm tn" text-anchor="middle">5</text><line x1="725.0" y1="30" x2="725.0" y2="196" class="grid"/><text x="725.0" y="20.0" class="tm sm tn" text-anchor="middle">6</text><line x1="812.5" y1="30" x2="812.5" y2="196" class="grid"/><text x="812.5" y="20.0" class="tm sm tn" text-anchor="middle">7</text><line x1="900.0" y1="30" x2="900.0" y2="196" class="grid"/><text x="900.0" y="20.0" class="tm sm tn" text-anchor="middle">8</text><text x="14.0" y="56.0" class="t tb keep" text-anchor="start">leaf2 의 수신</text><text x="14.0" y="73.0" class="tm sm" text-anchor="start">LACPDU 가 오지 않는다</text><rect x="201.0" y="40" width="228.1" height="34" rx="3" class="bar task2"/><text x="315.1" y="62.0" class="t sm" text-anchor="middle">current</text><rect x="431.1" y="40" width="260.5" height="34" rx="3" class="bar nodefill"/><text x="561.4" y="62.0" class="t sm" text-anchor="middle">expired</text><rect x="693.6" y="40" width="205.4" height="34" rx="3" class="bar hot"/><text x="796.3" y="62.0" class="t sm" text-anchor="middle">defaulted</text><text x="14.0" y="110.0" class="t tb keep" text-anchor="start">leaf1 의 송신</text><text x="14.0" y="127.0" class="tm sm" text-anchor="start">leaf2 의 상태를 받는다</text><rect x="201.0" y="94" width="495.0" height="34" rx="3" class="bar hot"/><text x="448.5" y="116.0" class="t sm" text-anchor="middle">이 케이블로 계속 보낸다</text><rect x="698.0" y="94" width="201.0" height="34" rx="3" class="bar task2"/><text x="798.5" y="116.0" class="t sm" text-anchor="middle">사용하지 않는다</text><text x="14.0" y="170.0" class="t tb keep" text-anchor="start">이 케이블의 flow</text><rect x="201.0" y="148" width="495.0" height="34" rx="3" class="bar hot"/><text x="448.5" y="170.0" class="t sm" text-anchor="middle">손실</text><rect x="698.0" y="148" width="201.0" height="34" rx="3" class="bar task2"/><text x="798.5" y="170.0" class="t sm" text-anchor="middle">다른 케이블로</text></svg></div><figcaption>그림 6. fast rate 에서 leaf1 에서 leaf2 로 가는 방향만 끊긴 경우. 0초가 장애가 생긴 때다. leaf2 는 3초 안에 감지하지만, leaf1 은 leaf2 가 defaulted 상태가 됐다고 알릴 때까지 이 케이블을 계속 사용한다.</figcaption></figure>
+<p>leaf2 는 3초가 지나면 <code class="nb" translate="no">E</code>(expired)를 켠 LACPDU 를 보낸다. 상대에게 빨리 응답하라고 요청하는 단계다. 3초를 더 기다려도 LACPDU 가 없으면 <code class="nb" translate="no">F</code>(defaulted)로 바꾸고 <code class="nb" translate="no">S</code> 를 끈다. leaf1 은 그제야 이 케이블을 사용하지 않는다. 그래서 fast rate 에서도 3초가 아니라 5초 이상 걸린다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 206" role="img" aria-label="케이블이 끊기면 거의 바로 복구되고, 한 방향만 끊기면 fast rate 5.7초, slow rate 77.6초가 걸린다" style="min-width:760px"><line x1="350.0" y1="30" x2="350.0" y2="194" class="grid"/><text x="350.0" y="20.0" class="tm sm tn" text-anchor="middle">0초</text><line x1="523.3" y1="30" x2="523.3" y2="194" class="grid"/><text x="523.3" y="20.0" class="tm sm tn" text-anchor="middle">30</text><line x1="696.7" y1="30" x2="696.7" y2="194" class="grid"/><text x="696.7" y="20.0" class="tm sm tn" text-anchor="middle">60</text><line x1="870.0" y1="30" x2="870.0" y2="194" class="grid"/><text x="870.0" y="20.0" class="tm sm tn" text-anchor="middle">90</text><text x="14.0" y="54.0" class="t tb keep" text-anchor="start">케이블이 끊겼다</text><text x="14.0" y="72.0" class="tm sm" text-anchor="start">양쪽 포트가 down 된다</text><rect x="350.0" y="40" width="3.0" height="20" rx="3" class="bar hot"/><text x="358.0" y="55.0" class="t sm hl" text-anchor="start">0.1초 미만</text><text x="14.0" y="108.0" class="t tb keep" text-anchor="start">한 방향만 끊겼다, fast rate</text><text x="14.0" y="126.0" class="tm sm" text-anchor="start">포트는 up. 1초마다 LACPDU</text><rect x="350.0" y="94" width="32.8" height="20" rx="3" class="bar hot"/><text x="390.8" y="109.0" class="t sm hl" text-anchor="start">5.7초</text><text x="14.0" y="162.0" class="t tb keep" text-anchor="start">한 방향만 끊겼다, slow rate</text><text x="14.0" y="180.0" class="tm sm" text-anchor="start">포트는 up. 30초마다 LACPDU</text><rect x="350.0" y="148" width="448.6" height="20" rx="3" class="bar hot"/><text x="806.6" y="163.0" class="t sm hl" text-anchor="start">77.6초</text></svg></div><figcaption>그림 7. 장애가 생긴 케이블을 쓰던 flow 의 통신이 끊긴 시간 (경우마다 세 번 측정한 중앙값). 다른 케이블의 flow 는 대부분 영향이 없었다.</figcaption></figure>
+<p>fast rate 의 결과에는 눈여겨볼 점이 하나 더 있다. <b>정상인 케이블을 쓰던 flow 네 개도 1.5초 동안 끊겼다.</b> 원인은 ARP 다. leaf2 는 leaf1 의 MAC 주소가 아직 맞는지 확인하려고 ARP 요청을 보냈다. leaf1 은 응답했지만 hash 가 고른 케이블이 막힌 쪽이었다. 응답을 받지 못한 leaf2 는 leaf1 의 neighbor 정보를 삭제했고, 그때부터 모든 flow 의 응답이 끊겼다. 케이블 하나의 장애가 그 케이블의 flow 만으로 끝나지 않을 수 있다.</p>
+<p>실제 광 link 에서는 한쪽 PHY 가 수신하지 못하면 그 포트의 RS(reconciliation sublayer, MAC 과 PHY 사이의 계층)가 상대에게 Remote Fault 를 보내 양쪽 포트가 모두 down 된다. 그래서 한 방향만 끊긴 채 up 으로 남는 경우는 드물다. 두 스위치 사이에 전송 장비가 있거나, 포트는 정상인데 상대 스위치의 전달 기능이나 LACP 처리가 멈춘 때 생긴다. LACP 의 timeout 은 이런 장애를 찾기 위한 것이다. 더 빨리 감지해야 하면 BFD 를 쓴다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh wire leaf1:3 leaf2:3; sleep 5; ./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
+leaf1-p3 &lt;-&gt; leaf2-p3
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>세 번씩 측정한 값(초): 케이블을 끊었을 때 0.00, 0.04, 0.00; fast 5.4, 5.7, 5.7; slow 77.6, 70.1, 87.2. slow 의 값은 마지막 LACPDU 를 받고 얼마 뒤에 끊겼는지에 따라 달라진다. 이론상 63초에서 93초 사이다.</li><li>ARP 는 같은 시험을 세 번 반복하면서 두 케이블을 캡처해 확인했다. 장애 중에 ARP 요청이 나갔고 응답이 막힌 케이블로 간 실행에서만 정상 케이블의 flow 도 끊겼다. 케이블이 LAG 에서 빠졌다가 다시 들어오면 flow 와 케이블의 대응이 바뀔 수 있어 실행마다 결과가 다르다.</li><li>fast rate 는 상대가 1초마다 보내도록 요청하는 설정이다. 양쪽에 모두 설정해야 두 방향의 장애를 모두 빨리 감지한다.</li></ul></details>
+</section>
+<section id="wrong" aria-labelledby="h-wrong"><h2 id="h-wrong">6. 케이블이 부족하거나 잘못 연결되면</h2>
+<p><b>케이블이 부족할 때.</b> 케이블이 하나만 남아도 LAG 는 up 이다. 대역폭이 반으로 줄어도 라우팅은 이 LAG 를 계속 쓰므로 혼잡이 생길 수 있다. min-links 를 설정하면 사용할 수 있는 케이블이 그보다 적을 때 LAG 전체를 down 시키고, 트래픽은 다른 경로로 간다. 케이블 두 개로 min-links 가 2인 LAG 를 만들고 하나를 뽑는다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for p in 6 7; do ./lab.sh wire leaf1:$p leaf2:$p; done
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+  sudo config portchannel add PortChannel02 --min-links 2
+  sudo config portchannel member add PortChannel02 Ethernet20
+  sudo config portchannel member add PortChannel02 Ethernet24&#x27; &amp; done; wait; sleep 8
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel02 | sed &quot;s/^/leaf$n/&quot;; done
+./lab.sh cut leaf1:6; sleep 3
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel02 | sed &quot;s/^/leaf$n/&quot;; done</b>
+leaf1-p6 &lt;-&gt; leaf2-p6
+leaf1-p7 &lt;-&gt; leaf2-p7
+leaf1   02  PortChannel02  LACP(A)(Up)  Ethernet24(S) Ethernet20(S)
+leaf2   02  PortChannel02  LACP(A)(Up)  Ethernet24(S) Ethernet20(S)
+leaf1:6 off
+leaf2:6 off
+leaf1   02  PortChannel02  LACP(A)(Dw)  Ethernet24(S) Ethernet20(D)
+leaf2   02  PortChannel02  LACP(A)(Dw)  Ethernet24(S) Ethernet20(D)</pre></div>
+<p>Ethernet24 는 정상인데도 LAG 가 <code class="nb" translate="no">(Dw)</code> 가 됐다. 그래서 min-links 는 다른 경로가 있는 곳에만 쓴다. 다른 경로가 없으면 남은 절반도 쓰지 못한다.</p>
+<p><b>케이블이 잘못 연결됐을 때.</b> 방금 뽑은 케이블을 leaf2 가 아니라 spine1 에 연결한다. spine1 에도 PortChannel02 를 만든다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;
+  sudo config portchannel add PortChannel02
+  sudo config portchannel member add PortChannel02 Ethernet8&#x27;
+./lab.sh wire leaf1:6 spine1:3; ./lab.sh join leaf1:6; ./lab.sh join spine1:3; sleep 40
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel02 | sed &quot;s/^/leaf$n/&quot;; done</b>
+leaf1-p6 &lt;-&gt; spine1-p3
+leaf1:6 on
+spine1:3 on
+leaf1:6 on
+spine1:3 on
+leaf1   02  PortChannel02  LACP(A)(Dw)  Ethernet24(D) Ethernet20(S)
+leaf2   02  PortChannel02  LACP(A)(Dw)  Ethernet24(S*) Ethernet20(D)
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec teamd teamdctl PortChannel02 state dump&#x27; |
+  python3 -c &#x27;import json, sys
+for n, p in json.load(sys.stdin)[&quot;ports&quot;].items():
+  r = p[&quot;runner&quot;]; a = r[&quot;aggregator&quot;]
+  print(n, &quot;aggregator&quot;, a[&quot;id&quot;], &quot;in use&quot; if a[&quot;selected&quot;] else &quot;not in use&quot;, &quot;partner&quot;, r[&quot;partner_lacpdu_info&quot;][&quot;system&quot;])&#x27;</b>
+Ethernet20 aggregator 82 in use partner 22:de:3f:05:ba:cf
+Ethernet24 aggregator 74 not in use partner 22:9e:3c:20:57:8d</pre></div>
+<p>leaf1 은 두 케이블의 상대가 서로 다른 장비라는 것을 알고 케이블을 두 그룹(aggregator)으로 나누었다. 트래픽에는 그중 하나만 사용한다. 그런데 leaf1 이 고른 것은 <b>잘못 연결한</b> Ethernet20 이다. LACP 는 두 케이블이 서로 맞지 않는다는 것만 알고, 어느 쪽이 설계와 맞는지는 모른다. 설계와 비교하는 일은 LLDP 의 몫이다. <code class="nb" translate="no">show</code> 의 결과에서 <code class="nb" translate="no">D</code> 나 <code class="nb" translate="no">S*</code> 가 보이면 양쪽의 LLDP neighbor 를 먼저 확인한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>libteam 은 두 장비의 system ID 가운데 작은 값, 그다음 포트 번호가 작은 aggregator 를 고른다. 여기서는 leaf1 의 system ID 가 가장 작아 두 그룹의 값이 같고, 포트 번호가 작은 Ethernet20 이 선택됐다. min-links 가 1이었다면 leaf1 은 spine1 로 가는 케이블만 사용했을 것이다. 이 경우는 실행하지 않았다.</li><li><code class="nb" translate="no">S*</code> 는 LAG 에 넣으려고 하지만 상대가 아직 동의하지 않은 케이블이다. PXE 로 부팅하는 서버는 운영체제가 시작되기 전까지 LACPDU 를 보내지 못한다. 이런 서버를 위해 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/LACP%20Fallback%20Feature%20for%20SONiC_v0.5.md" target="_blank" rel="noopener">LACP fallback</a> 이 있다. LACPDU 를 받지 못해도 포트 하나만 사용하게 하는 설정이다.</li></ul></details>
+</section>
+<section id="two" aria-labelledby="h-two"><h2 id="h-two">7. 서버 하나를 leaf 두 대에 연결하기</h2>
+<p>케이블 두 개를 모두 leaf 한 대에 연결하면 그 leaf 가 고장 나거나 업그레이드될 때 서버의 통신이 끊긴다. 그래서 서로 다른 leaf 두 대에 연결한다. 랙에 설치한 leaf 를 ToR(top of rack)라고 하므로 이 구성을 dual-ToR 라고 한다. 서버는 network namespace 로 만들고 Linux bonding 의 LACP 모드(802.3ad)를 쓴다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./server.sh
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+  sudo config portchannel add PortChannel05
+  sudo config portchannel member add PortChannel05 Ethernet16
+  sudo config interface ip add PortChannel05 10.1.50.1/24&#x27; &amp; done; wait</b>
+server1-p1 &lt;-&gt; leaf1-p5
+server1-p2 &lt;-&gt; leaf2-p5
+<span class="pr">pc# </span><b>ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done</b>
+	Aggregator ID: 1
+	Number of ports: 1
+Slave Interface: eth1
+Aggregator ID: 1
+    oper key: 105
+Slave Interface: eth2
+Aggregator ID: 2
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Dw)  Ethernet16(S*)</pre></div>
+<p>서버는 케이블 하나만 사용한다(<code class="nb" translate="no">Number of ports: 1</code>). 2절의 규칙 때문이다. 두 leaf 의 system ID 가 다르므로 서버는 서로 다른 장비로 판단하고 aggregator 를 둘로 나눴다. 두 leaf 의 PortChannel05 에 같은 system ID 를 설정한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &#x27;sudo config interface sys-mac add PortChannel05 00:00:5e:00:01:01&#x27; &amp; done; wait</b>
+<span class="pr">pc# </span><b>ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done</b>
+	Aggregator ID: 1
+	Number of ports: 2
+Slave Interface: eth1
+Aggregator ID: 1
+    oper key: 105
+Slave Interface: eth2
+Aggregator ID: 1
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)</pre></div>
+<p>이제 서버는 케이블 두 개를 모두 사용한다. LACP 만 보면 문제가 없다. 그런데 서버에서 두 leaf 의 loopback 주소로 ping 을 보내면 결과가 다르다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for a in 11 12; do ip netns exec server1 ping -c 3 -W 1 10.0.0.$a | grep -E &#x27;loss&#x27;; done</b>
+3 packets transmitted, 0 received, 100% packet loss, time 2027ms
+3 packets transmitted, 3 received, 0% packet loss, time 2064ms
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo ip neigh flush dev PortChannel05&#x27;
+for p in 1 2; do timeout 6 tcpdump -i server1-p$p -nn -l arp 2&gt; /dev/null | sed &quot;s/^/cable to leaf$p  /&quot; &amp; done; sleep 1
+./lab.sh sh leaf1 &#x27;ping -c 1 -W 1 10.1.50.10 &gt; /dev/null; ip neigh show dev PortChannel05&#x27;; wait</b>
+10.1.50.10 INCOMPLETE
+cable to leaf2  22:23:31.199091 ARP, Reply 10.1.50.10 is-at 02:00:00:00:50:10, length 28
+cable to leaf2  22:23:32.223882 ARP, Reply 10.1.50.10 is-at 02:00:00:00:50:10, length 28
+cable to leaf2  22:23:33.247936 ARP, Reply 10.1.50.10 is-at 02:00:00:00:50:10, length 28
+cable to leaf2
+cable to leaf1  22:23:31.199073 ARP, Request who-has 10.1.50.10 tell 10.1.50.1, length 28
+cable to leaf1  22:23:32.223861 ARP, Request who-has 10.1.50.10 tell 10.1.50.1, length 28
+cable to leaf1  22:23:33.247914 ARP, Request who-has 10.1.50.10 tell 10.1.50.1, length 28
+cable to leaf1</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 280" role="img" aria-label="system ID 가 다르면 케이블 하나만 쓰고, 같으면 둘 다 쓰지만 ARP 응답은 한쪽 leaf 로만 간다" style="min-width:820px"><defs><marker id="ah-tw" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="300.0" height="262.0" rx="6" class="bx inner"/><text x="22.0" y="32.0" class="t tb keep" text-anchor="start">① system ID 가 다르다</text><rect x="22.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="88.0" y="67.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="88.0" y="85.0" class="tm sm tn" text-anchor="middle">22:7c:b1:96:9a:6d</text><rect x="162.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="228.0" y="67.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="228.0" y="85.0" class="tm sm tn" text-anchor="middle">22:9e:3c:20:57:8d</text><rect x="68.0" y="184.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="158.0" y="209.0" class="t tb keep" text-anchor="middle">서버 bond0</text><line x1="88" y1="96" x2="108" y2="184" class="gone"/><text x="72.0" y="146.0" class="t sm hl" text-anchor="middle">사용</text><line x1="228" y1="96" x2="208" y2="184" class="ar dash"/><text x="244.0" y="146.0" class="t sm hl" text-anchor="middle">사용 안 함</text><text x="158.0" y="252.0" class="t sm" text-anchor="middle">케이블 하나만 사용한다</text><rect x="320.0" y="8.0" width="300.0" height="262.0" rx="6" class="bx inner"/><text x="334.0" y="32.0" class="t tb keep" text-anchor="start">② system ID 가 같다</text><rect x="334.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="400.0" y="67.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="400.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="474.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="540.0" y="67.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="540.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="380.0" y="184.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="470.0" y="209.0" class="t tb keep" text-anchor="middle">서버 bond0</text><line x1="400" y1="96" x2="420" y2="184" class="gone"/><text x="384.0" y="146.0" class="t sm hl" text-anchor="middle">사용</text><line x1="540" y1="96" x2="520" y2="184" class="gone"/><text x="556.0" y="146.0" class="t sm hl" text-anchor="middle">사용</text><text x="470.0" y="252.0" class="t sm" text-anchor="middle">케이블 두 개를 모두 사용한다</text><rect x="632.0" y="8.0" width="300.0" height="262.0" rx="6" class="bx inner"/><text x="646.0" y="32.0" class="t tb keep" text-anchor="start">③ leaf1 이 보낸 ARP</text><rect x="646.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="712.0" y="67.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="712.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="786.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="852.0" y="67.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="852.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="692.0" y="184.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="782.0" y="209.0" class="t tb keep" text-anchor="middle">서버 bond0</text><line x1="712.0" y1="98.0" x2="732.0" y2="182.0" class="ar" marker-end="url(#ah-tw)"/><text x="714.0" y="146.0" class="t sm hl" text-anchor="end">요청</text><line x1="832.0" y1="182.0" x2="852.0" y2="98.0" class="ar" marker-end="url(#ah-tw)"/><text x="850.0" y="146.0" class="t sm hl" text-anchor="start">응답</text><text x="782.0" y="252.0" class="t sm" text-anchor="middle">응답은 leaf2 로만 간다</text></svg></div><figcaption>그림 8. 서버 하나를 leaf 두 대에 연결한 경우. system ID 가 같으면 서버는 leaf 두 대를 장비 하나로 본다. 하지만 서버가 ARP 응답을 보낼 케이블은 서버의 hash 가 정하므로, leaf1 은 자기가 보낸 요청의 응답을 받지 못했다.</figcaption></figure>
+<p>leaf1 은 서버의 MAC 주소를 알아내려고 ARP 요청을 보냈다. 서버는 바로 응답했다. 하지만 응답을 어느 케이블로 보낼지는 서버의 hash 가 정하고, 이번에는 leaf2 로 가는 케이블이었다. leaf1 은 응답을 받지 못했으므로 서버로 보낼 packet 을 모두 버린다. leaf1 에 서버의 MAC 주소를 직접 입력하면 바로 통신된다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>M=$(ip netns exec server1 cat /sys/class/net/bond0/address)
+./lab.sh sh leaf1 &quot;sudo ip neigh replace 10.1.50.10 lladdr $M dev PortChannel05 nud permanent&quot;
+for a in 11 12; do ip netns exec server1 ping -c 3 -W 1 10.0.0.$a | grep -E &#x27;loss&#x27;; done</b>
+3 packets transmitted, 3 received, 0% packet loss, time 2055ms
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms</pre></div>
+<p><b>부족한 것은 LACP 가 아니라 두 leaf 가 ARP 와 MAC 정보를 공유하는 방법이다.</b> 실제 제품과 데이터센터에서는 이 문제를 서로 다르게 해결한다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.2em"><colgroup><col style="--w:8.7em"><col style="--w:10.9em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">방식</th><th scope="col">system ID</th><th scope="col">ARP⁠·MAC 정보</th></tr></thead><tbody><tr><th scope="row">MCLAG</th><td data-l="system ID">두 leaf 를 직접 연결하고 하나로 맞춘다</td><td data-l="ARP·MAC 정보">같은 link 로 동기화한다. SONiC 은 ICCP 를 쓴다</td></tr><tr><th scope="row">EVPN multihoming</th><td data-l="system ID">두 leaf 에 같은 값을 설정한다</td><td data-l="ARP·MAC 정보">BGP EVPN 의 route 로 동기화한다. leaf 사이의 직접 연결이 필요 없다</td></tr><tr><th scope="row">Alibaba HPN</th><td data-l="system ID">미리 정한 MAC 00:00:5E:00:01:01</td><td data-l="ARP·MAC 정보">서버가 ARP 를 두 포트로 모두 보낸다. leaf 는 이것을 /32 route 로 바꿔 BGP 로 알린다</td></tr><tr><th scope="row">SONiC dual-ToR</th><td data-l="system ID">LACP 를 쓰지 않는다</td><td data-l="ARP·MAC 정보">leaf 가 서버의 NIC 에 사용할 포트를 알리고, 필요하면 다른 leaf 로 tunnel 을 거쳐 보낸다</td></tr><tr><th scope="row">서버까지 BGP</th><td data-l="system ID">LACP 를 쓰지 않는다</td><td data-l="ARP·MAC 정보">서버가 자기 주소를 /32 route 로 두 leaf 에 직접 알린다</td></tr></tbody></table></div>
+<p>Alibaba 는 예전 데이터센터에서 두 leaf 를 직접 연결하는 방식을 썼다. 3년 동안 생긴 심각한 장애의 40 % 이상이 이 방식의 동기화 장애와 leaf 업그레이드 때문이었고, 그래서 HPN 에서는 두 leaf 사이의 연결을 없앴다. 서버까지 BGP 를 쓰지 않은 이유도 설명한다. BGP 에 참여하는 장비가 천 대 규모에서 만 대 규모로 늘어 수렴이 느려지고 업그레이드가 복잡해지기 때문이다. 반대로 IBM 은 AI cluster 의 서버에서 BGP 를 실행한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>Alibaba 의 내용은 <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">Alibaba HPN (SIGCOMM 2024)</a> 4절, IBM 은 <a href="https://developer.ibm.com/articles/virtual-rail-architecture/" target="_blank" rel="noopener">Virtual rail architecture</a>, EVPN multihoming 은 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/EVPN-Multihoming" target="_blank" rel="noopener">Cumulus Linux 문서</a>, MCLAG 과 dual-ToR 는 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mclag/Sonic-mclag-hld.md" target="_blank" rel="noopener">SONiC MCLAG HLD</a> 와 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/dualtor/active_active_hld.md" target="_blank" rel="noopener">active-active dual ToR HLD</a> 에서 확인했다.</li><li>어느 leaf 가 응답을 받지 못하는지는 서버의 MAC 주소에 따라 달라진다. Linux bond 는 ARP 를 MAC 주소로 hash 하기 때문이다. 이 글에서는 결과가 항상 같도록 <code class="nb" translate="no">server.sh</code> 에서 MAC 을 고정했다. MAC 의 마지막 byte 가 홀수였던 실행에서는 leaf2 가 응답을 받지 못했다.</li><li>표준에서는 system ID 가 같으면 port ID 가 서로 달라야 한다. HPN 은 leaf 마다 port ID 에 다른 값을 더한다. 실습에서는 두 leaf 의 port ID 가 같았지만 Linux bonding 은 두 케이블을 모두 사용했다. 다른 NIC 나 운영체제에서도 그렇다고 볼 수는 없다.</li></ul></details>
+</section>
+<section id="warm" aria-labelledby="h-warm"><h2 id="h-warm">8. teamd 가 종료되거나 다시 시작되면</h2>
+<p><b>강제 종료.</b> leaf1 에서 PortChannel01 의 teamd 프로세스를 강제 종료하고 10초 뒤 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec teamd pkill -9 -f &quot;teamd.*PortChannel01&quot;&#x27;; sleep 10
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel01 | sed &quot;s/^/leaf$n/&quot;; done
+./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB hgetall LAG_MEMBER_TABLE:PortChannel01:Ethernet8; ping -c 2 -W 1 10.1.99.1&#x27; | grep -E &#x27;status|loss&#x27;</b>
+leaf1   01  PortChannel01  LACP(A)(Up)
+leaf2   01  PortChannel01  LACP(A)(Dw)  Ethernet8(D) Ethernet12(D)
+{&#x27;status&#x27;: &#x27;enabled&#x27;}
+2 packets transmitted, 0 received, 100% packet loss, time 1012ms</pre></div>
+<p>leaf1 의 LAG 는 아직 <code class="nb" translate="no">(Up)</code> 이고 DB 의 member 도 <code class="nb" translate="no">enabled</code> 다. 하지만 member 목록이 비어 있고 ping 은 되지 않는다. LACPDU 가 오지 않자 leaf2 가 LAG 를 down 시켰기 때문이다. leaf1 의 라우팅은 이 LAG 를 계속 사용하므로 여기로 보내는 트래픽은 모두 손실된다. SONiC 은 이 프로세스를 다시 시작하지 않는다. 감시 대상은 teammgrd, teamsyncd, tlm_teamd 이고 LAG 마다 실행되는 teamd 는 포함되지 않는다. 복구하려면 swss 를 다시 시작한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo systemctl restart swss&#x27;; sleep 60
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel01 | sed &quot;s/^/leaf$n/&quot;; done
+./lab.sh sh leaf1 &#x27;ping -c 2 -W 1 10.1.99.1&#x27; | grep loss</b>
+leaf1   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)
+leaf2   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)
+2 packets transmitted, 2 received, 0% packet loss, time 1013ms</pre></div>
+<p>swss 를 다시 시작하면 syncd, teamd, bgp 도 함께 다시 시작되어 이 스위치의 모든 트래픽이 1분 가까이 끊긴다. 먼저 트래픽을 다른 스위치로 옮긴 뒤 실행한다.</p>
+<p><b>warm restart.</b> teamd 를 업그레이드할 때는 LAG 를 유지한 채 프로세스만 바꾸는 warm restart 를 쓴다. 새 teamd 가 이전 상태를 이어받고, LACPDU 가 끊긴 시간이 timeout 보다 짧으면 상대는 변화를 알지 못한다. 이때는 slow rate 가 유리하다. 여유가 90초이기 때문이다. fast rate 의 여유는 3초뿐이다. PortChannel01 로 세 번씩 측정했더니 slow rate 에서는 손실이 없었고, fast rate 에서는 매번 0.7 ~ 0.8초 동안 모든 flow 가 끊겼다.</p>
+<p>leaf 두 대에 연결한 서버에서는 warm restart 뒤에 다른 문제가 나타났다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config warm_restart enable teamd; sudo systemctl reset-failed teamd; sudo systemctl restart teamd&#x27;; sleep 30
+ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done
+ip netns exec server1 ping -c 3 -W 1 10.0.0.11 | grep loss</b>
+	Aggregator ID: 1
+	Number of ports: 1
+Slave Interface: eth1
+Aggregator ID: 2
+    oper key: 0
+Slave Interface: eth2
+Aggregator ID: 1
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+3 packets transmitted, 0 received, 100% packet loss, time 2065ms</pre></div>
+<p>서버의 포트가 다시 하나로 줄었다. leaf1 이 보내는 LACP key 가 105 에서 0 으로 바뀌었기 때문이다. leaf2 의 key 는 그대로 105 이므로 서버는 두 leaf 를 서로 다른 LAG 로 본다. leaf1 의 kernel 에서는 LAG 가 바로 down 되어 서버로 packet 을 보내지 못한다. 그런데 <code class="nb" translate="no">show</code> 에는 아직 <code class="nb" translate="no">(Up)</code> 으로 나온다. SONiC 은 warm restart 가 끝날 때까지 DB 의 이전 상태를 유지하기 때문이다. 따로 측정했을 때는 78초 뒤에야 <code class="nb" translate="no">(Dw)</code> 로 바뀌었다. 스위치 두 대 사이의 LAG 에서는 member 의 key 가 모두 함께 0 이 되므로 문제가 드러나지 않는다. member 를 뺐다가 다시 넣으면 복구된다. LAG 가 down 될 때 직접 입력한 ARP 정보도 삭제되므로, 통신하려면 7절의 명령으로 다시 입력해야 한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo config portchannel member del PortChannel05 Ethernet16; sleep 2
+  sudo config portchannel member add PortChannel05 Ethernet16&#x27;; sleep 40
+ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done</b>
+	Aggregator ID: 1
+	Number of ports: 2
+Slave Interface: eth1
+Aggregator ID: 1
+    oper key: 105
+Slave Interface: eth2
+Aggregator ID: 1
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)</pre></div>
+<p>실습이 끝나면 서버를 삭제하고 스위치를 저장된 설정으로 되돌린다. 이 글에서 바꾼 설정은 저장하지 않았으므로 <code class="nb" translate="no">config reload</code> 를 실행하면 모두 없어진다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns del server1
+for n in leaf1 leaf2 spine1; do ./lab.sh sh $n &#x27;
+  sudo config warm_restart disable teamd; pkill -f &quot;[f]lows.py serve&quot;
+  sudo config reload -y -f&#x27; &gt; /dev/null 2&gt;&amp;1 &amp; done; wait; sleep 90
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel; show ip bgp summary&#x27; | grep -E &#x27;PortChannel|^10&#x27; | sed &quot;s/^/leaf$n  /&quot;; done</b>
+leaf1  10.1.11.0      4  65020         32         34         7      0       0  00:01:21                2  spine1
+leaf1  10.1.12.0      4  65020         32         33         7      0       0  00:01:21                2  spine2
+leaf2  10.1.21.0      4  65020         33         34         6      0       0  00:01:22                2  spine1
+leaf2  10.1.22.0      4  65020         33         33         6      0       0  00:01:22                2  spine2</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>key 가 0 이 되는 이유는 teammgrd 에 있다. key 는 teamd 를 시작할 때가 아니라 member 를 추가할 때 전달된다. warm restart 뒤에는 포트가 이미 LAG 에 들어 있어 <code class="nb" translate="no">addLagMember()</code> 가 key 를 전달하기 전에 끝난다. 202611 브랜치의 소스를 읽고 판단한 것이다. 여러 번 실행했을 때 매번 같은 결과가 나왔다.</li><li>스위치 전체를 warm reboot 할 때는 control plane 이 90초까지 멈출 수 있다. SONiC 끼리는 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/Increasing%20LACP%20PDU%20timeout%20during%20warm-reboot.md" target="_blank" rel="noopener">LACP retry count</a> 를 늘려 timeout 을 미리 연장하는 기능이 있다.</li><li>swss 를 다시 시작했을 때 통신이 끊긴 시간은 세 번 측정해 49초에서 59초였다.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. 장애와 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">LAG 가 (Dw), member 가 (D)</th><td data-l="원인">케이블이 끊겼거나 min-links 보다 적게 남았다</td><td data-l="조치">포트 상태를 확인하고 케이블과 광모듈을 교체한다</td></tr><tr><th scope="row">member 가 (S*)</th><td data-l="원인">상대가 이 케이블을 LAG 에 넣지 않았다. LACP 가 꺼졌거나, key 나 system ID 가 다르다</td><td data-l="조치">LLDP 로 상대를 확인하고 teamdctl state dump 의 partner 값을 비교한다</td></tr><tr><th scope="row">일부 flow 만 끊긴다</th><td data-l="원인">케이블 하나가 한 방향으로만 전달하지 못한다</td><td data-l="조치">그 포트를 shutdown 한 뒤 케이블을 확인한다. fast rate 나 BFD 를 검토한다</td></tr><tr><th scope="row">한 케이블만 가득 찬다</th><td data-l="원인">hash 에 쓰는 값이 모두 같거나 큰 flow 가 몇 개뿐이다</td><td data-l="조치">hash 에 L4 포트를 넣고, RDMA 는 QP 수와 NIC 설정을 확인한다</td></tr><tr><th scope="row">LAG 는 (Up) 인데 member 목록이 비어 있다</th><td data-l="원인">이 LAG 의 teamd 가 종료되었다</td><td data-l="조치">트래픽을 옮긴 뒤 swss 를 다시 시작한다</td></tr><tr><th scope="row">서버가 leaf 한 대만 사용한다</th><td data-l="원인">두 leaf 의 system ID 나 key 가 다르다. teamd warm restart 뒤 key 가 0 일 수 있다</td><td data-l="조치">서버의 /proc/net/bonding/bond0 에서 partner 값을 비교하고, 다른 쪽의 member 를 다시 추가한다</td></tr><tr><th scope="row">서버가 leaf 한 대와만 통신된다</th><td data-l="원인">LACP 는 정상이고 ARP 정보가 한쪽 leaf 에만 있다</td><td data-l="조치">ip neigh 로 확인하고 MCLAG 이나 EVPN multihoming 의 동기화 상태를 본다</td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">10. 주요 명령어</h2>
+<p>SONiC 스위치에서 실행한다. 14개 모두 실습망의 leaf1 에서 실행해 확인했다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">하는 일</th></tr></thead><tbody><tr><td translate="no">show interfaces portchannel</td><td>LAG 과 member 의 상태</td></tr><tr><td translate="no">sudo config portchannel add PortChannel09 --fast-rate true --min-links 1</td><td>LAG 생성. rate, min-links, fallback 은 생성할 때만 정한다</td></tr><tr><td translate="no">sudo config portchannel member add PortChannel09 Ethernet28</td><td>포트를 LAG 에 추가</td></tr><tr><td translate="no">sudo config interface sys-mac add PortChannel09 00:<wbr>00:<wbr>5e:<wbr>00:<wbr>01:<wbr>09</td><td>LACP system ID 를 지정 (dual-ToR)</td></tr><tr><td translate="no">docker exec teamd teamdctl PortChannel09 state</td><td>teamd 가 보는 member 별 상태 (current, expired, defaulted)</td></tr><tr><td translate="no">docker exec teamd teamdctl PortChannel09 state dump</td><td>LACPDU 의 actor, partner 값까지 JSON 으로 출력</td></tr><tr><td translate="no">docker exec teamd teamdctl PortChannel09 config dump</td><td>teamd 의 설정 (hash, min_ports, lacp_key)</td></tr><tr><td translate="no">sonic-db-cli APPL_DB hgetall LAG_TABLE:<wbr>PortChannel09</td><td>SONiC 이 판단한 LAG 의 oper_status</td></tr><tr><td translate="no">sonic-db-cli STATE_DB hgetall &#x27;LAG_MEMBER_TABLE|<wbr>PortChannel01|<wbr>Ethernet8&#x27;</td><td>telemetry 용 LACP 상태</td></tr><tr><td translate="no">show switch-hash global</td><td>ECMP 와 LAG 의 hash 설정</td></tr><tr><td translate="no">sudo timeout 40 tcpdump -i Ethernet12 -nn -v -c 1 ether proto 0x8809</td><td>LACPDU 하나를 해석해서 출력</td></tr><tr><td translate="no">sudo config portchannel member del PortChannel09 Ethernet28</td><td>포트를 LAG 에서 제외</td></tr><tr><td translate="no">sudo config portchannel del PortChannel09</td><td>LAG 삭제 (member 와 IP 를 먼저 삭제한다)</td></tr><tr><td translate="no">sudo systemctl restart swss</td><td>teamd 가 중단됐을 때의 복구. 스위치 전체의 트래픽이 끊긴다</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">11. 확인하지 못한 것</h2>
+<ul><li>실제 ASIC 의 hash 결과. 설정이 ASIC_DB 에 기록되는 것까지만 확인했다.</li><li>한 방향만 끊긴 실제 광 link. 실습망에서는 한 방향의 전달만 막아 재현했다.</li><li>MCLAG 과 EVPN multihoming 의 동작. EVPN multihoming 은 뒤의 overlay 글에서 실습한다.</li><li>LACP bond 위의 RDMA. NIC 의 포트 선택은 포럼의 사례로만 확인했다.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">LAG 에서 flow 하나의 최대 속도는?</span><span class="a" id="ca0">케이블 하나의 속도</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">같은 LAG 에 넣을 케이블을 판단하는 두 값은?</span><span class="a" id="ca1">상대의 system ID 와 key</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">slow rate 와 fast rate 의 LACPDU 간격은?</span><span class="a" id="ca2">30초, 1초</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">LACPDU 를 몇 번 받지 못하면 timeout 인가?</span><span class="a" id="ca3">3회</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">LACPDU 의 EtherType 은?</span><span class="a" id="ca4">0x8809</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">상대가 어떤 bit 를 보내야 트래픽을 보낼 수 있는가?</span><span class="a" id="ca5">S (Synchronization)</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">PortChannel05 의 LACP key 는?</span><span class="a" id="ca6">105</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">남은 케이블이 부족하면 LAG 를 down 시키는 설정은?</span><span class="a" id="ca7">min-links</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">LAG 의 member 상태를 저장하는 APPL_DB 의 table 은?</span><span class="a" id="ca8">LAG_MEMBER_TABLE</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">서버를 leaf 두 대에 연결할 때 두 leaf 에서 같아야 하는 값은?</span><span class="a" id="ca9">system ID 와 key</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">system ID 를 맞춘 뒤에도 두 leaf 가 공유해야 하는 정보는?</span><span class="a" id="ca10">ARP 와 MAC</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">teamd warm restart 에 유리한 rate 는?</span><span class="a" id="ca11">slow (여유 90초)</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>SONiC: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/teammgr.cpp" target="_blank" rel="noopener">teammgrd</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/teamsyncd/teamsync.cpp" target="_blank" rel="noopener">teamsyncd</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mclag/Sonic-mclag-hld.md" target="_blank" rel="noopener">MCLAG HLD</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/dualtor/active_active_hld.md" target="_blank" rel="noopener">Dual ToR HLD</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/LACP%20Fallback%20Feature%20for%20SONiC_v0.5.md" target="_blank" rel="noopener">LACP Fallback HLD</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/Increasing%20LACP%20PDU%20timeout%20during%20warm-reboot.md" target="_blank" rel="noopener">LACP retry count HLD</a></span><span>libteam: <a href="https://github.com/jpirko/libteam" target="_blank" rel="noopener">jpirko/libteam</a></span><span>Alibaba: <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">Alibaba HPN: A Data Center Network for Large Language Model Training (SIGCOMM 2024)</a></span><span>NVIDIA: <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">NVL72 AI Factory: Networking Physical Topologies</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/EVPN-Multihoming" target="_blank" rel="noopener">Cumulus Linux: EVPN Multihoming</a> · <a href="https://forums.developer.nvidia.com/t/hashing-of-egress-rocev2-connections-over-link-aggregates/290688" target="_blank" rel="noopener">포럼: RoCE 와 bond 의 hash</a></span><span>IBM: <a href="https://developer.ibm.com/articles/virtual-rail-architecture/" target="_blank" rel="noopener">Virtual rail architecture</a></span><span>관련 글: <a href="/ko/net/sonic/">SONiC 해부도</a> · <a href="/ko/net/sonic-lab/">SONiC 실습망 만들기</a> · <a href="/ko/net/lldp/">LLDP</a> · <a href="/ko/ai-infra/beyond-rack/">랙 밖 해부도</a></span><span>내 실행: 2026-12-23, 실습망 만들기 글의 망(Ubuntu 24.04, SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228). 프롬프트가 붙은 명령과 출력은 이 글의 순서대로 스크립트로 실행해 기록했다. 통신이 끊긴 시간은 이 글의 실행에 두 번을 더해 세 번 측정했다. teamd warm restart 와 swss 재시작의 시간은 같은 구성의 다른 실습망에서 측정했다.</span><span>문서와 소스는 2026-12-23 에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="lacp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 4 / 4</a> <a class="site-order-pn" href="/ko/net/lldp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">LLDP: 이 케이블은 어디에 연결되어 있는가</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-23 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

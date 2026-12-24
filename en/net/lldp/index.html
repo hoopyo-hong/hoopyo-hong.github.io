@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LLDP: where does this cable go?</title>
+<meta name="description" content="A port that is up may still have the wrong cable in it. What an LLDP frame contains, how long a neighbor stays after it is gone, how SONiC handles it, and how to find a swapped cable by comparing with a plan, all tried on a lab network. Also how Ultra Ethernet negotiates LLR over LLDP."><meta property="og:title" content="LLDP: where does this cable go?"><meta property="og:description" content="A port that is up may still have the wrong cable in it. What an LLDP frame contains, how long a neighbor stays after it is gone, how SONiC handles it, and how to find a swapped cable by comparing with a plan, all tried on a lab network. Also how Ultra Ethernet negotiates LLR over LLDP."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/lldp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/lldp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/lldp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/lldp/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("lldp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 3 · links and neighbors</span>
+<h1>LLDP: where does this cable go?</h1>
+<p class="lede">A port that is up has a cable in it. That does not mean the cable goes to the right place. With LLDP, the Link Layer Discovery Protocol, the two ends tell each other their name and port every 30 seconds, and it is the first tool for finding a wrong cable. This page follows it on <a href="/en/net/sonic-lab/">the lab network</a>: what is in a frame, how SONiC handles it, how to compare it with a plan, and how new link features are negotiated over it. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>Up means that a signal arrives. Who is at the other end is told by the neighbor&#x27;s name and port in LLDP.</li>
+<li>Pull the cable and the neighbor is gone from the list after 0.9 s. If only its messages stop, it stays for 120 s after the last one. Being on the list does not prove that the neighbor is alive now.</li>
+<li>LLDP reports; it does not block anything. Comparing with the plan is the job of a program outside the switch.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">30 s</b><span>between messages</span></div><div><b class="k">120 s</b><span>a message is valid (TTL)</span></div><div><b class="k">273 B</b><span>size of the frame SONiC sent</span></div><div><b class="k">10 s</b><span>between updates of the database</span></div><div><b class="k">100 /s</b><span>limit for LLDP frames to the CPU</span></div><div><b class="k">0.9 s</b><span>from pulling the cable to a clean list</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#big">The big picture</a></li><li><a href="#frame">What is in a frame</a></li><li><a href="#time">Timing</a></li><li><a href="#inside">Inside SONiC</a></li><li><a href="#start">How it starts</a></li><li><a href="#plan">Checking the plan</a></li><li><a href="#server">Servers and NICs</a></li><li><a href="#nego">Negotiation</a></li><li><a href="#fail">Failures and repairs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="big" aria-labelledby="h-big"><h2 id="h-big">1. The big picture</h2>
+<p>When many cables are installed, each end gets a label that says which device and which port it goes to. Labels are written by people, and people make mistakes. LLDP is a label spoken by the device itself: through the cable, each end keeps saying &quot;I am leaf1, and this port is Ethernet0&quot;.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 268" role="img" aria-label="In the plan leaf1&#x27;s two ports go to spine1 and spine2; in reality the other way round, and all are up" style="min-width:760px"><rect x="8.0" y="8.0" width="446.0" height="250.0" rx="6" class="bx inner"/><text x="24.0" y="32.0" class="t tb keep" text-anchor="start">The plan</text><rect x="68.0" y="48.0" width="136.0" height="44.0" rx="6" class="bx ctl"/><text x="136.0" y="75.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="258.0" y="48.0" width="136.0" height="44.0" rx="6" class="bx ctl"/><text x="326.0" y="75.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="68.0" y="178.0" width="326.0" height="62.0" rx="6" class="bx node"/><text x="231.0" y="230.0" class="t tb keep" text-anchor="middle">leaf1</text><line x1="136" y1="178" x2="136" y2="92" class="ar"/><text x="136.0" y="198.0" class="tm sm tn" text-anchor="middle">Ethernet0</text><text x="136.0" y="214.0" class="t sm tb" text-anchor="middle">up</text><line x1="326" y1="178" x2="326" y2="92" class="ar"/><text x="326.0" y="198.0" class="tm sm tn" text-anchor="middle">Ethernet4</text><text x="326.0" y="214.0" class="t sm tb" text-anchor="middle">up</text><rect x="486.0" y="8.0" width="446.0" height="250.0" rx="6" class="bx inner"/><text x="502.0" y="32.0" class="t tb keep" text-anchor="start">What was built</text><text x="916.0" y="32.0" class="tm sm" text-anchor="end">two cables swapped</text><rect x="546.0" y="48.0" width="136.0" height="44.0" rx="6" class="bx ctl"/><text x="614.0" y="75.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="736.0" y="48.0" width="136.0" height="44.0" rx="6" class="bx ctl"/><text x="804.0" y="75.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="546.0" y="178.0" width="326.0" height="62.0" rx="6" class="bx node"/><text x="709.0" y="230.0" class="t tb keep" text-anchor="middle">leaf1</text><line x1="614" y1="178" x2="804" y2="92" class="gone"/><text x="614.0" y="198.0" class="tm sm tn" text-anchor="middle">Ethernet0</text><text x="614.0" y="214.0" class="t sm tb" text-anchor="middle">up</text><line x1="804" y1="178" x2="614" y2="92" class="gone"/><text x="804.0" y="198.0" class="tm sm tn" text-anchor="middle">Ethernet4</text><text x="804.0" y="214.0" class="t sm tb" text-anchor="middle">up</text></svg></div><figcaption>Figure 1. The same up, a different connection. On the right the cables of Ethernet0 and Ethernet4 are swapped. All four ports are up without a single error. Unless you ask who is at the other end, there is no difference to see.</figcaption></figure>
+<p>In an AI data centre this check matters more than usual. One GB300 NVL72 rack has 72 NICs on the GPU network, wired in rails: GPUs with the same number in each tray meet at the same leaf. Swap two cables and both links are healthy, without errors. But traffic that should stay within a leaf now crosses a spine, and collective communication slows to the pace of the slowest path.</p>
+<p>NVIDIA&#x27;s documentation of its Config Manager carries the same warning: &quot;An operationally up link does not prove that it reaches the intended host or port.&quot; The tool reads the LLDP neighbors of every switch, compares them with the design data and finds swapped cables, servers without power and racks in each other&#x27;s place.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The standard is IEEE 802.1AB. The quotation and the list of what can be found are from <a href="https://docs.nvidia.com/switch-infrastructure/config-manager/user-guides/validation/cable-validation" target="_blank" rel="noopener">Cable Validation in Config Manager</a>. For hosts without LLDP the tool falls back on MAC addresses in the FDB and ARP tables of the switch.</li><li>LLDP talks only to the device directly connected. Its destination, 01:80:C2:00:00:0E, is an address switches do not forward, so a neighbor on the list is the device at the other end of the cable.</li></ul></details>
+</section>
+<section id="frame" aria-labelledby="h-frame"><h2 id="h-frame">2. What is in a frame</h2>
+<p>The lab must be running, as it is after section 4 of the lab page; run the commands in its folder as root. Capture one LLDP frame on leaf1&#x27;s first cable. There is no IP and no TCP. Right after the Ethernet header come TLVs: type, length, value.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>timeout 40 tcpdump -i leaf1-p1 -Q in -nn -e -c 1 -v ether proto 0x88cc 2&gt; /dev/null</b>
+21:35:58.291547 22:6e:17:f6:1c:56 &gt; 01:80:c2:00:00:0e, ethertype LLDP (0x88cc), length 273: LLDP, length 259
+	Chassis ID TLV (1), length 7
+	  Subtype MAC address (4): 52:54:00:80:00:0b
+	Port ID TLV (2), length 13
+	  Subtype Local (7): fortyGigE0/0
+	Time to Live TLV (3), length 2: TTL 120s
+	System Name TLV (5), length 5: leaf1
+	System Description TLV (6), length 141
+	  SONiC Software Version: SONiC.202611.1316228-8b9081dd1 - HwSku: Force10-S6000 - Distribution: Debian 13.8 - Kernel: 6.12.94+deb13-sonic-amd64
+	System Capabilities TLV (7), length 4
+	  System  Capabilities [Bridge, WLAN AP, Router, Station Only] (0x009c)
+	  Enabled Capabilities [Bridge, Router] (0x0014)
+	Management Address TLV (8), length 12
+	  Management Address length 5, AFI IPv4 (1): 10.80.0.11
+	  Interface Index Interface Numbering (2): 2
+	Management Address TLV (8), length 24
+	  Management Address length 17, AFI IPv6 (2): fd00::1
+	  Interface Index Interface Numbering (2): 13
+	Port Description TLV (4), length 9: Ethernet0
+	Organization specific TLV (127), length 9: OUI IEEE 802.3 Private (0x00120f)
+	  Link aggregation Subtype (3)
+	    aggregation status [supported], aggregation port ID 0
+	Organization specific TLV (127), length 9: OUI IEEE 802.3 Private (0x00120f)
+	  MAC/PHY configuration/status Subtype (1)
+	    autonegotiation [none] (0x00)
+	    PMD autoneg capability [unknown] (0x8000)
+	    MAU type unknown (0x0036)
+	End TLV (0), length 0</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 202" role="img" aria-label="Structure of the frame: an Ethernet header followed by TLVs" style="min-width:760px"><rect x="8.0" y="40" width="47.4" height="44" class="bx task"/><rect x="55.4" y="40" width="30.5" height="44" class="bx node"/><rect x="85.8" y="40" width="50.8" height="44" class="bx node"/><text x="111.2" y="67.0" class="t sm" text-anchor="middle">Port ID</text><rect x="136.6" y="40" width="13.5" height="44" class="bx node"/><rect x="150.2" y="40" width="23.7" height="44" class="bx "/><rect x="173.8" y="40" width="484.0" height="44" class="bx "/><text x="415.8" y="67.0" class="t sm" text-anchor="middle">System Description</text><rect x="657.8" y="40" width="20.3" height="44" class="bx "/><rect x="678.2" y="40" width="47.4" height="44" class="bx "/><text x="701.8" y="67.0" class="t sm" text-anchor="middle">Mgmt</text><rect x="725.5" y="40" width="88.0" height="44" class="bx "/><text x="769.5" y="67.0" class="t sm" text-anchor="middle">Mgmt</text><rect x="813.5" y="40" width="37.2" height="44" class="bx "/><rect x="850.8" y="40" width="37.2" height="44" class="bx "/><rect x="888.0" y="40" width="37.2" height="44" class="bx "/><rect x="925.2" y="40" width="6.8" height="44" class="bx "/><text x="8.0" y="26.0" class="t tb keep" text-anchor="start">One frame</text><text x="932.0" y="26.0" class="tm sm tn" text-anchor="end">273 B</text><path d="M55.4,92 v10 h94.8 v-10" class="ar"/><path d="M102.8,102 V122" class="ar"/><rect x="8.0" y="122.0" width="300.0" height="70.0" rx="6" class="bx node"/><text x="22.0" y="144.0" class="t tb keep" text-anchor="start">Chassis ID</text><text x="22.0" y="164.0" class="t sm" text-anchor="start">which device</text><text x="22.0" y="182.0" class="tm sm tn" text-anchor="start">52:54:00:80:00:0b</text><rect x="320.0" y="122.0" width="300.0" height="70.0" rx="6" class="bx node"/><text x="334.0" y="144.0" class="t tb keep" text-anchor="start">Port ID</text><text x="334.0" y="164.0" class="t sm" text-anchor="start">which port</text><text x="334.0" y="182.0" class="tm sm tn" text-anchor="start">fortyGigE0/0</text><rect x="632.0" y="122.0" width="300.0" height="70.0" rx="6" class="bx node"/><text x="646.0" y="144.0" class="t tb keep" text-anchor="start">Time To Live</text><text x="646.0" y="164.0" class="t sm" text-anchor="start">how many seconds to trust it</text><text x="646.0" y="182.0" class="tm sm tn" text-anchor="start">120</text></svg></div><figcaption>Figure 2. The LLDP frame leaf1 sent out of Ethernet0, to scale. The three TLVs that stand out must be in every message. The largest one is the System Description, with SONiC&#x27;s version.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.1em"><colgroup><col style="--w:8.7em"><col style="--w:10.8em"><col style="--w:12.5em"></colgroup><thead><tr><th scope="col">TLV</th><th scope="col">Value in this frame</th><th scope="col">What it is for</th></tr></thead><tbody><tr><th scope="row">Chassis ID (1)</th><td data-l="Value in this frame">52:54:00:80:00:0b</td><td data-l="What it is for">tells devices apart; SONiC uses the MAC of its management port, eth0</td></tr><tr><th scope="row">Port ID (2)</th><td data-l="Value in this frame">fortyGigE0/0</td><td data-l="What it is for">tells ports apart; SONiC puts the port&#x27;s alias here</td></tr><tr><th scope="row">Time To Live (3)</th><td data-l="Value in this frame">120</td><td data-l="What it is for">delete me if nothing new comes for this long; 0 means at once</td></tr><tr><th scope="row">Port Description (4)</th><td data-l="Value in this frame">Ethernet0</td><td data-l="What it is for">the name SONiC itself uses for the port</td></tr><tr><th scope="row">System Name (5)</th><td data-l="Value in this frame">leaf1</td><td data-l="What it is for">hostname</td></tr><tr><th scope="row">System Description (6)</th><td data-l="Value in this frame">SONiC version, HwSKU, kernel</td><td data-l="What it is for">lets the neighbor see which version runs here</td></tr><tr><th scope="row">System Capabilities (7)</th><td data-l="Value in this frame">Bridge, Router</td><td data-l="What it is for">a switch or a server</td></tr><tr><th scope="row">Management Address (8)</th><td data-l="Value in this frame">10.80.0.11, fd00::1</td><td data-l="What it is for">where to log in to this device</td></tr><tr><th scope="row">802.3 specific (127)</th><td data-l="Value in this frame">link aggregation, speed</td><td data-l="What it is for">room for other standards and companies; see section 8</td></tr></tbody></table></div>
+<p>Note that SONiC&#x27;s port names are in <b>two places</b>. The Port ID is the alias, <code class="nb" translate="no">fortyGigE0/0</code>; <code class="nb" translate="no">Ethernet0</code> is in the Port Description. A tool that compares only Port IDs will not find SONiC&#x27;s own port names.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB hgetall &quot;PORT|Ethernet0&quot;&#x27;</b>
+{&#x27;admin_status&#x27;: &#x27;up&#x27;, &#x27;alias&#x27;: &#x27;fortyGigE0/0&#x27;, &#x27;index&#x27;: &#x27;0&#x27;, &#x27;lanes&#x27;: &#x27;25,26,27,28&#x27;, &#x27;mtu&#x27;: &#x27;9100&#x27;, &#x27;speed&#x27;: &#x27;40000&#x27;, &#x27;dhcp_rate_limit&#x27;: &#x27;300&#x27;}</pre></div>
+<p><code class="nb" translate="no">show lldp table</code> lists what has been received. On leaf1 that is the two spines, and leaf2 over two cables.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show lldp table&#x27;</b>
+Capability codes: (R) Router, (B) Bridge, (O) Other
+LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
+-----------  --------------  --------------  ------------  -----------------
+Ethernet0    spine1          fortyGigE0/0    BR            Ethernet0
+Ethernet4    spine2          fortyGigE0/0    BR            Ethernet0
+Ethernet8    leaf2           fortyGigE0/8    BR            Ethernet8
+Ethernet12   leaf2           fortyGigE0/12   BR            Ethernet12
+--------------------------------------------------
+Total entries displayed:  4</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li><a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-1-and-Switch-Ports/Prescriptive-Topology-Manager-PTM/" target="_blank" rel="noopener">PTM, the Prescriptive Topology Manager</a> of Cumulus Linux, for one, compares interface names in the Port ID. With a SONiC switch at the other end I would expect the plan to need the alias; I have not run the two together.</li><li>The System Description gives away the exact software version. On ports that lead to another company&#x27;s equipment, it is safer to turn LLDP off.</li></ul></details>
+</section>
+<section id="time" aria-labelledby="h-time"><h2 id="h-time">3. Timing: 30 and 120 seconds</h2>
+<p>LLDP has no replies and no retransmission. Each side just announces itself every 30 seconds, and the receiver trusts what it heard until the TTL runs out: the interval of 30 s times a hold of 4, which is 120 s.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec lldp lldpcli show configuration&#x27; | grep -E &#x27;delay:|hold|Interface pattern:|Port ID|system name&#x27;</b>
+  Transmit delay: 30
+  Transmit hold: 4
+  Interface pattern: Ethernet[0-9]*,eth0
+  Override system name with: leaf1
+  Port ID TLV subtype for LLDP frames: ifname</pre></div>
+<p>How fast a neighbor disappears therefore depends on how it was lost. I measured when spine1 vanished from leaf1&#x27;s list in three cases.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 206" role="img" aria-label="Gone soon when the cable is pulled or LLDP is stopped, about 120 seconds when only the messages stop" style="min-width:760px"><line x1="330.0" y1="30" x2="330.0" y2="194" class="grid"/><text x="330.0" y="20.0" class="tm sm tn" text-anchor="middle">0 s</text><line x1="459.2" y1="30" x2="459.2" y2="194" class="grid"/><text x="459.2" y="20.0" class="tm sm tn" text-anchor="middle">30</text><line x1="588.5" y1="30" x2="588.5" y2="194" class="grid"/><text x="588.5" y="20.0" class="tm sm tn" text-anchor="middle">60</text><line x1="717.7" y1="30" x2="717.7" y2="194" class="grid"/><text x="717.7" y="20.0" class="tm sm tn" text-anchor="middle">90</text><line x1="846.9" y1="30" x2="846.9" y2="194" class="grid"/><text x="846.9" y="20.0" class="tm sm tn" text-anchor="middle">120</text><text x="14.0" y="54.0" class="t tb keep" text-anchor="start">the cable is pulled</text><text x="14.0" y="72.0" class="tm sm" text-anchor="start">the port goes down; removed at once</text><rect x="330.0" y="40" width="4.0" height="20" rx="3" class="bar hot"/><text x="342.0" y="55.0" class="t sm hl" text-anchor="start">0.9 s</text><text x="14.0" y="108.0" class="t tb keep" text-anchor="start">the other side&#x27;s LLDP is stopped</text><text x="14.0" y="126.0" class="tm sm" text-anchor="start">it says goodbye with TTL 0</text><rect x="330.0" y="94" width="3.0" height="20" rx="3" class="bar hot"/><text x="338.0" y="109.0" class="t sm hl" text-anchor="start">within 0.2 s</text><text x="14.0" y="162.0" class="t tb keep" text-anchor="start">its messages stop arriving</text><text x="14.0" y="180.0" class="tm sm" text-anchor="start">waits for the TTL of the last one</text><rect x="330.0" y="148" width="516.4" height="20" rx="3" class="bar hot"/><text x="854.4" y="163.0" class="t sm hl" text-anchor="start">120 s</text></svg></div><figcaption>Figure 3. How long spine1 stayed in leaf1&#x27;s list of neighbors (medians of three runs each). Counted from pulling the cable, from the TTL 0 message, and from the last message received.</figcaption></figure>
+<p>The third case is the one to remember. If the LLDP process at the other end is killed, or only one direction is blocked, old information stays for up to two minutes. The list of neighbors is not proof that traffic flows now; it is a record that such a device was there within the last two minutes. Fast failure detection is the job of BFD.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>All values, in seconds: cable 0.9, 0.9, 0.9; stopped, all three within 0.2 s of the TTL 0 message, which is less than the error of comparing two clocks; messages lost 119.9, 119.9, 119.8, from the last message. Measured by asking lldpd every 0.1 s.</li><li>In APPL_DB it disappears later still, because lldp_syncd reads every 10 s: 0.1 to 6.7 s later in these runs.</li><li>After the cable is back there is no wait of 30 s: lldpd sends a message as soon as the port comes up.</li></ul></details>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">4. Inside SONiC</h2>
+<p>Three programs run in the <code class="nb" translate="no">lldp</code> container. The standard <code class="nb" translate="no">lldpd</code> sends and receives; two programs written for SONiC connect it to Redis, one on each side.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec lldp ps -eo pid,args&#x27; | grep -E &#x27;lldpd|lldp_syncd|lldpmgrd&#x27;</b>
+     29 lldpd: monitor.
+     31 lldpd: 3 neighbors.
+     35 python3 -m lldp_syncd
+     39 python3 /usr/bin/lldpmgrd</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 378" role="img" aria-label="Messages come up from the ASIC to lldpd; lldp_syncd writes them to APPL_DB; lldpmgrd hands port names to lldpd" style="min-width:780px"><defs><marker id="ah-in" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="236.0" y="42.0" width="372.0" height="214.0" rx="6" class="bx inner"/><text x="252.0" y="64.0" class="t tb keep" text-anchor="start">the lldp container</text><rect x="340.0" y="80.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="420.0" y="103.0" class="t tb keep" text-anchor="middle">lldpd</text><text x="420.0" y="121.0" class="tm sm" text-anchor="middle">sends and receives</text><rect x="252.0" y="184.0" width="150.0" height="52.0" rx="6" class="bx ctl"/><text x="327.0" y="207.0" class="t tb keep" text-anchor="middle">lldpmgrd</text><text x="327.0" y="225.0" class="tm sm" text-anchor="middle">passes on port names</text><rect x="442.0" y="184.0" width="150.0" height="52.0" rx="6" class="bx ctl"/><text x="517.0" y="207.0" class="t tb keep" text-anchor="middle">lldp_syncd</text><text x="517.0" y="225.0" class="tm sm" text-anchor="middle">reads every 10 s</text><rect x="8.0" y="80.0" width="176.0" height="52.0" rx="6" class="bx task"/><text x="96.0" y="103.0" class="t tb keep" text-anchor="middle">ASIC, ports</text><text x="96.0" y="121.0" class="tm sm" text-anchor="middle">CoPP: up to 100 a second</text><rect x="8.0" y="318.0" width="584.0" height="48.0" rx="6" class="bx task"/><text x="300.0" y="339.0" class="t tb keep" text-anchor="middle">Redis</text><text x="300.0" y="357.0" class="tm sm" text-anchor="middle">CONFIG_DB · APPL_DB · STATE_DB</text><rect x="700.0" y="80.0" width="232.0" height="52.0" rx="6" class="bx "/><text x="816.0" y="103.0" class="t tb keep" text-anchor="middle">show lldp table</text><text x="816.0" y="121.0" class="tm sm" text-anchor="middle">asks lldpd itself</text><rect x="700.0" y="316.0" width="232.0" height="52.0" rx="6" class="bx "/><text x="816.0" y="339.0" class="t tb keep" text-anchor="middle">SNMP, telemetry</text><text x="816.0" y="357.0" class="tm sm" text-anchor="middle">LLDP_ENTRY_TABLE</text><line x1="186.0" y1="98.0" x2="338.0" y2="98.0" class="ar" marker-end="url(#ah-in)"/><line x1="338.0" y1="116.0" x2="186.0" y2="116.0" class="ar" marker-end="url(#ah-in)"/><text x="262.0" y="90.0" class="tm sm tn hl" text-anchor="middle">0x88CC</text><line x1="698.0" y1="106.0" x2="502.0" y2="106.0" class="ar" marker-end="url(#ah-in)"/><line x1="327.0" y1="316.0" x2="327.0" y2="238.0" class="ar" marker-end="url(#ah-in)"/><text x="320.0" y="284.0" class="tm sm tn hl" text-anchor="end">PORT_TABLE</text><line x1="360.0" y1="182.0" x2="392.0" y2="134.0" class="ar" marker-end="url(#ah-in)"/><text x="366.0" y="158.0" class="tm sm tn hl" text-anchor="end">lldpcli</text><line x1="482.0" y1="182.0" x2="450.0" y2="134.0" class="ar" marker-end="url(#ah-in)"/><text x="478.0" y="158.0" class="tm sm tn hl" text-anchor="start">lldpctl</text><line x1="517.0" y1="238.0" x2="517.0" y2="316.0" class="ar" marker-end="url(#ah-in)"/><text x="526.0" y="284.0" class="tm sm tn hl" text-anchor="start">LLDP_ENTRY_TABLE</text><line x1="698.0" y1="342.0" x2="594.0" y2="342.0" class="ar" marker-end="url(#ah-in)"/></svg></div><figcaption>Figure 4. The way of LLDP through SONiC. Arrows point from the one who asks or sends. show lldp table asks lldpd directly; SNMP and telemetry read APPL_DB.</figcaption></figure>
+<p><b>The way in.</b> The ASIC does not forward an LLDP frame; it hands it to the CPU. In CoPP, the settings that protect the CPU, LLDP uses queue 3 and is limited to 100 frames per second. Even a switch with 128 ports receives only 128 frames every 30 seconds, so that is plenty.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB hgetall COPP_TABLE:queue3_group1&#x27;</b>
+{&#x27;cbs&#x27;: &#x27;100&#x27;, &#x27;cir&#x27;: &#x27;100&#x27;, &#x27;meter_type&#x27;: &#x27;packets&#x27;, &#x27;mode&#x27;: &#x27;sr_tcm&#x27;, &#x27;queue&#x27;: &#x27;3&#x27;, &#x27;red_action&#x27;: &#x27;drop&#x27;, &#x27;trap_action&#x27;: &#x27;trap&#x27;, &#x27;trap_priority&#x27;: &#x27;4&#x27;, &#x27;trap_ids&#x27;: &#x27;lldp,udld&#x27;}</pre></div>
+<p>Every 10 seconds lldp_syncd reads what lldpd has learned and writes it to <code class="nb" translate="no">LLDP_ENTRY_TABLE</code> in APPL_DB, one key for each port. Monitoring systems read this table instead of logging in to the switch.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-dump -n APPL_DB -k LLDP_ENTRY_TABLE:Ethernet0 -y&#x27;</b>
+{
+  &quot;LLDP_ENTRY_TABLE:Ethernet0&quot;: {
+    &quot;expireat&quot;: 1798061761.598094,
+    &quot;ttl&quot;: -0.001,
+    &quot;type&quot;: &quot;hash&quot;,
+    &quot;value&quot;: {
+      &quot;lldp_rem_chassis_id&quot;: &quot;52:54:00:80:00:15&quot;,
+      &quot;lldp_rem_chassis_id_subtype&quot;: &quot;4&quot;,
+      &quot;lldp_rem_index&quot;: &quot;3&quot;,
+      &quot;lldp_rem_man_addr&quot;: &quot;10.80.0.21,fd00::1&quot;,
+      &quot;lldp_rem_port_desc&quot;: &quot;Ethernet0&quot;,
+      &quot;lldp_rem_port_id&quot;: &quot;fortyGigE0/0&quot;,
+      &quot;lldp_rem_port_id_subtype&quot;: &quot;7&quot;,
+      &quot;lldp_rem_sys_cap_enabled&quot;: &quot;28 00&quot;,
+      &quot;lldp_rem_sys_cap_supported&quot;: &quot;28 00&quot;,
+      &quot;lldp_rem_sys_desc&quot;: &quot;SONiC Software Version: SONiC.202611.1316228-8b9081dd1 - HwSku: Force10-S6000 - Distribution: Debian 13.8 - Kernel: 6.12.94+deb13-sonic-amd64&quot;,
+      &quot;lldp_rem_sys_name&quot;: &quot;spine1&quot;,
+      &quot;lldp_rem_time_mark&quot;: &quot;82&quot;
+    }
+  }
+}</pre></div>
+<p><b>The way out.</b> Port names live in CONFIG_DB. When a port appears, or its alias or description changes, lldpmgrd tells lldpd with the <code class="nb" translate="no">lldpcli</code> command.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code class="nb" translate="no">show lldp table</code> asks lldpd itself, not the database, so it can differ from telemetry for up to 10 seconds. If a port has two neighbors, <code class="nb" translate="no">show</code> lists both, while the database keeps one.</li><li>Source: <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-lldp/lldpmgrd" target="_blank" rel="noopener">lldpmgrd</a>, <a href="https://github.com/sonic-net/sonic-dbsyncd/blob/master/src/lldp_syncd/daemon.py" target="_blank" rel="noopener">lldp_syncd</a>, <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/lldpshow" target="_blank" rel="noopener">lldpshow</a>.</li><li>The CoPP limit is enforced by the ASIC. The virtual switch has none, so I could only check that the setting is in the database.</li></ul></details>
+</section>
+<section id="start" aria-labelledby="h-start"><h2 id="h-start">5. How it starts</h2>
+<p>LLDP starts with care, and waits twice. First <code class="nb" translate="no">featured</code> waits until 90 seconds after boot and until all ports exist (PortInitDone) before it starts the container. Then lldpd itself starts paused and sends nothing until the port names are set, so that no wrong name goes out.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;systemctl cat featured.timer&#x27; | grep -A3 Timer</b>
+[Timer]
+OnUnitActiveSec=1 sec
+OnBootSec=1min 30 sec
+Unit=featured.service</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 518" role="img" aria-label="Sequence diagram: ports ready, container start, lldpd paused, names set, first message, neighbor learned" style="min-width:780px"><defs><marker id="ah-se" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep" text-anchor="middle">systemd, featured</text><text x="150.0" y="38.0" class="tm keep" text-anchor="middle">host</text><line x1="150" y1="46" x2="150" y2="510" class="life"/><text x="370.0" y="20.0" class="t tb keep" text-anchor="middle">lldpd</text><text x="370.0" y="38.0" class="tm keep" text-anchor="middle">lldp container</text><line x1="370" y1="46" x2="370" y2="510" class="life"/><text x="570.0" y="20.0" class="t tb keep" text-anchor="middle">lldpmgrd</text><text x="570.0" y="38.0" class="tm keep" text-anchor="middle">lldp container</text><line x1="570" y1="46" x2="570" y2="510" class="life"/><text x="800.0" y="20.0" class="t tb keep" text-anchor="middle">spine1</text><text x="800.0" y="38.0" class="tm keep" text-anchor="middle">the neighbor</text><line x1="800" y1="46" x2="800" y2="510" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">Waiting</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0 s</text><rect x="64.0" y="91.0" width="172.0" height="40.0" rx="6" class="bx task"/><text x="150.0" y="107.0" class="t" text-anchor="middle">PortInitDone</text><text x="150.0" y="123.0" class="tm sm" text-anchor="middle">all ports exist</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">72.2 s</text><line x1="154.0" y1="157.0" x2="366.0" y2="157.0" class="ar" marker-end="url(#ah-se)"/><rect x="195.6" y="139.0" width="128.8" height="14" class="bg"/><text x="260.0" y="150.0" class="t" text-anchor="middle">starts the container</text><rect x="221.4" y="161.0" width="77.1" height="14" class="bg"/><text x="260.0" y="172.0" class="tm sm" text-anchor="middle">lldp.service</text><rect x="8" y="180" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="194.0" class="t tb sm keep" text-anchor="start">Nothing is sent until the names are set</text><text x="14.0" y="233.0" class="t tn" text-anchor="start">80.7 s</text><rect x="284.0" y="209.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="370.0" y="225.0" class="t" text-anchor="middle">starts paused</text><text x="370.0" y="241.0" class="tm sm" text-anchor="middle">pause (lldpd.conf)</text><text x="14.0" y="279.0" class="t tn" text-anchor="start">83.8 s</text><line x1="566.0" y1="275.0" x2="374.0" y2="275.0" class="ar" marker-end="url(#ah-se)"/><text x="470.0" y="268.0" class="t" text-anchor="middle">sets a name for each port</text><text x="470.0" y="290.0" class="tm sm" text-anchor="middle">lldpcli configure ports …</text><text x="14.0" y="325.0" class="t tn" text-anchor="start">83.9 s</text><line x1="374.0" y1="321.0" x2="796.0" y2="321.0" class="ar" marker-end="url(#ah-se)"/><rect x="515.9" y="303.0" width="138.1" height="14" class="bg"/><text x="585.0" y="314.0" class="t" text-anchor="middle">withdraws the old name</text><rect x="565.3" y="325.0" width="39.4" height="14" class="bg"/><text x="585.0" y="336.0" class="tm sm" text-anchor="middle">TTL 0</text><text x="14.0" y="371.0" class="t tn" text-anchor="start"></text><line x1="374.0" y1="367.0" x2="796.0" y2="367.0" class="ar" marker-end="url(#ah-se)"/><rect x="490.6" y="349.0" width="188.7" height="14" class="bg"/><text x="585.0" y="360.0" class="t" text-anchor="middle">first message with the new name</text><rect x="558.4" y="371.0" width="53.2" height="14" class="bg"/><text x="585.0" y="382.0" class="tm sm" text-anchor="middle">TTL 120</text><rect x="8" y="390" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="404.0" class="t tb sm keep" text-anchor="start">Learning the neighbor</text><text x="14.0" y="443.0" class="t tn" text-anchor="start"></text><line x1="796.0" y1="439.0" x2="374.0" y2="439.0" class="ar" marker-end="url(#ah-se)"/><rect x="514.9" y="421.0" width="140.1" height="14" class="bg"/><text x="585.0" y="432.0" class="t" text-anchor="middle">the neighbor&#x27;s message</text><rect x="553.7" y="443.0" width="62.5" height="14" class="bg"/><text x="585.0" y="454.0" class="tm sm" text-anchor="middle">every 30 s</text><text x="14.0" y="489.0" class="t tn" text-anchor="start">91.9 s</text><rect x="284.0" y="465.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="370.0" y="481.0" class="t" text-anchor="middle">LLDP_ENTRY_TABLE</text><text x="370.0" y="497.0" class="tm sm" text-anchor="middle">lldp_syncd writes APPL_DB</text></svg></div><figcaption>Figure 5. How the lldp container starts. The times come from leaf1&#x27;s log, with PortInitDone at 0 s. The container started 72 s later because the 90 seconds after boot had to pass first.</figcaption></figure>
+<p>The log of leaf1 shows the same order. This is what it recorded when fabric.sh ran <code class="nb" translate="no">config reload</code>.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo grep -hE &quot;PortInitDone$|Started lldp[.]service|lldpd entered RUNNING|spawned: .lldpmgrd|port Ethernet0, sending a shutdown|Add new interface Ethernet0 &quot; /var/log/syslog&#x27; | grep -v supervisord:.lldpd | head -n 6 | cut -c1-150</b>
+2026 Dec 23 21:33:04.219671 leaf1 NOTICE swss#portsyncd: :- main: PortInitDone
+2026 Dec 23 21:34:16.394949 leaf1 INFO systemd[1]: Started lldp.service - LLDP container.
+2026 Dec 23 21:34:24.924628 leaf1 INFO lldp#supervisord 2026-12-23 21:34:24,924 INFO success: lldpd entered RUNNING state, process has stayed up for &gt;
+2026 Dec 23 21:34:28.007427 leaf1 INFO lldp#supervisord 2026-12-23 21:34:28,006 INFO spawned: &#x27;lldpmgrd&#x27; with pid 39
+2026 Dec 23 21:34:28.169440 leaf1 INFO lldp#lldpd[31]: MSAP has changed for port Ethernet0, sending a shutdown LLDPDU
+2026 Dec 23 21:34:36.102909 leaf1 INFO lldp#lldp-syncd [lldp_syncd] INFO: Add new interface Ethernet0 : {&#x27;lldp_rem_port_id_subtype&#x27;: &#x27;7&#x27;, &#x27;lldp_rem_po</pre></div>
+<p>MSAP is the Chassis ID and Port ID taken together. When it changes, lldpd first sends a TTL 0 message under the old name, so that the neighbor does not keep it for 120 seconds.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The 90 seconds count from boot (<code class="nb" translate="no">OnBootSec</code>), not from <code class="nb" translate="no">config reload</code>. In this record fabric.sh ran <code class="nb" translate="no">config reload</code> soon after boot, so <code class="nb" translate="no">featured</code> had to wait. On spine2, more than 30 minutes after its boot, a <code class="nb" translate="no">config reload</code> brought the container up 3 seconds after PortInitDone.</li><li>The pmon, snmp, gnmi and sflow containers are held back in the same way, to leave the CPU to forwarding first.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">6. Checking against the plan</h2>
+<p>A switch reports its neighbors but does not know whether they are the right ones; the plan is in human hands. A check needs two things: a file with the plan, and a program that reads the neighbors of all switches and compares. Here is the smallest version of that for the lab.</p>
+<details class="exact fold"><summary>Show all of <code class="nb" translate="no">cables.txt</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cables-txt" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-cables-txt" translate="no"><code>cat &gt; cables.txt &lt;&lt;&#x27;END_OF_CABLES&#x27;
+leaf1:Ethernet0   spine1:Ethernet0
+leaf1:Ethernet4   spine2:Ethernet0
+leaf2:Ethernet0   spine1:Ethernet4
+leaf2:Ethernet4   spine2:Ethernet4
+leaf1:Ethernet8   leaf2:Ethernet8
+leaf1:Ethernet12  leaf2:Ethernet12
+END_OF_CABLES
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">cables.py</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cables-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-cables-py" translate="no"><code>cat &gt; cables.py &lt;&lt;&#x27;END_OF_CABLES&#x27;
+#!/usr/bin/env python3
+# cables.py: compares a cabling plan with the neighbors the switches found over LLDP.   usage: ./cables.py cables.txt
+import json
+import subprocess
+import sys
+
+plan, seen = {}, {}
+for line in open(sys.argv[1]):
+    a, b = line.split()
+    plan[a], plan[b] = b, a
+for switch in sorted({end.split(&quot;:&quot;)[0] for end in plan}):
+    out = subprocess.run([&quot;./lab.sh&quot;, &quot;sh&quot;, switch, &quot;sonic-db-dump -n APPL_DB -k &#x27;LLDP_ENTRY_TABLE:*&#x27; -y&quot;], capture_output=True, text=True, check=True).stdout
+    for key, entry in json.loads(out).items():
+        v = entry[&quot;value&quot;]
+        seen[switch + &quot;:&quot; + key.split(&quot;:&quot;)[1]] = v[&quot;lldp_rem_sys_name&quot;] + &quot;:&quot; + v[&quot;lldp_rem_port_desc&quot;]
+for end in sorted(set(plan) | set(seen)):
+    if plan.get(end) != seen.get(end):
+        print(f&quot;{end:17} plan {plan.get(end, &#x27;-&#x27;):18} found {seen.get(end, &#x27;no neighbor&#x27;)}&quot;)
+print(sum(plan[e] == seen.get(e) for e in plan), &quot;of&quot;, len(plan), &quot;cable ends match the plan&quot;)
+END_OF_CABLES
+</code></pre></div></details>
+<details class="exact fold"><summary>Making the script executable</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x cables.py
+</code></pre></div></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./cables.py cables.txt</b>
+12 of 12 cable ends match the plan</pre></div>
+<p>Six cables, twelve ends, all as planned. Now swap two of leaf1&#x27;s cables, the way it happens in real work: unplug both, plug them in the wrong way round. Beforehand I also fill in <code class="nb" translate="no">DEVICE_NEIGHBOR</code>, the table where SONiC can hold the plan.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sonic-db-cli CONFIG_DB hset &quot;DEVICE_NEIGHBOR|Ethernet0&quot; name spine1 port Ethernet0
+  sonic-db-cli CONFIG_DB hset &quot;DEVICE_NEIGHBOR_METADATA|spine1&quot; type SpineRouter lo_addr 10.0.0.21 mgmt_addr 10.80.0.21 hwsku Force10-S6000&#x27; &gt; /dev/null</b>
+<span class="pr">pc# </span><b>for p in 1 2; do ./lab.sh cut leaf1:$p; done; sleep 5
+./lab.sh wire leaf1:1 spine2:1; ./lab.sh wire leaf1:2 spine1:1
+for p in 1 2; do ./lab.sh join leaf1:$p; done</b>
+leaf1:1 off
+spine1:1 off
+leaf1:2 off
+spine2:1 off
+leaf1-p1 &lt;-&gt; spine2-p1
+leaf1-p2 &lt;-&gt; spine1-p1
+leaf1:1 on
+spine2:1 on
+leaf1:2 on
+spine1:1 on
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces status&#x27; | grep -E &#x27;Interface|Ethernet(0|4) &#x27;</b>
+  Interface            Lanes    Speed    MTU    FEC           Alias    Vlan    Oper    Admin    Type    Asym PFC
+  Ethernet0      25,26,27,28      40G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
+  Ethernet4      29,30,31,32      40G   9100    N/A    fortyGigE0/4  routed      up       up     N/A         N/A
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+-----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
+10.1.11.0      4  65020         64         65         0      0       0  00:00:54   Active          spine1
+10.1.12.0      4  65020         63         67         0      0       0  00:00:53   Active          spine2
+
+Total number of neighbors 2</pre></div>
+<p>Both ports are up; only BGP does not connect. The names in the BGP table are misleading: <code class="nb" translate="no">spine1</code> there is what the configuration says, not who is really at the other end. LLDP says who that is.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces neighbor expected Ethernet0; show lldp table&#x27; | grep -E &#x27;LocalPort|Ethernet0 &#x27;</b>
+LocalPort    Neighbor    NeighborPort    NeighborLoopback    NeighborMgmt    NeighborType
+Ethernet0    spine1      Ethernet0       10.0.0.21           10.80.0.21      SpineRouter
+LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
+Ethernet0    spine2          fortyGigE0/0    BR            Ethernet0
+<span class="pr">pc# </span><b>./cables.py cables.txt</b>
+leaf1:Ethernet0   plan spine1:Ethernet0   found spine2:Ethernet0
+leaf1:Ethernet4   plan spine2:Ethernet0   found spine1:Ethernet0
+spine1:Ethernet0  plan leaf1:Ethernet0    found leaf1:Ethernet4
+spine2:Ethernet0  plan leaf1:Ethernet4    found leaf1:Ethernet0
+8 of 12 cable ends match the plan</pre></div>
+<p>The first line is the plan SONiC holds (<code translate="no">show interfaces neighbor expected</code>), the second the neighbor LLDP found. SONiC has both tables side by side but does not compare them. <code class="nb" translate="no">cables.py</code> lists all four ends, and seen together they say plainly that two cables were swapped. Put them back and check again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for p in 1 2; do ./lab.sh cut leaf1:$p; done; sleep 5
+./lab.sh wire leaf1:1 spine1:1; ./lab.sh wire leaf1:2 spine2:1
+for p in 1 2; do ./lab.sh join leaf1:$p; done</b>
+leaf1:1 off
+spine2:1 off
+leaf1:2 off
+spine1:1 off
+leaf1-p1 &lt;-&gt; spine1-p1
+leaf1-p2 &lt;-&gt; spine2-p1
+leaf1:1 on
+spine1:1 on
+leaf1:2 on
+spine2:1 on
+<span class="pr">pc# </span><b>./cables.py cables.txt</b>
+12 of 12 cable ends match the plan</pre></div>
+<p>The tools of large data centres work on the same principle; the difference is scale and exceptions. Early in an installation, when servers do not speak LLDP yet, only the link state is checked, and the identity later by MAC address. NVIDIA warns against leaving that temporary step in place, because swapped cables then look healthy.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code class="nb" translate="no">cables.py</code> reads APPL_DB. Right after a change it can still show the old state until a new message has arrived and been written, so I waited 45 seconds.</li><li>At first I swapped the two cables within 1.5 seconds, and even after swapping them back leaf1 still listed spine2. The link had been down too briefly for the old neighbor to be removed, and such a neighbor goes away only after its TTL of 120 seconds. That is why the commands contain <code class="nb" translate="no">sleep 5</code>. A path changed inside some device in between has the same effect.</li><li>With two neighbors on one port, <code class="nb" translate="no">show lldp table</code> shows only one of them if their port IDs are equal, because it keys its table by port name and port ID (lldpshow). Ethernet0 of both spines has the port ID fortyGigE0/0. When in doubt, ask <code translate="no">docker exec lldp lldpcli show neighbors</code>.</li></ul></details>
+</section>
+<section id="server" aria-labelledby="h-server"><h2 id="h-server">7. Servers and NICs</h2>
+<p>Between switches LLDP is on by default. On servers it is not, although most cables of an AI data centre run between servers and leaves. In the lab a network namespace plays the server, running Ubuntu&#x27;s <code class="nb" translate="no">lldpd</code>.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>apt-get install -y lldpd &gt; /dev/null 2&gt;&amp;1; systemctl is-active lldpd</b>
+active
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show lldp table&#x27; | grep -E &#x27;LocalPort|Ethernet(0|4) &#x27;</b>
+LocalPort    RemoteDevice    RemotePortID       Capability    RemotePortDescr
+Ethernet0    spine1          fortyGigE0/0       BR            Ethernet0
+Ethernet0    lab             86:c1:da:19:68:ea  B             leaf1-p1
+Ethernet4    spine2          fortyGigE0/0       BR            Ethernet0
+Ethernet4    lab             ba:d8:84:53:02:62  B             leaf1-p2</pre></div>
+<p>Right after the installation something unexpected happens: a port has <b>two</b> neighbors. The package starts an lldpd on the PC itself, and that one also sends messages into the taps that serve as cables. Two neighbors on one port mean the same thing on a real network: something in between speaks LLDP too.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>systemctl disable --now lldpd 2&gt; /dev/null; sleep 5; ./lab.sh sh leaf1 &#x27;show lldp table&#x27; | grep -E &#x27;LocalPort|Ethernet(0|4) &#x27;</b>
+LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
+Ethernet0    spine1          fortyGigE0/0    BR            Ethernet0
+Ethernet4    spine2          fortyGigE0/0    BR            Ethernet0</pre></div>
+<p>Turn off the PC&#x27;s lldpd and run one only inside the namespace that acts as the server. The Port Description gets the name of the tray and the cable lane, the form in which Config Manager identifies a GPU tray.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns add gpu01
+ip link add gpu01-p1 type veth peer name eth0 netns gpu01
+ip link set gpu01-p1 mtu 9216 up; ip netns exec gpu01 ip link set eth0 up
+./lab.sh wire gpu01:1 leaf1:5</b>
+gpu01-p1 &lt;-&gt; leaf1-p5
+<span class="pr">pc# </span><b>ip netns exec gpu01 lldpd -u /run/gpu01.sock; sleep 1
+ip netns exec gpu01 lldpcli -u /run/gpu01.sock configure system hostname gpu-tray-01
+ip netns exec gpu01 lldpcli -u /run/gpu01.sock configure ports eth0 lldp portdescription &#x27;gpu-tray-01 C1-2-L1&#x27;</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show lldp table&#x27;</b>
+Capability codes: (R) Router, (B) Bridge, (O) Other
+LocalPort    RemoteDevice    RemotePortID       Capability    RemotePortDescr
+-----------  --------------  -----------------  ------------  -------------------
+Ethernet0    spine1          fortyGigE0/0       BR            Ethernet0
+Ethernet4    spine2          fortyGigE0/0       BR            Ethernet0
+Ethernet8    leaf2           fortyGigE0/8       BR            Ethernet8
+Ethernet12   leaf2           fortyGigE0/12      BR            Ethernet12
+Ethernet16   gpu-tray-01     12:67:4b:2d:35:da  O             gpu-tray-01 C1-2-L1
+--------------------------------------------------
+Total entries displayed:  5
+<span class="pr">pc# </span><b>./cables.py cables.txt</b>
+leaf1:Ethernet16  plan -                  found gpu-tray-01:gpu-tray-01 C1-2-L1
+12 of 12 cable ends match the plan</pre></div>
+<p><code class="nb" translate="no">gpu-tray-01</code> appears on Ethernet16. The plan does not have this connection, so <code class="nb" translate="no">cables.py</code> lists it as well.</p>
+<h3>When the NIC&#x27;s firmware gets there first</h3>
+<p>Sometimes lldpd runs on a server and still sees no neighbor. NICs such as NVIDIA&#x27;s ConnectX have an LLDP agent of their own in firmware; when it is on, it consumes the frames and the operating system never sees them. The settings are called <code class="nb" translate="no">LLDP_NB_RX_MODE</code> and <code class="nb" translate="no">LLDP_NB_TX_MODE</code> and are read with <code class="nb" translate="no">mlxconfig</code>. Decide which of the two, firmware or operating system, is in charge of LLDP.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The names of the settings are from the <a href="https://docs.nvidia.com/networking/display/ConnectX6LxFirmwarev26392048LTS/Supported+Non-Volatile+Configurations" target="_blank" rel="noopener">ConnectX-6 Lx firmware documentation</a>, the symptom from <a href="https://forums.developer.nvidia.com/t/need-help-disabling-hardware-lldp-c5x-ex/294083" target="_blank" rel="noopener">a ConnectX-5 case in the NVIDIA developer forum</a>. I have not reproduced it.</li><li>The form with two values, name and lane, is described under <a href="https://docs.nvidia.com/switch-infrastructure/config-manager/user-guides/validation/cable-validation#hyper-reach-gpu-tray-connections" target="_blank" rel="noopener">hyper-reach GPU tray connections in Config Manager</a>.</li></ul></details>
+</section>
+<section id="nego" aria-labelledby="h-nego"><h2 id="h-nego">8. A channel for negotiation</h2>
+<p>LLDP has a place where anyone can add information: the TLV of type 127, whose first 3 bytes say which organization defined it. That turned LLDP into more than a way to find neighbors. It is also the channel over which two ends agree to switch on the same feature.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Specification</th><th scope="col">What is agreed over LLDP</th></tr></thead><tbody><tr><th scope="row">DCBX (IEEE 802.1Qaz)</th><td>which priorities use PFC, bandwidth per traffic class (ETS)</td></tr><tr><th scope="row">Ultra Ethernet 1.0</th><td>LLR, retransmission on the link, and CBFC, flow control with credits</td></tr><tr><th scope="row">Ultra Ethernet 1.1</th><td>both of these, fewer idle bytes between frames, congestion signaling (CSIG), a compressed header (UFH)</td></tr></tbody></table></div>
+<p>For AI networks the new part is Ultra Ethernet. Version 1.1, of October 2026, raised the number of features agreed over LLDP to five. They work only if both ends support them. How do you agree over a protocol without replies? Take LLR. Every message carries two flags, wanted (W) and enabled (E), and a side uses the feature only after it has seen the other side&#x27;s E.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 294" role="img" aria-label="Both sides say they want it, each turns it on, and each uses it after seeing the other&#x27;s flag" style="min-width:700px"><defs><marker id="ah-ue" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="260.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1 Ethernet0</text><line x1="260" y1="46" x2="260" y2="286" class="life"/><text x="700.0" y="20.0" class="t tb keep" text-anchor="middle">spine1 Ethernet0</text><line x1="700" y1="46" x2="700" y2="286" class="life"/><text x="14.0" y="81.0" class="t tn" text-anchor="start">①</text><line x1="264.0" y1="77.0" x2="696.0" y2="77.0" class="ar" marker-end="url(#ah-ue)"/><rect x="444.5" y="59.0" width="71.0" height="14" class="bg"/><text x="480.0" y="70.0" class="t" text-anchor="middle">I want LLR</text><rect x="421.7" y="81.0" width="116.6" height="14" class="bg"/><text x="480.0" y="92.0" class="tm sm" text-anchor="middle">LLR-W = 3, LLR-E = 0</text><text x="14.0" y="127.0" class="t tn" text-anchor="start">②</text><line x1="696.0" y1="123.0" x2="264.0" y2="123.0" class="ar" marker-end="url(#ah-ue)"/><rect x="422.3" y="105.0" width="115.4" height="14" class="bg"/><text x="480.0" y="116.0" class="t" text-anchor="middle">So do I. Mine is on</text><rect x="421.7" y="127.0" width="116.6" height="14" class="bg"/><text x="480.0" y="138.0" class="tm sm" text-anchor="middle">LLR-W = 3, LLR-E = 3</text><text x="14.0" y="173.0" class="t tn" text-anchor="start">③</text><line x1="264.0" y1="169.0" x2="696.0" y2="169.0" class="ar" marker-end="url(#ah-ue)"/><rect x="435.7" y="151.0" width="88.6" height="14" class="bg"/><text x="480.0" y="162.0" class="t" text-anchor="middle">Mine is on too</text><rect x="421.7" y="173.0" width="116.6" height="14" class="bg"/><text x="480.0" y="184.0" class="tm sm" text-anchor="middle">LLR-W = 3, LLR-E = 3</text><text x="14.0" y="219.0" class="t tn" text-anchor="start">④</text><rect x="174.0" y="195.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="260.0" y="211.0" class="t" text-anchor="middle">starts using LLR</text><text x="260.0" y="227.0" class="tm sm" text-anchor="middle">has seen E on both sides</text><text x="14.0" y="265.0" class="t tn" text-anchor="start"></text><rect x="614.0" y="241.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="700.0" y="257.0" class="t" text-anchor="middle">starts using LLR</text><text x="700.0" y="273.0" class="tm sm" text-anchor="middle">has seen E on both sides</text></svg></div><figcaption>Figure 6. How Ultra Ethernet turns on LLR (link layer retry) over LLDP. W means wanted, E enabled; the values are those of version 1.1. Drawn from the rules of the specification, not from a test.</figcaption></figure>
+<p>And if the other end does not know this TLV? Send the Ultra Ethernet TLV from the lldpd that plays the server and look on leaf1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec gpu01 lldpcli -u /run/gpu01.sock configure lldp custom-tlv oui FA,7A,CB subtype 32 oui-info 03,00,00,00</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec lldp lldpcli show neighbors ports Ethernet16 details&#x27; | tail -8</b>
+    PortID:       mac 12:67:4b:2d:35:da
+    PortDescr:    gpu-tray-01 C1-2-L1
+    TTL:          120
+    PMD autoneg:  supported: no, enabled: no
+      MAU oper type: 10GbaseT - Four-pair Category 6A or better, full duplex mode only
+  Unknown TLVs:
+    TLV:          OUI: FA,7A,CB, SubType: 32, Len: 4 03,00,00,00
+-------------------------------------------------------------------------------</pre></div>
+<p>The lldpd of this SONiC image cannot interpret the TLV and simply lists it under <code class="nb" translate="no">Unknown TLVs</code>. There is no error, and the neighbor stays. Since no answer comes back, the sender does not switch the feature on. That is why old and new equipment can be mixed safely.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The negotiation is in section 5.3 of the <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet Specification 1.1</a>. The company number (CID) is FA-7A-CB. The next byte, 32 (0x20), says version 1 and subtype 0, the Options TLV, and the <code>03,00</code> after it stands for LLR-W = 3, LLR-E = 0. CBFC has a TLV of its own.</li><li>LLDP sends every 30 seconds, but at once when its content changes, so a negotiation does not take minutes.</li><li>DCBX, LLR, CBFC and CSIG themselves belong to the later pages on congestion and loss.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. Failures and repairs</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Repair</th></tr></thead><tbody><tr><th scope="row">the neighbor is not the planned one</th><td data-l="Cause">a wrong cable, or a mistake in the plan</td><td data-l="Repair">look at both switches and find the pair that was swapped</td></tr><tr><th scope="row">the port is up but has no neighbor</th><td data-l="Cause">LLDP is off at the other end, the NIC&#x27;s firmware took the frames, or a device in between dropped them</td><td data-l="Repair">look for 0x88cc with tcpdump; check the other end&#x27;s settings and mlxconfig</td></tr><tr><th scope="row">one port has two neighbors</th><td data-l="Cause">another LLDP speaker in between, or the connection changed less than two minutes ago</td><td data-l="Repair">look again after two minutes; if both are still there, find the device in between</td></tr><tr><th scope="row">all neighbors vanish at once</th><td data-l="Cause">the lldp container of this switch is down</td><td data-l="Repair">check docker ps -a and show feature status lldp, then systemctl restart lldp</td></tr><tr><th scope="row">telemetry has it, show fails</th><td data-l="Cause">the lldp container has stopped; APPL_DB keeps the last values</td><td data-l="Repair">restart lldp, and let monitoring watch the container as well</td></tr><tr><th scope="row">show has it, telemetry does not</th><td data-l="Cause">the database is up to 10 s behind; if it stays so, lldp_syncd is the problem</td><td data-l="Repair">read LLDP_ENTRY_TABLE and compare</td></tr></tbody></table></div>
+<h3>When lldpd is killed</h3>
+<p>Kill spine1&#x27;s lldpd with <code class="nb" translate="no">kill -9</code>. This is no orderly exit, so no TTL 0 message goes out.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;docker exec lldp pkill -9 lldpd&#x27;</b>
+<span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;docker ps -a --format &quot;{{.Names}}  {{.Status}}&quot; | grep lldp; show lldp table&#x27;</b>
+lldp  Exited (0) 6 seconds ago
+Error response from daemon: container f49e19fbba4050eddcaf8c43d4d1f084e81dab40d844fa3a612779161defddbe is not running
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show lldp table&#x27; | grep -E &#x27;LocalPort|Ethernet0 &#x27;</b>
+LocalPort    RemoteDevice    RemotePortID       Capability    RemotePortDescr
+Ethernet0    spine1          fortyGigE0/0       BR            Ethernet0
+<span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;docker ps -a --format &quot;{{.Names}}  {{.Status}}&quot; | grep lldp; show lldp table&#x27;</b>
+lldp  Up 38 seconds
+Capability codes: (R) Router, (B) Bridge, (O) Other
+LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
+-----------  --------------  --------------  ------------  -----------------
+Ethernet0    leaf1           fortyGigE0/0    BR            Ethernet0
+Ethernet4    leaf2           fortyGigE0/0    BR            Ethernet0
+--------------------------------------------------
+Total entries displayed:  2
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;tail -2 /tmp/ping.txt&#x27;</b>
+350 packets transmitted, 350 received, 0% packet loss, time 70622ms
+rtt min/avg/max/mdev = 0.549/0.919/2.752/0.230 ms</pre></div>
+<p>On spine1 the container has exited and the command fails. Yet leaf1 still lists spine1. When a critical process dies, SONiC ends the container and starts it again 30 seconds later, well before the TTL of 120 seconds runs out. The neighbor never learns that anything happened. The last two lines are from a ping from leaf1 to spine1 during those 70 seconds: traffic is not affected.</p>
+<h3>When LLDP is switched off</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sudo config feature state lldp disabled&#x27;</b>
+<span class="pr">pc# </span><b>./cables.py cables.txt</b>
+leaf1:Ethernet0   plan spine1:Ethernet0   found no neighbor
+leaf1:Ethernet16  plan -                  found gpu-tray-01:gpu-tray-01 C1-2-L1
+leaf2:Ethernet0   plan spine1:Ethernet4   found no neighbor
+10 of 12 cable ends match the plan
+<span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sudo config feature state lldp enabled&#x27;</b>
+<span class="pr">pc# </span><b>./cables.py cables.txt</b>
+leaf1:Ethernet16  plan -                  found gpu-tray-01:gpu-tray-01 C1-2-L1
+12 of 12 cable ends match the plan</pre></div>
+<p>On both leaves spine1 is gone and the end reads <code class="nb" translate="no">no neighbor</code>. The cables are fine; do not replace them because of this. When every port towards one switch says <code class="nb" translate="no">no neighbor</code>, check LLDP on that switch before touching a cable. The two ends on spine1 itself, where LLDP is off, still look right. Stopping the container does not clear <code class="nb" translate="no">LLDP_ENTRY_TABLE</code> in APPL_DB, and <code class="nb" translate="no">cables.py</code> reads the old values left there. To any monitoring that reads only the database, everything looks normal.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">10. The commands</h2>
+<p>Run them on a SONiC switch. All 11 were run on leaf1 of the lab.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">show lldp table</td><td>neighbor and port for each port</td></tr><tr><td translate="no">show lldp neighbors Ethernet0</td><td>one neighbor in detail</td></tr><tr><td translate="no">show interfaces neighbor expected</td><td>the plan held in DEVICE_NEIGHBOR</td></tr><tr><td translate="no">show feature status lldp</td><td>whether the lldp container is enabled</td></tr><tr><td translate="no">docker exec lldp lldpcli show statistics summary</td><td>messages sent and received</td></tr><tr><td translate="no">docker exec lldp lldpcli show configuration</td><td>interval, TTL, which ports</td></tr><tr><td translate="no">docker exec lldp lldpcli show interfaces ports Ethernet0</td><td>what is sent out of this port</td></tr><tr><td translate="no">sonic-db-cli APPL_DB keys &#x27;LLDP_ENTRY_TABLE:<wbr>*&#x27;</td><td>neighbors in the database</td></tr><tr><td translate="no">sudo tcpdump -i Ethernet0 -nn -v -c 1 ether proto 0x88cc</td><td>decode one LLDP frame</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB hset &#x27;PORT|Ethernet0&#x27; description &#x27;to spine1&#x27;</td><td>change what is sent as Port Description; the config command has no option for it</td></tr><tr><td translate="no">sudo systemctl restart lldp</td><td>restart LLDP only; traffic is not affected</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">11. Not checked</h2>
+<ul><li>A real ASIC. The CoPP limit and the trap of LLDP frames to the CPU cannot be seen on a virtual switch.</li><li>The LLDP agent in NIC firmware; known to me from documentation and a forum case only.</li><li>The Ultra Ethernet negotiation. I only sent the TLV from one side; I had no equipment that can turn on LLR or CBFC.</li><li>Checking at scale. Six cables show the principle, no more.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">Which three TLVs must every LLDP message carry?</span><span class="a" id="ca0">Chassis ID, Port ID, Time To Live</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Default interval and TTL of LLDP?</span><span class="a" id="ca1">30 s, 120 s</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">EtherType of LLDP?</span><span class="a" id="ca2">0x88CC</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does a message with TTL 0 mean?</span><span class="a" id="ca3">remove this neighbor at once</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which TLV holds SONiC&#x27;s name Ethernet0?</span><span class="a" id="ca4">Port Description</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which table of APPL_DB holds the neighbors?</span><span class="a" id="ca5">LLDP_ENTRY_TABLE</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which program hands port names to lldpd?</span><span class="a" id="ca6">lldpmgrd</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which program writes neighbors to the database?</span><span class="a" id="ca7">lldp_syncd</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Where can SONiC hold the planned neighbor?</span><span class="a" id="ca8">DEVICE_NEIGHBOR</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Two neighbors on one port suggest what?</span><span class="a" id="ca9">another device in between</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which standard agrees on PFC over LLDP?</span><span class="a" id="ca10">DCBX</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which two features does Ultra Ethernet 1.0 negotiate over LLDP?</span><span class="a" id="ca11">LLR, CBFC</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>SONiC: <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/dockers/docker-lldp" target="_blank" rel="noopener">docker-lldp</a> · <a href="https://github.com/sonic-net/sonic-dbsyncd/blob/master/src/lldp_syncd/daemon.py" target="_blank" rel="noopener">lldp_syncd</a> · <a href="https://github.com/sonic-net/sonic-host-services/blob/202611/scripts/featured" target="_blank" rel="noopener">featured</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/lldpshow" target="_blank" rel="noopener">lldpshow</a></span><span>lldpd: <a href="https://github.com/lldpd/lldpd" target="_blank" rel="noopener">lldpd/lldpd</a></span><span>NVIDIA: <a href="https://docs.nvidia.com/switch-infrastructure/config-manager/user-guides/validation/cable-validation" target="_blank" rel="noopener">Config Manager: Cable Validation</a> · <a href="https://networking-docs.nvidia.com/cablevalidationtool/191/introduction" target="_blank" rel="noopener">UFM Cable Validation Tool</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-1-and-Switch-Ports/Prescriptive-Topology-Manager-PTM/" target="_blank" rel="noopener">Cumulus Linux PTM</a> · <a href="https://docs.nvidia.com/networking/display/ConnectX6LxFirmwarev26392048LTS/Supported+Non-Volatile+Configurations" target="_blank" rel="noopener">ConnectX-6 Lx firmware</a> · <a href="https://forums.developer.nvidia.com/t/need-help-disabling-hardware-lldp-c5x-ex/294083" target="_blank" rel="noopener">forum: LLDP on ConnectX-5</a></span><span>Ultra Ethernet Consortium: <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">UE Specification 1.1</a></span><span>Related pages: <a href="/en/net/sonic/">Anatomy of SONiC</a> · <a href="/en/net/sonic-lab/">A SONiC lab on one machine</a> · <a href="/en/ai-infra/beyond-rack/">Beyond the rack</a> · <a href="/en/net/link-anatomy/">Anatomy of a link</a></span><span>My run: 2026-12-23, on the network of the lab page (Ubuntu 24.04, the sonic-vs image of the SONiC 202611 branch, build 1316228). The commands with a prompt were run by a script, in the order of this page. The times until a neighbor disappears were measured separately on the same network.</span><span>Documents and sources were downloaded and checked on 2026-12-23.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="lldp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 3 of 4</a> <a class="site-order-pn" href="/en/net/sonic-lab/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">A SONiC lab on one machine: four switches, six cables</span></a> <a class="site-order-pn" href="/en/net/lacp/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">LACP: two cables, one link</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-23 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

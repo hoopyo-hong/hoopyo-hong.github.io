@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LACP: two cables, one link</title>
+<meta name="description" content="How LACP turns several cables into one link: the negotiation and what happens inside SONiC, tried on a lab network. How long a cable that is dead in one direction goes unnoticed with the slow and the fast rate, and why LACP alone is not enough to connect one server to two leaves."><meta property="og:title" content="LACP: two cables, one link"><meta property="og:description" content="How LACP turns several cables into one link: the negotiation and what happens inside SONiC, tried on a lab network. How long a cable that is dead in one direction goes unnoticed with the slow and the fast rate, and why LACP alone is not enough to connect one server to two leaves."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/lacp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/lacp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/lacp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/lacp/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("lacp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 4 · links and neighbors</span>
+<h1>LACP: two cables, one link</h1>
+<p class="lede">Several cables between two devices, used as if they were one link, are called a LAG, a link aggregation group. With LACP, the Link Aggregation Control Protocol, the two devices agree on which cables belong to the LAG and keep checking that each can still be used. This page follows it on <a href="/en/net/sonic-lab/">the lab network</a>: the negotiation, what happens inside SONiC, how fast a failure is noticed, and what else is needed when one server is connected to two leaves. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>One flow uses one cable. A second cable doubles the total bandwidth, not the speed of a single flow.</li>
+<li>When a cable is cut, its flows move to the other one almost at once. When only one direction dies, the ports stay up and only the LACP timeout helps: 5.7 s with the fast rate, 77.6 s with the slow rate.</li>
+<li>To connect one server to two leaves, both leaves must use the same system ID. That alone is not enough: the leaves must also share what they know about ARP and MAC addresses.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">30 s</b><span>between LACPDUs, slow rate (default)</span></div><div><b class="k">1 s</b><span>between LACPDUs, fast rate</span></div><div><b class="k">3</b><span>missed LACPDUs make a timeout (90 s, 3 s)</span></div><div><b class="k">77.6 s</b><span>one direction dead, slow rate</span></div><div><b class="k">5.7 s</b><span>one direction dead, fast rate</span></div><div><b class="k">124 B</b><span>size of an LACPDU frame</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#big">The big picture</a></li><li><a href="#nego">The negotiation</a></li><li><a href="#inside">Inside SONiC</a></li><li><a href="#hash">The hash</a></li><li><a href="#time">Noticing a failure</a></li><li><a href="#wrong">Missing and wrong cables</a></li><li><a href="#two">Two leaves</a></li><li><a href="#warm">Restarting teamd</a></li><li><a href="#fail">Failures and repairs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="big" aria-labelledby="h-big"><h2 id="h-big">1. The big picture</h2>
+<p>Widen a road from one lane to two, and twice as many cars pass in the same time. No single car gets faster, because a car uses one lane. If a lane is blocked, the cars change to the other. A LAG works the same way: the cars are flows, the lanes are cables.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 206" role="img" aria-label="Normally eight flows are split over two cables; when one fails, all use the other" style="min-width:780px"><rect x="8.0" y="8.0" width="446.0" height="190.0" rx="6" class="bx inner"/><text x="24.0" y="32.0" class="t tb keep" text-anchor="start">Normal</text><rect x="24.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="72.0" y="78.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="72.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.0</text><rect x="342.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="390.0" y="78.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="390.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.1</text><rect x="126" y="66" width="210" height="98" rx="46" class="bx ctl"/><text x="231.0" y="58.0" class="t tb sm keep" text-anchor="middle">PortChannel01</text><line x1="120" y1="96" x2="342" y2="96" class="gone"/><text x="231.0" y="89.0" class="t sm" text-anchor="middle">flows 1, 3, 5, 7</text><text x="231.0" y="111.0" class="tm sm tn" text-anchor="middle">Ethernet8</text><line x1="120" y1="136" x2="342" y2="136" class="gone"/><text x="231.0" y="129.0" class="t sm" text-anchor="middle">flows 2, 4, 6, 8</text><text x="231.0" y="151.0" class="tm sm tn" text-anchor="middle">Ethernet12</text><rect x="486.0" y="8.0" width="446.0" height="190.0" rx="6" class="bx inner"/><text x="502.0" y="32.0" class="t tb keep" text-anchor="start">One cable fails</text><rect x="502.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="550.0" y="78.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="550.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.0</text><rect x="820.0" y="50.0" width="96.0" height="130.0" rx="6" class="bx node"/><text x="868.0" y="78.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="868.0" y="170.0" class="tm sm tn" text-anchor="middle">10.1.99.1</text><rect x="604" y="66" width="210" height="98" rx="46" class="bx ctl"/><text x="709.0" y="58.0" class="t tb sm keep" text-anchor="middle">PortChannel01</text><line x1="598" y1="96" x2="820" y2="96" class="ar dash"/><text x="709.0" y="89.0" class="t sm" text-anchor="middle">down</text><text x="709.0" y="111.0" class="tm sm tn" text-anchor="middle">Ethernet8</text><line x1="598" y1="136" x2="820" y2="136" class="gone"/><text x="709.0" y="129.0" class="t sm" text-anchor="middle">flows 1 to 8</text><text x="709.0" y="151.0" class="tm sm tn" text-anchor="middle">Ethernet12</text></svg></div><figcaption>Figure 1. How a LAG works. Two cables become one link with one IP address. Each flow uses one cable only; when a cable fails, its flows move to the other. The flow numbers are those found in the measurement of section 5.</figcaption></figure>
+<p>Traffic also flows without LACP, if a LAG is simply configured on both sides. That is a static LAG. But if one of the cables goes to the wrong device, nobody notices, and whatever is sent on it is lost. With LACP a cable is used only after the device at its other end has been checked.</p>
+<p>In an AI data centre some parts of the network use LACP and others do not.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Where</th><th scope="col">How several cables are used</th><th scope="col">LACP</th></tr></thead><tbody><tr><th scope="row">leaf – spine</th><td data-l="How several cables are used">BGP on every cable, traffic split by ECMP</td><td data-l="LACP">no</td></tr><tr><th scope="row">GPU NIC – leaf (NVIDIA GB300 NVL72)</th><td data-l="How several cables are used">two separate networks (planes); NCCL and ConnectX-8 split the traffic</td><td data-l="LACP">no</td></tr><tr><th scope="row">GPU NIC – leaf (Alibaba HPN)</th><td data-l="How several cables are used">the two ports of a NIC go to two leaves</td><td data-l="LACP">yes</td></tr><tr><th scope="row">Management and storage network of a server</th><td data-l="How several cables are used">two ports to two leaves, for redundancy</td><td data-l="LACP">often</td></tr></tbody></table></div>
+<p>NVIDIA&#x27;s design document for the GB300 NVL72 says why the GPU network has no LAG: a LAG looks only at its own links and splits with a static hash, and AI traffic has too few different flows to be split evenly. Alibaba does the opposite and uses LACP on the GPU network too, so that training goes on when a leaf fails. Section 7 comes back to this.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The NVIDIA statement is in <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">Networking Physical Topologies of the NVL72 AI Factory design</a> ("static hash-based distribution which is suboptimal for AI workloads due to low entropy"). In the same document the CPU-side network connects each tray with two 400 Gb/s ports to two separate switches. It does not say whether these two ports use LACP.</li><li>The standard is IEEE 802.1AX. It began as 802.3ad, a name that survives in Linux bonding. A LAG is also called port channel, bond or team; in SONiC it is a PortChannel.</li><li>LACP messages go to 01:80:C2:00:00:02, an address switches do not forward. As with LLDP, only the two devices at the ends of the cable talk.</li></ul></details>
+</section>
+<section id="nego" aria-labelledby="h-nego"><h2 id="h-nego">2. The negotiation</h2>
+<p>The lab must be running, as it is after section 4 of the lab page; run the commands in its folder as root. Two cables run between leaf1 and leaf2. Make them PortChannel01 and meanwhile capture the LACP messages, called LACPDUs, on the first cable. Four files are needed.</p>
+<details class="exact fold"><summary>Show all of <code class="nb" translate="no">lacpdus.py</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-lacpdus-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-lacpdus-py" translate="no"><code>cat &gt; lacpdus.py &lt;&lt;&#x27;END_OF_LACPDUS&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;LACPDUs on one cable of the lab.   (run as root)   usage: lacpdus.py leaf1:3 SECONDS
+Prints a message only when it differs from the previous one of the same switch.
+State letters, bit 0 first: A active, T short timeout, G aggregatable, S in sync, C collecting, D distributing, F defaulted, E expired.&quot;&quot;&quot;
+import socket
+import sys
+import time
+
+end = sys.argv[1]
+wire = [w for w in map(str.split, open(&quot;run/wires&quot;)) if end in w][-1]
+here, there = end.split(&quot;:&quot;)[0], (set(wire) - {end}).pop().split(&quot;:&quot;)[0]
+bits = lambda b: &quot;&quot;.join(c if b &gt;&gt; i &amp; 1 else &quot;-&quot; for i, c in enumerate(&quot;ATGSCDFE&quot;))
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))      # 3 = every protocol, both directions
+s.bind((end.replace(&quot;:&quot;, &quot;-p&quot;), 0))
+start, last = time.time(), {}
+print(&quot;  time  from    key  port  own state  what it knows about the other side&quot;)
+while (left := start + float(sys.argv[2]) - time.time()) &gt; 0:
+    s.settimeout(left)
+    try:
+        f, addr = s.recvfrom(2048)
+    except TimeoutError:
+        break
+    if f[12:15] != b&quot;\x88\x09\x01&quot;:                                          # slow protocols, subtype 1 = LACP
+        continue
+    who = there if addr[2] == socket.PACKET_OUTGOING else here
+    side = lambda i: (f[i + 4:i + 10].hex(&quot;:&quot;), int.from_bytes(f[i + 10:i + 12], &quot;big&quot;), int.from_bytes(f[i + 14:i + 16], &quot;big&quot;), bits(f[i + 16]))
+    me, peer = side(16), side(36)                                            # actor and partner
+    if last.get(who) != (me, peer):
+        print(f&quot;{time.time() - start:6.2f}  {who:7} {me[1]:3}  {me[2]:4}  {me[3]}   {peer[3]}  system {peer[0]}&quot;, flush=True)
+    last[who] = (me, peer)
+END_OF_LACPDUS
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">flows.py</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-flows-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-flows-py" translate="no"><code>cat &gt; flows.py &lt;&lt;&#x27;END_OF_FLOWS&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;Eight flows between two switches.   usage: flows.py serve | flows.py send SECONDS | flows.py hash
+serve   answers on 10.99.3.1 to 10.99.3.8
+send    one packet every 20 ms to each address; tells how long each flow got no answer
+hash    64 flows to one address, then 64 flows to eight addresses; counts the packets on each cable&quot;&quot;&quot;
+import select
+import socket
+import sys
+import time
+
+new = lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+to = lambda i: (f&quot;10.99.3.{i}&quot;, 7777)
+sent = lambda: [int(open(f&quot;/sys/class/net/{p}/statistics/tx_packets&quot;).read()) for p in (&quot;Ethernet8&quot;, &quot;Ethernet12&quot;)]
+s = new()
+if sys.argv[1] == &quot;serve&quot;:
+    s.setsockopt(socket.IPPROTO_IP, 8, 1)                                    # 8 = IP_PKTINFO: answer from the address that was asked
+    s.bind((&quot;0.0.0.0&quot;, 7777))
+    while True:
+        d, anc, _, a = s.recvmsg(64, 64)
+        s.sendmsg([d], [(socket.IPPROTO_IP, 8, bytes(4) + anc[0][2][8:12] + bytes(4))], 0, a)
+elif sys.argv[1] == &quot;hash&quot;:
+    for name, n in ((&quot;64 flows, 1 address&quot;, 1), (&quot;64 flows, 8 addresses&quot;, 8)):
+        a = sent()
+        for i in range(64):
+            f = new()
+            f.bind((&quot;&quot;, 20000 + i))
+            for _ in range(50):
+                f.sendto(b&quot;0 0&quot;, to(i % n + 1))
+        time.sleep(0.5)
+        print(f&quot;{name:22} Ethernet8 {sent()[0] - a[0]:5}   Ethernet12 {sent()[1] - a[1]:5}&quot;)
+else:
+    n, start, got = int(float(sys.argv[2]) / 0.02), time.time(), {i: set() for i in range(1, 9)}
+    for q in range(n):
+        for i in got:
+            try:
+                s.sendto(b&quot;%d %d&quot; % (i, q), to(i))
+            except OSError:                                                  # no route at this moment
+                pass
+        while (left := start + (q + 1) * 0.02 - time.time()) &gt; 0:
+            if select.select([s], [], [], left)[0]:
+                i, k = map(int, s.recv(64).split())
+                got[i].add(k)
+    for i, g in got.items():
+        miss = [q for q in range(n - 25) if q not in g]
+        print(f&quot;flow {i}   no answer for {len(miss) * 0.02:6.2f} s&quot; + (f&quot;, first at {miss[0] * 0.02:5.2f} s&quot; if miss else &quot;&quot;))
+END_OF_FLOWS
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">lag.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-lag-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-lag-sh" translate="no"><code>cat &gt; lag.sh &lt;&lt;&#x27;END_OF_LAG&#x27;
+#!/bin/bash
+# lag.sh slow|fast: remove PortChannel01 on both leaves and make it again with this LACP rate.   (run as root)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+rate=false; [ &quot;$1&quot; = fast ] &amp;&amp; rate=true
+one() { ./lab.sh sh &quot;$1&quot; &quot;
+  sudo config route del prefix 10.99.3.0/24 nexthop 10.1.99.1
+  sudo config interface ip remove PortChannel01 $2
+  for p in 8 12; do sudo config portchannel member del PortChannel01 Ethernet\$p; done
+  sudo config portchannel del PortChannel01; sleep 3
+  sudo config portchannel add PortChannel01 --fast-rate $rate
+  for p in 8 12; do sudo config portchannel member add PortChannel01 Ethernet\$p; done
+  sudo config interface ip add PortChannel01 $2&quot; &gt; /dev/null 2&gt;&amp;1; }
+one leaf1 10.1.99.0/31 &amp; one leaf2 10.1.99.1/31 &amp; wait
+./lab.sh sh leaf1 &#x27;sudo config route add prefix 10.99.3.0/24 nexthop 10.1.99.1&#x27;
+sleep 10; ./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | grep PortChannel01
+END_OF_LAG
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">server.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-server-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-server-sh" translate="no"><code>cat &gt; server.sh &lt;&lt;&#x27;END_OF_SERVER&#x27;
+#!/bin/bash
+# server.sh: a server (network namespace) with one bond over two cables, one to each leaf.   (run as root)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+ns() { ip netns exec server1 &quot;$@&quot;; }
+modprobe bonding max_bonds=0; ip netns add server1
+for i in 1 2; do
+  ip link add &quot;server1-p$i&quot; type veth peer name &quot;eth$i&quot; netns server1
+  ip link set &quot;server1-p$i&quot; mtu 9216 up; ./lab.sh wire &quot;server1:$i&quot; &quot;leaf$i:5&quot;
+done
+ns ip link add bond0 address 02:00:00:00:50:10 type bond mode 802.3ad miimon 100 xmit_hash_policy layer3+4
+for i in 1 2; do ns ip link set &quot;eth$i&quot; down; ns ip link set &quot;eth$i&quot; master bond0; ns ip link set &quot;eth$i&quot; up; done
+ns ip link set lo up; ns ip link set bond0 up
+ns ip addr add 10.1.50.10/24 dev bond0; ns ip route add default via 10.1.50.1
+END_OF_SERVER
+</code></pre></div></details>
+<details class="exact fold"><summary>Making them executable</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x lacpdus.py lag.sh server.sh
+</code></pre></div></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lacpdus.py leaf1:3 12 &gt; pdu.txt &amp; sleep 1
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+  sudo config portchannel add PortChannel01
+  sudo config portchannel member add PortChannel01 Ethernet8
+  sudo config portchannel member add PortChannel01 Ethernet12&#x27; &amp; done; wait</b>
+<span class="pr">pc# </span><b>cat pdu.txt</b>
+  time  from    key  port  own state  what it knows about the other side
+  2.51  leaf2   101     9  A-G----E   -T------  system 00:00:00:00:00:00
+  2.54  leaf1   101     9  A-G----E   -T------  system 00:00:00:00:00:00
+  2.54  leaf2   101     9  A-GS----   A-G----E  system 22:7c:b1:96:9a:6d
+  2.54  leaf1   101     9  A-GSCD--   A-GS----  system 22:9e:3c:20:57:8d
+  2.55  leaf2   101     9  A-GSCD--   A-GSCD--  system 22:7c:b1:96:9a:6d</pre></div>
+<p>An LACPDU carries the state of its sender and, next to it, the state the sender last received from the other side. A state is 8 bits, one letter each.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">bit</th><th scope="col">Name</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">A</th><td data-l="Name">Activity</td><td data-l="Meaning">sends LACPDUs without waiting for the other side</td></tr><tr><th scope="row">T</th><td data-l="Name">Timeout</td><td data-l="Meaning">asks the other side to send every second (fast rate); otherwise every 30 s</td></tr><tr><th scope="row">G</th><td data-l="Name">Aggregation</td><td data-l="Meaning">this port may join a LAG</td></tr><tr><th scope="row">S</th><td data-l="Name">Synchronization</td><td data-l="Meaning">this cable has been put into the LAG</td></tr><tr><th scope="row">C</th><td data-l="Name">Collecting</td><td data-l="Meaning">receives traffic on this cable</td></tr><tr><th scope="row">D</th><td data-l="Name">Distributing</td><td data-l="Meaning">sends traffic on this cable</td></tr><tr><th scope="row">F</th><td data-l="Name">Defaulted</td><td data-l="Meaning">no LACPDU from the other side; uses default values</td></tr><tr><th scope="row">E</th><td data-l="Name">Expired</td><td data-l="Meaning">no LACPDU arrived within the timeout</td></tr></tbody></table></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 342" role="img" aria-label="Sequence diagram: both leaves start without knowing each other, then reach Sync, Collecting and Distributing" style="min-width:700px"><defs><marker id="ah-ng" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="270.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1 Ethernet8</text><line x1="270" y1="46" x2="270" y2="334" class="life"/><text x="710.0" y="20.0" class="t tb keep" text-anchor="middle">leaf2 Ethernet8</text><line x1="710" y1="46" x2="710" y2="334" class="life"/><rect x="8" y="44" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="58.0" class="t tb sm keep" text-anchor="start">The other side is unknown</text><text x="14.0" y="95.0" class="t tn" text-anchor="start">0 ms</text><line x1="706.0" y1="91.0" x2="274.0" y2="91.0" class="ar" marker-end="url(#ah-ng)"/><rect x="427.5" y="73.0" width="125.0" height="14" class="bg"/><text x="490.0" y="84.0" class="t" text-anchor="middle">my system ID and key</text><rect x="438.8" y="95.0" width="102.3" height="14" class="bg"/><text x="490.0" y="106.0" class="tm sm" text-anchor="middle">A-G----E · -T------</text><text x="14.0" y="137.0" class="t tn" text-anchor="start">30 ms</text><line x1="274.0" y1="133.0" x2="706.0" y2="133.0" class="ar" marker-end="url(#ah-ng)"/><rect x="427.5" y="115.0" width="125.0" height="14" class="bg"/><text x="490.0" y="126.0" class="t" text-anchor="middle">my system ID and key</text><rect x="438.8" y="137.0" width="102.3" height="14" class="bg"/><text x="490.0" y="148.0" class="tm sm" text-anchor="middle">A-G----E · -T------</text><rect x="8" y="154" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="168.0" class="t tb sm keep" text-anchor="start">The other side has been checked (Sync)</text><text x="14.0" y="205.0" class="t tn" text-anchor="start">30 ms</text><line x1="706.0" y1="201.0" x2="274.0" y2="201.0" class="ar" marker-end="url(#ah-ng)"/><rect x="412.5" y="183.0" width="155.0" height="14" class="bg"/><text x="490.0" y="194.0" class="t" text-anchor="middle">you fit into the same LAG</text><rect x="436.2" y="205.0" width="107.6" height="14" class="bg"/><text x="490.0" y="216.0" class="tm sm" text-anchor="middle">A-GS---- · A-G----E</text><rect x="8" y="222" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="236.0" class="t tb sm keep" text-anchor="start">Receiving and sending (Collecting, Distributing)</text><text x="14.0" y="273.0" class="t tn" text-anchor="start">30 ms</text><line x1="274.0" y1="269.0" x2="706.0" y2="269.0" class="ar" marker-end="url(#ah-ng)"/><rect x="439.3" y="251.0" width="101.4" height="14" class="bg"/><text x="490.0" y="262.0" class="t" text-anchor="middle">I use this cable</text><rect x="433.6" y="273.0" width="112.9" height="14" class="bg"/><text x="490.0" y="284.0" class="tm sm" text-anchor="middle">A-GSCD-- · A-GS----</text><text x="14.0" y="315.0" class="t tn" text-anchor="start">40 ms</text><line x1="706.0" y1="311.0" x2="274.0" y2="311.0" class="ar" marker-end="url(#ah-ng)"/><rect x="439.3" y="293.0" width="101.4" height="14" class="bg"/><text x="490.0" y="304.0" class="t" text-anchor="middle">I use this cable</text><rect x="430.9" y="315.0" width="118.2" height="14" class="bg"/><text x="490.0" y="326.0" class="tm sm" text-anchor="middle">A-GSCD-- · A-GSCD--</text></svg></div><figcaption>Figure 2. The negotiation on one cable. Under each arrow: the sender&#x27;s own state, then the state it has received from the other side. The first message is 0 ms. It ended this quickly because both sides were configured at the same time.</figcaption></figure>
+<p>C and D are switched on only after the other side has sent its S. Traffic sent while only one side is ready would be lost.</p>
+<p><b>Which cables go into the same LAG?</b> Two values decide. The system ID is a MAC address that stands for the device; the key is the number of a LAG inside that device. Only cables with the same system ID and the same key at the other end go into one LAG. SONiC builds the key by putting a 1 before the PortChannel number, so PortChannel01 has key 101. The problems of sections 6 and 7 all come from this rule.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>timeout 40 tcpdump -i leaf1-p3 -Q in -nn -e -c 1 -v ether proto 0x8809 2&gt; /dev/null | grep -v 0x0</b>
+22:11:25.154370 22:7c:b1:96:9a:6d &gt; 01:80:c2:00:00:02, ethertype Slow Protocols (0x8809), length 124: LACPv1, length 110
+	  System 22:7c:b1:96:9a:6d, System Priority 65535, Key 101, Port 9, Port Priority 255
+	  State Flags [Activity, Aggregation, Synchronization, Collecting, Distributing]
+	  System 22:9e:3c:20:57:8d, System Priority 65535, Key 101, Port 9, Port Priority 255
+	  State Flags [Activity, Aggregation, Synchronization, Collecting, Distributing]
+	  Max Delay 0
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27;</b>
+Flags: A - active, I - inactive, Up - up, Dw - Down, N/A - not available,
+       S - selected, D - deselected, * - not synced
+  No.  Team Dev       Protocol     Ports
+-----  -------------  -----------  --------------------------
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)</pre></div>
+<p><code class="nb" translate="no">(Up)</code> means that the LAG can be used, and <code class="nb" translate="no">(S)</code> marks a cable that is in use in it.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code class="nb" translate="no">lacpdus.py</code> prints an LACPDU only when it differs from the previous one of the same device. Its clock has steps of 0.01 s.</li><li>The negotiation took 40 ms, because a change of state is sent at once and not after 30 seconds. If one side is configured later, the first side waits and does not use the LAG.</li><li>The key is computed by <code class="nb" translate="no">generateLacpKey()</code> in teammgr.cpp. In the standard a priority precedes the system ID and is compared together with it.</li></ul></details>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">3. Inside SONiC</h2>
+<p>The <code class="nb" translate="no">teamd</code> container has one <code class="nb" translate="no">teamd</code> process for each LAG, the open-source program (libteam) that speaks LACP. Three programs written for SONiC pass the configuration to it and write the results to the databases.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec teamd ps -eo pid,args&#x27; | grep -E &#x27;team&#x27; | cut -c1-230</b>
+     15 /usr/bin/supervisor-proc-exit-listener-rs --container-name teamd
+     26 /usr/bin/teammgrd
+     27 /usr/bin/tlm_teamd
+     30 /usr/bin/teamsyncd
+     41 /usr/bin/teamd -r -t PortChannel01 -c {&quot;device&quot;:&quot;PortChannel01&quot;,&quot;hwaddr&quot;:&quot;22:7c:b1:96:9a:6d&quot;,&quot;runner&quot;:{&quot;active&quot;:true,&quot;name&quot;:&quot;lacp&quot;,&quot;min_ports&quot;:1}} -L /var/warmboot/teamd/ -g -d</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 344" role="img" aria-label="teammgrd reads CONFIG_DB and starts teamd; what teamd decides goes through the kernel and teamsyncd to APPL_DB and the ASIC" style="min-width:800px"><defs><marker id="ah-in" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="236.0" y="8.0" width="424.0" height="230.0" rx="6" class="bx inner"/><text x="252.0" y="30.0" class="t tb keep" text-anchor="start">the teamd container</text><rect x="8.0" y="48.0" width="186.0" height="56.0" rx="6" class="bx task"/><text x="101.0" y="73.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="101.0" y="91.0" class="tm sm" text-anchor="middle">PORTCHANNEL, _MEMBER</text><rect x="8.0" y="160.0" width="186.0" height="56.0" rx="6" class="bx task"/><text x="101.0" y="185.0" class="t tb keep" text-anchor="middle">ASIC, ports</text><text x="101.0" y="203.0" class="tm sm" text-anchor="middle">LACPDU 0x8809</text><rect x="252.0" y="48.0" width="170.0" height="56.0" rx="6" class="bx ctl"/><text x="337.0" y="73.0" class="t tb keep" text-anchor="middle">teammgrd</text><text x="337.0" y="91.0" class="tm sm" text-anchor="middle">starts teamd as configured</text><rect x="252.0" y="160.0" width="170.0" height="56.0" rx="6" class="bx node"/><text x="337.0" y="185.0" class="t tb keep" text-anchor="middle">teamd</text><text x="337.0" y="203.0" class="tm sm" text-anchor="middle">one process for each LAG</text><rect x="474.0" y="48.0" width="170.0" height="56.0" rx="6" class="bx ctl"/><text x="559.0" y="73.0" class="t tb keep" text-anchor="middle">tlm_teamd</text><text x="559.0" y="91.0" class="tm sm" text-anchor="middle">records the LACP state</text><rect x="474.0" y="160.0" width="170.0" height="56.0" rx="6" class="bx ctl"/><text x="559.0" y="185.0" class="t tb keep" text-anchor="middle">teamsyncd</text><text x="559.0" y="203.0" class="tm sm" text-anchor="middle">records member changes</text><rect x="252.0" y="286.0" width="392.0" height="48.0" rx="6" class="bx task"/><text x="448.0" y="307.0" class="t tb keep" text-anchor="middle">the kernel&#x27;s team device</text><text x="448.0" y="325.0" class="tm sm" text-anchor="middle">PortChannel01</text><rect x="728.0" y="48.0" width="204.0" height="56.0" rx="6" class="bx task"/><text x="830.0" y="73.0" class="t tb keep" text-anchor="middle">STATE_DB</text><text x="830.0" y="91.0" class="tm sm" text-anchor="middle">state for telemetry</text><rect x="728.0" y="160.0" width="204.0" height="56.0" rx="6" class="bx task"/><text x="830.0" y="185.0" class="t tb keep" text-anchor="middle">APPL_DB</text><text x="830.0" y="203.0" class="tm sm" text-anchor="middle">LAG_TABLE, LAG_MEMBER_TABLE</text><rect x="728.0" y="286.0" width="204.0" height="48.0" rx="6" class="bx node"/><text x="830.0" y="307.0" class="t tb keep" text-anchor="middle">orchagent, syncd</text><text x="830.0" y="325.0" class="tm sm" text-anchor="middle">SAI LAG objects to the ASIC</text><line x1="196.0" y1="76.0" x2="250.0" y2="76.0" class="ar" marker-end="url(#ah-in)"/><line x1="196.0" y1="180.0" x2="250.0" y2="180.0" class="ar" marker-end="url(#ah-in)"/><line x1="250.0" y1="198.0" x2="196.0" y2="198.0" class="ar" marker-end="url(#ah-in)"/><line x1="337.0" y1="106.0" x2="337.0" y2="158.0" class="ar" marker-end="url(#ah-in)"/><line x1="424.0" y1="172.0" x2="484.0" y2="106.0" class="ar" marker-end="url(#ah-in)"/><line x1="337.0" y1="218.0" x2="337.0" y2="284.0" class="ar" marker-end="url(#ah-in)"/><text x="330.0" y="262.0" class="tm sm hl" text-anchor="end">use or stop a member</text><line x1="559.0" y1="284.0" x2="559.0" y2="218.0" class="ar" marker-end="url(#ah-in)"/><text x="568.0" y="262.0" class="tm sm tn hl" text-anchor="start">netlink</text><line x1="646.0" y1="76.0" x2="726.0" y2="76.0" class="ar" marker-end="url(#ah-in)"/><line x1="646.0" y1="188.0" x2="726.0" y2="188.0" class="ar" marker-end="url(#ah-in)"/><line x1="830.0" y1="218.0" x2="830.0" y2="284.0" class="ar" marker-end="url(#ah-in)"/></svg></div><figcaption>Figure 3. LACP inside SONiC. teamd exchanges the messages; the result reaches the ASIC through the kernel, teamsyncd, APPL_DB and orchagent.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sonic-db-cli CONFIG_DB hgetall &quot;PORTCHANNEL|PortChannel01&quot;
+  sonic-db-cli CONFIG_DB keys &quot;PORTCHANNEL_MEMBER|*&quot;
+  sonic-db-cli APPL_DB hgetall LAG_TABLE:PortChannel01
+  sonic-db-cli APPL_DB hgetall LAG_MEMBER_TABLE:PortChannel01:Ethernet8&#x27;</b>
+{&#x27;admin_status&#x27;: &#x27;up&#x27;, &#x27;fast_rate&#x27;: &#x27;false&#x27;, &#x27;lacp_key&#x27;: &#x27;auto&#x27;, &#x27;min_links&#x27;: &#x27;1&#x27;, &#x27;mtu&#x27;: &#x27;9100&#x27;}
+PORTCHANNEL_MEMBER|PortChannel01|Ethernet8
+PORTCHANNEL_MEMBER|PortChannel01|Ethernet12
+{&#x27;admin_status&#x27;: &#x27;up&#x27;, &#x27;oper_status&#x27;: &#x27;up&#x27;, &#x27;mtu&#x27;: &#x27;9100&#x27;, &#x27;state&#x27;: &#x27;ok&#x27;}
+{&#x27;status&#x27;: &#x27;enabled&#x27;}</pre></div>
+<p>Note who does what. teamd, on the CPU, exchanges LACPDUs and decides which cables are used. The ASIC splits the packets over the cables. If teamd stops, the ASIC goes on forwarding with the last settings it was given. Section 8 shows the trouble this can cause.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 564" role="img" aria-label="Sequence diagram: teamd starts, LAG object, member added and blocked, allowed after the negotiation" style="min-width:800px"><defs><marker id="ah-it" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="160.0" y="20.0" class="t tb keep" text-anchor="middle">teammgrd</text><text x="160.0" y="38.0" class="tm keep" text-anchor="middle">teamd container</text><line x1="160" y1="46" x2="160" y2="556" class="life"/><text x="390.0" y="20.0" class="t tb keep" text-anchor="middle">teamd, teamsyncd</text><text x="390.0" y="38.0" class="tm keep" text-anchor="middle">teamd container</text><line x1="390" y1="46" x2="390" y2="556" class="life"/><text x="620.0" y="20.0" class="t tb keep" text-anchor="middle">orchagent</text><text x="620.0" y="38.0" class="tm keep" text-anchor="middle">swss container</text><line x1="620" y1="46" x2="620" y2="556" class="life"/><text x="834.0" y="20.0" class="t tb keep" text-anchor="middle">syncd, ASIC</text><text x="834.0" y="38.0" class="tm keep" text-anchor="middle">SAI</text><line x1="834" y1="46" x2="834" y2="556" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">config portchannel add</text><text x="14.0" y="115.0" class="t tn" text-anchor="start"></text><line x1="164.0" y1="111.0" x2="386.0" y2="111.0" class="ar" marker-end="url(#ah-it)"/><rect x="234.4" y="93.0" width="81.1" height="14" class="bg"/><text x="275.0" y="104.0" class="t" text-anchor="middle">starts teamd</text><rect x="207.8" y="115.0" width="134.4" height="14" class="bg"/><text x="275.0" y="126.0" class="tm sm" text-anchor="middle">teamd -t PortChannel01</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">0 ms</text><line x1="394.0" y1="157.0" x2="616.0" y2="157.0" class="ar" marker-end="url(#ah-it)"/><rect x="467.0" y="139.0" width="76.0" height="14" class="bg"/><text x="505.0" y="150.0" class="t" text-anchor="middle">LAG_TABLE</text><rect x="455.3" y="161.0" width="99.3" height="14" class="bg"/><text x="505.0" y="172.0" class="tm sm" text-anchor="middle">oper_status:down</text><text x="14.0" y="207.0" class="t tn" text-anchor="start">1 ms</text><line x1="624.0" y1="203.0" x2="830.0" y2="203.0" class="ar" marker-end="url(#ah-it)"/><rect x="662.1" y="185.0" width="129.9" height="14" class="bg"/><text x="727.0" y="196.0" class="t" text-anchor="middle">makes the LAG object</text><rect x="658.1" y="207.0" width="137.7" height="14" class="bg"/><text x="727.0" y="218.0" class="tm sm" text-anchor="middle">SAI_OBJECT_TYPE_LAG</text><rect x="8" y="226" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="240.0" class="t tb sm keep" text-anchor="start">config portchannel member add</text><text x="14.0" y="279.0" class="t tn" text-anchor="start"></text><line x1="164.0" y1="275.0" x2="386.0" y2="275.0" class="ar" marker-end="url(#ah-it)"/><rect x="226.8" y="257.0" width="96.5" height="14" class="bg"/><text x="275.0" y="268.0" class="t" text-anchor="middle">adds Ethernet8</text><rect x="215.5" y="279.0" width="119.1" height="14" class="bg"/><text x="275.0" y="290.0" class="tm sm" text-anchor="middle">teamdctl port config</text><text x="14.0" y="325.0" class="t tn" text-anchor="start">480 ms</text><line x1="394.0" y1="321.0" x2="616.0" y2="321.0" class="ar" marker-end="url(#ah-it)"/><rect x="440.9" y="303.0" width="128.2" height="14" class="bg"/><text x="505.0" y="314.0" class="t" text-anchor="middle">LAG_MEMBER_TABLE</text><rect x="457.6" y="325.0" width="94.7" height="14" class="bg"/><text x="505.0" y="336.0" class="tm sm" text-anchor="middle">status:disabled</text><text x="14.0" y="371.0" class="t tn" text-anchor="start">486 ms</text><line x1="624.0" y1="367.0" x2="830.0" y2="367.0" class="ar" marker-end="url(#ah-it)"/><rect x="665.0" y="349.0" width="124.0" height="14" class="bg"/><text x="727.0" y="360.0" class="t" text-anchor="middle">adds it, but blocked</text><rect x="630.5" y="371.0" width="192.9" height="14" class="bg"/><text x="727.0" y="382.0" class="tm sm" text-anchor="middle">INGRESS, EGRESS_DISABLE=true</text><rect x="8" y="390" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="404.0" class="t tb sm keep" text-anchor="start">When LACP has agreed</text><text x="14.0" y="443.0" class="t tn" text-anchor="start">497 ms</text><line x1="394.0" y1="439.0" x2="616.0" y2="439.0" class="ar" marker-end="url(#ah-it)"/><rect x="467.0" y="421.0" width="76.0" height="14" class="bg"/><text x="505.0" y="432.0" class="t" text-anchor="middle">LAG_TABLE</text><rect x="461.2" y="443.0" width="87.6" height="14" class="bg"/><text x="505.0" y="454.0" class="tm sm" text-anchor="middle">oper_status:up</text><text x="14.0" y="489.0" class="t tn" text-anchor="start">500 ms</text><line x1="394.0" y1="485.0" x2="616.0" y2="485.0" class="ar" marker-end="url(#ah-it)"/><rect x="440.9" y="467.0" width="128.2" height="14" class="bg"/><text x="505.0" y="478.0" class="t" text-anchor="middle">LAG_MEMBER_TABLE</text><rect x="460.6" y="489.0" width="88.8" height="14" class="bg"/><text x="505.0" y="500.0" class="tm sm" text-anchor="middle">status:enabled</text><text x="14.0" y="535.0" class="t tn" text-anchor="start">501 ms</text><line x1="624.0" y1="531.0" x2="830.0" y2="531.0" class="ar" marker-end="url(#ah-it)"/><rect x="662.6" y="513.0" width="128.8" height="14" class="bg"/><text x="727.0" y="524.0" class="t" text-anchor="middle">lets traffic through</text><rect x="627.6" y="535.0" width="198.8" height="14" class="bg"/><text x="727.0" y="546.0" class="tm sm" text-anchor="middle">INGRESS, EGRESS_DISABLE=false</text></svg></div><figcaption>Figure 4. From the command to the ASIC. The times are from swss.rec and sairedis.rec of leaf1, counted from the first entry in LAG_TABLE. The second command came about half a second later. Until the negotiation is over, the member neither receives nor sends traffic.</figcaption></figure>
+<p>orchagent adds the member with traffic blocked in both directions (<code class="nb" translate="no">EGRESS_DISABLE</code>, <code class="nb" translate="no">INGRESS_DISABLE</code>) and allows it only after the negotiation. These two values are what C and D of the LACPDU become in the ASIC.</p>
+<details class="exact fold"><summary>Show the log and the recordings of leaf1</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo grep -hE &quot;addLag|LagMember&quot; /var/log/syslog | cut -c1-118
+  sudo grep -hE &quot;LAG&quot; /var/log/swss/swss.rec
+  sudo grep -hE &quot;\|[cs]\|SAI_OBJECT_TYPE_LAG&quot; /var/log/swss/sairedis.rec&#x27; | cut -c1-190</b>
+2026 Dec 23 22:10:54.821014 leaf1 NOTICE swss#orchagent: :- addLag: Create an empty LAG PortChannel01 lid:20000000005e
+2026 Dec 23 22:10:54.844989 leaf1 NOTICE teamd#teammgrd: :- addLag: Start port channel PortChannel01 with teamd
+2026 Dec 23 22:10:55.305053 leaf1 NOTICE swss#orchagent: :- addLagMember: Add member Ethernet8 to LAG PortChannel01 li
+2026 Dec 23 22:10:55.306374 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Disable distribution on LAG me
+2026 Dec 23 22:10:55.308489 leaf1 NOTICE teamd#teammgrd: :- addLagMember: Add Ethernet8 to port channel PortChannel01
+2026 Dec 23 22:10:55.311416 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Disable collection on LAG member
+2026 Dec 23 22:10:55.319296 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Enable collection on LAG member
+2026 Dec 23 22:10:55.323119 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Enable distribution on LAG mem
+2026 Dec 23 22:10:55.800311 leaf1 NOTICE swss#orchagent: :- addLagMember: Add member Ethernet12 to LAG PortChannel01 l
+2026 Dec 23 22:10:55.802733 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Disable distribution on LAG me
+2026 Dec 23 22:10:55.805614 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Disable collection on LAG member
+2026 Dec 23 22:10:55.805946 leaf1 NOTICE teamd#teammgrd: :- addLagMember: Add Ethernet12 to port channel PortChannel01
+2026 Dec 23 22:10:55.813692 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Disable distribution on LAG me
+2026 Dec 23 22:10:55.814649 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Disable collection on LAG member
+2026 Dec 23 22:10:55.819429 leaf1 NOTICE swss#orchagent: :- setCollectionOnLagMember: Enable collection on LAG member
+2026 Dec 23 22:10:55.820978 leaf1 NOTICE swss#orchagent: :- setDistributionOnLagMember: Enable distribution on LAG mem
+2026-12-23.22:10:54.818777|LAG_TABLE:PortChannel01|SET|admin_status:down|oper_status:down|mtu:1500|state:ok
+2026-12-23.22:10:54.866459|LAG_TABLE:PortChannel01|SET|mtu:1500|admin_status:down|oper_status:down|state:ok
+2026-12-23.22:10:54.868839|LAG_TABLE:PortChannel01|SET|admin_status:up|oper_status:down|mtu:9100|state:ok
+2026-12-23.22:10:55.298432|LAG_MEMBER_TABLE:PortChannel01:Ethernet8|SET|status:disabled
+2026-12-23.22:10:55.315840|LAG_TABLE:PortChannel01|SET|admin_status:up|oper_status:up|mtu:9100|state:ok
+2026-12-23.22:10:55.318539|LAG_MEMBER_TABLE:PortChannel01:Ethernet8|SET|status:enabled
+2026-12-23.22:10:55.793470|LAG_MEMBER_TABLE:PortChannel01:Ethernet12|SET|status:disabled
+2026-12-23.22:10:55.807858|LAG_MEMBER_TABLE:PortChannel01:Ethernet12|SET|status:disabled
+2026-12-23.22:10:55.818490|LAG_MEMBER_TABLE:PortChannel01:Ethernet12|SET|status:enabled
+2026-12-23.22:10:54.819423|c|SAI_OBJECT_TYPE_LAG:oid:0x20000000005e9|NULL=NULL
+2026-12-23.22:10:55.303669|c|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_LAG_ID=oid:0x20000000005e9|SAI_LAG_MEMBER_ATTR_PORT_ID=oid:0x1000000000004|SAI_LAG_MEMBER_ATT
+2026-12-23.22:10:55.305112|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=true
+2026-12-23.22:10:55.306388|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=true
+2026-12-23.22:10:55.318589|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=false
+2026-12-23.22:10:55.319309|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005ea|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=false
+2026-12-23.22:10:55.797067|c|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_LAG_ID=oid:0x20000000005e9|SAI_LAG_MEMBER_ATTR_PORT_ID=oid:0x1000000000005|SAI_LAG_MEMBER_ATT
+2026-12-23.22:10:55.800411|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=true
+2026-12-23.22:10:55.802749|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=true
+2026-12-23.22:10:55.807905|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=true
+2026-12-23.22:10:55.813740|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=true
+2026-12-23.22:10:55.818541|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_INGRESS_DISABLE=false
+2026-12-23.22:10:55.819465|s|SAI_OBJECT_TYPE_LAG_MEMBER:oid:0x1b0000000005eb|SAI_LAG_MEMBER_ATTR_EGRESS_DISABLE=false</pre></div></details>
+<details class="exact"><summary>To be exact</summary><ul><li>Source: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/teammgr.cpp" target="_blank" rel="noopener">teammgrd</a>, <a href="https://github.com/sonic-net/sonic-swss/blob/202611/teamsyncd/teamsync.cpp" target="_blank" rel="noopener">teamsyncd</a>, <a href="https://github.com/jpirko/libteam/blob/master/teamd/teamd_runner_lacp.c" target="_blank" rel="noopener">the LACP part of teamd</a>.</li><li>Some traffic on a LAG comes from the CPU: for the switch&#x27;s own pings and BGP, the kernel&#x27;s team device picks the cable. In this lab the switches are virtual, so the kernel splits all of the traffic.</li></ul></details>
+</section>
+<section id="hash" aria-labelledby="h-hash"><h2 id="h-hash">4. Which cable does a packet take?</h2>
+<p>Sending packets alternately on the two cables would balance the load, but they could arrive out of order, and that slows down TCP and RDMA. So a LAG computes a hash over header fields and picks the cable from it. All packets of a flow take the same cable.</p>
+<p>Send 64 UDP flows from leaf1 to leaf2 and count the packets on each cable, first to a single destination address, then to eight.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;
+  sudo config interface ip add PortChannel01 10.1.99.1/31
+  for i in 1 2 3 4 5 6 7 8; do sudo ip addr add 10.99.3.$i/32 dev Loopback0; done&#x27;
+./lab.sh sh leaf1 &#x27;
+  sudo config interface ip add PortChannel01 10.1.99.0/31
+  sudo config route add prefix 10.99.3.0/24 nexthop 10.1.99.1&#x27;
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;cat &gt; flows.py&#x27; &lt; flows.py; done
+./lab.sh sh leaf2 &#x27;nohup python3 flows.py serve &gt; /dev/null 2&gt;&amp;1 &lt; /dev/null &amp;&#x27;</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;python3 flows.py hash&#x27;</b>
+64 flows, 1 address    Ethernet8     0   Ethernet12  3206
+64 flows, 8 addresses  Ethernet8  1624   Ethernet12  1618</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 160" role="img" aria-label="One destination address: all on one cable; eight: split" style="min-width:700px"><text x="14.0" y="42.0" class="t tb keep" text-anchor="start">64 flows, 1 destination</text><text x="318.0" y="29.0" class="tm sm tn" text-anchor="end">Ethernet8</text><rect x="330" y="14" width="2.0" height="20" rx="3" class="bar hot"/><text x="340.0" y="29.0" class="t sm tn hl" text-anchor="start">0</text><text x="318.0" y="57.0" class="tm sm tn" text-anchor="end">Ethernet12</text><rect x="330" y="42" width="520.0" height="20" rx="3" class="bar hot"/><text x="858.0" y="57.0" class="t sm tn hl" text-anchor="start">3,206</text><text x="14.0" y="118.0" class="t tb keep" text-anchor="start">64 flows, 8 destinations</text><text x="318.0" y="105.0" class="tm sm tn" text-anchor="end">Ethernet8</text><rect x="330" y="90" width="263.4" height="20" rx="3" class="bar hot"/><text x="601.4" y="105.0" class="t sm tn hl" text-anchor="start">1,624</text><text x="318.0" y="133.0" class="tm sm tn" text-anchor="end">Ethernet12</text><rect x="330" y="118" width="262.4" height="20" rx="3" class="bar hot"/><text x="600.4" y="133.0" class="t sm tn hl" text-anchor="start">1,618</text></svg></div><figcaption>Figure 5. Packets sent on each cable. Both cases have 64 flows and 3,200 packets. With a single destination all addresses in the hash are the same, and only one cable was used.</figcaption></figure>
+<p>All 64 flows, each with its own UDP port, took one cable, because the kernel of the virtual switch computes the hash from MAC and IP addresses only. The ASIC of a real switch usually includes the port numbers. SONiC lets you choose the fields.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo config switch-hash global lag-hash SRC_IP DST_IP IP_PROTOCOL L4_SRC_PORT L4_DST_PORT
+  sudo config switch-hash global lag-hash-algorithm CRC_CCITT; sleep 2
+  sonic-db-cli CONFIG_DB hgetall &quot;SWITCH_HASH|GLOBAL&quot;
+  sudo grep -hE &quot;s\|.*(HASH_FIELD_LIST|LAG_DEFAULT_HASH_ALGORITHM)&quot; /var/log/swss/sairedis.rec | cut -d&quot;|&quot; -f3-&#x27;</b>
+{&#x27;lag_hash@&#x27;: &#x27;SRC_IP,DST_IP,IP_PROTOCOL,L4_SRC_PORT,L4_DST_PORT&#x27;, &#x27;lag_hash_algorithm&#x27;: &#x27;CRC_CCITT&#x27;}
+SAI_OBJECT_TYPE_HASH:oid:0x1c0000000001ca|SAI_HASH_ATTR_NATIVE_HASH_FIELD_LIST=5:SAI_NATIVE_HASH_FIELD_SRC_IP,SAI_NATIVE_HASH_FIELD_DST_IP,SAI_NATIVE_HASH_FIELD_IP_PROTOCOL,SAI_NATIVE_HASH_FIELD_L4_SRC_PORT,SAI_NATIVE_HASH_FIELD_L4_DST_PORT
+SAI_OBJECT_TYPE_SWITCH:oid:0x21000000000000|SAI_SWITCH_ATTR_LAG_DEFAULT_HASH_ALGORITHM=SAI_HASH_ALGORITHM_CRC_CCITT</pre></div>
+<p>A hash knows nothing about the size of a flow. Thousands of flows spread evenly on average. But in AI training a few large flows use nearly all of the bandwidth, and then one cable can be full while the other is idle. ECMP uses a hash as well and has the same problem. The pages on ECMP and adaptive routing look at ways to reduce it.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The counts are a few packets above 3,200 because other packets, such as LACPDUs, were sent during the measurement.</li><li>I checked that the hash settings reach ASIC_DB. The virtual switch does not follow them, so I could not see their effect.</li><li>On a server, changing <code class="nb" translate="no">xmit_hash_policy</code> of the Linux bond may not change how RoCE traffic is split, because the NIC picks the port itself. <a href="https://forums.developer.nvidia.com/t/hashing-of-egress-rocev2-connections-over-link-aggregates/290688" target="_blank" rel="noopener">A case in the NVIDIA developer forum</a> describes this for ConnectX-7; it was solved by setting the NIC to <code class="nb" translate="no">queue_affinity</code>. I have not reproduced it.</li></ul></details>
+</section>
+<section id="time" aria-labelledby="h-time"><h2 id="h-time">5. How fast is a failure noticed?</h2>
+<p><b>When a cable is cut</b>, the ports at both ends go down. teamd does not wait for an LACPDU; it takes the cable out of the LAG at once. Pull the cable while a packet goes out every 20 ms.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;python3 flows.py send 12&#x27; &amp; sleep 5; ./lab.sh cut leaf1:3; wait
+./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1; ./lab.sh join leaf1:3</b>
+leaf1:3 off
+leaf2:3 off
+flow 1   no answer for   0.00 s
+flow 2   no answer for   0.00 s
+flow 3   no answer for   0.00 s
+flow 4   no answer for   0.00 s
+flow 5   no answer for   0.00 s
+flow 6   no answer for   0.00 s
+flow 7   no answer for   0.00 s
+flow 8   no answer for   0.00 s
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(D)
+leaf1:3 on
+leaf2:3 on</pre></div>
+<p>None of the eight flows lost a packet. Those on the pulled cable moved to the other one between two packets.</p>
+<p><b>When only one direction dies</b>, things are different. This time block only the direction from leaf1 to leaf2. The ports stay up at both ends.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;python3 flows.py send 110&#x27; &amp; sleep 5
+tc filter del dev leaf1-p3 ingress; wait
+./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
+flow 1   no answer for  77.64 s, first at  4.32 s
+flow 2   no answer for   0.00 s
+flow 3   no answer for  77.64 s, first at  4.32 s
+flow 4   no answer for   0.00 s
+flow 5   no answer for  77.64 s, first at  4.32 s
+flow 6   no answer for   0.00 s
+flow 7   no answer for  77.64 s, first at  4.32 s
+flow 8   no answer for   0.00 s
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S*)</pre></div>
+<p>The four flows on that cable were cut off for 77.6 seconds. leaf1 still receives LACPDUs on the cable and sees nothing wrong. Only leaf2 can notice. But with the slow rate, the default, an LACPDU comes every 30 seconds, and leaf2 waits 90 seconds before three are missing. Switch to the fast rate and do the same again. SONiC lets you set the rate only when a LAG is created, so make it anew.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lag.sh fast</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)
+<span class="pr">pc# </span><b>./lacpdus.py leaf1:3 16 &gt; pdu.txt &amp; ./lab.sh sh leaf1 &#x27;python3 flows.py send 20&#x27; &amp; sleep 5
+tc filter del dev leaf1-p3 ingress; wait
+./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
+flow 1   no answer for   1.52 s, first at  8.32 s
+flow 2   no answer for   5.40 s, first at  4.62 s
+flow 3   no answer for   1.52 s, first at  8.32 s
+flow 4   no answer for   5.42 s, first at  4.62 s
+flow 5   no answer for   1.54 s, first at  8.32 s
+flow 6   no answer for   5.42 s, first at  4.62 s
+flow 7   no answer for   1.52 s, first at  8.32 s
+flow 8   no answer for   5.42 s, first at  4.62 s
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S*)
+<span class="pr">pc# </span><b>cat pdu.txt</b>
+  time  from    key  port  own state  what it knows about the other side
+  0.05  leaf2   101     9  ATGSCD--   ATGSCD--  system 22:7c:b1:96:9a:6d
+  0.25  leaf1   101     9  ATGSCD--   ATGSCD--  system 22:9e:3c:20:57:8d
+  7.25  leaf2   101     9  ATGS---E   ATG-CD--  system 22:7c:b1:96:9a:6d
+  7.25  leaf1   101     9  ATGSCD--   ATGS---E  system 22:9e:3c:20:57:8d
+ 10.25  leaf2   101     9  ATG---F-   -T------  system 00:00:00:00:00:00
+ 10.25  leaf1   101     9  ATGS----   ATG---F-  system 22:9e:3c:20:57:8d</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 206" role="img" aria-label="leaf2 goes from current to expired to defaulted; leaf1 stops sending after that" style="min-width:780px"><line x1="200.0" y1="30" x2="200.0" y2="196" class="grid"/><text x="200.0" y="20.0" class="tm sm tn" text-anchor="middle">0 s</text><line x1="287.5" y1="30" x2="287.5" y2="196" class="grid"/><text x="287.5" y="20.0" class="tm sm tn" text-anchor="middle">1</text><line x1="375.0" y1="30" x2="375.0" y2="196" class="grid"/><text x="375.0" y="20.0" class="tm sm tn" text-anchor="middle">2</text><line x1="462.5" y1="30" x2="462.5" y2="196" class="grid"/><text x="462.5" y="20.0" class="tm sm tn" text-anchor="middle">3</text><line x1="550.0" y1="30" x2="550.0" y2="196" class="grid"/><text x="550.0" y="20.0" class="tm sm tn" text-anchor="middle">4</text><line x1="637.5" y1="30" x2="637.5" y2="196" class="grid"/><text x="637.5" y="20.0" class="tm sm tn" text-anchor="middle">5</text><line x1="725.0" y1="30" x2="725.0" y2="196" class="grid"/><text x="725.0" y="20.0" class="tm sm tn" text-anchor="middle">6</text><line x1="812.5" y1="30" x2="812.5" y2="196" class="grid"/><text x="812.5" y="20.0" class="tm sm tn" text-anchor="middle">7</text><line x1="900.0" y1="30" x2="900.0" y2="196" class="grid"/><text x="900.0" y="20.0" class="tm sm tn" text-anchor="middle">8</text><text x="14.0" y="56.0" class="t tb keep" text-anchor="start">leaf2 receiving</text><text x="14.0" y="73.0" class="tm sm" text-anchor="start">no LACPDU arrives</text><rect x="201.0" y="40" width="228.1" height="34" rx="3" class="bar task2"/><text x="315.1" y="62.0" class="t sm" text-anchor="middle">current</text><rect x="431.1" y="40" width="260.5" height="34" rx="3" class="bar nodefill"/><text x="561.4" y="62.0" class="t sm" text-anchor="middle">expired</text><rect x="693.6" y="40" width="205.4" height="34" rx="3" class="bar hot"/><text x="796.3" y="62.0" class="t sm" text-anchor="middle">defaulted</text><text x="14.0" y="110.0" class="t tb keep" text-anchor="start">leaf1 sending</text><text x="14.0" y="127.0" class="tm sm" text-anchor="start">hears leaf2&#x27;s state</text><rect x="201.0" y="94" width="495.0" height="34" rx="3" class="bar hot"/><text x="448.5" y="116.0" class="t sm" text-anchor="middle">keeps using this cable</text><rect x="698.0" y="94" width="201.0" height="34" rx="3" class="bar task2"/><text x="798.5" y="116.0" class="t sm" text-anchor="middle">stops using it</text><text x="14.0" y="170.0" class="t tb keep" text-anchor="start">flows on this cable</text><rect x="201.0" y="148" width="495.0" height="34" rx="3" class="bar hot"/><text x="448.5" y="170.0" class="t sm" text-anchor="middle">lost</text><rect x="698.0" y="148" width="201.0" height="34" rx="3" class="bar task2"/><text x="798.5" y="170.0" class="t sm" text-anchor="middle">on the other cable</text></svg></div><figcaption>Figure 6. Fast rate; only the direction from leaf1 to leaf2 fails, at 0 s. leaf2 notices within 3 seconds, but leaf1 goes on using the cable until leaf2 reports that it is in the state defaulted.</figcaption></figure>
+<p>After 3 seconds leaf2 sends an LACPDU with <code class="nb" translate="no">E</code>, expired, set: it asks the other side to answer quickly. When 3 more seconds bring nothing, it changes to <code class="nb" translate="no">F</code>, defaulted, and clears <code class="nb" translate="no">S</code>. Only then does leaf1 stop using the cable. That is why even the fast rate takes more than 5 seconds, not 3.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 206" role="img" aria-label="Almost at once when the cable is cut; 5.7 s with the fast rate and 77.6 s with the slow rate when one direction dies" style="min-width:760px"><line x1="350.0" y1="30" x2="350.0" y2="194" class="grid"/><text x="350.0" y="20.0" class="tm sm tn" text-anchor="middle">0 s</text><line x1="523.3" y1="30" x2="523.3" y2="194" class="grid"/><text x="523.3" y="20.0" class="tm sm tn" text-anchor="middle">30</text><line x1="696.7" y1="30" x2="696.7" y2="194" class="grid"/><text x="696.7" y="20.0" class="tm sm tn" text-anchor="middle">60</text><line x1="870.0" y1="30" x2="870.0" y2="194" class="grid"/><text x="870.0" y="20.0" class="tm sm tn" text-anchor="middle">90</text><text x="14.0" y="54.0" class="t tb keep" text-anchor="start">the cable is cut</text><text x="14.0" y="72.0" class="tm sm" text-anchor="start">the port goes down at both ends</text><rect x="350.0" y="40" width="3.0" height="20" rx="3" class="bar hot"/><text x="358.0" y="55.0" class="t sm hl" text-anchor="start">under 0.1 s</text><text x="14.0" y="108.0" class="t tb keep" text-anchor="start">one direction dies, fast rate</text><text x="14.0" y="126.0" class="tm sm" text-anchor="start">ports stay up; LACPDU every 1 s</text><rect x="350.0" y="94" width="32.8" height="20" rx="3" class="bar hot"/><text x="390.8" y="109.0" class="t sm hl" text-anchor="start">5.7 s</text><text x="14.0" y="162.0" class="t tb keep" text-anchor="start">one direction dies, slow rate</text><text x="14.0" y="180.0" class="tm sm" text-anchor="start">ports stay up; LACPDU every 30 s</text><rect x="350.0" y="148" width="448.6" height="20" rx="3" class="bar hot"/><text x="806.6" y="163.0" class="t sm hl" text-anchor="start">77.6 s</text></svg></div><figcaption>Figure 7. How long the flows on the failed cable got no answer (medians of three runs each). The flows on the other cable were mostly not affected.</figcaption></figure>
+<p>There is one more thing in the result of the fast rate. <b>The four flows on the good cable also stopped, for 1.5 seconds.</b> The reason is ARP. leaf2 sent an ARP request to check that leaf1&#x27;s MAC address was still right. leaf1 answered, but the hash put the answer on the dead cable. Without an answer leaf2 removed its neighbor entry for leaf1, and from then on no flow got a reply. The failure of one cable does not always stay with the flows on that cable.</p>
+<p>On a real optical link, when the PHY at one end receives nothing, the reconciliation sublayer (RS) of that port, between MAC and PHY, sends a Remote Fault to the other end, and both ports go down. So a link that is dead in one direction and still up is rare. It happens when transport equipment sits between the two switches, or when the port is fine but forwarding or LACP at the other switch has stopped. The LACP timeout is there for these cases. If they must be noticed faster, use BFD.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh wire leaf1:3 leaf2:3; sleep 5; ./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
+leaf1-p3 &lt;-&gt; leaf2-p3
+   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>Three runs each, in seconds: cable cut 0.00, 0.04, 0.00; fast 5.4, 5.7, 5.7; slow 77.6, 70.1, 87.2. The slow value depends on how long before the failure the last LACPDU arrived: in theory anything from 63 to 93 seconds.</li><li>I confirmed the ARP explanation by repeating the test three times and capturing both cables. The flows on the good cable stopped only in the run where an ARP request fell into the failure and its answer took the dead cable. When a cable leaves the LAG and comes back, flows may change cables, so runs differ.</li><li>The fast rate asks the other side to send every second. Set it on both sides, or only failures in one direction are noticed quickly.</li></ul></details>
+</section>
+<section id="wrong" aria-labelledby="h-wrong"><h2 id="h-wrong">6. Missing and wrong cables</h2>
+<p><b>Too few cables.</b> A LAG stays up as long as one cable is left. Its bandwidth is halved, but routing keeps using it, and it may become congested. With min-links, the whole LAG goes down when fewer cables than that can be used, and the traffic takes another path. Make a LAG of two cables with min-links 2 and pull one.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for p in 6 7; do ./lab.sh wire leaf1:$p leaf2:$p; done
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+  sudo config portchannel add PortChannel02 --min-links 2
+  sudo config portchannel member add PortChannel02 Ethernet20
+  sudo config portchannel member add PortChannel02 Ethernet24&#x27; &amp; done; wait; sleep 8
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel02 | sed &quot;s/^/leaf$n/&quot;; done
+./lab.sh cut leaf1:6; sleep 3
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel02 | sed &quot;s/^/leaf$n/&quot;; done</b>
+leaf1-p6 &lt;-&gt; leaf2-p6
+leaf1-p7 &lt;-&gt; leaf2-p7
+leaf1   02  PortChannel02  LACP(A)(Up)  Ethernet24(S) Ethernet20(S)
+leaf2   02  PortChannel02  LACP(A)(Up)  Ethernet24(S) Ethernet20(S)
+leaf1:6 off
+leaf2:6 off
+leaf1   02  PortChannel02  LACP(A)(Dw)  Ethernet24(S) Ethernet20(D)
+leaf2   02  PortChannel02  LACP(A)(Dw)  Ethernet24(S) Ethernet20(D)</pre></div>
+<p>Ethernet24 is fine, yet the LAG is <code class="nb" translate="no">(Dw)</code>. So use min-links only where there is another path. Without one, you lose the remaining half as well.</p>
+<p><b>A wrong cable.</b> Plug the cable just pulled into spine1 instead of leaf2. spine1 gets a PortChannel02 too.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;
+  sudo config portchannel add PortChannel02
+  sudo config portchannel member add PortChannel02 Ethernet8&#x27;
+./lab.sh wire leaf1:6 spine1:3; ./lab.sh join leaf1:6; ./lab.sh join spine1:3; sleep 40
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel02 | sed &quot;s/^/leaf$n/&quot;; done</b>
+leaf1-p6 &lt;-&gt; spine1-p3
+leaf1:6 on
+spine1:3 on
+leaf1:6 on
+spine1:3 on
+leaf1   02  PortChannel02  LACP(A)(Dw)  Ethernet24(D) Ethernet20(S)
+leaf2   02  PortChannel02  LACP(A)(Dw)  Ethernet24(S*) Ethernet20(D)
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec teamd teamdctl PortChannel02 state dump&#x27; |
+  python3 -c &#x27;import json, sys
+for n, p in json.load(sys.stdin)[&quot;ports&quot;].items():
+  r = p[&quot;runner&quot;]; a = r[&quot;aggregator&quot;]
+  print(n, &quot;aggregator&quot;, a[&quot;id&quot;], &quot;in use&quot; if a[&quot;selected&quot;] else &quot;not in use&quot;, &quot;partner&quot;, r[&quot;partner_lacpdu_info&quot;][&quot;system&quot;])&#x27;</b>
+Ethernet20 aggregator 82 in use partner 22:de:3f:05:ba:cf
+Ethernet24 aggregator 74 not in use partner 22:9e:3c:20:57:8d</pre></div>
+<p>leaf1 sees that two different devices are at the other ends and sorts the cables into two groups, called aggregators. It uses only one of them. And the one it picked is Ethernet20, the <b>wrong</b> cable. LACP knows that the two do not belong together; it does not know which one matches the plan. Comparing with the plan is a job for LLDP. When <code class="nb" translate="no">show</code> prints <code class="nb" translate="no">D</code> or <code class="nb" translate="no">S*</code>, look at the LLDP neighbors of both ends first.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>libteam prefers the aggregator with the smaller system ID, taking the smaller of the two ends, and then the smaller port number. Here leaf1&#x27;s own system ID is the smallest, so both groups tie, and Ethernet20 wins by its port number. With min-links 1, leaf1 would have used only the cable to spine1; I did not run that case.</li><li><code class="nb" translate="no">S*</code> marks a cable this side wants in the LAG while the other side has not agreed yet. A server that boots by PXE cannot send LACPDUs before its operating system runs. <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/LACP%20Fallback%20Feature%20for%20SONiC_v0.5.md" target="_blank" rel="noopener">LACP fallback</a> is made for such servers: one port is used even though no LACPDU arrives.</li></ul></details>
+</section>
+<section id="two" aria-labelledby="h-two"><h2 id="h-two">7. One server on two leaves</h2>
+<p>If both cables go to the same leaf, the server is cut off whenever that leaf fails or is upgraded. So connect them to two different leaves. A leaf in the rack is called a ToR, top of rack, and this arrangement dual-ToR. The server is a network namespace, with Linux bonding in its LACP mode, 802.3ad.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./server.sh
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+  sudo config portchannel add PortChannel05
+  sudo config portchannel member add PortChannel05 Ethernet16
+  sudo config interface ip add PortChannel05 10.1.50.1/24&#x27; &amp; done; wait</b>
+server1-p1 &lt;-&gt; leaf1-p5
+server1-p2 &lt;-&gt; leaf2-p5
+<span class="pr">pc# </span><b>ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done</b>
+	Aggregator ID: 1
+	Number of ports: 1
+Slave Interface: eth1
+Aggregator ID: 1
+    oper key: 105
+Slave Interface: eth2
+Aggregator ID: 2
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Dw)  Ethernet16(S*)</pre></div>
+<p>The server uses only one cable (<code class="nb" translate="no">Number of ports: 1</code>). That is the rule of section 2: the two leaves have different system IDs, so the server takes them for two devices and makes two aggregators. Give PortChannel05 the same system ID on both leaves.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &#x27;sudo config interface sys-mac add PortChannel05 00:00:5e:00:01:01&#x27; &amp; done; wait</b>
+<span class="pr">pc# </span><b>ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done</b>
+	Aggregator ID: 1
+	Number of ports: 2
+Slave Interface: eth1
+Aggregator ID: 1
+    oper key: 105
+Slave Interface: eth2
+Aggregator ID: 1
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)</pre></div>
+<p>Now the server uses both cables, and as far as LACP is concerned all is well. But ping the loopback address of each leaf from the server, and the results differ.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for a in 11 12; do ip netns exec server1 ping -c 3 -W 1 10.0.0.$a | grep -E &#x27;loss&#x27;; done</b>
+3 packets transmitted, 0 received, 100% packet loss, time 2027ms
+3 packets transmitted, 3 received, 0% packet loss, time 2064ms
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo ip neigh flush dev PortChannel05&#x27;
+for p in 1 2; do timeout 6 tcpdump -i server1-p$p -nn -l arp 2&gt; /dev/null | sed &quot;s/^/cable to leaf$p  /&quot; &amp; done; sleep 1
+./lab.sh sh leaf1 &#x27;ping -c 1 -W 1 10.1.50.10 &gt; /dev/null; ip neigh show dev PortChannel05&#x27;; wait</b>
+10.1.50.10 INCOMPLETE
+cable to leaf2  22:23:31.199091 ARP, Reply 10.1.50.10 is-at 02:00:00:00:50:10, length 28
+cable to leaf2  22:23:32.223882 ARP, Reply 10.1.50.10 is-at 02:00:00:00:50:10, length 28
+cable to leaf2  22:23:33.247936 ARP, Reply 10.1.50.10 is-at 02:00:00:00:50:10, length 28
+cable to leaf2
+cable to leaf1  22:23:31.199073 ARP, Request who-has 10.1.50.10 tell 10.1.50.1, length 28
+cable to leaf1  22:23:32.223861 ARP, Request who-has 10.1.50.10 tell 10.1.50.1, length 28
+cable to leaf1  22:23:33.247914 ARP, Request who-has 10.1.50.10 tell 10.1.50.1, length 28
+cable to leaf1</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 280" role="img" aria-label="Different system IDs: one cable; the same: both, but the ARP reply reaches only one leaf" style="min-width:820px"><defs><marker id="ah-tw" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="300.0" height="262.0" rx="6" class="bx inner"/><text x="22.0" y="32.0" class="t tb keep" text-anchor="start">1. Different system IDs</text><rect x="22.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="88.0" y="67.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="88.0" y="85.0" class="tm sm tn" text-anchor="middle">22:7c:b1:96:9a:6d</text><rect x="162.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="228.0" y="67.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="228.0" y="85.0" class="tm sm tn" text-anchor="middle">22:9e:3c:20:57:8d</text><rect x="68.0" y="184.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="158.0" y="209.0" class="t tb keep" text-anchor="middle">server, bond0</text><line x1="88" y1="96" x2="108" y2="184" class="gone"/><text x="72.0" y="146.0" class="t sm hl" text-anchor="middle">in use</text><line x1="228" y1="96" x2="208" y2="184" class="ar dash"/><text x="244.0" y="146.0" class="t sm hl" text-anchor="middle">not used</text><text x="158.0" y="252.0" class="t sm" text-anchor="middle">only one cable is used</text><rect x="320.0" y="8.0" width="300.0" height="262.0" rx="6" class="bx inner"/><text x="334.0" y="32.0" class="t tb keep" text-anchor="start">2. The same system ID</text><rect x="334.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="400.0" y="67.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="400.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="474.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="540.0" y="67.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="540.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="380.0" y="184.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="470.0" y="209.0" class="t tb keep" text-anchor="middle">server, bond0</text><line x1="400" y1="96" x2="420" y2="184" class="gone"/><text x="384.0" y="146.0" class="t sm hl" text-anchor="middle">in use</text><line x1="540" y1="96" x2="520" y2="184" class="gone"/><text x="556.0" y="146.0" class="t sm hl" text-anchor="middle">in use</text><text x="470.0" y="252.0" class="t sm" text-anchor="middle">both cables are used</text><rect x="632.0" y="8.0" width="300.0" height="262.0" rx="6" class="bx inner"/><text x="646.0" y="32.0" class="t tb keep" text-anchor="start">3. An ARP request from leaf1</text><rect x="646.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="712.0" y="67.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="712.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="786.0" y="46.0" width="132.0" height="50.0" rx="6" class="bx ctl"/><text x="852.0" y="67.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="852.0" y="85.0" class="tm sm tn" text-anchor="middle">00:00:5e:00:01:01</text><rect x="692.0" y="184.0" width="180.0" height="40.0" rx="6" class="bx node"/><text x="782.0" y="209.0" class="t tb keep" text-anchor="middle">server, bond0</text><line x1="712.0" y1="98.0" x2="732.0" y2="182.0" class="ar" marker-end="url(#ah-tw)"/><text x="714.0" y="146.0" class="t sm hl" text-anchor="end">request</text><line x1="832.0" y1="182.0" x2="852.0" y2="98.0" class="ar" marker-end="url(#ah-tw)"/><text x="850.0" y="146.0" class="t sm hl" text-anchor="start">reply</text><text x="782.0" y="252.0" class="t sm" text-anchor="middle">the reply goes to leaf2 only</text></svg></div><figcaption>Figure 8. One server on two leaves. With the same system ID the server takes the two leaves for one device. But the server&#x27;s own hash picks the cable for its ARP reply, and leaf1 never got the answer to its own request.</figcaption></figure>
+<p>leaf1 sent an ARP request to learn the server&#x27;s MAC address. The server answered at once. But the server&#x27;s hash decides which cable the answer takes, and here it was the one to leaf2. leaf1 never got it, so it drops every packet for the server. Enter the server&#x27;s MAC address on leaf1 by hand and it works at once.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>M=$(ip netns exec server1 cat /sys/class/net/bond0/address)
+./lab.sh sh leaf1 &quot;sudo ip neigh replace 10.1.50.10 lladdr $M dev PortChannel05 nud permanent&quot;
+for a in 11 12; do ip netns exec server1 ping -c 3 -W 1 10.0.0.$a | grep -E &#x27;loss&#x27;; done</b>
+3 packets transmitted, 3 received, 0% packet loss, time 2055ms
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms</pre></div>
+<p><b>What is missing is not LACP but a way for the two leaves to share ARP and MAC information.</b> Products and data centres solve this in different ways.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.2em"><colgroup><col style="--w:8.7em"><col style="--w:10.9em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Method</th><th scope="col">system ID</th><th scope="col">ARP and MAC information</th></tr></thead><tbody><tr><th scope="row">MCLAG</th><td data-l="system ID">agreed over a direct link between the leaves</td><td data-l="ARP and MAC information">synchronized over that link; SONiC uses ICCP</td></tr><tr><th scope="row">EVPN multihoming</th><td data-l="system ID">the same value configured on both</td><td data-l="ARP and MAC information">synchronized through BGP EVPN routes; no direct link needed</td></tr><tr><th scope="row">Alibaba HPN</th><td data-l="system ID">a fixed MAC, 00:00:5E:00:01:01</td><td data-l="ARP and MAC information">the server sends every ARP message on both ports; each leaf turns it into a /32 route in BGP</td></tr><tr><th scope="row">SONiC dual-ToR</th><td data-l="system ID">no LACP</td><td data-l="ARP and MAC information">the leaves tell the server&#x27;s NIC which port to use and tunnel to each other when needed</td></tr><tr><th scope="row">BGP down to the server</th><td data-l="system ID">no LACP</td><td data-l="ARP and MAC information">the server announces its own address to both leaves as a /32 route</td></tr></tbody></table></div>
+<p>Alibaba used the direct link in its older data centres. Over three years, more than 40% of the critical failures there came from that synchronization failing and from upgrades of the leaves, so HPN has no link between the two. The authors also say why they did not run BGP on the servers: the number of BGP devices would grow from thousands to tens of thousands, which slows convergence and complicates upgrades. IBM made the opposite choice and runs BGP on the servers of its AI cluster.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Alibaba: section 4 of <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">Alibaba HPN (SIGCOMM 2024)</a>. IBM: <a href="https://developer.ibm.com/articles/virtual-rail-architecture/" target="_blank" rel="noopener">Virtual rail architecture</a>. EVPN multihoming: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/EVPN-Multihoming" target="_blank" rel="noopener">the Cumulus Linux documentation</a>. MCLAG and dual-ToR: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mclag/Sonic-mclag-hld.md" target="_blank" rel="noopener">SONiC MCLAG HLD</a> and <a href="https://github.com/sonic-net/SONiC/blob/master/doc/dualtor/active_active_hld.md" target="_blank" rel="noopener">active-active dual ToR HLD</a>.</li><li>Which leaf misses the answer depends on the server&#x27;s MAC address, because the Linux bond hashes ARP by MAC. <code class="nb" translate="no">server.sh</code> sets a fixed MAC so that the result is always the same. In a run where the last byte of the MAC was odd, it was leaf2 that got no answer.</li><li>With the same system ID, the standard wants different port IDs. HPN adds a different offset on each leaf. In the lab both leaves used the same port ID and Linux bonding still used both cables; do not count on that with other NICs or systems.</li></ul></details>
+</section>
+<section id="warm" aria-labelledby="h-warm"><h2 id="h-warm">8. When teamd dies or restarts</h2>
+<p><b>Killed.</b> On leaf1, kill the teamd process of PortChannel01 and look 10 seconds later.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec teamd pkill -9 -f &quot;teamd.*PortChannel01&quot;&#x27;; sleep 10
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel01 | sed &quot;s/^/leaf$n/&quot;; done
+./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB hgetall LAG_MEMBER_TABLE:PortChannel01:Ethernet8; ping -c 2 -W 1 10.1.99.1&#x27; | grep -E &#x27;status|loss&#x27;</b>
+leaf1   01  PortChannel01  LACP(A)(Up)
+leaf2   01  PortChannel01  LACP(A)(Dw)  Ethernet8(D) Ethernet12(D)
+{&#x27;status&#x27;: &#x27;enabled&#x27;}
+2 packets transmitted, 0 received, 100% packet loss, time 1012ms</pre></div>
+<p>On leaf1 the LAG is still <code class="nb" translate="no">(Up)</code> and the member in the database still <code class="nb" translate="no">enabled</code>. But the list of members is empty and the ping fails: when no more LACPDUs came, leaf2 took the LAG down. leaf1&#x27;s routing keeps using the LAG, and everything sent there is lost. SONiC does not restart this process. It watches teammgrd, teamsyncd and tlm_teamd, but not the teamd of each LAG. The repair is to restart swss.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo systemctl restart swss&#x27;; sleep 60
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel01 | sed &quot;s/^/leaf$n/&quot;; done
+./lab.sh sh leaf1 &#x27;ping -c 2 -W 1 10.1.99.1&#x27; | grep loss</b>
+leaf1   01  PortChannel01  LACP(A)(Up)  Ethernet12(S) Ethernet8(S)
+leaf2   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)
+2 packets transmitted, 2 received, 0% packet loss, time 1013ms</pre></div>
+<p>Restarting swss also restarts syncd, teamd and bgp, and all traffic of this switch stops for nearly a minute. Move the traffic to other switches first.</p>
+<p><b>Warm restart.</b> To upgrade teamd, use a warm restart: the LAG stays while the process is replaced. The new teamd takes over the old state, and if the gap in LACPDUs is shorter than the timeout, the other side never notices. Here the slow rate is the better one, because it leaves 90 seconds. The fast rate leaves 3. In three runs each on PortChannel01, the slow rate lost nothing, while with the fast rate all flows stopped for 0.7 to 0.8 seconds every time.</p>
+<p>With the server on two leaves, a warm restart brought another problem.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config warm_restart enable teamd; sudo systemctl reset-failed teamd; sudo systemctl restart teamd&#x27;; sleep 30
+ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done
+ip netns exec server1 ping -c 3 -W 1 10.0.0.11 | grep loss</b>
+	Aggregator ID: 1
+	Number of ports: 1
+Slave Interface: eth1
+Aggregator ID: 2
+    oper key: 0
+Slave Interface: eth2
+Aggregator ID: 1
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+3 packets transmitted, 0 received, 100% packet loss, time 2065ms</pre></div>
+<p>The server is back to one port. The LACP key sent by leaf1 has changed from 105 to 0. leaf2 still sends 105, so for the server these are two different LAGs. In leaf1&#x27;s kernel the LAG goes down at once and no packet reaches the server. Yet <code class="nb" translate="no">show</code> still says <code class="nb" translate="no">(Up)</code>, because SONiC keeps the old state in its database until the warm restart is over. In a separate run it changed to <code class="nb" translate="no">(Dw)</code> only after 78 seconds. In a LAG between two switches nobody notices, because the keys of all members become 0 together. Taking the member out and adding it again repairs it. The ARP entry made by hand was deleted when the LAG went down, so it has to be entered again with the command of section 7.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo config portchannel member del PortChannel05 Ethernet16; sleep 2
+  sudo config portchannel member add PortChannel05 Ethernet16&#x27;; sleep 40
+ip netns exec server1 grep -E &#x27;Number of ports|Interface|Aggregator ID|oper key&#x27; /proc/net/bonding/bond0
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel&#x27; | grep PortChannel05 | sed &quot;s/^/leaf$n/&quot;; done</b>
+	Aggregator ID: 1
+	Number of ports: 2
+Slave Interface: eth1
+Aggregator ID: 1
+    oper key: 105
+Slave Interface: eth2
+Aggregator ID: 1
+    oper key: 105
+leaf1   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)
+leaf2   05  PortChannel05  LACP(A)(Up)  Ethernet16(S)</pre></div>
+<p>When you are done, delete the server and bring the switches back to their saved configuration. Nothing changed on this page was saved, so <code class="nb" translate="no">config reload</code> removes all of it.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns del server1
+for n in leaf1 leaf2 spine1; do ./lab.sh sh $n &#x27;
+  sudo config warm_restart disable teamd; pkill -f &quot;[f]lows.py serve&quot;
+  sudo config reload -y -f&#x27; &gt; /dev/null 2&gt;&amp;1 &amp; done; wait; sleep 90
+for n in 1 2; do ./lab.sh sh leaf$n &#x27;show interfaces portchannel; show ip bgp summary&#x27; | grep -E &#x27;PortChannel|^10&#x27; | sed &quot;s/^/leaf$n  /&quot;; done</b>
+leaf1  10.1.11.0      4  65020         32         34         7      0       0  00:01:21                2  spine1
+leaf1  10.1.12.0      4  65020         32         33         7      0       0  00:01:21                2  spine2
+leaf2  10.1.21.0      4  65020         33         34         6      0       0  00:01:22                2  spine1
+leaf2  10.1.22.0      4  65020         33         33         6      0       0  00:01:22                2  spine2</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The reason is in teammgrd. It hands over the key when a member is added, not when teamd starts. After a warm restart the port is already in the LAG, and <code class="nb" translate="no">addLagMember()</code> returns before it passes the key. This is my reading of the source of branch 202611; it happened in every run I made.</li><li>In a warm reboot of the whole switch the control plane may stop for up to 90 seconds. Between SONiC switches the timeout can be extended beforehand with <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/Increasing%20LACP%20PDU%20timeout%20during%20warm-reboot.md" target="_blank" rel="noopener">the LACP retry count</a>.</li><li>The traffic stopped for 49 to 59 seconds in three measured restarts of swss.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. Failures and repairs</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Repair</th></tr></thead><tbody><tr><th scope="row">LAG (Dw), member (D)</th><td data-l="Cause">a cable is down, or fewer than min-links are left</td><td data-l="Repair">check the ports; replace the cable or the optics</td></tr><tr><th scope="row">member (S*)</th><td data-l="Cause">the other side has not put this cable into its LAG: LACP is off there, or key or system ID differ</td><td data-l="Repair">check the neighbor with LLDP, compare the partner values in teamdctl state dump</td></tr><tr><th scope="row">only some flows are lost</th><td data-l="Cause">one cable is dead in one direction</td><td data-l="Repair">shut that port down, then check the cable; consider the fast rate or BFD</td></tr><tr><th scope="row">one cable is full, the other idle</th><td data-l="Cause">the hashed fields are all the same, or there are only a few large flows</td><td data-l="Repair">add the L4 ports to the hash; for RDMA check the number of QPs and the NIC settings</td></tr><tr><th scope="row">LAG (Up) with an empty list of members</th><td data-l="Cause">the teamd of this LAG has died</td><td data-l="Repair">move the traffic away, then restart swss</td></tr><tr><th scope="row">a server uses only one of its leaves</th><td data-l="Cause">system ID or key differ between the leaves; after a warm restart of teamd the key can be 0</td><td data-l="Repair">compare the partner values in /proc/net/bonding/bond0; take the member out and add it again on the leaf that differs</td></tr><tr><th scope="row">a server reaches only one of its leaves</th><td data-l="Cause">LACP is fine, but only one leaf has the ARP entry</td><td data-l="Repair">check ip neigh, then the synchronization of MCLAG or EVPN multihoming</td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">10. The commands</h2>
+<p>Run them on a SONiC switch. All 14 were run on leaf1 of the lab.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">show interfaces portchannel</td><td>LAGs and the state of their members</td></tr><tr><td translate="no">sudo config portchannel add PortChannel09 --fast-rate true --min-links 1</td><td>make a LAG; rate, min-links and fallback can only be set here</td></tr><tr><td translate="no">sudo config portchannel member add PortChannel09 Ethernet28</td><td>add a port</td></tr><tr><td translate="no">sudo config interface sys-mac add PortChannel09 00:<wbr>00:<wbr>5e:<wbr>00:<wbr>01:<wbr>09</td><td>set the LACP system ID, for two ToRs</td></tr><tr><td translate="no">docker exec teamd teamdctl PortChannel09 state</td><td>how teamd sees each member: current, expired, defaulted</td></tr><tr><td translate="no">docker exec teamd teamdctl PortChannel09 state dump</td><td>the same as JSON, with the actor and partner values</td></tr><tr><td translate="no">docker exec teamd teamdctl PortChannel09 config dump</td><td>teamd&#x27;s configuration: hash, min_ports, lacp_key</td></tr><tr><td translate="no">sonic-db-cli APPL_DB hgetall LAG_TABLE:<wbr>PortChannel09</td><td>the state of the LAG in SONiC</td></tr><tr><td translate="no">sonic-db-cli STATE_DB hgetall &#x27;LAG_MEMBER_TABLE|<wbr>PortChannel01|<wbr>Ethernet8&#x27;</td><td>LACP state for telemetry</td></tr><tr><td translate="no">show switch-hash global</td><td>hash settings for ECMP and LAG</td></tr><tr><td translate="no">sudo timeout 40 tcpdump -i Ethernet12 -nn -v -c 1 ether proto 0x8809</td><td>decode one LACPDU</td></tr><tr><td translate="no">sudo config portchannel member del PortChannel09 Ethernet28</td><td>take a port out</td></tr><tr><td translate="no">sudo config portchannel del PortChannel09</td><td>delete the LAG, after its members and addresses</td></tr><tr><td translate="no">sudo systemctl restart swss</td><td>the repair when a teamd has died; stops all traffic of the switch</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">11. Not checked</h2>
+<ul><li>The hash of a real ASIC. I only saw the settings reach ASIC_DB.</li><li>A real optical link that is dead in one direction. The lab only blocks one direction of forwarding.</li><li>MCLAG and EVPN multihoming at work. The latter has its own page later, among the overlays.</li><li>RDMA over an LACP bond. How a NIC picks the port is known to me from a forum case only.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">How fast can one flow be on a LAG?</span><span class="a" id="ca0">as fast as one cable</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which two values decide whether cables join the same LAG?</span><span class="a" id="ca1">system ID and key of the other side</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">LACPDU interval of the slow and the fast rate?</span><span class="a" id="ca2">30 s, 1 s</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How many missed LACPDUs make a timeout?</span><span class="a" id="ca3">3</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">EtherType of an LACPDU?</span><span class="a" id="ca4">0x8809</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which bit must the other side send before traffic may flow?</span><span class="a" id="ca5">S (Synchronization)</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">LACP key of PortChannel05 in SONiC?</span><span class="a" id="ca6">105</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which setting takes a LAG down when too few cables are left?</span><span class="a" id="ca7">min-links</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which table of APPL_DB holds the members&#x27; state?</span><span class="a" id="ca8">LAG_MEMBER_TABLE</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What must be equal on both leaves of a dual-ToR server?</span><span class="a" id="ca9">system ID and key</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What must the two leaves still share after that?</span><span class="a" id="ca10">ARP and MAC</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which rate suits a warm restart of teamd?</span><span class="a" id="ca11">slow, with 90 s to spare</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>SONiC: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/teammgr.cpp" target="_blank" rel="noopener">teammgrd</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/teamsyncd/teamsync.cpp" target="_blank" rel="noopener">teamsyncd</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mclag/Sonic-mclag-hld.md" target="_blank" rel="noopener">MCLAG HLD</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/dualtor/active_active_hld.md" target="_blank" rel="noopener">Dual ToR HLD</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/LACP%20Fallback%20Feature%20for%20SONiC_v0.5.md" target="_blank" rel="noopener">LACP Fallback HLD</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/lag/Increasing%20LACP%20PDU%20timeout%20during%20warm-reboot.md" target="_blank" rel="noopener">LACP retry count HLD</a></span><span>libteam: <a href="https://github.com/jpirko/libteam" target="_blank" rel="noopener">jpirko/libteam</a></span><span>Alibaba: <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">Alibaba HPN: A Data Center Network for Large Language Model Training (SIGCOMM 2024)</a></span><span>NVIDIA: <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">NVL72 AI Factory: Networking Physical Topologies</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/EVPN-Multihoming" target="_blank" rel="noopener">Cumulus Linux: EVPN Multihoming</a> · <a href="https://forums.developer.nvidia.com/t/hashing-of-egress-rocev2-connections-over-link-aggregates/290688" target="_blank" rel="noopener">forum: RoCE and the hash of a bond</a></span><span>IBM: <a href="https://developer.ibm.com/articles/virtual-rail-architecture/" target="_blank" rel="noopener">Virtual rail architecture</a></span><span>Related pages: <a href="/en/net/sonic/">Anatomy of SONiC</a> · <a href="/en/net/sonic-lab/">A SONiC lab on one machine</a> · <a href="/en/net/lldp/">LLDP</a> · <a href="/en/ai-infra/beyond-rack/">Beyond the rack</a></span><span>My run: 2026-12-23, on the network of the lab page (Ubuntu 24.04, the sonic-vs image of the SONiC 202611 branch, build 1316228). The commands with a prompt were run by a script, in the order of this page. The times without an answer come from the run on this page and two more. The times for the warm restart of teamd and the restart of swss were measured on another lab network of the same kind.</span><span>Documents and sources were downloaded and checked on 2026-12-23.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="lacp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 4 of 4</a> <a class="site-order-pn" href="/en/net/lldp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">LLDP: where does this cable go?</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-23 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
