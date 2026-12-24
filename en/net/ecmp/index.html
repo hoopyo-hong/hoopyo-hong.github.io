@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ECMP: how traffic is spread over links</title>
+<meta name="description" content="Why one link is jammed when there are enough links, on a reference network: how a switch picks a link with a hash, how the number of queue pairs changes the transfer time, two tiers making the same choice (hash polarization), which flows move when a link fails, and weighted ECMP. With the settings that follow for an AI data centre."><meta property="og:title" content="ECMP: how traffic is spread over links"><meta property="og:description" content="Why one link is jammed when there are enough links, on a reference network: how a switch picks a link with a hash, how the number of queue pairs changes the transfer time, two tiers making the same choice (hash polarization), which flows move when a link fails, and weighted ECMP. With the settings that follow for an AI data centre."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/ecmp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/ecmp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/ecmp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:2.6}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/ecmp/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("ecmp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 7 · underlay</span>
+<h1>ECMP: how traffic is spread over links</h1>
+<p class="lede">On <a href="/en/net/bgp/">the previous page</a> BGP joined the two rails, and leaf1 ended up with two ways to the same subnet. Two ways should mean twice the speed, but often they do not. In AI training it is common that one link is jammed while others next to it are idle. This page follows, on the reference network, how a switch chooses a link, and separates what configuration can repair from what it cannot. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>ECMP spreads flows, not packets. One flow never gets more than one link, and a hash of the header picks the link. How busy the link is plays no part.</li>
+<li>AI traffic has few flows, and each is large. They crowd onto a few links easily, and the whole transfer ends only when the most crowded link is done.</li>
+<li>The hash fields, a different seed per tier, more queue pairs and weighted ECMP reduce the imbalance, but never remove it. That is why the large GPU networks published in 2026 choose a link for every packet. ECMP remains the basis in most of them.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">12.7 s</b><span>addresses only: 64 QPs on one link</span></div><div><b class="k">7.1 s</b><span>ports too, equal seeds</span></div><div><b class="k">4.3 s</b><span>different seeds per tier</span></div><div><b class="k">3.2 s</b><span>four links used evenly (computed)</span></div><div><b class="k">3.6×</b><span>1 flow per NIC, 36 uplinks: busiest link (computed)</span></div><div><b class="k">512</b><span>flows per NIC to bring that down to 1.1× (computed)</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Its job in an AI data centre</a></li><li><a href="#start">Two ways, one in use</a></li><li><a href="#fields">What is hashed</a></li><li><a href="#four">Four uplinks</a></li><li><a href="#crowd">Few flows crowd</a></li><li><a href="#polar">hash polarization</a></li><li><a href="#fail">An uplink fails</a></li><li><a href="#weight">weighted ECMP</a></li><li><a href="#scale">Real size</a></li><li><a href="#use">The settings</a></li><li><a href="#faults">Failures and repairs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. What ECMP does in an AI data centre</h2>
+<p>Think of the checkouts of a big store where a clerk at the door assigns you one by the last digit of your membership number. With thousands of customers the queues come out about equal. But let there be eight customers, each with a full cart, and four of them may stand in one queue while another checkout is free. The clerk looked at the number, not at the queues.</p>
+<p>That is ECMP, equal-cost multi-path. When several ways to a destination cost the same, it picks one for each flow. The checkouts are the links, the customers the flows, and the membership number is the packet header. All packets of a flow take the same link, so they stay in order, which matters for RDMA, where packets out of order can trigger retransmission.</p>
+<p>In general data centres this was good enough. AI training breaks the assumption behind it.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">General cloud</th><th scope="col">LLM training</th></tr></thead><tbody><tr><th scope="row">number of flows</th><td data-l="General cloud">millions</td><td data-l="LLM training">dozens to hundreds per GPU</td></tr><tr><th scope="row">size of one flow</th><td data-l="General cloud">mostly small</td><td data-l="LLM training">large, sent in bursts at the full speed of the NIC</td></tr><tr><th scope="row">when one link is crowded</th><td data-l="General cloud">only those flows get slower</td><td data-l="LLM training">all GPUs wait for the slowest flow</td></tr></tbody></table></div>
+<p>Put in order of time, the published designs show a change in what the link is chosen for.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:27.0em"><colgroup><col style="--w:8.7em"><col style="--w:4.8em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Design</th><th scope="col">Unit</th><th scope="col">How the link is chosen</th></tr></thead><tbody><tr><th scope="row">Meta RoCE (2024)</th><td data-l="Unit">flow</td><td data-l="How the link is chosen">a connection is split over several QPs, and the switch hashes the destination QP as well</td></tr><tr><th scope="row">Alibaba HPN (2024)</th><td data-l="Unit">flow</td><td data-l="How the link is chosen">the server computes the hash of the switches in advance and takes paths that do not overlap</td></tr><tr><th scope="row">OpenAI MRC (2026)</th><td data-l="Unit">packet</td><td data-l="How the link is chosen">the NIC writes the path into the packet with SRv6</td></tr><tr><th scope="row">NVIDIA Spectrum-X (2026)</th><td data-l="Unit">packet</td><td data-l="How the link is chosen">the switch takes a port with a short queue from the ECMP group (adaptive routing)</td></tr><tr><th scope="row">MetaRoCE (2026)</th><td data-l="Unit">packet</td><td data-l="How the link is chosen">the NIC spreads packets over many UDP ports, and the switch hashes them with ordinary ECMP</td></tr></tbody></table></div>
+<p>That does not make ECMP a thing of the past. <b>Adaptive routing, too, picks its port from an ECMP group, and MetaRoCE asks only two things of a switch: ECN and ECMP.</b> In NVIDIA&#x27;s reference designs the N-S network, which carries storage and management traffic, uses ECMP as well. So this page starts with the basis: groups, hashes and weights. Choosing per packet is the subject of part 5.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: section 4 of <a href="https://doi.org/10.1145/3651890.3672233" target="_blank" rel="noopener">Meta (SIGCOMM 2024)</a>, sections 2.2 and 6 of <a href="https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf" target="_blank" rel="noopener">HPN (SIGCOMM 2024)</a>, section 2 of <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC</a>, section 4.1 of <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X (2026)</a>, <a href="https://engineering.fb.com/2026/08/24/networking-traffic/metaroce-rdma-transport-ai-ethernet/" target="_blank" rel="noopener">MetaRoCE (August 2026)</a>. MRC also works over ECMP with a hash; the production networks of OpenAI and Microsoft use SRv6.</li><li>In its paper of 2024 Meta reports AllReduce up to 40 % faster with more QPs and the destination QP in the hash than with plain ECMP and no extra QPs. <a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Its Prometheus cluster of 2026</a> uses dynamic load balancing or adaptive routing in the switches.</li><li>On the N-S network: <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">the reference architecture of NVIDIA DGX SuperPOD with Vera Rubin NVL72</a> names adaptive routing for the GPU network, “for better traffic load balancing compared to ECMP”, and L3 ECMP for the management network, which it shares with storage. <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">The example configuration of the N-S network for GB200 and GB300</a> adds weights to ECMP and also turns adaptive routing on in its RoCE part.</li><li>A QP (queue pair) is the unit of connection in RDMA, comparable to one TCP connection. On this page one QP counts as one flow.</li></ul></details>
+</section>
+<section id="start" aria-labelledby="h-start"><h2 id="h-start">2. The starting point: two ways, one link in use</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 334" role="img" aria-label="Two cables between every leaf and spine, and flows from tray1 to tray2" style="min-width:780px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="238" y1="62" x2="238" y2="136" class="wire"/><line x1="262" y1="62" x2="262" y2="136" class="wire cutx"/><line x1="678" y1="62" x2="238" y2="136" class="wire"/><line x1="702" y1="62" x2="262" y2="136" class="wire cutx"/><line x1="238" y1="62" x2="678" y2="136" class="wire"/><line x1="262" y1="62" x2="702" y2="136" class="wire cutx"/><line x1="678" y1="62" x2="678" y2="136" class="wire"/><line x1="702" y1="62" x2="702" y2="136" class="wire cutx"/><line x1="150" y1="206" x2="150" y2="268" class="wire r0"/><line x1="790" y1="206" x2="790" y2="268" class="wire r1"/><rect x="150.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="250.0" y="28.0" class="t tb keep" text-anchor="middle">spine1</text><text x="250.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="590.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="690.0" y="28.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="40.0" y="136.0" width="420.0" height="70.0" rx="6" class="bx node"/><text x="250.0" y="156.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="250.0" y="174.0" class="tm sm tn" text-anchor="middle">AS 65011</text><rect x="480.0" y="136.0" width="420.0" height="70.0" rx="6" class="bx ctl"/><text x="690.0" y="156.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="690.0" y="174.0" class="tm sm tn" text-anchor="middle">AS 65012</text><text x="150.0" y="198.0" class="t sm tn hl" text-anchor="middle">Ethernet16  172.16.0.1/31</text><text x="790.0" y="198.0" class="t sm tn hl" text-anchor="middle">Ethernet20  172.16.64.3/31</text><rect x="40.0" y="264.0" width="220.0" height="62.0" rx="6" class="bx inner"/><rect x="64.0" y="270.0" width="172.0" height="30.0" rx="6" class="bx node"/><text x="150.0" y="290.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0/31</text><text x="150.0" y="318.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="680.0" y="264.0" width="220.0" height="62.0" rx="6" class="bx inner"/><rect x="704.0" y="270.0" width="172.0" height="30.0" rx="6" class="bx ctl"/><text x="790.0" y="290.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.2/31</text><text x="790.0" y="318.0" class="t tb keep" text-anchor="middle">tray2</text><text x="470.0" y="24.0" class="t sm" text-anchor="middle">solid: cables of the BGP page</text><text x="470.0" y="42.0" class="t sm" text-anchor="middle">dotted: added in section 4</text><path d="M 262 285 L 676 285" class="ar dash big" marker-end="url(#ah-n)"/><text x="470.0" y="278.0" class="t tb sm hl" text-anchor="middle">many QPs, UDP 4791</text></svg></div><figcaption>Figure 1. The part of the network used here. leaf1 spreads the flows from rail0 of tray1 to rail1 of tray2 over its uplinks. Addresses and AS numbers are those of the previous two pages.</figcaption></figure>
+<p>This is the network after <code class="nb" translate="no">./bgp.sh advertise</code> of the BGP page. The routing table of leaf1 has two next hops towards rail1 of tray2.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.64.2/31&quot; | grep &quot;\*&quot;&#x27;</b>
+  * fe80::2064:5ff:fe58:24b6, via Ethernet0, rmapsrc 10.0.0.11, weight 1
+  * fe80::206a:20ff:fe3f:cb2f, via Ethernet4, rmapsrc 10.0.0.11, weight 1</pre></div>
+<p>Now send flows that look like RDMA. A RoCEv2 packet is UDP, and its destination port is always 4791. Between one pair of NICs there is also only one source address and one destination address. The one thing that differs from QP to QP is the <b>source port</b>. The RDMA drivers of Linux compute it from the QP numbers of both sides, and <code class="nb" translate="no">qp.py</code> uses the same formula.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 qp.py port 4</b>
+QP 0x0128 -&gt; 0x0331   UDP source port 61606
+QP 0x0129 -&gt; 0x0332   UDP source port 62732
+QP 0x012a -&gt; 0x0333   UDP source port 63824
+QP 0x012b -&gt; 0x0334   UDP source port 64946
+<span class="pr">pc# </span><b>python3 qp.py path 16 | tail -2</b>
+leaf1 -&gt; spine   spine1:1 0  spine2:1 16
+spine -&gt; leaf2   spine1:2 0  spine2:2 16</pre></div>
+<p>Sixteen QPs with sixteen different ports, and all of them take the same link. The reason is a default of the Linux kernel, which forwards the packets in this lab.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo sysctl net.ipv4.fib_multipath_hash_policy&#x27;</b>
+net.ipv4.fib_multipath_hash_policy = 0</pre></div>
+<p>0 means that only the two addresses are hashed. Between one pair of servers they are always the same, and so is the result. A real switch does the same when the ports are missing from its hash fields.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The formula is in <a href="https://github.com/torvalds/linux/blob/v6.12/include/rdma/ib_verbs.h" target="_blank" rel="noopener">include/rdma/ib_verbs.h</a>: <code>rdma_calc_flow_label</code> and <code>rdma_flow_label_to_udp_sport</code>. The product of the two QP numbers is reduced with XOR to 20 bits, then to 14, and 0xC000 is added, so the port lies in 49152–65535. Two QPs can get the same port: with the QP numbers of qp.py, 256 QPs have 253 different ports and 4,096 QPs have 3,624.</li><li>A QP keeps its port for as long as it exists, and with it the link it was given.</li><li>That the source port differs per QP is something to verify. <a href="https://doi.org/10.1145/3651890.3672233" target="_blank" rel="noopener">Meta</a> found cases where more QPs still had the same source port, and for that reason made the switches hash the destination QP too.</li></ul></details>
+</section>
+<section id="fields" aria-labelledby="h-fields"><h2 id="h-fields">3. What goes into the hash</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 232" role="img" aria-label="Five header fields go through a hash to one next hop" style="min-width:780px"><defs><marker id="ah-h" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="116.0" y="20.0" class="t tb keep" text-anchor="middle">packet header</text><rect x="16.0" y="32.0" width="200.0" height="28.0" rx="6" class="bx inner"/><text x="26.0" y="51.0" class="t sm" text-anchor="start">source IP</text><text x="206.0" y="51.0" class="t sm tn" text-anchor="end">172.16.0.0</text><rect x="16.0" y="66.0" width="200.0" height="28.0" rx="6" class="bx inner"/><text x="26.0" y="85.0" class="t sm" text-anchor="start">destination IP</text><text x="206.0" y="85.0" class="t sm tn" text-anchor="end">172.16.64.2</text><rect x="16.0" y="100.0" width="200.0" height="28.0" rx="6" class="bx inner"/><text x="26.0" y="119.0" class="t sm" text-anchor="start">protocol</text><text x="206.0" y="119.0" class="t sm tn" text-anchor="end">17 (UDP)</text><rect x="16.0" y="134.0" width="200.0" height="28.0" rx="6" class="bx inner"/><text x="26.0" y="153.0" class="t sm" text-anchor="start">destination port</text><text x="206.0" y="153.0" class="t sm tn" text-anchor="end">4791</text><rect x="16.0" y="168.0" width="200.0" height="28.0" rx="6" class="bx node"/><text x="26.0" y="187.0" class="t sm" text-anchor="start">source port</text><text x="206.0" y="187.0" class="t sm tn" text-anchor="end">61606</text><text x="116.0" y="222.0" class="t tb sm" text-anchor="middle">the only one that differs per QP</text><line x1="222.0" y1="112.0" x2="286.0" y2="112.0" class="ar big" marker-end="url(#ah-h)"/><rect x="292.0" y="74.0" width="150.0" height="76.0" rx="6" class="bx ctl"/><text x="367.0" y="100.0" class="t tb keep" text-anchor="middle">hash</text><text x="367.0" y="119.0" class="t sm" text-anchor="middle">+ seed of the switch</text><text x="367.0" y="138.0" class="tm sm" text-anchor="middle">same in, same out</text><line x1="446.0" y1="112.0" x2="506.0" y2="112.0" class="ar big" marker-end="url(#ah-h)"/><text x="590.0" y="20.0" class="t tb keep" text-anchor="middle">next hop group</text><rect x="512" y="32" width="156" height="38" rx="4" class="cell a"/><text x="590.0" y="56.0" class="t sm tn" text-anchor="middle">Ethernet0 → spine1</text><line x1="672.0" y1="51.0" x2="730.0" y2="51.0" class="ar" marker-end="url(#ah-h)"/><rect x="512" y="76" width="156" height="38" rx="4" class="cell a"/><text x="590.0" y="100.0" class="t sm tn" text-anchor="middle">Ethernet8 → spine1</text><line x1="672.0" y1="95.0" x2="730.0" y2="95.0" class="ar" marker-end="url(#ah-h)"/><rect x="512" y="120" width="156" height="38" rx="4" class="cell c"/><text x="590.0" y="144.0" class="t sm tn" text-anchor="middle">Ethernet4 → spine2</text><line x1="672.0" y1="139.0" x2="730.0" y2="139.0" class="ar" marker-end="url(#ah-h)"/><rect x="512" y="164" width="156" height="38" rx="4" class="cell c"/><text x="590.0" y="188.0" class="t sm tn" text-anchor="middle">Ethernet12 → spine2</text><line x1="672.0" y1="183.0" x2="730.0" y2="183.0" class="ar" marker-end="url(#ah-h)"/><text x="590.0" y="222.0" class="t sm" text-anchor="middle">each owns a range of hash values</text><rect x="738.0" y="70.0" width="190.0" height="90.0" rx="6" class="bx none2"/><text x="833.0" y="96.0" class="t tb keep" text-anchor="middle">not looked at</text><text x="833.0" y="118.0" class="t sm" text-anchor="middle">load of the link</text><text x="833.0" y="137.0" class="t sm" text-anchor="middle">size of the flow</text></svg></div><figcaption>Figure 2. How a switch chooses a next hop. All packets of a flow have the same header and so leave on the same link. How busy that link is does not enter the calculation.</figcaption></figure>
+<p>SONiC sets the fields with <code class="nb" translate="no">config switch-hash</code>. What is available depends on the ASIC, so look first.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show switch-hash capabilities | sed -n &quot;1,26p&quot; | cut -c1-50&#x27;</b>
++--------+-------------------------------------+
+| Hash   | Capabilities                        |
++========+=====================================+
+| ECMP   | +-------------------+-------------+ |
+|        | | Hash Field        | Algorithm   | |
+|        | |-------------------+-------------| |
+|        | | SRC_IP            | CRC         | |
+|        | | DST_IP            | XOR         | |
+|        | | INNER_SRC_IP      | RANDOM      | |
+|        | | INNER_DST_IP      | CRC_32LO    | |
+|        | | VLAN_ID           | CRC_32HI    | |
+|        | | IP_PROTOCOL       | CRC_CCITT   | |
+|        | | ETHERTYPE         | CRC_XOR     | |
+|        | | L4_SRC_PORT       |             | |
+|        | | L4_DST_PORT       |             | |
+|        | | SRC_MAC           |             | |
+|        | | DST_MAC           |             | |
+|        | | IN_PORT           |             | |
+|        | | INNER_IP_PROTOCOL |             | |
+|        | | INNER_ETHERTYPE   |             | |
+|        | | INNER_L4_SRC_PORT |             | |
+|        | | INNER_L4_DST_PORT |             | |
+|        | | INNER_SRC_MAC     |             | |
+|        | | INNER_DST_MAC     |             | |
+|        | | IPV6_FLOW_LABEL   |             | |
+|        | +-------------------+-------------+ |
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config switch-hash global ecmp-hash SRC_IP DST_IP IP_PROTOCOL L4_SRC_PORT L4_DST_PORT; sleep 2
+  for k in $(sonic-db-cli ASIC_DB KEYS &quot;*OBJECT_TYPE_HASH:*&quot;); do sonic-db-cli ASIC_DB HGET $k SAI_HASH_ATTR_NATIVE_HASH_FIELD_LIST; done | tr &quot;,&quot; &quot;\n&quot; | grep SAI&#x27;</b>
+5:SAI_NATIVE_HASH_FIELD_SRC_IP
+SAI_NATIVE_HASH_FIELD_DST_IP
+SAI_NATIVE_HASH_FIELD_IP_PROTOCOL
+SAI_NATIVE_HASH_FIELD_L4_SRC_PORT
+SAI_NATIVE_HASH_FIELD_L4_DST_PORT</pre></div>
+<p>The setting has reached ASIC_DB. The destination QP of RoCE is not on the list: what Meta used is a separate feature of the ASIC (UDF), out of reach of this SONiC command. IPV6_FLOW_LABEL is for traffic over IPv6.</p>
+<p>The switches of this lab have no ASIC, though. The Linux kernel forwards the packets and does not read this setting. So <code class="nb" translate="no">ecmp.sh</code> gives the kernel the same five fields. These are the three files used on this page.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">ecmp.sh</code>: extra cables, hash fields and seeds, link speed</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ecmp-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-ecmp-sh" translate="no"><code>cat &gt; ecmp.sh &lt;&lt;&#x27;END_OF_ECMP&#x27;
+#!/bin/bash
+# ecmp.sh: four uplinks per leaf on the reference network.   (run as root, after bgp.sh advertise)
+#   cables [off]               a second cable between every leaf and every spine, with a BGP session on it; off removes the sessions
+#   hash l3|l4 [S1 S2 S3 S4]   what the switches hash: the addresses, or addresses and ports; hash seeds of leaf1 leaf2 spine1 spine2
+#   speed MBIT|off             the speed of every cable between two switches
+#   group plain|resilient|off  leaf1: a next hop group of our own for 172.16.64.2, with the next hops in the order that SONiC gives the ASIC
+#   weights on|off             the link bandwidth community in the route-map of unnumbered neighbors
+#   paths [SWITCH]             the next hops of 172.16.64.2/31 in a switch (default leaf1)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+all=&quot;leaf1 leaf2 spine1 spine2&quot;
+case ${1:-} in
+cables)
+  if [ &quot;${2:-}&quot; = off ]; then
+    for s in $all; do L $s &#x27;for p in Ethernet8 Ethernet12; do sonic-db-cli CONFIG_DB DEL &quot;BGP_NEIGHBOR|$p&quot; &gt; /dev/null; done&#x27;; done
+  else
+    sed -i -E &#x27;/^leaf[12]:[34] /d&#x27; run/wires
+    for w in &quot;leaf1:3 spine1:3&quot; &quot;leaf1:4 spine2:3&quot; &quot;leaf2:3 spine1:4&quot; &quot;leaf2:4 spine2:4&quot;; do ./lab.sh wire $w; done
+    session() { L $1 &quot;sudo config interface startup $2; sleep 2
+      sonic-db-cli CONFIG_DB HSET &#x27;INTERFACE|$2&#x27; ipv6_use_link_local_only enable &gt; /dev/null; sleep 2
+      sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$2&#x27; asn $4 name $3 admin_status up keepalive 3 holdtime 9 &gt; /dev/null&quot;; }
+    for s in leaf1 leaf2; do session $s Ethernet8 spine1 65020; session $s Ethernet12 spine2 65020; done
+    for s in spine1 spine2; do session $s Ethernet8 leaf1 65011; session $s Ethernet12 leaf2 65012; done
+    for s in $all; do until [ &quot;$(L $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 4 ]; do sleep 1; done
+      L $s &quot;sudo sh -c &#x27;for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 &gt; \$f; done&#x27;&quot;; done             # as bgp.sh does for the first two
+  fi; sleep 8 ;;
+hash)
+  fields=7; [ &quot;$2&quot; = l4 ] &amp;&amp; fields=55                                        # 1 source, 2 destination, 4 protocol, 16 + 32 ports
+  shift 2; seeds=(&quot;$@&quot;); i=0
+  for s in $all; do L $s &quot;sudo sysctl -qw net.ipv4.fib_multipath_hash_policy=3 net.ipv4.fib_multipath_hash_fields=$fields \
+    net.ipv4.fib_multipath_hash_seed=${seeds[$i]:-0}&quot;; i=$((i + 1)); done ;;
+speed)                                                                         # data waits in a queue of its own that never overflows
+  for a in 1 2 3 4; do for s in $all; do d=$s-p$a; [ -e &quot;/sys/class/net/$d&quot; ] || continue
+    tc qdisc del dev &quot;$d&quot; root 2&gt; /dev/null || true; [ &quot;$2&quot; = off ] &amp;&amp; continue
+    tc qdisc add dev &quot;$d&quot; root handle 1: tbf rate &quot;$2mbit&quot; burst 64kb limit 40mb
+    tc qdisc add dev &quot;$d&quot; parent 1:1 handle 2: prio                            # BGP and the rest go first, as on a real switch
+    tc qdisc add dev &quot;$d&quot; parent 2:3 bfifo limit 40mb
+    tc filter add dev &quot;$d&quot; parent 2: protocol ip u32 match ip dport 4791 0xffff flowid 2:3; done; done ;;
+group)                                                                         # sorted by address, then port, as orchagent does
+  L leaf1 &#x27;sudo ip route del 172.16.64.2/32 2&gt; /dev/null; for i in 900 901 902 903 904; do sudo ip nexthop del id $i 2&gt; /dev/null; done; true&#x27;
+  [ &quot;$2&quot; = off ] || L leaf1 &quot;t=&#x27;type mpath&#x27;; [ $2 = plain ] || t=&#x27;type resilient buckets 128 idle_timer 0&#x27;; i=901
+    get() { sonic-db-cli APPL_DB HGET ROUTE_TABLE:172.16.64.2/31 \$1 | tr , &#x27;\n&#x27;; }
+    while read n d; do sudo ip nexthop replace id \$i via \$n dev \$d &lt; /dev/null; ids=\${ids:+\$ids/}\$i; names=\&quot;\$names \$d\&quot;; i=\$((i + 1))
+    done &lt; &lt;(paste &lt;(get nexthop) &lt;(get ifname) | sort)
+    sudo ip nexthop replace id 900 group \$ids \$t; sudo ip route replace 172.16.64.2/32 nhid 900; echo \&quot;next hops:\$names\&quot;&quot; ;;
+weights)
+  line=&#x27;no set extcommunity bandwidth&#x27;; [ &quot;$2&quot; = on ] &amp;&amp; line=&#x27;set extcommunity bandwidth num-multipaths&#x27;
+  for s in $all; do L $s &quot;vtysh -c &#x27;configure terminal&#x27; -c &#x27;route-map TO_BGP_PEER_UNNUMBERED_V4 permit 100&#x27; -c &#x27;$line&#x27; &gt; /dev/null&quot;; done; sleep 12 ;;
+paths) L &quot;${2:-leaf1}&quot; &quot;ip route show 172.16.64.2/31&quot; ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_ECMP
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">qp.py</code>: makes UDP flows like those of QPs and counts the links they take</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-qp-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-qp-py" translate="no"><code>cat &gt; qp.py &lt;&lt;&#x27;END_OF_QP&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;qp.py: the flows of RDMA queue pairs from tray1 rail0 (172.16.0.0) to tray2 rail1 (172.16.64.2).   (run as root)
+  port N            the UDP source port that Linux gives to N queue pairs
+  path N            the cables each queue pair takes, asked from the switches
+  jobs N K          the same job started K times: N queue pairs, every time with other queue pair numbers
+  moved N           which queue pairs leave leaf1 on another cable than at the last call
+  send N SECONDS    sends UDP packets with these ports, 200 a second each, and counts them on every cable
+  move N MBYTE      every queue pair moves the same amount of data at the same time: when is each one done?&quot;&quot;&quot;
+import collections
+import json
+import os
+import random
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+A, B = &quot;172.16.0.0&quot;, &quot;172.16.64.2&quot;
+LOCAL, REMOTE = 0x0128, 0x0331                                               # the first QP numbers of the two NICs
+
+
+def port(i, local=LOCAL, remote=REMOTE):                                     # include/rdma/ib_verbs.h: rdma_calc_flow_label and
+    v = (local + i) * (remote + i)                                           # rdma_flow_label_to_udp_sport
+    v ^= v &gt;&gt; 20
+    v ^= v &gt;&gt; 40
+    label = v &amp; 0xFFFFF
+    return 0xC000 | (label &amp; 0x3FFF) ^ (label &gt;&gt; 14)
+
+
+def ask(switch, questions):                                                  # which way out would a packet take?
+    lines = &quot;; &quot;.join(f&quot;ip route get {B} from {A} iif {i} ipproto udp sport {p} dport 4791 | grep -o &#x27;dev Eth[a-z0-9]*&#x27;&quot; for i, p in questions)
+    return [x.split()[1] for x in subprocess.run([&quot;./lab.sh&quot;, &quot;sh&quot;, switch, lines], capture_output=True, text=True).stdout.splitlines()]
+
+
+def enter(space):
+    os.setns(os.open(f&quot;/run/netns/{space}&quot; if space else &quot;/proc/1/ns/net&quot;, os.O_RDONLY))
+
+
+def sockets(n):                                                              # one for each queue pair, in the network of tray1
+    enter(&quot;tray1&quot;)
+    socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(n)]
+    for i, s in enumerate(socks):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)              # two queue pairs can get the same port
+        s.bind((A, port(i)))
+    enter(&quot;&quot;)
+    return socks
+
+
+wires = [x.split() for x in open(&quot;run/wires&quot;)]
+far = {a: b for x in wires for a, b in (x, x[::-1])}
+num = lambda name: int(name[8:]) // 4 + 1                                    # Ethernet4 is port 2
+ups = [f&quot;leaf1:{p}&quot; for p in range(1, 5) if far.get(f&quot;leaf1:{p}&quot;, &quot;&quot;).startswith(&quot;spine&quot;)]
+downs = sorted((far[f&quot;leaf2:{p}&quot;] for p in range(1, 5) if far.get(f&quot;leaf2:{p}&quot;, &quot;&quot;).startswith(&quot;spine&quot;)))
+sent = lambda ends: [int(open(f&quot;/sys/class/net/{e.replace(&#x27;:&#x27;, &#x27;-p&#x27;)}/statistics/rx_packets&quot;).read()) for e in ends]
+what, n = (sys.argv[1], int(sys.argv[2])) if len(sys.argv) &gt; 2 else sys.exit(__doc__)
+
+if what == &quot;port&quot;:
+    for i in range(n):
+        print(f&quot;QP {LOCAL + i:#06x} -&gt; {REMOTE + i:#06x}   UDP source port {port(i)}&quot;)
+elif what == &quot;path&quot;:
+    first = ask(&quot;leaf1&quot;, [(&quot;Ethernet16&quot;, port(i)) for i in range(n)])
+    at = [far[f&quot;leaf1:{num(e)}&quot;] for e in first]                             # the spine and its port where the flow arrives
+    second = {}
+    for s in sorted({x.split(&quot;:&quot;)[0] for x in at}):
+        mine = [i for i in range(n) if at[i].startswith(s)]
+        for i, e in zip(mine, ask(s, [(f&quot;Ethernet{(int(at[i].split(&#x27;:&#x27;)[1]) - 1) * 4}&quot;, port(i)) for i in mine])):
+            second[i] = f&quot;{s}:{num(e)}&quot;
+    if n &lt;= 16:
+        for i in range(n):
+            print(f&quot;port {port(i)}   leaf1 {first[i]:10}  {second[i].split(&#x27;:&#x27;)[0]} Ethernet{(int(second[i].split(&#x27;:&#x27;)[1]) - 1) * 4}&quot;)
+    c, d = collections.Counter(f&quot;leaf1:{num(e)}&quot; for e in first), collections.Counter(second.values())
+    print(&quot;leaf1 -&gt; spine  &quot;, &quot;  &quot;.join(f&quot;{far[u]} {c[u]}&quot; for u in ups))
+    print(&quot;spine -&gt; leaf2  &quot;, &quot;  &quot;.join(f&quot;{x} {d[x]}&quot; for x in downs))
+elif what == &quot;jobs&quot;:
+    random.seed(1)
+    k = int(sys.argv[3])
+    ports = [port(i, *pair) for pair in [(random.randrange(256, 1 &lt;&lt; 14), random.randrange(256, 1 &lt;&lt; 14)) for _ in range(k)] for i in range(n)]
+    first = [f&quot;leaf1:{num(e)}&quot; for e in ask(&quot;leaf1&quot;, [(&quot;Ethernet16&quot;, p) for p in ports])]
+    for j in range(k):
+        c = collections.Counter(first[j * n:(j + 1) * n])
+        print(f&quot;start {j + 1}   &quot; + &quot;  &quot;.join(f&quot;{far[u]} {c[u]}&quot; for u in ups) + f&quot;   the busiest carries {max(c.values())} of {n}&quot;)
+elif what == &quot;moved&quot;:
+    now = [num(e) for e in ask(&quot;leaf1&quot;, [(&quot;Ethernet16&quot;, port(i)) for i in range(n)])]
+    old = json.load(open(&quot;run/moved&quot;)) if os.path.exists(&quot;run/moved&quot;) else []
+    json.dump(now, open(&quot;run/moved&quot;, &quot;w&quot;))
+    if len(old) == n:
+        gone = {o for o in old if o not in now}
+        lost = sum(o in gone for o in old)
+        print(f&quot;{n} queue pairs: {lost} were on a cable that is gone, {sum(o != x for o, x in zip(old, now)) - lost} others moved too&quot;)
+elif what == &quot;send&quot;:
+    secs, socks = float(sys.argv[3]), sockets(n)
+    before, start = (sent(ups), sent(downs)), time.time()
+    for q in range(int(secs * 200)):
+        for s in socks:
+            s.sendto(b&quot;x&quot; * 1000, (B, 4791))
+        time.sleep(max(0, start + (q + 1) / 200 - time.time()))
+    time.sleep(0.2)
+    after = sent(ups), sent(downs)
+    for title, ends, x, y in ((&quot;leaf1 -&gt; spine&quot;, ups, before[0], after[0]), (&quot;spine -&gt; leaf2&quot;, downs, before[1], after[1])):
+        print(f&quot;{title}   &quot; + &quot;  &quot;.join(f&quot;{far[e] if title[0] == &#x27;l&#x27; else e} {b - a:6}&quot; for e, a, b in zip(ends, x, y)))
+elif what == &quot;move&quot;:
+    each, size = int(float(sys.argv[3]) * 1e6 / 8000 + 0.5), 8000                # packets of a queue pair
+    cable = ask(&quot;leaf1&quot;, [(&quot;Ethernet16&quot;, port(i)) for i in range(n)])
+    socks = sockets(n)
+    enter(&quot;tray2&quot;)
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind((B, 4791))
+    rx.settimeout(8)
+    got, done, start = collections.Counter(), {}, time.time()
+
+    def take():
+        while sum(got.values()) &lt; n * each:
+            try:
+                p = rx.recvfrom(9000)[1][1]
+            except TimeoutError:
+                break
+            got[p] += 1
+            done[p] = time.time() - start
+    t = threading.Thread(target=take)
+    t.start()
+    for q in range(n * each):                                                # the server sends 40 Mbit/s, shared by its queue pairs
+        socks[q % n].sendto(bytes(size), (B, 4791))
+        time.sleep(max(0, start + (q + 1) * size * 8 / 40e6 - time.time()))
+    t.join()
+    for i in sorted(range(n), key=lambda i: done[port(i)])[-16 if n &lt;= 16 else n:]:
+        print(f&quot;port {port(i)}   leaf1 {cable[i]:10}   done after {done[port(i)]:5.1f} s&quot;)
+    lost = n * each - sum(got.values())
+    print(f&quot;{n} queue pair{&#x27;s&#x27; * (n &gt; 1)}, {n * each * size / 1e6:.0f} MB in all: done after {max(done.values()):.1f} s&quot;,
+          f&quot;({lost} packets lost)&quot; if lost else &quot;&quot;)
+else:
+    sys.exit(__doc__)
+END_OF_QP
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">collide.py</code>: computes the imbalance from the number of flows and links</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-collide-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-collide-py" translate="no"><code>cat &gt; collide.py &lt;&lt;&#x27;END_OF_COLLIDE&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;collide.py FLOWS LINKS: equal flows placed on links by a hash. Exact, no simulation.
+Prints the expected number of flows on the busiest link, that number over the mean, and the links that carry nothing.&quot;&quot;&quot;
+import math
+import sys
+
+
+def upto(flows, links, k):                                                   # the chance that no link carries more than k flows
+    mean = flows / links                                                     # (Poisson weights, then the condition that they add up to FLOWS)
+    p = [math.exp(-mean + i * math.log(mean) - math.lgamma(i + 1)) for i in range(min(k, flows) + 1)]
+    row = [1.0] + [0.0] * flows
+    for _ in range(links):
+        row = [sum(row[a - i] * p[i] for i in range(min(a, k) + 1)) for a in range(flows + 1)]
+    return row[flows] / math.exp(-flows + flows * math.log(flows) - math.lgamma(flows + 1))
+
+
+flows, links = int(sys.argv[1]), int(sys.argv[2])
+busiest, k = 0.0, 0
+while (c := upto(flows, links, k)) &lt; 1 - 1e-9:                               # E[max] = sum of P(max &gt; k)
+    busiest += 1 - c
+    k += 1
+print(f&quot;{flows} flows on {links} links: busiest link {busiest:.2f} flows = {busiest * links / flows:.2f} x the mean, &quot;
+      f&quot;{(1 - 1 / links) ** flows * 100:.1f} % of the links carry nothing&quot;)
+END_OF_COLLIDE
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x ecmp.sh qp.py collide.py
+</code></pre></div>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh hash l4; python3 qp.py path 16 | tail -2</b>
+leaf1 -&gt; spine   spine1:1 8  spine2:1 8
+spine -&gt; leaf2   spine1:2 8  spine2:2 8</pre></div>
+<p>Now the 16 QPs are split eight and eight. That they come out exactly even is luck. The result of a hash is close to random, and with other numbers of QPs and links, as in the next section, one side soon gets more.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The kernel also has policy 1 with a fixed set of fields, but in this lab the path it reported and the link the packets really took did not agree. With policy 3, where the fields are given one by one, they do. That is why <code class="nb" translate="no">ecmp.sh</code> uses policy 3.</li><li>A port channel (<a href="/en/net/lacp/">LACP page</a>) also picks its link with a hash. SONiC sets those fields separately, with <code>config switch-hash global lag-hash</code>.</li><li>Which fields are hashed without <code class="nb" translate="no">config switch-hash</code> depends on the default of the ASIC vendor.</li></ul></details>
+</section>
+<section id="four" aria-labelledby="h-four"><h2 id="h-four">4. Four uplinks</h2>
+<p>A real leaf has several links to every spine; NVIDIA&#x27;s reference design for GB300 uses six. So the reference network gets a second cable between every leaf and every spine, each with a BGP session of its own.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh cables</b>
+leaf1-p3 &lt;-&gt; spine1-p3
+leaf1-p4 &lt;-&gt; spine2-p3
+leaf2-p3 &lt;-&gt; spine1-p4
+leaf2-p4 &lt;-&gt; spine2-p4
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.64.2/31&quot; | grep &quot;\*&quot;&#x27;</b>
+  * fe80::2064:5ff:fe58:24b6, via Ethernet0, rmapsrc 10.0.0.11, weight 1
+  * fe80::2064:5ff:fe58:24b6, via Ethernet8, rmapsrc 10.0.0.11, weight 1
+  * fe80::206a:20ff:fe3f:cb2f, via Ethernet4, rmapsrc 10.0.0.11, weight 1
+  * fe80::206a:20ff:fe3f:cb2f, via Ethernet12, rmapsrc 10.0.0.11, weight 1
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB HGET ROUTE_TABLE:172.16.64.2/31 ifname; sonic-db-cli APPL_DB HGET ROUTE_TABLE:172.16.64.2/31 weight
+  for k in NEXT_HOP_GROUP NEXT_HOP_GROUP_MEMBER; do echo &quot;$k $(sonic-db-cli ASIC_DB KEYS &quot;ASIC_STATE:SAI_OBJECT_TYPE_$k:*&quot; | wc -l)&quot;; done&#x27;</b>
+Ethernet0,Ethernet8,Ethernet4,Ethernet12
+1,1,1,1
+NEXT_HOP_GROUP 3
+NEXT_HOP_GROUP_MEMBER 8</pre></div>
+<p>There are four next hops now, all with weight 1. The ASIC has three next hop groups with eight members in all: one with the four next hops to the subnet of leaf2, and one each for the loopbacks of spine1 and spine2, which can now be reached in two ways as well. Now ask the switches where eight QPs would go.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh hash l4 7 7 21 22; python3 qp.py path 8</b>
+port 61606   leaf1 Ethernet8   spine1 Ethernet4
+port 62732   leaf1 Ethernet4   spine2 Ethernet12
+port 63824   leaf1 Ethernet8   spine1 Ethernet12
+port 64946   leaf1 Ethernet0   spine1 Ethernet4
+port 49683   leaf1 Ethernet0   spine1 Ethernet12
+port 50801   leaf1 Ethernet0   spine1 Ethernet12
+port 51949   leaf1 Ethernet0   spine1 Ethernet12
+port 53063   leaf1 Ethernet4   spine2 Ethernet12
+leaf1 -&gt; spine   spine1:1 4  spine2:1 2  spine1:3 2  spine2:3 0
+spine -&gt; leaf2   spine1:2 2  spine1:4 4  spine2:2 0  spine2:4 2</pre></div>
+<p>On the four links of leaf1 that makes 4, 2, 2, 0. This question can only be put to a virtual switch. On a real one you find the imbalance by comparing port counters. Here the same eight QPs sent packets for five seconds, and then the counters were read.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-clear counters&#x27; &gt; /dev/null; python3 qp.py send 8 5; sleep 3
+./lab.sh sh leaf1 &#x27;show interfaces counters -i Ethernet0,Ethernet4,Ethernet8,Ethernet12 | awk -F &quot;  +&quot; &quot;NF &gt; 13 {print \$(NF-13), \$(NF-5)}&quot;&#x27;</b>
+leaf1 -&gt; spine   spine1:1   4005  spine2:1   2003  spine1:3   2003  spine2:3      1
+spine -&gt; leaf2   spine1:2   2004  spine1:4   4004  spine2:2      5  spine2:4   2005
+IFACE TX_OK
+---------- -------
+ Ethernet0 4,008
+ Ethernet4 2,008
+ Ethernet8 2,006
+Ethernet12 6</pre></div>
+<p>The ratios under <code class="nb" translate="no">TX_OK</code> are those of the QP counts. If the uplinks of a leaf keep differing like this, the hash is not spreading the load.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Some platforms have a command that takes a header and names the link, such as <code class="nb" translate="no">cl-ecmpcalc</code> in NVIDIA Cumulus Linux. I found none in this SONiC image.</li><li>From section 4 on, the hash seed is 7 in the leaves and 21 and 22 in the spines. Section 6 explains why.</li></ul></details>
+</section>
+<section id="crowd" aria-labelledby="h-crowd"><h2 id="h-crowd">5. Few flows crowd</h2>
+<p>How much does the imbalance cost? All links are limited to 10 Mbit/s, and eight QPs send 2 MB each at the same time. Spread evenly over four links, the 16 MB would take 3.2 s.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh speed 10; python3 qp.py move 8 2</b>
+port 61606   leaf1 Ethernet8    done after   3.2 s
+port 62732   leaf1 Ethernet4    done after   3.2 s
+port 53063   leaf1 Ethernet4    done after   3.2 s
+port 63824   leaf1 Ethernet8    done after   4.0 s
+port 64946   leaf1 Ethernet0    done after   6.4 s
+port 49683   leaf1 Ethernet0    done after   6.4 s
+port 50801   leaf1 Ethernet0    done after   6.4 s
+port 51949   leaf1 Ethernet0    done after   6.4 s
+8 queue pairs, 16 MB in all: done after 6.4 s</pre></div>
+<figure class="plate"><div class="legend"><span><i class="node"></i>the most crowded link</span><span><i class="ctl"></i>other links</span></div><div class="fig-scroll"><svg viewBox="0 0 940 274" role="img" aria-label="Completion times of the QPs, by link" style="min-width:780px"><line x1="900.0" y1="20" x2="900.0" y2="248" class="grid"/><line x1="795.7" y1="20" x2="795.7" y2="248" class="grid"/><line x1="691.4" y1="20" x2="691.4" y2="248" class="grid"/><line x1="587.1" y1="20" x2="587.1" y2="248" class="grid"/><line x1="482.9" y1="20" x2="482.9" y2="248" class="grid"/><line x1="378.6" y1="20" x2="378.6" y2="248" class="grid"/><line x1="274.3" y1="20" x2="274.3" y2="248" class="grid"/><line x1="170.0" y1="20" x2="170.0" y2="248" class="grid"/><text x="12.0" y="71.0" class="t tb sm keep" text-anchor="start">Ethernet0</text><text x="104.0" y="71.0" class="tm sm" text-anchor="start">QP 4</text><rect x="170.0" y="30" width="667.4" height="14" rx="3" class="bar solid"/><text x="843.4" y="42.0" class="t sm tn" text-anchor="start">6.4 s</text><rect x="170.0" y="48" width="667.4" height="14" rx="3" class="bar solid"/><text x="843.4" y="60.0" class="t sm tn" text-anchor="start">6.4 s</text><rect x="170.0" y="66" width="667.4" height="14" rx="3" class="bar solid"/><text x="843.4" y="78.0" class="t sm tn" text-anchor="start">6.4 s</text><rect x="170.0" y="84" width="667.4" height="14" rx="3" class="bar solid"/><text x="843.4" y="96.0" class="t sm tn" text-anchor="start">6.4 s</text><text x="12.0" y="139.0" class="t tb sm keep" text-anchor="start">Ethernet4</text><text x="104.0" y="139.0" class="tm sm" text-anchor="start">QP 2</text><rect x="170.0" y="116" width="333.7" height="14" rx="3" class="bar solidctl"/><text x="509.7" y="128.0" class="t sm tn" text-anchor="start">3.2 s</text><rect x="170.0" y="134" width="333.7" height="14" rx="3" class="bar solidctl"/><text x="509.7" y="146.0" class="t sm tn" text-anchor="start">3.2 s</text><text x="12.0" y="189.0" class="t tb sm keep" text-anchor="start">Ethernet8</text><text x="104.0" y="189.0" class="tm sm" text-anchor="start">QP 2</text><rect x="170.0" y="166" width="333.7" height="14" rx="3" class="bar solidctl"/><text x="509.7" y="178.0" class="t sm tn" text-anchor="start">3.2 s</text><rect x="170.0" y="184" width="417.1" height="14" rx="3" class="bar solidctl"/><text x="593.1" y="196.0" class="t sm tn" text-anchor="start">4.0 s</text><text x="12.0" y="230.0" class="t tb sm keep" text-anchor="start">Ethernet12</text><text x="104.0" y="230.0" class="tm sm" text-anchor="start">QP 0</text><text x="178.0" y="230.0" class="tm sm" text-anchor="start">idle</text><text x="170.0" y="264.0" class="tm sm keep" text-anchor="middle">0 s</text><text x="274.3" y="264.0" class="tm sm keep" text-anchor="middle">1 s</text><text x="378.6" y="264.0" class="tm sm keep" text-anchor="middle">2 s</text><text x="482.9" y="264.0" class="tm sm keep" text-anchor="middle">3 s</text><text x="587.1" y="264.0" class="tm sm keep" text-anchor="middle">4 s</text><text x="691.4" y="264.0" class="tm sm keep" text-anchor="middle">5 s</text><text x="795.7" y="264.0" class="tm sm keep" text-anchor="middle">6 s</text><text x="900.0" y="264.0" class="tm sm keep" text-anchor="middle">7 s</text><line x1="503.7" y1="20" x2="503.7" y2="248" class="gone"/><text x="508.7" y="24.0" class="t tb sm hl" text-anchor="start">3.2 s if spread evenly</text></svg></div><figcaption>Figure 3. Eight QPs send 2 MB each at the same time: when each one is done. All four links run at 10 Mbit/s. The whole job is done when the most crowded link is done (6.4 s). One QP on Ethernet8 took 4.0 s because it shared a link of spine1 with QPs from Ethernet0.</figcaption></figure>
+<p>It took 6.4 s. Some QPs were done after 3.2 s, but a collective moves on only when all of them are. <b>The most crowded link sets the time.</b> The idle link is no help.</p>
+<p>Now the same 16 MB with other numbers of QPs.</p>
+<details class="exact fold"><summary>Show the commands and their output</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1 2 4 16 32 64; do python3 qp.py path $n | tail -2; python3 qp.py move $n $(python3 -c &quot;print(16 / $n)&quot;) | tail -1; done</b>
+leaf1 -&gt; spine   spine1:1 0  spine2:1 0  spine1:3 1  spine2:3 0
+spine -&gt; leaf2   spine1:2 1  spine1:4 0  spine2:2 0  spine2:4 0
+1 queue pair, 16 MB in all: done after 12.8 s
+leaf1 -&gt; spine   spine1:1 1  spine2:1 0  spine1:3 1  spine2:3 0
+spine -&gt; leaf2   spine1:2 2  spine1:4 0  spine2:2 0  spine2:4 0
+2 queue pairs, 16 MB in all: done after 12.8 s
+leaf1 -&gt; spine   spine1:1 1  spine2:1 1  spine1:3 2  spine2:3 0
+spine -&gt; leaf2   spine1:2 2  spine1:4 1  spine2:2 0  spine2:4 1
+4 queue pairs, 16 MB in all: done after 6.4 s
+leaf1 -&gt; spine   spine1:1 3  spine2:1 6  spine1:3 5  spine2:3 2
+spine -&gt; leaf2   spine1:2 3  spine1:4 5  spine2:2 4  spine2:4 4
+16 queue pairs, 16 MB in all: done after 4.8 s
+leaf1 -&gt; spine   spine1:1 9  spine2:1 10  spine1:3 8  spine2:3 5
+spine -&gt; leaf2   spine1:2 9  spine1:4 8  spine2:2 8  spine2:4 7
+32 queue pairs, 16 MB in all: done after 4.0 s
+leaf1 -&gt; spine   spine1:1 19  spine2:1 17  spine1:3 14  spine2:3 14
+spine -&gt; leaf2   spine1:2 16  spine1:4 17  spine2:2 14  spine2:4 17
+64 queue pairs, 16 MB in all: done after 3.7 s
+<span class="pr">pc# </span><b>./ecmp.sh hash l3; python3 qp.py path 64; python3 qp.py move 64 0.25</b>
+leaf1 -&gt; spine   spine1:1 0  spine2:1 64  spine1:3 0  spine2:3 0
+spine -&gt; leaf2   spine1:2 0  spine1:4 0  spine2:2 64  spine2:4 0
+64 queue pairs, 16 MB in all: done after 12.7 s</pre></div></details>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.2em"><colgroup><col style="--w:3.3em"><col style="--w:9.2em"><col style="--w:9.2em"><col style="--w:4.9em"><col style="--w:4.7em"></colgroup><thead><tr><th scope="col">QPs</th><th scope="col">four links of leaf1</th><th scope="col">four links of the spines</th><th scope="col">QPs on the busiest link</th><th scope="col">time</th></tr></thead><tbody><tr><th scope="row">1</th><td data-l="four links of leaf1">0 · 0 · 1 · 0</td><td data-l="four links of the spines">1 · 0 · 0 · 0</td><td data-l="QPs on the busiest link">1/1</td><td data-l="time">12.8 s</td></tr><tr><th scope="row">2</th><td data-l="four links of leaf1">1 · 0 · 1 · 0</td><td data-l="four links of the spines">2 · 0 · 0 · 0</td><td data-l="QPs on the busiest link">2/2</td><td data-l="time">12.8 s</td></tr><tr><th scope="row">4</th><td data-l="four links of leaf1">1 · 1 · 2 · 0</td><td data-l="four links of the spines">2 · 1 · 0 · 1</td><td data-l="QPs on the busiest link">2/4</td><td data-l="time">6.4 s</td></tr><tr><th scope="row">8</th><td data-l="four links of leaf1">4 · 2 · 2 · 0</td><td data-l="four links of the spines">2 · 4 · 0 · 2</td><td data-l="QPs on the busiest link">4/8</td><td data-l="time">6.4 s</td></tr><tr><th scope="row">16</th><td data-l="four links of leaf1">3 · 6 · 5 · 2</td><td data-l="four links of the spines">3 · 5 · 4 · 4</td><td data-l="QPs on the busiest link">6/16</td><td data-l="time">4.8 s</td></tr><tr><th scope="row">32</th><td data-l="four links of leaf1">9 · 10 · 8 · 5</td><td data-l="four links of the spines">9 · 8 · 8 · 7</td><td data-l="QPs on the busiest link">10/32</td><td data-l="time">4.0 s</td></tr><tr><th scope="row">64</th><td data-l="four links of leaf1">19 · 17 · 14 · 14</td><td data-l="four links of the spines">16 · 17 · 14 · 17</td><td data-l="QPs on the busiest link">19/64</td><td data-l="time">3.7 s</td></tr></tbody></table></div>
+<p>In every row the time is proportional to the share of the busiest link. Look at the row with two QPs: they left leaf1 on different links, but both went to spine1 and met on one of its links down to leaf2. So it took 12.8 s, the same as with one QP. The uplinks of the leaf alone do not show this collision.</p>
+<p>More QPs bring the time closer to the ideal 3.2 s, provided that the ports are hashed. With only the addresses in the hash, even 64 QPs all take one link and need 12.7 s.</p>
+<h3>Start again, and it is different</h3>
+<p>The QP numbers are given out anew every time a job starts. New numbers mean new ports, and new ports mean other links. These are the links of eight QPs for six starts of the same job.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh hash l4 7 7 21 22; python3 qp.py jobs 8 6</b>
+start 1   spine1:1 3  spine2:1 2  spine1:3 1  spine2:3 2   the busiest carries 3 of 8
+start 2   spine1:1 2  spine2:1 4  spine1:3 1  spine2:3 1   the busiest carries 4 of 8
+start 3   spine1:1 2  spine2:1 2  spine1:3 3  spine2:3 1   the busiest carries 3 of 8
+start 4   spine1:1 3  spine2:1 1  spine1:3 0  spine2:3 4   the busiest carries 4 of 8
+start 5   spine1:1 1  spine2:1 4  spine1:3 3  spine2:3 0   the busiest carries 4 of 8
+start 6   spine1:1 2  spine2:1 1  spine1:3 1  spine2:3 4   the busiest carries 4 of 8</pre></div>
+<p>The busiest link carries between 3 and 4 of the eight; two would be even. When the same code on the same GPUs runs at a different speed every time, this is one possible reason.</p>
+<p>Six starts are too few for an average. So the lookup was repeated for each number of QPs until about 800 QPs had been used.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 8 16 32 64; do python3 qp.py jobs $n $((800 / n)) |
+  awk -v n=$n &#x27;{s += $(NF-2)} END {printf &quot;%2d QPs, %3d starts: busiest link %.1f QPs = %.2f x the mean\n&quot;, n, NR, s / NR, 4 * s / NR / n}&#x27;; done</b>
+ 8 QPs, 100 starts: busiest link 3.5 QPs = 1.73 x the mean
+16 QPs,  50 starts: busiest link 6.1 QPs = 1.53 x the mean
+32 QPs,  25 starts: busiest link 10.8 QPs = 1.35 x the mean
+64 QPs,  12 starts: busiest link 20.4 QPs = 1.28 x the mean</pre></div>
+<p>The more QPs, the more even, but 64 of them still leave 1.28 times the mean. The table above shows one measurement per row, and the 3.7 s with 64 QPs was a lucky one: the busiest link of leaf1 had 19 QPs, while the average is 20.4.</p>
+<h3>Do still more QPs solve it?</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 qp.py path 512 | tail -2; python3 qp.py move 512 0.03125 | tail -1</b>
+leaf1 -&gt; spine   spine1:1 122  spine2:1 146  spine1:3 121  spine2:3 123
+spine -&gt; leaf2   spine1:2 124  spine1:4 119  spine2:2 120  spine2:4 149
+512 queue pairs, 16 MB in all: done after 3.8 s</pre></div>
+<p>No. Going from 64 to 512 QPs took the time from 3.7 s to 3.8 s, because 149 of them met on one link; 128 would be even. As long as the choice is random, differences like this remain. Section 9 computes how many flows a network of real size would need.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code class="nb" translate="no">move</code> sends UDP packets at 40 Mbit/s in all, and the queues before the links are long enough never to overflow, so that packets wait but are not lost, as in a lossless network with PFC. With real RoCE, congestion control would slow the senders down.</li><li>At first BGP shared one queue with the data. When one QP filled a link for 12.8 s, the keepalives missed the hold time of 9 s, the session went down, the route changed, and the next measurement was wrong as well. So <code class="nb" translate="no">ecmp.sh speed</code> sends everything but the data through a queue of higher priority. Real switches give BGP and BFD a queue of their own for the same reason.</li><li>In NCCL, <code>NCCL_IB_QPS_PER_CONNECTION</code> sets the number of QPs per connection. With several, you also choose how the messages are divided: <code>NCCL_IB_SPLIT_DATA_ON_QPS</code> is 0 by default, one message per QP in turn; 1 splits every message over all QPs. <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/performance_and_tuning.html" target="_blank" rel="noopener">The NCCL performance guide</a> says that on RoCE several QPs may be needed to fill the network. QPs cost resources in the NIC, so there is a limit: Meta used 4 for ranking models and 16 for LLMs, and found that taking the QPs in turn was faster than splitting each message.</li></ul></details>
+</section>
+<section id="polar" aria-labelledby="h-polar"><h2 id="h-polar">6. When the second switch makes the same choice: hash polarization</h2>
+<p>A packet meets a choice twice, in leaf1 and again in the spine. The input is the same five fields. If the formula is the same too, so is the result. If leaf1 sent the lower half of the hash values to spine1, every flow that arrives there is in the lower half. In spine1 the lower half again belongs to the first link, so all of these flows leave on that one link.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh group plain; ./ecmp.sh hash l4 7 7 7 7; python3 qp.py path 64; python3 qp.py move 64 0.25</b>
+next hops: Ethernet0 Ethernet8 Ethernet12 Ethernet4
+leaf1 -&gt; spine   spine1:1 19  spine2:1 14  spine1:3 17  spine2:3 14
+spine -&gt; leaf2   spine1:2 36  spine1:4 0  spine2:2 0  spine2:4 28
+64 queue pairs, 16 MB in all: done after 7.1 s
+<span class="pr">pc# </span><b>./ecmp.sh hash l4 7 7 21 22; python3 qp.py path 64; python3 qp.py move 64 0.25</b>
+leaf1 -&gt; spine   spine1:1 19  spine2:1 14  spine1:3 17  spine2:3 14
+spine -&gt; leaf2   spine1:2 22  spine1:4 14  spine2:2 14  spine2:4 14
+64 queue pairs, 16 MB in all: done after 4.3 s</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 314" role="img" aria-label="With equal seeds half of the spine links are idle, with different seeds the load is spread" style="min-width:780px"><defs><marker id="ah-p" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="6.0" width="454.0" height="300.0" rx="6" class="bx inner"/><text x="22.0" y="28.0" class="t tb keep" text-anchor="start">The same seed in all four switches</text><rect x="145.0" y="42.0" width="180.0" height="30.0" rx="6" class="bx node"/><text x="235.0" y="62.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="145.0" y="252.0" width="180.0" height="30.0" rx="6" class="bx ctl"/><text x="235.0" y="272.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="32.0" y="146.0" width="180.0" height="30.0" rx="6" class="bx task"/><text x="122.0" y="166.0" class="t tb keep" text-anchor="middle">spine1</text><line x1="175" y1="72" x2="82" y2="146" class="wire r0" style="stroke-width:4.2"/><text x="68.0" y="136.0" class="t tn hl" text-anchor="end">19</text><line x1="82" y1="176" x2="175" y2="252" class="wire r1" style="stroke-width:7.0"/><text x="68.0" y="200.0" class="t tb tn hl" text-anchor="end">36</text><line x1="215" y1="72" x2="162" y2="146" class="wire r0" style="stroke-width:3.8"/><text x="176.0" y="136.0" class="t tn hl" text-anchor="start">17</text><line x1="162" y1="176" x2="215" y2="252" class="wire cutx" style="stroke-width:1.0"/><text x="176.0" y="200.0" class="t tb tn hl" text-anchor="start">0</text><rect x="258.0" y="146.0" width="180.0" height="30.0" rx="6" class="bx task"/><text x="348.0" y="166.0" class="t tb keep" text-anchor="middle">spine2</text><line x1="255" y1="72" x2="308" y2="146" class="wire r0" style="stroke-width:3.3"/><text x="294.0" y="136.0" class="t tn hl" text-anchor="end">14</text><line x1="308" y1="176" x2="255" y2="252" class="wire cutx" style="stroke-width:1.0"/><text x="294.0" y="200.0" class="t tb tn hl" text-anchor="end">0</text><line x1="295" y1="72" x2="388" y2="146" class="wire r0" style="stroke-width:3.3"/><text x="402.0" y="136.0" class="t tn hl" text-anchor="start">14</text><line x1="388" y1="176" x2="295" y2="252" class="wire r1" style="stroke-width:5.7"/><text x="402.0" y="200.0" class="t tb tn hl" text-anchor="start">28</text><text x="235.0" y="299.0" class="t tb sm" text-anchor="middle">64 QPs, 16 MB: 7.1 s</text><rect x="478.0" y="6.0" width="454.0" height="300.0" rx="6" class="bx inner"/><text x="492.0" y="28.0" class="t tb keep" text-anchor="start">Different seeds in leaves and spines</text><rect x="615.0" y="42.0" width="180.0" height="30.0" rx="6" class="bx node"/><text x="705.0" y="62.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="615.0" y="252.0" width="180.0" height="30.0" rx="6" class="bx ctl"/><text x="705.0" y="272.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="502.0" y="146.0" width="180.0" height="30.0" rx="6" class="bx task"/><text x="592.0" y="166.0" class="t tb keep" text-anchor="middle">spine1</text><line x1="645" y1="72" x2="552" y2="146" class="wire r0" style="stroke-width:4.2"/><text x="538.0" y="136.0" class="t tn hl" text-anchor="end">19</text><line x1="552" y1="176" x2="645" y2="252" class="wire r1" style="stroke-width:4.7"/><text x="538.0" y="200.0" class="t tb tn hl" text-anchor="end">22</text><line x1="685" y1="72" x2="632" y2="146" class="wire r0" style="stroke-width:3.8"/><text x="646.0" y="136.0" class="t tn hl" text-anchor="start">17</text><line x1="632" y1="176" x2="685" y2="252" class="wire r1" style="stroke-width:3.3"/><text x="646.0" y="200.0" class="t tb tn hl" text-anchor="start">14</text><rect x="728.0" y="146.0" width="180.0" height="30.0" rx="6" class="bx task"/><text x="818.0" y="166.0" class="t tb keep" text-anchor="middle">spine2</text><line x1="725" y1="72" x2="778" y2="146" class="wire r0" style="stroke-width:3.3"/><text x="764.0" y="136.0" class="t tn hl" text-anchor="end">14</text><line x1="778" y1="176" x2="725" y2="252" class="wire r1" style="stroke-width:3.3"/><text x="764.0" y="200.0" class="t tb tn hl" text-anchor="end">14</text><line x1="765" y1="72" x2="858" y2="146" class="wire r0" style="stroke-width:3.3"/><text x="872.0" y="136.0" class="t tn hl" text-anchor="start">14</text><line x1="858" y1="176" x2="765" y2="252" class="wire r1" style="stroke-width:3.3"/><text x="872.0" y="200.0" class="t tb tn hl" text-anchor="start">14</text><text x="705.0" y="299.0" class="t tb sm" text-anchor="middle">64 QPs, 16 MB: 4.3 s</text></svg></div><figcaption>Figure 4. The links taken by 64 QPs. On the left the spines repeat the calculation of leaf1, so each uses one of its two links and the other one (dotted) stays idle. The choice of leaf1 is the same on both sides.</figcaption></figure>
+<p><code class="nb" translate="no">hash l4 7 7 7 7</code> gives all four switches the same seed. leaf1 spreads its QPs well over four links, yet two of the four spine links stay empty. It takes 7.1 s instead of the 4.3 s with different seeds, and with only two of the four links in use, no number of QPs brings it below 6.4 s (computed). This is hash polarization, and the cure is a different seed in every tier.</p>
+<h3>SONiC derives the seed from the type of the switch</h3>
+<p>What about the switches of the reference network? This is the configuration made on the earlier pages.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for s in leaf1 leaf2 spine1 spine2; do ./lab.sh sh $s &#x27;echo &quot;$(hostname) $(sonic-db-cli CONFIG_DB HGET &quot;DEVICE_METADATA|localhost&quot; type) $(sonic-db-cli APPL_DB HGET SWITCH_TABLE:switch ecmp_hash_seed)&quot;&#x27;; done</b>
+leaf1 LeafRouter 10
+leaf2 LeafRouter 10
+spine1 LeafRouter 10
+spine2 LeafRouter 10</pre></div>
+<p>All four are of type <code class="nb" translate="no">LeafRouter</code>, so all four seeds are 10. With real ASICs, polarization could occur with this configuration. When the swss container starts, SONiC picks the seed from the type in <code class="nb" translate="no">DEVICE_METADATA</code>: 0 for ToRRouter, 10 for LeafRouter, 25 for SpineRouter.</p>
+<p>So make the spines SpineRouters? This is what happens.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sonic-db-cli CONFIG_DB HSET &quot;DEVICE_METADATA|localhost&quot; type SpineRouter&#x27;; ./bgp.sh reload spine1
+./lab.sh sh spine1 &#x27;echo &quot;$(hostname) $(sonic-db-cli CONFIG_DB HGET &quot;DEVICE_METADATA|localhost&quot; type) $(sonic-db-cli APPL_DB HGET SWITCH_TABLE:switch ecmp_hash_seed)&quot;; show ip bgp summary | grep &quot;^Total&quot;; sudo grep -h &quot;IndexError&quot; /var/log/syslog | tail -1 | cut -c1-120&#x27;</b>
+0
+spine1 SpineRouter 25
+Total number of neighbors 0
+2026 Dec 24 19:07:17.897499 spine1 INFO bgp#supervisord: bgpcfgd IndexError: Failed to find CHASSIS_APP_DB database in :</pre></div>
+<p>The seed is 25, and there is not a single BGP neighbor. For SONiC a SpineRouter is a chassis made of several cards. bgpcfgd looked for the database of the chassis, ended with an error, and so no neighbor was configured. Changing the type back repairs it.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sonic-db-cli CONFIG_DB HSET &quot;DEVICE_METADATA|localhost&quot; type LeafRouter&#x27;; ./bgp.sh reload spine1
+./lab.sh sh spine1 &#x27;echo &quot;$(hostname) $(sonic-db-cli CONFIG_DB HGET &quot;DEVICE_METADATA|localhost&quot; type) $(sonic-db-cli APPL_DB HGET SWITCH_TABLE:switch ecmp_hash_seed)&quot;; show ip bgp summary | grep &quot;^Ether&quot;&#x27;</b>
+0
+spine1 LeafRouter 10
+Ethernet0      4  65011         13         13         7      0       0  00:00:08                1  leaf1
+Ethernet4      4  65012         12         11         7      0       0  00:00:07                3  leaf2</pre></div>
+<p>The names of SONiC come from a network of three tiers: the switch at the servers is the ToRRouter, the one above it the LeafRouter, and the chassis on top the SpineRouter. In a GPU network with only leaves and spines, <b>make the leaves ToRRouters and the spines LeafRouters</b>, and the seeds are 0 and 10.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HSET &quot;DEVICE_METADATA|localhost&quot; type ToRRouter&#x27;; ./bgp.sh reload leaf1
+./lab.sh sh leaf1 &#x27;echo &quot;$(hostname) $(sonic-db-cli CONFIG_DB HGET &quot;DEVICE_METADATA|localhost&quot; type) $(sonic-db-cli APPL_DB HGET SWITCH_TABLE:switch ecmp_hash_seed)&quot;; show ip bgp summary | grep &quot;^Ether&quot;; vtysh -c &quot;show running-config bgpd&quot; | grep -E &quot;graceful-restart$|UNNUMBERED allowas&quot;&#x27;</b>
+0
+leaf1 ToRRouter 0
+Ethernet0      4  65020         10         11         8      0       0  00:00:07                4  spine1
+Ethernet4      4  65020         10         11         8      0       0  00:00:06                4  spine2
+ bgp graceful-restart
+  neighbor PEER_UNNUMBERED allowas-in 1
+  neighbor PEER_UNNUMBERED allowas-in 1</pre></div>
+<p>But the type changes more than the seed. On a ToRRouter, graceful restart and <code class="nb" translate="no">allowas-in 1</code> come on as well; section 11 of the previous page shows what graceful restart can do. Check what else changes before you choose a type.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code>ecmp.sh group</code> makes a group of the next hops of leaf1, sorted by address and then port name, as <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/nexthopkey.h" target="_blank" rel="noopener">orchagent</a> does. Without it the order in the kernel changed each time the route was installed, and sometimes only part of the polarization showed. How strong it is on a real ASIC depends on its hash function.</li><li>The seeds are in <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-orchagent/switch.json.j2" target="_blank" rel="noopener">switch.json.j2</a>. It tests for substrings in order, so FabricSpineRouter and UpperSpineRouter also match the earlier SpineRouter and get 25. I found no setting in CONFIG_DB for the seed alone. Cumulus Linux gives every switch a random seed unless you set one.</li><li>The tests that change the type need a reload and were run after all the others on this page. Before them, <code class="nb" translate="no">./ecmp.sh cables off</code> removed the extra BGP sessions, and <code class="nb" translate="no">sudo config save -y</code> was run on all four switches.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">7. When an uplink of the leaf fails</h2>
+<p>Pull Ethernet8, one of the four uplinks of leaf1. leaf1 sees its own port go down at once and goes from four next hops to three. These are the links of 256 QPs before and after.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 qp.py moved 256; ./lab.sh cut leaf1:3; sleep 2; python3 qp.py moved 256</b>
+leaf1:3 off
+spine1:3 off
+256 queue pairs: 70 were on a cable that is gone, 20 others moved too</pre></div>
+<p>70 QPs were on the lost link, but 20 QPs on healthy links moved as well. With three next hops the ranges of hash values were drawn again. When a flow changes its path halfway, later packets can overtake earlier ones, and the link it moves to may suddenly be crowded.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 292" role="img" aria-label="The default moves other flows too, the resilient table only those of the lost link" style="min-width:780px"><text x="12.0" y="20.0" class="t tb keep" text-anchor="start">Default: the ranges are drawn again</text><text x="12.0" y="50.0" class="t sm keep" text-anchor="start">before</text><rect x="176.0" y="30" width="180.0" height="30" class="cell a"/><text x="266.0" y="50.0" class="t sm tn" text-anchor="middle">Eth0</text><rect x="356.0" y="30" width="180.0" height="30" class="cell b"/><text x="446.0" y="50.0" class="t sm tn" text-anchor="middle">Eth8</text><rect x="536.0" y="30" width="180.0" height="30" class="cell e"/><text x="626.0" y="50.0" class="t sm tn" text-anchor="middle">Eth12</text><rect x="716.0" y="30" width="180.0" height="30" class="cell c"/><text x="806.0" y="50.0" class="t sm tn" text-anchor="middle">Eth4</text><text x="12.0" y="88.0" class="t sm keep" text-anchor="start">Eth8 gone</text><rect x="176.0" y="68" width="240.0" height="30" class="cell a"/><text x="296.0" y="88.0" class="t sm tn" text-anchor="middle">Eth0</text><rect x="416.0" y="68" width="240.0" height="30" class="cell e"/><text x="536.0" y="88.0" class="t sm tn" text-anchor="middle">Eth12</text><rect x="656.0" y="68" width="240.0" height="30" class="cell c"/><text x="776.0" y="88.0" class="t sm tn" text-anchor="middle">Eth4</text><rect x="656.0" y="26" width="60.0" height="76" class="bar nodefill"/><rect x="656.0" y="26" width="60.0" height="76" class="ln a"/><text x="536.0" y="118.0" class="t tb sm" text-anchor="middle">bold frame: flows that move although their link is fine</text><text x="12.0" y="156.0" class="t tb keep" text-anchor="start">Resilient: the buckets stay, only their next hop changes</text><text x="12.0" y="186.0" class="t sm keep" text-anchor="start">before</text><rect x="176.0" y="166" width="30.0" height="30" class="cell a"/><rect x="206.0" y="166" width="30.0" height="30" class="cell b"/><rect x="236.0" y="166" width="30.0" height="30" class="cell e"/><rect x="266.0" y="166" width="30.0" height="30" class="cell c"/><rect x="296.0" y="166" width="30.0" height="30" class="cell a"/><rect x="326.0" y="166" width="30.0" height="30" class="cell b"/><rect x="356.0" y="166" width="30.0" height="30" class="cell e"/><rect x="386.0" y="166" width="30.0" height="30" class="cell c"/><rect x="416.0" y="166" width="30.0" height="30" class="cell a"/><rect x="446.0" y="166" width="30.0" height="30" class="cell b"/><rect x="476.0" y="166" width="30.0" height="30" class="cell e"/><rect x="506.0" y="166" width="30.0" height="30" class="cell c"/><rect x="536.0" y="166" width="30.0" height="30" class="cell a"/><rect x="566.0" y="166" width="30.0" height="30" class="cell b"/><rect x="596.0" y="166" width="30.0" height="30" class="cell e"/><rect x="626.0" y="166" width="30.0" height="30" class="cell c"/><rect x="656.0" y="166" width="30.0" height="30" class="cell a"/><rect x="686.0" y="166" width="30.0" height="30" class="cell b"/><rect x="716.0" y="166" width="30.0" height="30" class="cell e"/><rect x="746.0" y="166" width="30.0" height="30" class="cell c"/><rect x="776.0" y="166" width="30.0" height="30" class="cell a"/><rect x="806.0" y="166" width="30.0" height="30" class="cell b"/><rect x="836.0" y="166" width="30.0" height="30" class="cell e"/><rect x="866.0" y="166" width="30.0" height="30" class="cell c"/><text x="12.0" y="224.0" class="t sm keep" text-anchor="start">Eth8 gone</text><rect x="176.0" y="204" width="30.0" height="30" class="cell a"/><rect x="206.0" y="204" width="30.0" height="30" class="cell a"/><rect x="236.0" y="204" width="30.0" height="30" class="cell e"/><rect x="266.0" y="204" width="30.0" height="30" class="cell c"/><rect x="296.0" y="204" width="30.0" height="30" class="cell a"/><rect x="326.0" y="204" width="30.0" height="30" class="cell e"/><rect x="356.0" y="204" width="30.0" height="30" class="cell e"/><rect x="386.0" y="204" width="30.0" height="30" class="cell c"/><rect x="416.0" y="204" width="30.0" height="30" class="cell a"/><rect x="446.0" y="204" width="30.0" height="30" class="cell c"/><rect x="476.0" y="204" width="30.0" height="30" class="cell e"/><rect x="506.0" y="204" width="30.0" height="30" class="cell c"/><rect x="536.0" y="204" width="30.0" height="30" class="cell a"/><rect x="566.0" y="204" width="30.0" height="30" class="cell a"/><rect x="596.0" y="204" width="30.0" height="30" class="cell e"/><rect x="626.0" y="204" width="30.0" height="30" class="cell c"/><rect x="656.0" y="204" width="30.0" height="30" class="cell a"/><rect x="686.0" y="204" width="30.0" height="30" class="cell e"/><rect x="716.0" y="204" width="30.0" height="30" class="cell e"/><rect x="746.0" y="204" width="30.0" height="30" class="cell c"/><rect x="776.0" y="204" width="30.0" height="30" class="cell a"/><rect x="806.0" y="204" width="30.0" height="30" class="cell c"/><rect x="836.0" y="204" width="30.0" height="30" class="cell e"/><rect x="866.0" y="204" width="30.0" height="30" class="cell c"/><text x="536.0" y="254.0" class="t tb sm" text-anchor="middle">only the buckets of Eth8 are handed to the other three; no other flow moves</text><rect x="176" y="270" width="14" height="14" class="cell a"/><text x="196.0" y="282.0" class="t sm tn" text-anchor="start">Ethernet0</text><rect x="306" y="270" width="14" height="14" class="cell b"/><text x="326.0" y="282.0" class="t sm tn" text-anchor="start">Ethernet8</text><rect x="436" y="270" width="14" height="14" class="cell e"/><text x="456.0" y="282.0" class="t sm tn" text-anchor="start">Ethernet12</text><rect x="566" y="270" width="14" height="14" class="cell c"/><text x="586.0" y="282.0" class="t sm tn" text-anchor="start">Ethernet4</text></svg></div><figcaption>Figure 5. One of four next hops goes away. The horizontal axis is the range of hash values. The bold frame at the top marks flows that change their path although their link is fine. At the bottom 24 of the 128 buckets are drawn.</figcaption></figure>
+<p>Resilient hashing first puts the hash value into one of a fixed number of buckets, many more than there are next hops, and assigns a next hop to every bucket. When a next hop goes away, only its buckets are handed over. The Linux kernel can do this too, so the test was repeated.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh join leaf1:3; sleep 12; ./ecmp.sh group resilient; rm run/moved
+python3 qp.py moved 256; ./lab.sh cut leaf1:3; sleep 2; python3 qp.py moved 256
+./lab.sh sh leaf1 &#x27;ip nexthop show id 900&#x27;</b>
+leaf1:3 on
+spine1:3 on
+next hops: Ethernet0 Ethernet8 Ethernet12 Ethernet4
+leaf1:3 off
+spine1:3 off
+256 queue pairs: 57 were on a cable that is gone, 0 others moved too
+id 900 group 901/903/904 type resilient buckets 128 idle_timer 0 unbalanced_timer 0 unbalanced_time 0</pre></div>
+<p>Only the 57 QPs of the lost link moved. Still, a GPU network does not have to have it. It was made for servers behind a load balancer, where a flow must not end up at a different server. In a GPU network every path leads to the same NIC, so a flow that moves may see some reordering but keeps its connection.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Drawing the ranges again is called hash-threshold; Linux and many switches do it. By <a href="https://www.rfc-editor.org/rfc/rfc2992" target="_blank" rel="noopener">RFC 2992</a>, between a quarter and a half of all flows move when one next hop goes away. Here it was 90/256 = 35 %. With a plain remainder (hash mod N) it would be (N−1)/N, three out of four.</li><li>Cumulus Linux does not turn resilient hashing on by default either (<a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">documentation</a>). When a next hop comes back, some flows move even with resilient hashing.</li></ul></details>
+</section>
+<section id="weight" aria-labelledby="h-weight"><h2 id="h-weight">8. When a link further away fails: weighted ECMP</h2>
+<p>Now cut one of the two cables between spine1 and leaf2. spine1 has one link left towards leaf2, spine2 still has two.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh join leaf1:3; ./ecmp.sh group off; sleep 12
+./lab.sh cut spine1:2; sleep 3; ./ecmp.sh paths; python3 qp.py path 64; python3 qp.py move 64 0.25</b>
+leaf1:3 on
+spine1:3 on
+leaf2:1 off
+spine1:2 off
+172.16.64.2/31 nhid 146 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet0 weight 1
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet4 weight 1
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet8 weight 1
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet12 weight 1
+leaf1 -&gt; spine   spine1:1 19  spine2:1 17  spine1:3 14  spine2:3 14
+spine -&gt; leaf2   spine1:2 0  spine1:4 33  spine2:2 14  spine2:4 17
+64 queue pairs, 16 MB in all: done after 6.5 s</pre></div>
+<p>leaf1 still has its four next hops, all with weight 1. Its own ports are fine, and spine1 still announces that it can reach 172.16.64.2/31. A BGP route says <b>whether</b> a destination can be reached, not <b>how much</b> can be sent there. So leaf1 keeps sending about half to spine1, 33 QPs crowd onto the one link left, and it takes 6.5 s.</p>
+<p>Weighted ECMP adds this to the route. When a spine announces a route, it attaches the number of next hops it has for it, as a link bandwidth community, and the receiver sets its weights in that proportion. In SONiC one command turns it on.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for s in leaf1 leaf2 spine1 spine2; do ./lab.sh sh $s &#x27;sudo config bgp device-global w-ecmp enabled&#x27;; done; sleep 12
+./lab.sh sh leaf1 &#x27;show bgp device-global&#x27;; ./ecmp.sh paths</b>
+TSA       W-ECMP
+--------  --------
+disabled  enabled
+172.16.64.2/31 nhid 146 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet0 weight 1
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet4 weight 1
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet8 weight 1
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet12 weight 1</pre></div>
+<p>It says enabled, and yet all weights are still 1. The FRR configuration of spine1 shows why.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;vtysh -c &quot;show running-config bgpd&quot; | grep -E &quot;^route-map TO|extcommunity|neighbor PEER.* route-map TO.*_V4 out&quot;&#x27;</b>
+route-map TO_BGP_PEER_UNNUMBERED_V4 permit 100
+route-map TO_BGP_PEER_UNNUMBERED_V6 permit 100
+route-map TO_BGP_PEER_V4 permit 100
+ set extcommunity bandwidth num-multipaths
+route-map TO_BGP_PEER_V6 permit 100
+ set extcommunity bandwidth num-multipaths
+  neighbor PEER_UNNUMBERED route-map TO_BGP_PEER_UNNUMBERED_V4 out
+  neighbor PEER_V4 route-map TO_BGP_PEER_V4 out</pre></div>
+<p><code translate="no">set extcommunity bandwidth num-multipaths</code> went only into the route-maps of PEER_V4 and PEER_V6, used by neighbors that are named by an IP address. Unnumbered neighbors, named by a port as in this network, use the route-map of PEER_UNNUMBERED, and the line is missing there. So I added it by hand.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh weights on; ./ecmp.sh paths</b>
+172.16.64.2/31 nhid 958 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet0 weight 127
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet4 weight 255
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet8 weight 127
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet12 weight 255
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bgp ipv4 unicast 172.16.64.2/31&quot; | grep -E &quot;^    fe80|LB:&quot;&#x27;
+./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB HGET ROUTE_TABLE:172.16.64.2/31 ifname; sonic-db-cli APPL_DB HGET ROUTE_TABLE:172.16.64.2/31 weight&#x27;
+./lab.sh sh leaf1 &#x27;for k in $(sonic-db-cli ASIC_DB KEYS &quot;*NEXT_HOP_GROUP_MEMBER:*&quot;); do
+  echo &quot;$k weight $(sonic-db-cli ASIC_DB HGET $k SAI_NEXT_HOP_GROUP_MEMBER_ATTR_WEIGHT)&quot;; done | sort | head -4 | cut -d: -f3-&#x27;</b>
+    fe80::206a:20ff:fe3f:cb2f from Ethernet4 (10.0.0.22)
+      Extended Community: LB:65020:250000 (2.000 Mbps)
+    fe80::2064:5ff:fe58:24b6 from Ethernet0 (10.0.0.21)
+      Extended Community: LB:65020:125000 (1.000 Mbps)
+    fe80::2064:5ff:fe58:24b6 from Ethernet8 (10.0.0.21)
+      Extended Community: LB:65020:125000 (1.000 Mbps)
+    fe80::206a:20ff:fe3f:cb2f from Ethernet12 (10.0.0.22)
+      Extended Community: LB:65020:250000 (2.000 Mbps)
+Ethernet0,Ethernet8,Ethernet4,Ethernet12
+126,126,254,254
+oid:0x2d00000000061a weight 126
+oid:0x2d00000000061b weight 126
+oid:0x2d00000000061c weight 254
+oid:0x2d00000000061d weight 254</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 408" role="img" aria-label="The link bandwidth in the BGP UPDATE of spine1 becomes a weight on its way through bgpd, zebra, fpmsyncd and orchagent of leaf1" style="min-width:780px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="128.0" y="20.0" class="t tb keep" text-anchor="middle">spine1</text><line x1="128" y1="46" x2="128" y2="400" class="life"/><text x="290.0" y="20.0" class="t tb keep" text-anchor="middle">bgpd</text><text x="290.0" y="38.0" class="tm keep" text-anchor="middle">leaf1</text><line x1="290" y1="46" x2="290" y2="400" class="life"/><text x="470.0" y="20.0" class="t tb keep" text-anchor="middle">zebra</text><text x="470.0" y="38.0" class="tm keep" text-anchor="middle">leaf1</text><line x1="470" y1="46" x2="470" y2="400" class="life"/><text x="645.0" y="20.0" class="t tb keep" text-anchor="middle">fpmsyncd</text><text x="645.0" y="38.0" class="tm keep" text-anchor="middle">leaf1</text><line x1="645" y1="46" x2="645" y2="400" class="life"/><text x="830.0" y="20.0" class="t tb keep" text-anchor="middle">orchagent</text><text x="830.0" y="38.0" class="tm keep" text-anchor="middle">leaf1</text><line x1="830" y1="46" x2="830" y2="400" class="life"/><text x="14.0" y="87.0" class="t tn" text-anchor="start">1</text><rect x="42.0" y="65.0" width="172.0" height="36.0" rx="6" class="bx task"/><text x="128.0" y="81.0" class="t" text-anchor="middle">one link to leaf2 left</text><text x="128.0" y="97.0" class="tm sm" text-anchor="middle">1 next hop</text><text x="14.0" y="129.0" class="t tn" text-anchor="start">2</text><line x1="132.0" y1="125.0" x2="286.0" y2="125.0" class="ar" marker-end="url(#ah-w)"/><text x="209.0" y="118.0" class="t" text-anchor="middle">BGP UPDATE</text><text x="209.0" y="140.0" class="tm sm" text-anchor="middle">LB 125000</text><text x="14.0" y="171.0" class="t tn" text-anchor="start">3</text><rect x="204.0" y="149.0" width="172.0" height="36.0" rx="6" class="bx node"/><text x="290.0" y="165.0" class="t" text-anchor="middle">4 paths</text><text x="290.0" y="181.0" class="tm sm" text-anchor="middle">125000 ×2, 250000 ×2</text><text x="14.0" y="213.0" class="t tn" text-anchor="start">4</text><line x1="294.0" y1="209.0" x2="466.0" y2="209.0" class="ar" marker-end="url(#ah-w)"/><text x="380.0" y="202.0" class="t" text-anchor="middle">the LB values</text><text x="14.0" y="255.0" class="t tn" text-anchor="start">5</text><rect x="384.0" y="233.0" width="172.0" height="36.0" rx="6" class="bx node"/><text x="470.0" y="249.0" class="t" text-anchor="middle">largest becomes 255</text><text x="470.0" y="265.0" class="tm sm" text-anchor="middle">127, 127, 255, 255</text><text x="14.0" y="297.0" class="t tn" text-anchor="start">6</text><line x1="474.0" y1="293.0" x2="641.0" y2="293.0" class="ar" marker-end="url(#ah-w)"/><text x="557.5" y="286.0" class="t" text-anchor="middle">netlink</text><text x="557.5" y="308.0" class="tm sm" text-anchor="middle">weight − 1</text><text x="14.0" y="339.0" class="t tn" text-anchor="start">7</text><line x1="649.0" y1="335.0" x2="826.0" y2="335.0" class="ar" marker-end="url(#ah-w)"/><text x="737.5" y="328.0" class="t" text-anchor="middle">APPL_DB</text><text x="737.5" y="350.0" class="tm sm" text-anchor="middle">126,126,254,254</text><text x="14.0" y="381.0" class="t tn" text-anchor="start">8</text><rect x="744.0" y="359.0" width="172.0" height="36.0" rx="6" class="bx ctl"/><text x="830.0" y="375.0" class="t" text-anchor="middle">NEXT_HOP_GROUP_MEMBER</text><text x="830.0" y="391.0" class="tm sm" text-anchor="middle">WEIGHT 126, 254</text></svg></div><figcaption>Figure 6. How the number of links left reaches the ASIC of leaf1. spine2 sends LB 250000 in the same way. The values in step 8 were read from ASIC_DB.</figcaption></figure>
+<p>The routes from spine1 carry 1.000 Mbps, those from spine2 2.000 Mbps. These are not real speeds; they say one next hop and two. leaf1 turned them into weights of 127 and 255, about one to two, and the ratio has reached APPL_DB and ASIC_DB. The same test again:</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 qp.py path 64; python3 qp.py move 64 0.25</b>
+leaf1 -&gt; spine   spine1:1 14  spine2:1 22  spine1:3 9  spine2:3 19
+spine -&gt; leaf2   spine1:2 0  spine1:4 23  spine2:2 18  spine2:4 23
+64 queue pairs, 16 MB in all: done after 4.5 s</pre></div>
+<p>The QPs through spine1 went down from 33 to 23, and the time from 6.5 s to 4.5 s. With the cable back, all weights are equal again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh join spine1:2; sleep 15; ./ecmp.sh paths</b>
+leaf2:1 on
+spine1:2 on
+172.16.64.2/31 nhid 972 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet0 weight 255
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet4 weight 255
+	nexthop via inet6 fe80::2064:5ff:fe58:24b6 dev Ethernet8 weight 255
+	nexthop via inet6 fe80::206a:20ff:fe3f:cb2f dev Ethernet12 weight 255</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 298" role="img" aria-label="Completion time by configuration and fault" style="min-width:780px"><line x1="20.0" y1="26" x2="20.0" y2="272" class="grid"/><text x="20.0" y="290.0" class="tm sm keep" text-anchor="start">0 s</text><line x1="112.6" y1="26" x2="112.6" y2="272" class="grid"/><text x="112.6" y="290.0" class="tm sm keep" text-anchor="middle">2 s</text><line x1="205.2" y1="26" x2="205.2" y2="272" class="grid"/><text x="205.2" y="290.0" class="tm sm keep" text-anchor="middle">4 s</text><line x1="297.8" y1="26" x2="297.8" y2="272" class="grid"/><text x="297.8" y="290.0" class="tm sm keep" text-anchor="middle">6 s</text><line x1="390.5" y1="26" x2="390.5" y2="272" class="grid"/><text x="390.5" y="290.0" class="tm sm keep" text-anchor="middle">8 s</text><line x1="483.1" y1="26" x2="483.1" y2="272" class="grid"/><text x="483.1" y="290.0" class="tm sm keep" text-anchor="middle">10 s</text><line x1="575.7" y1="26" x2="575.7" y2="272" class="grid"/><text x="575.7" y="290.0" class="tm sm keep" text-anchor="middle">12 s</text><line x1="168.2" y1="10" x2="168.2" y2="272" class="gone"/><text x="174.2" y="18.0" class="t tb sm hl" text-anchor="start">3.2 s with four links used evenly</text><text x="22.0" y="41.0" class="t sm keep hl" text-anchor="start">all on one link (addresses hashed)</text><rect x="20" y="46" width="588.1" height="18" rx="4" class="bar solid"/><text x="616.1" y="60.0" class="t tn hl" text-anchor="start">12.7 s</text><text x="22.0" y="87.0" class="t sm keep hl" text-anchor="start">equal seeds</text><rect x="20" y="92" width="328.8" height="18" rx="4" class="bar solid"/><text x="356.8" y="106.0" class="t tn hl" text-anchor="start">7.1 s</text><text x="22.0" y="133.0" class="t sm keep hl" text-anchor="start">different seeds</text><rect x="20" y="138" width="199.1" height="18" rx="4" class="bar solidctl"/><text x="227.1" y="152.0" class="t tn hl" text-anchor="start">4.3 s</text><text x="22.0" y="179.0" class="t sm keep hl" text-anchor="start">one link of spine1 lost</text><rect x="20" y="184" width="301.0" height="18" rx="4" class="bar solid"/><text x="329.0" y="198.0" class="t tn hl" text-anchor="start">6.5 s</text><text x="22.0" y="225.0" class="t sm keep hl" text-anchor="start">same fault, weighted ECMP</text><rect x="20" y="230" width="208.4" height="18" rx="4" class="bar solidctl"/><text x="236.4" y="244.0" class="t tn hl" text-anchor="start">4.5 s</text></svg></div><figcaption>Figure 7. The time for the same 16 MB, sent by 64 QPs. All links run at 10 Mbit/s; only the configuration of the switches and one cable differ.</figcaption></figure>
+<p>Real networks do this too. NVIDIA&#x27;s example configuration for the N-S network of GB200 and GB300 contains a route-map for the same purpose, and Meta tells link capacity over eBGP in the network between its buildings. Even the adaptive routing of Spectrum-X learns about failures further away from weights that BGP delivers.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>On real networks: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">the N-S example configuration of NVIDIA Mission Control</a> (route-map w_ecmp), the section on BAG in <a href="https://engineering.fb.com/2026/10/12/open-source/ocp-summit-2026-powering-ai-with-open-innovations-in-scale-up-scale-out-and-scale-across-networks/" target="_blank" rel="noopener">the post by Meta for OCP 2026</a>, section 4.4.2 of <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">the Spectrum-X paper</a>.</li><li>The lines for the route-maps are in <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/frr/bgpd/wcmp/bgpd.wcmp.conf.j2" target="_blank" rel="noopener">bgpd.wcmp.conf.j2</a>; in the 202611 branch it covers only TO_BGP_PEER_V4 and TO_BGP_PEER_V6. A line typed in vtysh is gone when the bgp container restarts; section 10 of the previous page shows how to keep it.</li><li>The link bandwidth community is standardised in <a href="https://www.rfc-editor.org/rfc/rfc10005" target="_blank" rel="noopener">RFC 10005</a> (June 2026). If one of the paths lacks it, FRR falls back to equal shares. The design document of SONiC is <a href="https://github.com/sonic-net/SONiC/blob/master/doc/wcmp/wcmp-design.md" target="_blank" rel="noopener">Weighted ECMP</a>.</li><li>In step 5 of figure 6, zebra takes the largest LB value as 255 and scales the others in proportion (<a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/zebra/zapi_msg.c" target="_blank" rel="noopener">zapi_msg.c</a>). That turns 125000 into 127.</li><li>Why the weights in APPL_DB and ASIC_DB are one less, 126 and 254: netlink carries the weight minus one, and on this path fpmsyncd does not add it again. The ratio is nearly the same.</li><li>Weights cost resources of the ASIC. NVIDIA Spectrum enters the same next hop into the group as many times as its weight says. Cumulus Linux therefore has a setting that scales the weights down while keeping their ratio, by default to at most 32 (<a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-3/Routing/BGP-Weighted-Equal-Cost-Multipath/" target="_blank" rel="noopener">documentation</a>).</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">9. At real size</h2>
+<p>In one plane of NVIDIA&#x27;s reference design for 576 GPUs (eight GB300 NVL72), a leaf connects 36 NICs and has 36 uplinks to the spines. There is enough capacity. If all NICs send to other leaves at once, how many times the mean does the busiest uplink carry? <code class="nb" translate="no">collide.py</code> computes it.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1 2 4 8 16 32; do python3 collide.py $((36 * n)) 36; done</b>
+36 flows on 36 links: busiest link 3.61 flows = 3.61 x the mean, 36.3 % of the links carry nothing
+72 flows on 36 links: busiest link 5.51 flows = 2.76 x the mean, 13.2 % of the links carry nothing
+144 flows on 36 links: busiest link 8.78 flows = 2.19 x the mean, 1.7 % of the links carry nothing
+288 flows on 36 links: busiest link 14.55 flows = 1.82 x the mean, 0.0 % of the links carry nothing
+576 flows on 36 links: busiest link 25.05 flows = 1.57 x the mean, 0.0 % of the links carry nothing
+1152 flows on 36 links: busiest link 44.57 flows = 1.39 x the mean, 0.0 % of the links carry nothing</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 258" role="img" aria-label="The more flows per NIC, the closer the busiest link is to the mean" style="min-width:780px"><line x1="90" y1="214.0" x2="900" y2="214.0" class="grid"/><text x="82.0" y="218.0" class="tm sm keep" text-anchor="end">1×</text><line x1="90" y1="150.7" x2="900" y2="150.7" class="grid"/><text x="82.0" y="154.7" class="tm sm keep" text-anchor="end">2×</text><line x1="90" y1="87.3" x2="900" y2="87.3" class="grid"/><text x="82.0" y="91.3" class="tm sm keep" text-anchor="end">3×</text><line x1="90" y1="24.0" x2="900" y2="24.0" class="grid"/><text x="82.0" y="28.0" class="tm sm keep" text-anchor="end">4×</text><polyline points="150.0,48.7 226.7,102.5 303.3,138.6 380.0,162.1 456.7,177.9 533.3,189.3 610.0,196.9 686.7,202.0 763.3,205.8 840.0,207.7" class="ln a"/><circle cx="150.0" cy="48.7" r="5" class="dot node"/><text x="150.0" y="36.7" class="t tb tn hl" text-anchor="middle">3.61×</text><text x="150.0" y="234.0" class="t tn keep" text-anchor="middle">1</text><text x="150.0" y="250.0" class="tm sm" text-anchor="middle">36</text><circle cx="226.7" cy="102.5" r="5" class="dot node"/><text x="226.7" y="90.5" class="t tb tn hl" text-anchor="middle">2.76×</text><text x="226.7" y="234.0" class="t tn keep" text-anchor="middle">2</text><text x="226.7" y="250.0" class="tm sm" text-anchor="middle">72</text><circle cx="303.3" cy="138.6" r="5" class="dot node"/><text x="303.3" y="126.6" class="t tb tn hl" text-anchor="middle">2.19×</text><text x="303.3" y="234.0" class="t tn keep" text-anchor="middle">4</text><text x="303.3" y="250.0" class="tm sm" text-anchor="middle">144</text><circle cx="380.0" cy="162.1" r="5" class="dot node"/><text x="380.0" y="150.1" class="t tb tn hl" text-anchor="middle">1.82×</text><text x="380.0" y="234.0" class="t tn keep" text-anchor="middle">8</text><text x="380.0" y="250.0" class="tm sm" text-anchor="middle">288</text><circle cx="456.7" cy="177.9" r="5" class="dot node"/><text x="456.7" y="165.9" class="t tb tn hl" text-anchor="middle">1.57×</text><text x="456.7" y="234.0" class="t tn keep" text-anchor="middle">16</text><text x="456.7" y="250.0" class="tm sm" text-anchor="middle">576</text><circle cx="533.3" cy="189.3" r="5" class="dot node"/><text x="533.3" y="177.3" class="t tb tn hl" text-anchor="middle">1.39×</text><text x="533.3" y="234.0" class="t tn keep" text-anchor="middle">32</text><text x="533.3" y="250.0" class="tm sm" text-anchor="middle">1,152</text><circle cx="610.0" cy="196.9" r="5" class="dot node"/><text x="610.0" y="184.9" class="t tb tn hl" text-anchor="middle">1.27×</text><text x="610.0" y="234.0" class="t tn keep" text-anchor="middle">64</text><text x="610.0" y="250.0" class="tm sm" text-anchor="middle">2,304</text><circle cx="686.7" cy="202.0" r="5" class="dot node"/><text x="686.7" y="190.0" class="t tb tn hl" text-anchor="middle">1.19×</text><text x="686.7" y="234.0" class="t tn keep" text-anchor="middle">128</text><text x="686.7" y="250.0" class="tm sm" text-anchor="middle">4,608</text><circle cx="763.3" cy="205.8" r="5" class="dot node"/><text x="763.3" y="193.8" class="t tb tn hl" text-anchor="middle">1.13×</text><text x="763.3" y="234.0" class="t tn keep" text-anchor="middle">256</text><text x="763.3" y="250.0" class="tm sm" text-anchor="middle">9,216</text><circle cx="840.0" cy="207.7" r="5" class="dot node"/><text x="840.0" y="195.7" class="t tb tn hl" text-anchor="middle">1.10×</text><text x="840.0" y="234.0" class="t tn keep" text-anchor="middle">512</text><text x="840.0" y="250.0" class="tm sm" text-anchor="middle">18,432</text><text x="10.0" y="234.0" class="tm sm keep" text-anchor="start">flows per NIC</text><text x="10.0" y="250.0" class="tm sm keep" text-anchor="start">all flows</text><text x="96.0" y="206.0" class="tm sm" text-anchor="start">1× = perfectly even</text></svg></div><figcaption>Figure 8. A leaf with 36 uplinks: the expected number of flows on the busiest link, divided by the mean; computed up to 32 per NIC, simulated from 64. Each of the 36 NICs is taken to send flows of equal size.</figcaption></figure>
+<p>With one flow per NIC the busiest link carries 3.6 times the mean, and more than a third of the links carry nothing. This is where you are when a NIC talks to one partner at a time and NCCL uses its default of one QP per connection. Even 16 flows per NIC leave 1.57 times the mean: flows on that link get only about 64 % of the speed of their NIC.</p>
+<h3>How many flows would be enough?</h3>
+<p>The same case, simulated with still more flows.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 -c &#x27;
+from random import choices, seed
+from collections import Counter
+seed(1)
+for n in 16, 64, 128, 256, 512:
+    busiest = [max(Counter(choices(range(36), k=36 * n)).values()) for _ in range(300)]
+    print(f&quot;{n} flows per NIC: busiest link {sum(busiest) / 300 / n:.2f} x the mean&quot;)&#x27;</b>
+16 flows per NIC: busiest link 1.57 x the mean
+64 flows per NIC: busiest link 1.27 x the mean
+128 flows per NIC: busiest link 1.19 x the mean
+256 flows per NIC: busiest link 1.13 x the mean
+512 flows per NIC: busiest link 1.10 x the mean</pre></div>
+<p>To bring the busiest link down to 1.1 times the mean takes <b>512 flows per NIC</b>. In a step where a NIC talks to one partner, 16 QPs per connection make only 16 flows, and QPs cost resources in the NIC, so hundreds are hard to have. The number of flows is not enough. Recent designs do not add flows; they choose a link for every packet.</p>
+<p>NVIDIA compared the two with 64 servers whose whole traffic had to cross the spines. With ECMP the median pair of GPUs reached 300 Gbit/s, and some fell to 25 Gbit/s. With Spectrum-X, which uses adaptive routing, 99 % of the pairs reached 377 Gbit/s or more. NVIDIA measured its own product here.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The comparison by NVIDIA is in section 6.2 of <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">the Spectrum-X paper</a>; 377 Gbit/s is 98 % of the theoretical maximum.</li><li><a href="https://github.com/sonic-net/SONiC/blob/master/doc/ARS/Local_ARS_HLD.md" target="_blank" rel="noopener">The ARS design document</a> of SONiC defines how to take a less busy port per flowlet or per packet. <a href="https://github.com/sonic-net/sonic-swss/pull/3597" target="_blank" rel="noopener">The implementation</a> had not been merged by 2026-12-24, and the 202611 branch does not have it, so adaptive routing could not be tried in this lab.</li><li>The numbers of NICs and uplinks follow from <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">the reference architecture</a>. For 1,000 flows on 16 links the same formula gives 1.23, in line with “over 1.2” from a simulation in <a href="https://doi.org/10.1145/3651890.3672233" target="_blank" rel="noopener">the paper by Meta</a>, which calls this ratio MMR, max-mean ratio.</li><li>This takes all flows to be equal and the hash to be perfectly random. With rail-aligned placement much of the traffic never leaves the leaf, so fewer flows use the uplinks, and fewer flows crowd more. An all-to-all, on the other hand, where each NIC talks to many partners at once, has more flows and spreads better.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">10. The settings for an AI data centre</h2>
+<p>In the GPU network (E-W) the first row does the most. The others matter for equipment without adaptive routing and for the N-S network, and they also set the candidates and weights where adaptive routing is on.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:41.8em"><colgroup><col style="--w:8.7em"><col style="--w:11.4em"><col style="--w:9.7em"><col style="--w:11.9em"></colgroup><thead><tr><th scope="col">Setting</th><th scope="col">Suggested</th><th scope="col">Default in SONiC or NCCL</th><th scope="col">Reason</th></tr></thead><tbody><tr><th scope="row">adaptive routing</th><td data-l="Suggested">on in the GPU network; NIC and switch must both support it</td><td data-l="Default in SONiC or NCCL">not in SONiC 202611; NCCL: off on RoCE</td><td data-l="Reason">looks at the load of the links and chooses for every packet</td></tr><tr><th scope="row">hash fields</th><td data-l="Suggested">both addresses, protocol, both ports</td><td data-l="Default in SONiC or NCCL">the default of the ASIC vendor</td><td data-l="Reason">the UDP source port is all that tells RoCE QPs apart</td></tr><tr><th scope="row">hash seed</th><td data-l="Suggested">different in every tier: leaves ToRRouter, spines LeafRouter</td><td data-l="Default in SONiC or NCCL">0, 10 or 25, by type</td><td data-l="Reason">with equal seeds some links of the spines stay idle</td></tr><tr><th scope="row">QPs per connection</th><td data-l="Suggested">find out by testing; 4 to 16 is common</td><td data-l="Default in SONiC or NCCL">1</td><td data-l="Reason">more flows spread more evenly, up to a point</td></tr><tr><th scope="row">weighted ECMP</th><td data-l="Suggested">on; with unnumbered neighbors check the route-map</td><td data-l="Default in SONiC or NCCL">off</td><td data-l="Reason">fits the traffic to the capacity left after a failure further away</td></tr><tr><th scope="row">resilient hashing</th><td data-l="Suggested">not needed in a GPU network</td><td data-l="Default in SONiC or NCCL">—</td><td data-l="Reason">every path leads to the same NIC</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>4 to 16 rests on the values used by <a href="https://doi.org/10.1145/3651890.3672233" target="_blank" rel="noopener">Meta</a> (4 for ranking models, 16 for LLMs). They need not be the best elsewhere. <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">NCCL</a> accepts 1 to 128.</li><li>That resilient hashing is not needed is my judgement. I have not measured what the reordering at the moment of a path change does to RoCE.</li></ul></details>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">11. Failures and repairs</h2>
+<p>Problems of ECMP do not break traffic, they only slow it down, and so they are found late. Comparing the counters of the uplinks is where to start.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Check and repair</th></tr></thead><tbody><tr><th scope="row">one uplink at 100 %, the others idle</th><td data-l="Cause">ports not hashed, or one QP per connection</td><td data-l="Check and repair">look at show switch-hash global; try more QPs in NCCL</td></tr><tr><th scope="row">leaves are even, but half of the spine links are idle</th><td data-l="Cause">hash polarization: equal seeds in both tiers</td><td data-l="Check and repair">compare ecmp_hash_seed in SWITCH_TABLE of the switches, correct the types</td></tr><tr><th scope="row">the same job runs at a different speed every time</th><td data-l="Cause">new QP numbers, other links</td><td data-l="Check and repair">compare the uplink counters of a slow and a fast run</td></tr><tr><th scope="row">after one link failure some traffic is slow</th><td data-l="Cause">the other switches do not know about the lost capacity</td><td data-l="Check and repair">turn on weighted ECMP and check that the routes carry an LB value</td></tr><tr><th scope="row">weighted ECMP is on, all weights are 1</th><td data-l="Cause">the route-map of unnumbered neighbors lacks the line, or one path has no LB value</td><td data-l="Check and repair">check the route-map on the neighbor, and LB in show bgp ipv4 unicast</td></tr><tr><th scope="row">no BGP neighbor after changing the type</th><td data-l="Cause">a SpineRouter is treated as a chassis</td><td data-l="Check and repair">look for the error of bgpcfgd in syslog, go back to LeafRouter</td></tr><tr><th scope="row">fewer next hops, and no alarm</th><td data-l="Cause">traffic still flows, ping does not show it</td><td data-l="Check and repair">compare the number of next hops per subnet with the normal value</td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">12. The commands</h2>
+<p>All 15 were run on leaf1.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">vtysh -c &quot;show ip route 172.<wbr>16.<wbr>64.<wbr>2/<wbr>31&quot;</td><td>next hops of a route, and their weights</td></tr><tr><td translate="no">sonic-db-cli APPL_DB HGETALL ROUTE_TABLE:<wbr>172.<wbr>16.<wbr>64.<wbr>2/<wbr>31</td><td>next hops, ports and weights on their way to the ASIC</td></tr><tr><td translate="no">sonic-db-cli ASIC_DB KEYS &quot;*NEXT_HOP_GROUP_MEMBER:<wbr>*&quot; | wc -l</td><td>members of the next hop groups in the ASIC</td></tr><tr><td translate="no">crm show resources nexthop group member</td><td>how many more members the ASIC has room for</td></tr><tr><td translate="no">show switch-hash capabilities</td><td>fields and algorithms that this switch can hash with</td></tr><tr><td translate="no">show switch-hash global</td><td>the hash fields that are configured</td></tr><tr><td translate="no">sudo config switch-hash global ecmp-hash SRC_IP DST_IP IP_PROTOCOL L4_SRC_PORT L4_DST_PORT</td><td>sets the hash fields of ECMP</td></tr><tr><td translate="no">sonic-db-cli APPL_DB HGET SWITCH_TABLE:<wbr>switch ecmp_hash_seed</td><td>the hash seed of this switch</td></tr><tr><td translate="no">show bgp device-global</td><td>is weighted ECMP on?</td></tr><tr><td translate="no">sudo config bgp device-global w-ecmp enabled</td><td>turns weighted ECMP on (disabled turns it off)</td></tr><tr><td translate="no">vtysh -c &quot;show bgp ipv4 unicast 172.<wbr>16.<wbr>64.<wbr>2/<wbr>31&quot; | grep -E &quot;multipath|<wbr>LB:&quot;</td><td>the paths in use and the bandwidth told by the neighbors</td></tr><tr><td translate="no">sonic-clear counters</td><td>restarts the port counters at 0; with sudo this applies only to what root sees</td></tr><tr><td translate="no">show interfaces counters -i Ethernet0,<wbr>Ethernet4</td><td>packets sent on every uplink; compare them</td></tr><tr><td translate="no">show interfaces counters rates</td><td>current rate and utilisation of every port</td></tr><tr><td translate="no">sudo config bgp device-global w-ecmp disabled</td><td>turns weighted ECMP off</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">13. Not checked</h2>
+<ul><li>The hash of a real ASIC. In the lab the Linux kernel picks the link. Fields and seeds play the same part, but the numbers differ from ASIC to ASIC.</li><li>Real RDMA. UDP flows with the same ports stood in for QPs, so retransmission and congestion control are not included.</li><li>Adaptive routing and packet spraying. SONiC 202611 has no implementation, and they need a real ASIC and NIC.</li><li>Jobs on GPUs. For the effect of more QPs on NCCL I quote documents and papers only.</li><li>Weighted ECMP with neighbors named by IP address. I only checked that the line is in their route-map.</li><li>What graceful restart of a ToRRouter does when a leaf fails. In this network a rail has only one leaf, so there was nothing to compare.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">What does ECMP spread?</span><span class="a" id="ca0">flows, not packets</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does it not look at?</span><span class="a" id="ca1">how busy the link is, and how large the flow</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which field tells RoCE QPs apart?</span><span class="a" id="ca2">the UDP source port; the destination is always 4791</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What sets the time of a transfer?</span><span class="a" id="ca3">the most crowded link</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Why does AI traffic crowd so easily?</span><span class="a" id="ca4">few flows, and each is large</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">One reason why the same job varies in speed?</span><span class="a" id="ca5">new QP numbers give new ports and other links</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What causes hash polarization?</span><span class="a" id="ca6">two tiers of switches compute the same hash with the same seed</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">SONiC types in a two-tier GPU network?</span><span class="a" id="ca7">leaves ToRRouter, spines LeafRouter</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which flows move when a next hop goes away?</span><span class="a" id="ca8">by default also some on healthy links; with resilient hashing only those of the lost link</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does weighted ECMP attach to a route?</span><span class="a" id="ca9">the link bandwidth community; in SONiC the number of next hops</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">w-ecmp is on but the weights are 1: where to look?</span><span class="a" id="ca10">the route-map of unnumbered neighbors</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">36 uplinks, one flow per NIC: the busiest link?</span><span class="a" id="ca11">about 3.6 times the mean</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How many flows per NIC to bring that down to 1.1 times?</span><span class="a" id="ca12">about 512, so more flows are not the solution</span><button type="button" class="cbtn" aria-controls="ca12" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">From what does adaptive routing pick a port?</span><span class="a" id="ca13">the ECMP group; for every packet, a port with a short queue</span><button type="button" class="cbtn" aria-controls="ca13" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Designs of AI data centres: <a href="https://doi.org/10.1145/3651890.3672233" target="_blank" rel="noopener">RDMA over Ethernet at Meta, SIGCOMM 2024</a> · <a href="https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf" target="_blank" rel="noopener">Alibaba HPN, SIGCOMM 2024</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC (2026)</a> · <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X (2026)</a> · <a href="https://engineering.fb.com/2026/08/24/networking-traffic/metaroce-rdma-transport-ai-ethernet/" target="_blank" rel="noopener">MetaRoCE (2026)</a> · <a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta Prometheus (2026)</a> · <a href="https://engineering.fb.com/2026/10/12/open-source/ocp-summit-2026-powering-ai-with-open-innovations-in-scale-up-scale-out-and-scale-across-networks/" target="_blank" rel="noopener">Meta at OCP 2026</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">NVIDIA N-S network configurations</a> · <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">DGX SuperPOD with Vera Rubin NVL72</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA NVL72 AI Factory</a></span><span>NCCL, Linux: <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">NCCL environment variables</a> · <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/performance_and_tuning.html" target="_blank" rel="noopener">NCCL performance and tuning</a> · <a href="https://github.com/torvalds/linux/blob/v6.12/include/rdma/ib_verbs.h" target="_blank" rel="noopener">ib_verbs.h (v6.12)</a> · <a href="https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html" target="_blank" rel="noopener">ip-sysctl (v6.12)</a></span><span>Standards: <a href="https://www.rfc-editor.org/rfc/rfc2992" target="_blank" rel="noopener">RFC 2992 (ECMP)</a> · <a href="https://www.rfc-editor.org/rfc/rfc10005" target="_blank" rel="noopener">RFC 10005 (link bandwidth community)</a></span><span>SONiC, Cumulus: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/hash/hash-design.md" target="_blank" rel="noopener">Generic Hash</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-orchagent/switch.json.j2" target="_blank" rel="noopener">switch.json.j2</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/nexthopkey.h" target="_blank" rel="noopener">nexthopkey.h</a> · <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/zebra/zapi_msg.c" target="_blank" rel="noopener">zapi_msg.c (FRR 10.7.1)</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/wcmp/wcmp-design.md" target="_blank" rel="noopener">Weighted ECMP</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/frr/bgpd/wcmp/bgpd.wcmp.conf.j2" target="_blank" rel="noopener">bgpd.wcmp.conf.j2</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/ARS/Local_ARS_HLD.md" target="_blank" rel="noopener">Local ARS</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux: ECMP</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-3/Routing/BGP-Weighted-Equal-Cost-Multipath/" target="_blank" rel="noopener">Cumulus Linux: W-ECMP</a></span><span>Related pages: <a href="/en/net/bgp/">BGP: how switches learn routes</a> · <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/lacp/">LACP</a> · <a href="/en/ai-infra/beyond-rack/">Beyond the rack</a></span><span>My run: 2026-12-24, on the four E-W switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12). The commands with a prompt were run by a script. The tests of the type in section 6 came last, everything else in the order of this page. The lookup and counters in section 4, the first transfer in section 5 and the look at the weights in section 8 were run once more with the same configuration; the repeated lookups and the test with 512 QPs in section 5 were added later.</span><span>Documents and sources were downloaded and checked on 2026-12-23 and 24.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="ecmp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 7 of 7</a> <a class="site-order-pn" href="/en/net/bgp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">BGP: how switches learn routes</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-24 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
