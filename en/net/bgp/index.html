@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BGP: how switches learn routes</title>
+<meta name="description" content="BGP is added to a reference network that has only addresses, and joins its two rails. Sessions set up with nothing but port names, server subnets announced, a route followed through packets into the ASIC; then measurements: how long traffic is lost for each kind of link failure, three cases of healthy sessions without traffic, maintenance and restarts."><meta property="og:title" content="BGP: how switches learn routes"><meta property="og:description" content="BGP is added to a reference network that has only addresses, and joins its two rails. Sessions set up with nothing but port names, server subnets announced, a route followed through packets into the ASIC; then measurements: how long traffic is lost for each kind of link failure, three cases of healthy sessions without traffic, maintenance and restarts."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/bgp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/bgp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/bgp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:2.6}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/bgp/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("bgp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 6 · underlay</span>
+<h1>BGP: how switches learn routes</h1>
+<p class="lede">With addresses alone, <a href="/en/net/ip-plan/">the reference network</a> could only connect ports on the same switch. Which subnets sit behind another leaf is something that leaf has to announce, and in AI data centres the switches mostly do this with BGP. This page adds BGP to the reference network, joins the two rails, follows a route down to the packets and into the ASIC, and then measures how long traffic is lost when something fails. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>BGP tells which subnet is behind which switch, and which ways are usable now. Spreading traffic over several links is the next step, done by ECMP or adaptive routing.</li>
+<li>An established session does not mean that traffic flows. Check in this order: is the subnet announced, is it in the routing table, has it reached the ASIC?</li>
+<li>A fault that leaves the port up is noticed only when the hold time runs out. With the default of 180 s, traffic was lost for 213–237 s; NCCL reports an error after about 30 s.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">0.02 s</b><span>longest outage: cable down</span></div><div><b class="k">11.7 s</b><span>one direction dead, hold time 9 s</span></div><div><b class="k">237 s</b><span>same fault, default of 180 s</span></div><div><b class="k">36</b><span>sessions of a leaf, 576 GB300 GPUs (computed)</span></div><div><b class="k">540→30</b><span>routes learned: /31 or /24 (computed)</span></div><div><b class="k">65020 65012</b><span>the AS path seen from leaf1</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Its job in an AI data centre</a></li><li><a href="#start">Addresses only</a></li><li><a href="#session">The sessions</a></li><li><a href="#announce">Announcing the servers</a></li><li><a href="#state">Reading the state</a></li><li><a href="#wire">On the wire</a></li><li><a href="#asn">AS numbers</a></li><li><a href="#what">/31 or /24</a></li><li><a href="#link">Link faults and timers</a></li><li><a href="#silent">Sessions up, no traffic</a></li><li><a href="#maint">Maintenance and restarts</a></li><li><a href="#scale">Real size</a></li><li><a href="#others">OSPF, IS-IS</a></li><li><a href="#fail">Failures and repairs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. What BGP does in an AI data centre</h2>
+<p>Think of road signs. Every junction has one, and all it says is which way leads to which village. When a road is closed, the signs have to change. With BGP every junction has a keeper who talks to the keepers of the next junctions and corrects the sign: the keepers are the switches, the villages are the subnets, and the sign is the routing table.</p>
+<p>In the GPU network (E-W) a leaf knows by itself only the subnets of the trays on its own ports. Those of other rails and other racks it has learned from the other leaves. And when a link fails, the routes over that link must be withdrawn before traffic can go another way. BGP does both.</p>
+<p>In AI networks, though, the share of BGP is changing. This is what published designs leave to it.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Design</th><th scope="col">What BGP does</th><th scope="col">What spreads the traffic</th></tr></thead><tbody><tr><th scope="row">Alibaba HPN (2024)</th><td data-l="What BGP does">announces server addresses as /32 and withdraws one when the link between NIC and ToR fails</td><td data-l="What spreads the traffic">ECMP</td></tr><tr><th scope="row">Meta RoCE (2024)</th><td data-l="What BGP does">all default routes</td><td data-l="What spreads the traffic">a central traffic engineering system overrides the routes of BGP on some switches</td></tr><tr><th scope="row">NVIDIA Spectrum-X multiplane (2026)</th><td data-l="What BGP does">reachable ways, with weights for the capacity that is left</td><td data-l="What spreads the traffic">adaptive routing</td></tr><tr><th scope="row">Alibaba HPN Pivot (2026)</th><td data-l="What BGP does">only the routes between switches; four route reflectors per plane hand out the service routes</td><td data-l="What spreads the traffic">—</td></tr><tr><th scope="row">OpenAI MRC (2026)</th><td data-l="What BGP does">not used in the GPU network, which has fixed SRv6 paths</td><td data-l="What spreads the traffic">the NIC sprays over many paths and avoids the dead ones</td></tr></tbody></table></div>
+<p>One thing is common to all of them: <b>BGP does not spread traffic.</b> It says where one can go; which link is used is decided by ECMP, adaptive routing, traffic engineering or the NIC. MRC is the design that dropped BGP. Its NICs avoid dead paths by themselves, and if the switches changed routes as well, the two would get in each other&#x27;s way. A network without such NICs still needs BGP, and so do the in-band and storage networks.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: the dual-ToR section of <a href="https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf" target="_blank" rel="noopener">HPN (SIGCOMM 2024)</a>, section 4.3.2 of <a href="https://doi.org/10.1145/3651890.3672233" target="_blank" rel="noopener">Meta (SIGCOMM 2024)</a>, section 4.4 of <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X multiplane (2026)</a>, section 2.2 of <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC (2026)</a>. For HPN Pivot I have read only <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-alibaba-beyond-bgp/" target="_blank" rel="noopener">a summary of the OCP 2026 talk</a>, not the slides.</li><li>HPN does not run BGP on servers: it would turn about a thousand BGP speakers into ten thousand, slow down convergence and make upgrades harder. The trays of the reference network do not run it either.</li></ul></details>
+</section>
+<section id="start" aria-labelledby="h-start"><h2 id="h-start">2. The starting point: addresses only</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 356" role="img" aria-label="Two spines and two leaves with their AS numbers, and the traffic from rail0 of tray1 to rail1 of tray2" style="min-width:780px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="250" y1="62" x2="690" y2="132" class="wire"/><line x1="690" y1="62" x2="250" y2="132" class="wire"/><line x1="250" y1="62" x2="250" y2="132" class="wire"/><line x1="690" y1="62" x2="690" y2="132" class="wire"/><line x1="150" y1="202" x2="150" y2="286" class="wire r0"/><line x1="790" y1="202" x2="790" y2="286" class="wire r1"/><rect x="150.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="250.0" y="28.0" class="t tb keep" text-anchor="middle">spine1</text><text x="250.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020 · lo 10.0.0.21</text><rect x="590.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="690.0" y="28.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020 · lo 10.0.0.22</text><rect x="40.0" y="132.0" width="420.0" height="70.0" rx="6" class="bx node"/><text x="250.0" y="152.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="250.0" y="170.0" class="tm sm tn" text-anchor="middle">AS 65011 · lo 10.0.0.11</text><rect x="480.0" y="132.0" width="420.0" height="70.0" rx="6" class="bx ctl"/><text x="690.0" y="152.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="690.0" y="170.0" class="tm sm tn" text-anchor="middle">AS 65012 · lo 10.0.0.12</text><text x="150.0" y="194.0" class="t sm tn hl" text-anchor="middle">Ethernet16  172.16.0.1/31</text><text x="790.0" y="194.0" class="t sm tn hl" text-anchor="middle">Ethernet20  172.16.64.3/31</text><rect x="30.0" y="282.0" width="420.0" height="66.0" rx="6" class="bx inner"/><text x="44.0" y="338.0" class="t tb keep" text-anchor="start">tray1</text><rect x="490.0" y="282.0" width="420.0" height="66.0" rx="6" class="bx inner"/><text x="504.0" y="338.0" class="t tb keep" text-anchor="start">tray2</text><rect x="64.0" y="288.0" width="172.0" height="36.0" rx="6" class="bx node"/><text x="150.0" y="311.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0/31</text><rect x="264.0" y="288.0" width="172.0" height="36.0" rx="6" class="bx none2"/><text x="350.0" y="311.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.0/31</text><rect x="504.0" y="288.0" width="172.0" height="36.0" rx="6" class="bx none2"/><text x="590.0" y="311.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.2/31</text><rect x="704.0" y="288.0" width="172.0" height="36.0" rx="6" class="bx ctl"/><text x="790.0" y="311.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.2/31</text><text x="470.0" y="28.0" class="t tb sm" text-anchor="middle">4 cables = 4 BGP sessions</text><text x="470.0" y="45.0" class="tm sm" text-anchor="middle">no IPv4 address on either end</text><path d="M 180 284 L 180 238 L 760 238 L 760 280" class="ar dash big" marker-end="url(#ah-n)"/><text x="470.0" y="232.0" class="t tb sm hl" text-anchor="middle">the traffic this page makes work</text></svg></div><figcaption>Figure 1. The part of the network used here. The addresses on the server side are those of the previous page; each switch now gets an AS number. The goal is traffic from rail0 of tray1 (172.16.0.0) to rail1 of tray2 (172.16.64.2).</figcaption></figure>
+<p>This is the network after <code class="nb" translate="no">./refnet.sh ew</code> of the previous page. Rail0 of tray1 and rail1 of tray2 are on different leaves.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./reach.sh | head -3</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route&quot; | grep &quot;^[A-Z]&gt;&quot;&#x27;</b>
+C&gt;* 10.0.0.11/32 is directly connected, Loopback0, weight 1, 00:00:09
+C&gt;* 172.16.0.0/31 is directly connected, Ethernet16, weight 1, 00:00:09
+C&gt;* 172.16.0.2/31 is directly connected, Ethernet20, weight 1, 00:00:09</pre></div>
+<p>leaf1 knows its own loopback and the two /31s of its ports. It has no route to 172.16.64.2, so it drops the packet and answers <code translate="no">Destination Net Unreachable</code>. What is missing is that leaf2 says: 172.16.64.2/31 is here.</p>
+</section>
+<section id="session" aria-labelledby="h-session"><h2 id="h-session">3. Sessions between the switches</h2>
+<p>BGP opens one TCP connection to each neighboring switch and exchanges routes over it: the session. Four cables join the leaves to the spines, so there are four sessions. TCP normally needs the IP address of the other side, and the ports between the switches have no IPv4 address. They do have the IPv6 link-local address that every port makes for itself.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for s in leaf1 spine1; do ./lab.sh sh $s &#x27;ip -br addr show Ethernet0&#x27;; done</b>
+Ethernet0        UNKNOWN        fe80::2078:2aff:fe2b:36dd/64
+Ethernet0        UNKNOWN        fe80::2087:67ff:fe57:1c2d/64</pre></div>
+<p>You do not have to write this address anywhere, because the other side announces it in its Router Advertisements. The configuration holds only <b>the name of the port</b> and the AS number expected there. This is called BGP unnumbered. No address at all has to be planned between switches, which pays off more the more switches there are.</p>
+<p>Three files are needed. <code class="nb" translate="no">bgp.sh</code> configures both ends of every cable of the reference network. <code class="nb" translate="no">gap.sh</code> sends about 100 pings a second and measures how long traffic was lost, and <code class="nb" translate="no">layers.sh</code> records whether one route is in the kernel, in APPL_DB and in ASIC_DB of a switch. The last two are used from section 9 on.</p>
+<details class="exact fold"><summary>Show all of <code class="nb" translate="no">bgp.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-bgp-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-bgp-sh" translate="no"><code>cat &gt; bgp.sh &lt;&lt;&#x27;END_OF_BGP&#x27;
+#!/bin/bash
+# bgp.sh: BGP on the reference network.   (run as root, after refnet.sh ew)
+#   sessions [KEEPALIVE HOLD]   a BGP neighbor on every cable between two switches, named by the port
+#   advertise                   the leaves announce the /31 subnets of their servers
+#   ready                       waits until leaf1 has a path over each spine to 172.16.64.2 (at most 60 s)
+#   reload A                    gives switch A the AS number of plan.txt, saves its configuration and loads it again
+#   graceful A                  turns graceful restart on in switch A with the values SONiC gives to a ToRRouter (until its bgp container restarts)
+#   used                        the port of leaf1 that packets from 172.16.0.0 to 172.16.64.2 leave by
+#   mute A:P                    what port P of switch A sends is lost, but the link stays up       unmute A:P   ends it
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+asn() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
+uplinks() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print &quot;,&quot; $5 &quot;,&quot; }&#x27; plan.txt; }
+norpf() { ./lab.sh sh &quot;$1&quot; &quot;sudo sh -c &#x27;for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 &gt; \$f; done&#x27;&quot;; }     # a switch ASIC does not check the source address
+case ${1:-} in
+sessions)
+  timers=&quot;${2:+keepalive $2} ${3:+holdtime $3}&quot;
+  while read -r a b; do for x in &quot;$a $b&quot; &quot;$b $a&quot;; do me=${x% *}; peer=${x#* }
+    port=Ethernet$(((${me#*:} - 1) * 4)); [[ $(uplinks &quot;${me%:*}&quot;) == *,$port,* ]] || continue
+    ./lab.sh sh &quot;${me%:*}&quot; &quot;sonic-db-cli CONFIG_DB DEL &#x27;BGP_NEIGHBOR|$port&#x27; &gt; /dev/null; sleep 2
+      sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$port&#x27; asn $(asn &quot;${peer%:*}&quot;) name ${peer%:*} admin_status up $timers &gt; /dev/null&quot; &lt; /dev/null &amp;
+  done; done &lt; run/wires; wait
+  for s in leaf1 leaf2 spine1 spine2; do norpf $s                                                  # and wait for both sessions of every switch
+    until [ &quot;$(./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do sleep 1; done; done ;;
+advertise)
+  for s in leaf1 leaf2; do ./lab.sh sh $s &quot;vtysh -c &#x27;configure terminal&#x27; -c &#x27;ip prefix-list HOSTS permit 172.16.0.0/12 ge 31 le 31&#x27; \
+    -c &#x27;route-map HOSTS permit 10&#x27; -c &#x27;match ip address prefix-list HOSTS&#x27; -c &#x27;exit&#x27; \
+    -c &#x27;router bgp $(asn $s)&#x27; -c &#x27;address-family ipv4 unicast&#x27; -c &#x27;redistribute connected route-map HOSTS&#x27;&quot; &gt; /dev/null; done ;;
+ready)
+  for i in $(seq 60); do n=$(./lab.sh sh leaf1 &quot;ip route show 172.16.64.2/31 | grep -cE &#x27;Ethernet(0|4) &#x27;&quot; || true); [ &quot;$n&quot; = 2 ] &amp;&amp; break; sleep 1; done
+  echo &quot;leaf1 has $n paths to 172.16.64.2&quot; ;;
+reload)
+  ./lab.sh sh &quot;$2&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; bgp_asn $(asn &quot;$2&quot;) &gt; /dev/null; sudo config save -y &gt; /dev/null; rm -f reload.done
+    nohup sh -c &#x27;sudo config reload -y -f; touch reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;                      # the reload cuts open SSH sessions
+  sleep 5; until timeout 10 ./lab.sh sh &quot;$2&quot; test -e reload.done 2&gt; /dev/null; do sleep 2; done
+  for i in $(seq 30); do ./lab.sh sh &quot;$2&quot; &quot;vtysh -c &#x27;show bgp summary json&#x27;&quot; 2&gt; /dev/null | grep -q &#x27;&quot;state&quot;:&quot;Established&quot;&#x27; &amp;&amp; break; sleep 1; done    # not with a new
+  norpf &quot;$2&quot;; sleep 5 ;;                                                                            # AS number: the neighbors learn it from the next &quot;sessions&quot;
+graceful)
+  ./lab.sh sh &quot;$2&quot; &quot;vtysh -c &#x27;configure terminal&#x27; -c &#x27;router bgp $(asn &quot;$2&quot;)&#x27; -c &#x27;bgp graceful-restart&#x27; -c &#x27;bgp graceful-restart restart-time 240&#x27; \
+    -c &#x27;bgp graceful-restart preserve-fw-state&#x27; -c &#x27;bgp graceful-restart select-defer-time 45&#x27; -c &#x27;end&#x27; -c &#x27;clear bgp *&#x27;&quot; &gt; /dev/null; sleep 15; &quot;$0&quot; ready ;;
+used) x=$(./lab.sh sh leaf1 &quot;ip route get 172.16.64.2 from 172.16.0.0 iif Ethernet16&quot; | grep -o &#x27;dev Ethernet[04]&#x27;); echo &quot;leaf1:$((${x#dev Ethernet} / 4 + 1))&quot; ;;
+mute) tc filter del dev &quot;${2/:/-p}&quot; ingress; tc filter add dev &quot;${2/:/-p}&quot; ingress matchall action drop ;;
+unmute) far=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;)
+  tc filter del dev &quot;${2/:/-p}&quot; ingress; tc filter add dev &quot;${2/:/-p}&quot; ingress matchall action mirred egress redirect dev &quot;${far/:/-p}&quot; ;;
+*)  grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_BGP
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">gap.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-gap-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-gap-sh" translate="no"><code>cat &gt; gap.sh &lt;&lt;&#x27;END_OF_GAP&#x27;
+#!/bin/bash
+# gap.sh SECONDS HOST FROM TO: sends about 100 pings a second and prints how many were lost and the longest time without an answer
+ip netns exec &quot;$2&quot; ping -n -D -i 0.01 -w &quot;$1&quot; -I &quot;$3&quot; &quot;$4&quot; | awk -v last=&quot;$(date +%s.%N)&quot; -v sec=&quot;$1&quot; &#x27;
+  function silence(now) { if (now - last &gt; gap) gap = now - last; last = now }
+  BEGIN { end = last + sec }
+  / time=/ { silence(substr($1, 2, length($1) - 2)); seen++; split($0, a, &quot;icmp_seq=&quot;); top = a[2] + 0 }     # -D prints the time of every answer
+  / transmitted/ { sent = end - last &gt; 0.1 ? $1 : top }                                                    # the last ping may still be on its way
+  END { silence(end); printf &quot;lost %d of %d, longest silence %.2f s\n&quot;, sent - seen, sent, (seen &lt; sent ? gap : 0) }&#x27;
+# Time comes from the clock and not from the number of lost pings: while nothing answers, ping sends about 10 % fewer of them.
+END_OF_GAP
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">layers.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-layers-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-layers-sh" translate="no"><code>cat &gt; layers.sh &lt;&lt;&#x27;END_OF_LAYERS&#x27;
+#!/bin/bash
+# layers.sh: where a switch has the route 172.16.64.2/31, layer by layer.   (run as root)
+#   watch SECONDS SWITCH...   prints the ports it leads to in the kernel, APPL_DB and ASIC_DB, and again whenever one of them changes
+#   mark TEXT                 prints TEXT with the time on the same clock
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+now() { awk -v a=&quot;$(cat run/t0)&quot; -v b=&quot;$(date +%s.%N)&quot; &#x27;BEGIN { printf &quot;%6.2f s&quot;, b - a }&#x27;; }
+case ${1:-} in
+mark) echo &quot;$(now)  == $2&quot; ;;
+watch) sec=$2; shift 2; date +%s.%N &gt; run/t0
+  for s in &quot;$@&quot;; do ./lab.sh sh &quot;$s&quot; &quot;cat &gt; layers.py; timeout $sec python3 -u layers.py&quot; &lt;&lt;&#x27;X&#x27; 2&gt; /dev/null | while IFS= read -r l; do printf &#x27;%s  %-7s %s\n&#x27; &quot;$(now)&quot; &quot;$s&quot; &quot;$l&quot;; done &amp;
+import redis, subprocess, time
+db = lambda n: redis.Redis(unix_socket_path=&quot;/var/run/redis/redis.sock&quot;, db=n, decode_responses=True)
+app, asic, name = db(0), db(1), {v: k for k, v in db(2).hgetall(&quot;COUNTERS_PORT_NAME_MAP&quot;).items()}
+S, NET = &quot;ASIC_STATE:SAI_OBJECT_TYPE_&quot;, &quot;172.16.64.2/31&quot;
+def port(nh):                                                        # next hop -&gt; router interface -&gt; port
+    rif = asic.hget(f&quot;{S}NEXT_HOP:{nh}&quot;, &quot;SAI_NEXT_HOP_ATTR_ROUTER_INTERFACE_ID&quot;)
+    return name.get(asic.hget(f&quot;{S}ROUTER_INTERFACE:{rif}&quot;, &quot;SAI_ROUTER_INTERFACE_ATTR_PORT_ID&quot;), &quot;?&quot;)
+def hardware():
+    entry = asic.keys(f&#x27;{S}ROUTE_ENTRY:*&quot;{NET}&quot;*&#x27;)
+    nh = entry and asic.hget(entry[0], &quot;SAI_ROUTE_ENTRY_ATTR_NEXT_HOP_ID&quot;)
+    if not nh: return []
+    if asic.exists(f&quot;{S}NEXT_HOP:{nh}&quot;): return [port(nh)]
+    G = &quot;SAI_NEXT_HOP_GROUP_MEMBER_ATTR_NEXT_HOP_&quot;                      # a group: all its members
+    return [port(asic.hget(k, G + &quot;ID&quot;)) for k in asic.keys(f&quot;{S}NEXT_HOP_GROUP_MEMBER:*&quot;) if asic.hget(k, G + &quot;GROUP_ID&quot;) == nh]
+old = None
+while True:
+    kernel = subprocess.run(f&quot;ip route show {NET} | grep -o &#x27;dev Ethernet[0-9]*&#x27; | cut -c5-&quot;, shell=True, capture_output=True, text=True).stdout.split()
+    appl = (app.hget(f&quot;ROUTE_TABLE:{NET}&quot;, &quot;ifname&quot;) or &quot;&quot;).split(&quot;,&quot;)
+    new = &quot;   &quot;.join(f&quot;{n} {&#x27;+&#x27;.join(sorted(filter(None, v))) or &#x27;-&#x27;:&lt;19}&quot; for n, v in ((&quot;kernel&quot;, kernel), (&quot;APPL_DB&quot;, appl), (&quot;ASIC_DB&quot;, hardware())))
+    if new != old: print(new, flush=True); old = new
+    time.sleep(0.01)
+X
+  done; wait ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_LAYERS
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x bgp.sh gap.sh layers.sh
+</code></pre></div>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HGETALL &quot;BGP_NEIGHBOR|Ethernet0&quot;&#x27;</b>
+{&#x27;asn&#x27;: &#x27;65020&#x27;, &#x27;name&#x27;: &#x27;spine1&#x27;, &#x27;admin_status&#x27;: &#x27;up&#x27;, &#x27;keepalive&#x27;: &#x27;3&#x27;, &#x27;holdtime&#x27;: &#x27;9&#x27;}
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show running-config bgpd&quot; | grep &quot;neighbor Ethernet0&quot;&#x27;</b>
+ neighbor Ethernet0 interface peer-group PEER_UNNUMBERED
+ neighbor Ethernet0 remote-as 65020
+ neighbor Ethernet0 description spine1
+ neighbor Ethernet0 timers 3 9
+ neighbor Ethernet0 timers connect 10
+  neighbor Ethernet0 activate
+  neighbor Ethernet0 activate
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27;</b>
+
+IPv4 Unicast Summary:
+BGP router identifier 10.0.0.11, local AS number 65011 vrf-id 0
+BGP table version 7
+RIB entries 4, using 640 bytes of memory
+Peers 2, using 61392 KiB of memory
+Peer groups 3, using 216 bytes of memory
+
+
+Neighbhor      V     AS    MsgRcvd    MsgSent    TblVer    InQ    OutQ  Up/Down      State/PfxRcd  NeighborName
+-----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
+Ethernet0      4  65020          9         12         7      0       0  00:00:06                2  spine1
+Ethernet4      4  65020          9         11         7      0       0  00:00:06                2  spine2
+
+Total number of neighbors 2</pre></div>
+<p>One row, <code class="nb" translate="no">BGP_NEIGHBOR|Ethernet0</code>, goes into CONFIG_DB; bgpcfgd in the bgp container reads it and turns it into FRR configuration. A number under <code class="nb" translate="no">State/PfxRcd</code> means that the session is established; it is the number of routes received from that neighbor.</p>
+<p>All four sessions are established. Traffic still does not get through.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route bgp&quot; | grep &quot;^B&quot;&#x27;</b>
+B&gt;* 10.0.0.12/32 [20/0] via fe80::2087:67ff:fe57:1c2d, Ethernet0, rmapsrc 10.0.0.11, weight 1, 00:00:09
+B&gt;* 10.0.0.21/32 [20/0] via fe80::2087:67ff:fe57:1c2d, Ethernet0, rmapsrc 10.0.0.11, weight 1, 00:00:09
+B&gt;* 10.0.0.22/32 [20/0] via fe80::20cb:88ff:fe4d:2d76, Ethernet4, rmapsrc 10.0.0.11, weight 1, 00:00:09
+<span class="pr">pc# </span><b>./reach.sh | sed -n 3p</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable</pre></div>
+<p>All that leaf1 has learned is the loopbacks of the other three switches; no subnet of a server is among them. The session is only the channel. What goes through it has to be decided separately.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Using an IPv6 address as the next hop of an IPv4 route is defined in <a href="https://www.rfc-editor.org/rfc/rfc8950" target="_blank" rel="noopener">RFC 8950</a>. Both sides have to say in their OPEN messages that they support it.</li><li>In the 202611 branch of SONiC the key of <code class="nb" translate="no">BGP_NEIGHBOR</code> can be the name of a port. Before, only IP addresses were accepted, and unnumbered had to be set up by hand in vtysh. The port needs <code class="nb" translate="no">ipv6_use_link_local_only</code>, which addr.py of the previous page has set.</li><li>Giving the ports between switches /31 addresses and using those for the sessions (numbered) is common too. It takes two addresses for every cable.</li></ul></details>
+</section>
+<section id="announce" aria-labelledby="h-announce"><h2 id="h-announce">4. Announcing the subnets of the servers</h2>
+<p>What does SONiC announce by default? The FRR configuration of leaf1 has the answer.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show running-config bgpd&quot; | grep -E &quot;^ *(network|redistribute)&quot;&#x27;</b>
+  network 10.0.0.11/32</pre></div>
+<p>One loopback. SONiC also announces the subnets of VLANs, but not a /31 that sits directly on a port. So both leaves get one more setting: announce the /31s of your ports. A filter allows only /31s inside 172.16.0.0/12, so that no other subnet, such as the management network, slips in.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh advertise; ./bgp.sh ready</b>
+leaf1 has 2 paths to 172.16.64.2
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show running-config bgpd&quot; | grep -E -A1 &quot;HOSTS|redistribute&quot;&#x27;</b>
+ip prefix-list HOSTS seq 5 permit 172.16.0.0/12 ge 31 le 31
+ip prefix-list PL_LoopbackV4 seq 5 permit 10.0.0.11/32
+--
+route-map HOSTS permit 10
+ match ip address prefix-list HOSTS
+exit
+--
+  redistribute connected route-map HOSTS
+  neighbor PEER_UNNUMBERED soft-reconfiguration inbound
+<span class="pr">pc# </span><b>./reach.sh | head -3</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    yes, through 3 switches</pre></div>
+<p>Now the other rail answers too, through three switches: leaf1, a spine and leaf2.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 200" role="img" aria-label="leaf2 announces the route to the spines, the spines to leaf1, and the AS path grows" style="min-width:780px"><defs><marker id="ah-p" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="660.0" y="30.0" width="260.0" height="126.0" rx="6" class="bx ctl"/><text x="790.0" y="52.0" class="t tb keep" text-anchor="middle">leaf2  (AS 65012)</text><text x="790.0" y="76.0" class="t tn" text-anchor="middle">172.16.64.2/31</text><text x="790.0" y="96.0" class="t sm" text-anchor="middle">Ethernet20</text><text x="790.0" y="113.0" class="t sm" text-anchor="middle">directly connected</text><rect x="672" y="124" width="236" height="22" rx="4" class="bar ctl"/><text x="790.0" y="139.0" class="t sm tn" text-anchor="middle">AS path: none</text><rect x="340.0" y="30.0" width="260.0" height="126.0" rx="6" class="bx task"/><text x="470.0" y="52.0" class="t tb keep" text-anchor="middle">spine1, spine2  (AS 65020)</text><text x="470.0" y="76.0" class="t tn" text-anchor="middle">172.16.64.2/31</text><text x="470.0" y="96.0" class="t sm" text-anchor="middle">via leaf2</text><text x="470.0" y="113.0" class="t sm" text-anchor="middle">fe80::…, Ethernet4</text><rect x="352" y="124" width="236" height="22" rx="4" class="bar task2"/><text x="470.0" y="139.0" class="t sm tn" text-anchor="middle">AS path: 65012</text><rect x="20.0" y="30.0" width="260.0" height="126.0" rx="6" class="bx node"/><text x="150.0" y="52.0" class="t tb keep" text-anchor="middle">leaf1  (AS 65011)</text><text x="150.0" y="76.0" class="t tn" text-anchor="middle">172.16.64.2/31</text><text x="150.0" y="96.0" class="t sm" text-anchor="middle">via spine1</text><text x="150.0" y="113.0" class="t sm" text-anchor="middle">via spine2</text><rect x="32" y="124" width="236" height="22" rx="4" class="bar nodefill"/><text x="150.0" y="139.0" class="t sm tn" text-anchor="middle">AS path: 65020 65012</text><line x1="658.0" y1="92.0" x2="604.0" y2="92.0" class="ar big" marker-end="url(#ah-p)"/><line x1="338.0" y1="92.0" x2="284.0" y2="92.0" class="ar big" marker-end="url(#ah-p)"/><text x="630.0" y="82.0" class="t tb sm" text-anchor="middle">UPDATE</text><text x="310.0" y="82.0" class="t tb sm" text-anchor="middle">UPDATE</text><line x1="150.0" y1="186.0" x2="790.0" y2="186.0" class="ar" marker-end="url(#ah-p)"/><text x="470.0" y="180.0" class="t sm hl" text-anchor="middle">packets go the other way: leaf1 → spine → leaf2</text></svg></div><figcaption>Figure 2. How the one route 172.16.64.2/31 travels from leaf2 to leaf1. Every switch on the way puts its AS number in front of the AS path, and the next hop becomes the switch that told you.</figcaption></figure>
+<p>This filter also matters for safety. A BGP switch uses what its neighbors tell it, so one switch that announces a wrong subnet can draw traffic from the whole network.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>What is announced by default is decided by <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/frr/bgpd/bgpd.main.conf.j2" target="_blank" rel="noopener">bgpd.main.conf.j2</a> in the bgp container. Chassis and multi-ASIC devices differ.</li><li>This setting lives only in FRR and not in CONFIG_DB, so it is gone when the switch loads its configuration again. Section 10 shows how to keep it.</li><li><code class="nb" translate="no">reach.sh</code> computes the number of switches from the ttl of the answer, which fell from 64 to 61.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. What a healthy state looks like</h2>
+<p>Look at the same route in three places. First, as BGP received it.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bgp ipv4 unicast 172.16.64.2/31&quot;&#x27;</b>
+BGP routing table entry for 172.16.64.2/31, version 11
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65020 65012
+    fe80::2087:67ff:fe57:1c2d from Ethernet0 (10.0.0.21)
+    (fe80::2087:67ff:fe57:1c2d) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Thu Dec 24 14:22:10 2026
+  65020 65012
+    fe80::20cb:88ff:fe4d:2d76 from Ethernet4 (10.0.0.22)
+    (fe80::20cb:88ff:fe4d:2d76) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Thu Dec 24 14:22:10 2026</pre></div>
+<p>Both spines announced the subnet, both with the AS path <code class="nb" translate="no">65020 65012</code>: 65012 is leaf2, which owns the subnet, and 65020 the spine that passed it on. The AS path is the yardstick for choosing a way (shorter is better) and also the protection against loops, since a switch refuses a route that contains its own number. <code class="nb" translate="no">multipath</code> means that both ways are in use.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.64.2/31&quot;&#x27;</b>
+Routing entry for 172.16.64.2/31
+  Known via &quot;bgp&quot;, distance 20, metric 0, best
+  Last update 00:00:04 ago
+  Flags: Selected Offloaded
+  Status: Installed
+  * fe80::2087:67ff:fe57:1c2d, via Ethernet0, rmapsrc 10.0.0.11, weight 1
+  * fe80::20cb:88ff:fe4d:2d76, via Ethernet4, rmapsrc 10.0.0.11, weight 1
+<span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;vtysh -c &quot;show ip route bgp&quot; | grep &quot;^B.*172&quot;&#x27;</b>
+B&gt;* 172.16.0.0/31 [20/0] via fe80::2078:2aff:fe2b:36dd, Ethernet0, rmapsrc 10.0.0.21, weight 1, 00:00:06
+B&gt;* 172.16.0.2/31 [20/0] via fe80::2078:2aff:fe2b:36dd, Ethernet0, rmapsrc 10.0.0.21, weight 1, 00:00:06
+B&gt;* 172.16.64.0/31 [20/0] via fe80::20fa:18ff:fedc:85e, Ethernet4, rmapsrc 10.0.0.21, weight 1, 00:00:05
+B&gt;* 172.16.64.2/31 [20/0] via fe80::20fa:18ff:fedc:85e, Ethernet4, rmapsrc 10.0.0.21, weight 1, 00:00:05
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;for k in NEXT_HOP NEXT_HOP_GROUP NEXT_HOP_GROUP_MEMBER; do echo &quot;$k $(sonic-db-cli ASIC_DB KEYS &quot;ASIC_STATE:SAI_OBJECT_TYPE_$k:*&quot; | wc -l)&quot;; done
+  sonic-db-cli ASIC_DB KEYS &quot;*ROUTE_ENTRY*172.16.64*&quot; | sed &quot;s/,.switch_id.*//&quot;&#x27;</b>
+NEXT_HOP 6
+NEXT_HOP_GROUP 1
+NEXT_HOP_GROUP_MEMBER 2
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.64.0/31&quot;
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.64.2/31&quot;</pre></div>
+<p>The routing table of FRR has two next hops. The destination is IPv4 and the next hops are IPv6; that is fine, because a next hop only serves to find a MAC address and never appears in the packet. The ASIC holds one next hop group with both next hops, shared by the two routes. Choosing between the members of a group is ECMP, the subject of the next page.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 252" role="img" aria-label="Five stages, bgpd, zebra, APPL_DB, ASIC_DB and ASIC, and where the route stopped in each failure" style="min-width:780px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="12.0" y="12.0" width="164.0" height="74.0" rx="6" class="bx ctl"/><text x="94.0" y="33.0" class="t tb keep" text-anchor="middle">BGP table</text><text x="94.0" y="52.0" class="tm sm" text-anchor="middle">bgpd</text><text x="94.0" y="72.0" class="t sm tn" text-anchor="middle">show ip bgp summary</text><rect x="200.0" y="12.0" width="164.0" height="74.0" rx="6" class="bx ctl"/><text x="282.0" y="33.0" class="t tb keep" text-anchor="middle">routing table</text><text x="282.0" y="52.0" class="tm sm" text-anchor="middle">zebra</text><text x="282.0" y="72.0" class="t sm tn" text-anchor="middle">show ip route</text><rect x="388.0" y="12.0" width="164.0" height="74.0" rx="6" class="bx node"/><text x="470.0" y="33.0" class="t tb keep" text-anchor="middle">APPL_DB</text><text x="470.0" y="52.0" class="tm sm" text-anchor="middle">fpmsyncd</text><text x="470.0" y="72.0" class="t sm tn" text-anchor="middle">ROUTE_TABLE</text><rect x="576.0" y="12.0" width="164.0" height="74.0" rx="6" class="bx node"/><text x="658.0" y="33.0" class="t tb keep" text-anchor="middle">ASIC_DB</text><text x="658.0" y="52.0" class="tm sm" text-anchor="middle">orchagent, syncd</text><text x="658.0" y="72.0" class="t sm tn" text-anchor="middle">ROUTE_ENTRY</text><rect x="764.0" y="12.0" width="164.0" height="74.0" rx="6" class="bx task"/><text x="846.0" y="33.0" class="t tb keep" text-anchor="middle">forwarding</text><text x="846.0" y="52.0" class="tm sm" text-anchor="middle">ASIC</text><text x="846.0" y="72.0" class="t sm tn" text-anchor="middle">check with packets</text><line x1="178.0" y1="49.0" x2="196.0" y2="49.0" class="ar" marker-end="url(#ah-i)"/><line x1="366.0" y1="49.0" x2="384.0" y2="49.0" class="ar" marker-end="url(#ah-i)"/><line x1="554.0" y1="49.0" x2="572.0" y2="49.0" class="ar" marker-end="url(#ah-i)"/><line x1="742.0" y1="49.0" x2="760.0" y2="49.0" class="ar" marker-end="url(#ah-i)"/><circle cx="94" cy="136" r="7" class="dot ctl"/><circle cx="282" cy="136" r="7" class="dot ctl"/><line x1="103" y1="136" x2="273" y2="136" class="wire r1"/><circle cx="470" cy="136" r="7" class="dot ctl"/><line x1="291" y1="136" x2="461" y2="136" class="wire r1"/><circle cx="658" cy="136" r="7" class="dot ctl"/><line x1="479" y1="136" x2="649" y2="136" class="wire r1"/><circle cx="846" cy="136" r="7" class="dot ctl"/><line x1="667" y1="136" x2="837" y2="136" class="wire r1"/><text x="12.0" y="118.0" class="t sm keep" text-anchor="start">healthy</text><circle cx="94" cy="184" r="7" class="dot none2x"/><circle cx="282" cy="184" r="7" class="dot none2x"/><line x1="103" y1="184" x2="273" y2="184" class="wire cutx"/><circle cx="470" cy="184" r="7" class="dot none2x"/><line x1="291" y1="184" x2="461" y2="184" class="wire cutx"/><circle cx="658" cy="184" r="7" class="dot none2x"/><line x1="479" y1="184" x2="649" y2="184" class="wire cutx"/><circle cx="846" cy="184" r="7" class="dot none2x"/><line x1="667" y1="184" x2="837" y2="184" class="wire cutx"/><text x="12.0" y="166.0" class="t sm keep" text-anchor="start">not announced, or AS path loop: sessions fine, no route</text><circle cx="94" cy="232" r="7" class="dot ctl"/><circle cx="282" cy="232" r="7" class="dot ctl"/><line x1="103" y1="232" x2="273" y2="232" class="wire r1"/><circle cx="470" cy="232" r="7" class="dot ctl"/><line x1="291" y1="232" x2="461" y2="232" class="wire r1"/><circle cx="658" cy="232" r="7" class="dot none2x"/><line x1="479" y1="232" x2="649" y2="232" class="wire cutx"/><circle cx="846" cy="232" r="7" class="dot none2x"/><line x1="667" y1="232" x2="837" y2="232" class="wire cutx"/><text x="12.0" y="214.0" class="t sm keep" text-anchor="start">link-local setting missing: a route, but not in the ASIC</text></svg></div><figcaption>Figure 3. The five stages of a route inside a switch, and where to look at each. The three rows below show how far it got when all is well and in two of the failures made on this page. A filled circle means the route is there.</figcaption></figure>
+</section>
+<section id="wire" aria-labelledby="h-wire"><h2 id="h-wire">6. How the session comes up</h2>
+<p>While the commands of sections 3 and 4 ran, packets were captured on Ethernet0 of leaf1.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 444" role="img" aria-label="Sequence diagram: Router Advertisement, TCP, OPEN, KEEPALIVE, UPDATE" style="min-width:780px"><defs><marker id="ah-s" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="300.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="300.0" y="38.0" class="tm keep" text-anchor="middle">Ethernet0, AS 65011</text><line x1="300" y1="46" x2="300" y2="436" class="life"/><text x="720.0" y="20.0" class="t tb keep" text-anchor="middle">spine1</text><text x="720.0" y="38.0" class="tm keep" text-anchor="middle">Ethernet0, AS 65020</text><line x1="720" y1="46" x2="720" y2="436" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. Find the address of the other side</text><text x="14.0" y="113.0" class="t tn" text-anchor="start">0.00 s</text><line x1="716.0" y1="109.0" x2="304.0" y2="109.0" class="ar" marker-end="url(#ah-s)"/><rect x="382.4" y="91.0" width="255.1" height="14" class="bg"/><text x="510.0" y="102.0" class="t" text-anchor="middle">Router Advertisement (fe80 address, MAC)</text><rect x="8" y="130" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="144.0" class="t tb sm keep" text-anchor="start">2. Connect and check each other</text><text x="14.0" y="181.0" class="t tn" text-anchor="start">4.06 s</text><line x1="716.0" y1="177.0" x2="304.0" y2="177.0" class="ar" marker-end="url(#ah-s)"/><rect x="431.3" y="159.0" width="157.4" height="14" class="bg"/><text x="510.0" y="170.0" class="t" text-anchor="middle">TCP connection, port 179</text><text x="14.0" y="223.0" class="t tn" text-anchor="start">4.06 s</text><line x1="716.0" y1="219.0" x2="304.0" y2="219.0" class="ar" marker-end="url(#ah-s)"/><rect x="361.4" y="201.0" width="297.1" height="14" class="bg"/><text x="510.0" y="212.0" class="t" text-anchor="middle">OPEN: AS 65020, hold 9, IPv6 next hops for IPv4</text><text x="14.0" y="265.0" class="t tn" text-anchor="start"></text><line x1="304.0" y1="261.0" x2="716.0" y2="261.0" class="ar" marker-end="url(#ah-s)"/><rect x="429.6" y="243.0" width="160.8" height="14" class="bg"/><text x="510.0" y="254.0" class="t" text-anchor="middle">OPEN: AS 65011, hold 9, …</text><text x="14.0" y="307.0" class="t tn" text-anchor="start">4.06 s</text><line x1="304.0" y1="303.0" x2="716.0" y2="303.0" class="ar" marker-end="url(#ah-s)"/><rect x="429.2" y="285.0" width="161.5" height="14" class="bg"/><text x="510.0" y="296.0" class="t" text-anchor="middle">KEEPALIVE → Established</text><rect x="464.5" y="307.0" width="91.0" height="14" class="bg"/><text x="510.0" y="318.0" class="tm sm" text-anchor="middle">(then every 3 s)</text><rect x="8" y="324" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="338.0" class="t tb sm keep" text-anchor="start">3. Announce routes</text><text x="14.0" y="375.0" class="t tn" text-anchor="start">5.04 s</text><line x1="716.0" y1="371.0" x2="304.0" y2="371.0" class="ar" marker-end="url(#ah-s)"/><rect x="438.4" y="353.0" width="143.2" height="14" class="bg"/><text x="510.0" y="364.0" class="t" text-anchor="middle">UPDATE: 10.0.0.21/32</text><rect x="482.5" y="375.0" width="54.9" height="14" class="bg"/><text x="510.0" y="386.0" class="tm sm" text-anchor="middle">loopback</text><text x="14.0" y="417.0" class="t tn" text-anchor="start">19.53 s</text><line x1="716.0" y1="413.0" x2="304.0" y2="413.0" class="ar" marker-end="url(#ah-s)"/><rect x="410.6" y="395.0" width="198.7" height="14" class="bg"/><text x="510.0" y="406.0" class="t" text-anchor="middle">UPDATE: 172.16.64.0/31, .2/31</text><rect x="414.1" y="417.0" width="191.9" height="14" class="bg"/><text x="510.0" y="428.0" class="tm sm" text-anchor="middle">after the leaves began to announce</text></svg></div><figcaption>Figure 4. From a port name in BGP_NEIGHBOR to a learned route. The times are from a capture on Ethernet0 of leaf1, counted from the first Router Advertisement.</figcaption></figure>
+<details class="exact fold"><summary>Show the captured packets</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;a=$(ip -6 -o addr show Ethernet0 | grep -o &quot;fe80::[0-9a-f:]*&quot;)
+  sudo tcpdump -nr /tmp/open.pcap 2&gt; /dev/null | sed -E &quot;s/$a/leaf1/g; s/fe80::[0-9a-f:]+/spine1/g; s/IP6 //; s/, (win|options) .*length/, length/&quot; | head -48&#x27;</b>
+14:21:51.435687 spine1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:51.464655 leaf1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:52.439740 spine1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:53.185219 leaf1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:53.440607 spine1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:54.186484 leaf1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:54.442117 spine1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:55.187296 leaf1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:55.443119 spine1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:55.469327 leaf1.38192 &gt; spine1.179: Flags [S], seq 287035618, length 0
+14:21:55.470277 spine1.179 &gt; leaf1.38192: Flags [S.], seq 2654342520, ack 287035619, length 0
+14:21:55.470327 leaf1.38192 &gt; spine1.179: Flags [.], ack 1, length 0
+14:21:55.470463 leaf1.38192 &gt; spine1.179: Flags [P.], seq 1:137, ack 1, length 136: BGP
+14:21:55.470924 spine1.179 &gt; leaf1.38192: Flags [.], ack 137, length 0
+14:21:55.470933 spine1.179 &gt; leaf1.38192: Flags [R.], seq 1, ack 137, length 0
+14:21:55.491875 spine1.45730 &gt; leaf1.179: Flags [S], seq 480720813, length 0
+14:21:55.491911 leaf1.179 &gt; spine1.45730: Flags [S.], seq 4087113842, ack 480720814, length 0
+14:21:55.492627 spine1.45730 &gt; leaf1.179: Flags [.], ack 1, length 0
+14:21:55.492861 spine1.45730 &gt; leaf1.179: Flags [P.], seq 1:138, ack 1, length 137: BGP
+14:21:55.492872 leaf1.179 &gt; spine1.45730: Flags [.], ack 138, length 0
+14:21:55.493031 leaf1.179 &gt; spine1.45730: Flags [P.], seq 1:137, ack 138, length 136: BGP
+14:21:55.493062 leaf1.38198 &gt; spine1.179: Flags [S], seq 780279635, length 0
+14:21:55.493271 leaf1.38208 &gt; spine1.179: Flags [S], seq 3860624912, length 0
+14:21:55.493738 spine1.45730 &gt; leaf1.179: Flags [.], ack 137, length 0
+14:21:55.493749 leaf1.179 &gt; spine1.45730: Flags [P.], seq 137:156, ack 138, length 19: BGP
+14:21:55.493857 spine1.179 &gt; leaf1.38208: Flags [S.], seq 2124645370, ack 3860624913, length 0
+14:21:55.493889 leaf1.38208 &gt; spine1.179: Flags [.], ack 1, length 0
+14:21:55.493969 spine1.179 &gt; leaf1.38198: Flags [S.], seq 3390429237, ack 780279636, length 0
+14:21:55.493976 leaf1.38208 &gt; spine1.179: Flags [P.], seq 1:137, ack 1, length 136: BGP
+14:21:55.494012 spine1.45730 &gt; leaf1.179: Flags [P.], seq 138:157, ack 137, length 19: BGP
+14:21:55.494032 leaf1.38198 &gt; spine1.179: Flags [R], seq 780279636, length 0
+14:21:55.494282 leaf1.38208 &gt; spine1.179: Flags [P.], seq 137:158, ack 1, length 21: BGP
+14:21:55.494444 leaf1.38208 &gt; spine1.179: Flags [F.], seq 158, ack 1, length 0
+14:21:55.494506 spine1.179 &gt; leaf1.38208: Flags [.], ack 137, length 0
+14:21:55.494862 spine1.179 &gt; leaf1.38208: Flags [.], ack 158, length 0
+14:21:55.495006 spine1.179 &gt; leaf1.38208: Flags [P.], seq 1:138, ack 158, length 137: BGP
+14:21:55.495025 leaf1.38208 &gt; spine1.179: Flags [R], seq 3860625070, length 0
+14:21:55.495170 spine1.179 &gt; leaf1.38208: Flags [P.], seq 138:159, ack 158, length 21: BGP
+14:21:55.495182 leaf1.38208 &gt; spine1.179: Flags [R], seq 3860625070, length 0
+14:21:55.495330 spine1.179 &gt; leaf1.38208: Flags [F.], seq 159, ack 159, length 0
+14:21:55.495340 leaf1.38208 &gt; spine1.179: Flags [R], seq 3860625071, length 0
+14:21:55.536511 leaf1.179 &gt; spine1.45730: Flags [.], ack 157, length 0
+14:21:55.538216 spine1.45730 &gt; leaf1.179: Flags [.], ack 156, length 0
+14:21:56.189299 leaf1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:56.443866 spine1 &gt; ff02::1: ICMP6, router advertisement, length 24
+14:21:56.466337 leaf1.179 &gt; spine1.45730: Flags [P.], seq 156:246, ack 157, length 90: BGP
+14:21:56.467220 spine1.45730 &gt; leaf1.179: Flags [.], ack 246, length 0
+14:21:56.477815 spine1.45730 &gt; leaf1.179: Flags [P.], seq 157:247, ack 246, length 90: BGP</pre></div></details>
+<p>In the OPEN each side states its AS number, its hold time and the features it supports. The smaller of the two hold times is used. <code translate="no">Extended Next Hop Encoding</code> is the entry that allows IPv6 next hops for IPv4 routes.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo tcpdump -vvnr /tmp/open.pcap &quot;tcp port 179&quot; 2&gt; /dev/null | grep -A11 &quot;Open Message.*136&quot; | head -12&#x27;</b>
+	Open Message (1), length: 136
+	  Version 4, my AS 65011, Holdtime 9s, ID 10.0.0.11
+	  Optional parameters, length: 107
+	    Option Capabilities Advertisement (2), length: 6
+	      Multiprotocol Extensions (1), length: 4
+		AFI IPv4 (1), SAFI Unicast (1)
+		0x0000:  0001 0001
+	    Option Capabilities Advertisement (2), length: 8
+	      Extended Next Hop Encoding (5), length: 6
+		no decoder for Capability 5
+		0x0000:  0001 0001 0002
+	    Option Capabilities Advertisement (2), length: 6</pre></div>
+<p>Routes arrive in UPDATE messages. Only changes are sent; when nothing changes, there are only KEEPALIVEs.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo tcpdump -vvnr /tmp/open.pcap &quot;tcp port 179&quot; 2&gt; /dev/null | grep -B6 -A12 172.16.64.2/31 | grep -v &quot;0x00.0: &quot; | head -9 | cut -c1-128&#x27;</b>
+14:22:10.964262 IP6 (class 0xc0, flowlabel 0x3499b, hlim 1, next-header TCP (6) payload length: 124) fe80::2087:67ff:fe57:1c2d.4
+	Update Message (2), length: 92
+	  Multi-Protocol Reach NLRI (14), length: 47, Flags [OE]:
+	    AFI: IPv4 (1), SAFI: Unicast (1)
+	    nexthop: 254.128.0.0, 0.0.0.0, 32.135.103.255, 254.87.28.45, 254.128.0.0, 0.0.0.0, 32.135.103.255, 254.87.28.45, nh-length:
+	      172.16.64.0/31
+	      172.16.64.2/31
+	  Origin (1), length: 1, Flags [T]: Incomplete
+	  AS Path (2), length: 10, Flags [TE]: 65020 65012</pre></div>
+<p>Here are the AS path and the next hop. tcpdump misreads this IPv6 next hop and prints it like IPv4 addresses: 254.128 is fe80 (0xfe = 254, 0x80 = 128).</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Why the list shows more than one TCP connection: if both sides start one at nearly the same time, there are two. After the OPENs, the one started by the side with the higher router ID stays and the other is closed (<a href="https://www.rfc-editor.org/rfc/rfc4271" target="_blank" rel="noopener">RFC 4271</a>, section 6.8). Here it is the one spine1 started. The log calls this <code>Connection Collision Resolution</code>; it is not a fault.</li></ul></details>
+</section>
+<section id="asn" aria-labelledby="h-asn"><h2 id="h-asn">7. Choosing the AS numbers</h2>
+<p>On the Internet an AS number stands for the network of one carrier or company. Inside a data centre it is used to tell switches apart. The private numbers 64512–65534 are free to use, and when they run out there are 32-bit private numbers from 4,200,000,000 up. There are two rules.</p>
+<h3>All spines share one number</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 278" role="img" aria-label="With one AS number for all spines, detours through a leaf are dropped" style="min-width:780px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="452.0" height="262.0" rx="6" class="bx inner"/><text x="22.0" y="30.0" class="t tb keep" text-anchor="start">Spines share one AS number (reference network)</text><rect x="32.0" y="44.0" width="180.0" height="46.0" rx="6" class="bx task"/><text x="122.0" y="64.0" class="t tb keep" text-anchor="middle">spine1</text><text x="122.0" y="82.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="256.0" y="44.0" width="180.0" height="46.0" rx="6" class="bx task"/><text x="346.0" y="64.0" class="t tb keep" text-anchor="middle">spine2</text><text x="346.0" y="82.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="32.0" y="176.0" width="180.0" height="46.0" rx="6" class="bx bx"/><text x="122.0" y="196.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="122.0" y="214.0" class="tm sm tn" text-anchor="middle">AS 65011</text><rect x="256.0" y="176.0" width="180.0" height="46.0" rx="6" class="bx ctl"/><text x="346.0" y="196.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="346.0" y="214.0" class="tm sm tn" text-anchor="middle">AS 65012</text><line x1="270.0" y1="174.0" x2="198.0" y2="92.0" class="ar" marker-end="url(#ah-v)"/><line x1="108.0" y1="92.0" x2="108.0" y2="174.0" class="ar" marker-end="url(#ah-v)"/><line x1="178.0" y1="174.0" x2="266.0" y2="92.0" class="ar dash" marker-end="url(#ah-v)"/><line x1="398.0" y1="174.0" x2="398.0" y2="92.0" class="ar" marker-end="url(#ah-v)"/><text x="234.0" y="242.0" class="t sm" text-anchor="middle">AS path from leaf1 to spine2: 65011 65020 65012</text><text x="234.0" y="260.0" class="t tb sm" text-anchor="middle">spine2 finds its own number 65020 and drops it</text><rect x="480.0" y="8.0" width="452.0" height="262.0" rx="6" class="bx inner"/><text x="494.0" y="30.0" class="t tb keep" text-anchor="start">spine2 has an AS number of its own</text><rect x="504.0" y="44.0" width="180.0" height="46.0" rx="6" class="bx task"/><text x="594.0" y="64.0" class="t tb keep" text-anchor="middle">spine1</text><text x="594.0" y="82.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="728.0" y="44.0" width="180.0" height="46.0" rx="6" class="bx node"/><text x="818.0" y="64.0" class="t tb keep" text-anchor="middle">spine2</text><text x="818.0" y="82.0" class="tm sm tn" text-anchor="middle">AS 65021</text><rect x="504.0" y="176.0" width="180.0" height="46.0" rx="6" class="bx bx"/><text x="594.0" y="196.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="594.0" y="214.0" class="tm sm tn" text-anchor="middle">AS 65011</text><rect x="728.0" y="176.0" width="180.0" height="46.0" rx="6" class="bx ctl"/><text x="818.0" y="196.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="818.0" y="214.0" class="tm sm tn" text-anchor="middle">AS 65012</text><line x1="742.0" y1="174.0" x2="670.0" y2="92.0" class="ar" marker-end="url(#ah-v)"/><line x1="580.0" y1="92.0" x2="580.0" y2="174.0" class="ar" marker-end="url(#ah-v)"/><line x1="650.0" y1="174.0" x2="738.0" y2="92.0" class="ar big" marker-end="url(#ah-v)"/><line x1="870.0" y1="174.0" x2="870.0" y2="92.0" class="ar" marker-end="url(#ah-v)"/><text x="706.0" y="242.0" class="t sm" text-anchor="middle">AS path from leaf1 to spine2: 65011 65020 65012</text><text x="706.0" y="260.0" class="t tb sm" text-anchor="middle">spine2 stores it</text></svg></div><figcaption>Figure 5. leaf1 tells spine2 about the route of leaf2. With a shared AS number spine2 finds its own number in the AS path and drops it. With a different number, a detour down through a leaf and up again stays in its table and is used for a moment when something fails.</figcaption></figure>
+<p>Compare the same route on spine2 as it is in the reference network, and after its number has been changed to 65021.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine2 &#x27;vtysh -c &quot;show bgp ipv4 unicast 172.16.64.2/31&quot; | grep -E &quot;available|^  6&quot;&#x27;</b>
+Paths: (1 available, best #1, table default)
+  65012
+<span class="pr">pc# </span><b>sed -i &#x27;/^switch spine2/s/65020/65021/&#x27; plan.txt; ./bgp.sh reload spine2; ./bgp.sh sessions 3 9; ./bgp.sh ready
+./lab.sh sh spine2 &#x27;vtysh -c &quot;clear bgp *&quot;&#x27;; sleep 15; ./bgp.sh ready
+./lab.sh sh spine2 &#x27;vtysh -c &quot;show bgp ipv4 unicast 172.16.64.2/31&quot; | grep -E &quot;available|^  6&quot;&#x27;</b>
+leaf1 has 2 paths to 172.16.64.2
+leaf1 has 2 paths to 172.16.64.2
+Paths: (2 available, best #1, table default)
+  65012
+  65011 65020 65012</pre></div>
+<p>With a number of its own spine2 keeps one more path, <code class="nb" translate="no">65011 65020 65012</code>: down to leaf1, up to spine1 and down to leaf2. As long as there is a shorter path it is not used. But when leaf2 withdraws the route, spine2 first announces this detour and only then says that the route is gone. The more leaves, the more such paths and needless UPDATEs. With one shared number, the loop protection of BGP filters the detours out.</p>
+<h3>Every leaf and every ToR has its own number</h3>
+<p>For the same reason, two leaves with the same number throw away each other&#x27;s routes. Here leaf2 was given 65011, the number of leaf1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>sed -i &#x27;/^switch leaf2/s/65012/65011/&#x27; plan.txt; ./bgp.sh reload leaf2; ./bgp.sh sessions 3 9; ./bgp.sh advertise; sleep 5
+./lab.sh sh leaf1 &#x27;show ip bgp summary | grep -E &quot;^Neigh|^Ether&quot;
+  vtysh -c &quot;show ip route 172.16.64.2/31&quot;; vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep &quot;AS-PATH loop&quot;&#x27;</b>
+Neighbhor      V     AS    MsgRcvd    MsgSent    TblVer    InQ    OutQ  Up/Down      State/PfxRcd  NeighborName
+Ethernet0      4  65020         12         12       184      0       0  00:00:11                1  spine1
+Ethernet4      4  65020         12         12       184      0       0  00:00:11                1  spine2
+% Network not in table
+    AS-PATH loop: 6</pre></div>
+<p>All sessions are established, and the spines pass the route on. leaf1 finds its own number in the AS path and drops the route. From outside it looks like “sessions fine, route missing”, and the count after <code class="nb" translate="no">AS-PATH loop</code> gives the reason. It is an easy mistake to make when a new leaf is set up from a copy of another one.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Of two paths of the same length leaf1 takes the older one as its best path, and it announces only its best path to other neighbors. So the detour stays on only one of the two spines. The <code class="nb" translate="no">clear bgp</code> lets the sessions of spine2 come up last, which settles that it is spine2.</li><li>The rules are those of section 5.2.1 of <a href="https://www.rfc-editor.org/rfc/rfc7938" target="_blank" rel="noopener">RFC 7938</a>. In a three-tier network the middle switches of one cluster also share a number. The private ranges are defined in <a href="https://www.rfc-editor.org/rfc/rfc6996" target="_blank" rel="noopener">RFC 6996</a>; <a href="https://blog.ipspace.net/2018/06/is-ebgp-really-better-than-ospf-in-leaf/" target="_blank" rel="noopener">ipSpace</a> explains in detail why the spines should share one.</li><li>RFC 7938 also describes using the same ToR numbers again in every cluster. Then <code class="nb" translate="no">allowas-in</code> lets a switch accept paths that contain its own number once. It is needed on both sides, or there is no way back.</li></ul></details>
+</section>
+<section id="what" aria-labelledby="h-what"><h2 id="h-what">8. Announce every /31, or one /24?</h2>
+<p>This question was left open on the previous page. With 576 GB300 GPUs a leaf learns 540 routes if every /31 is announced, and 30 if each rail of an SU is summed up in one /24. Compare the two with the same fault: the rail1 cable of tray2 is cut. First with /31s.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./refnet.sh cut tray2 rail1; sleep 3; ./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.64.2&quot;&#x27;; ./reach.sh | sed -n 3p</b>
+leaf2:6 off
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable</pre></div>
+<p>leaf2 has withdrawn the route, so <code class="nb" translate="no">show ip route</code> on leaf1 prints nothing, and leaf1 answers <code translate="no">Destination Net Unreachable</code> at once. Now the cable is joined again and leaf2 announces only the /24. In SONiC this takes one <code class="nb" translate="no">BGP_AGGREGATE_ADDRESS</code> row.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;sonic-db-cli CONFIG_DB HSET &quot;BGP_AGGREGATE_ADDRESS|172.16.64.0/24&quot; summary-only true&#x27;; sleep 5; ./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route bgp&quot; | grep &quot;^B.*172&quot;&#x27;
+./reach.sh | sed -n 3p</b>
+1
+B&gt;* 172.16.64.0/24 [20/0] via fe80::2087:67ff:fe57:1c2d, Ethernet0, rmapsrc 10.0.0.11, weight 1, 00:00:05
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    yes, through 3 switches
+<span class="pr">pc# </span><b>./refnet.sh cut tray2 rail1; sleep 3; ./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.64.2&quot;&#x27;; ./reach.sh | sed -n 3p</b>
+leaf2:6 off
+Routing entry for 172.16.64.0/24
+  Known via &quot;bgp&quot;, distance 20, metric 0, best
+  Last update 00:00:11 ago
+  Flags: Selected Offloaded
+  Status: Installed
+  * fe80::2087:67ff:fe57:1c2d, via Ethernet0, rmapsrc 10.0.0.11, weight 1
+  * fe80::20cb:88ff:fe4d:2d76, via Ethernet4, rmapsrc 10.0.0.11, weight 1
+
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: no answer</pre></div>
+<p>leaf1 still has the /24. It cannot know that 172.16.64.2 is cut off, goes on sending, and the sender hears nothing at all.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:30.7em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:12.3em"></colgroup><thead><tr><th scope="col"></th><th scope="col">Every /31</th><th scope="col">One /24</th></tr></thead><tbody><tr><th scope="row">routes a leaf learns (576 GPUs)</th><td data-l="Every /31">540</td><td data-l="One /24">30</td></tr><tr><th scope="row">another leaf, when a NIC cable is cut</th><td data-l="Every /31">loses the route; the sender is told at once</td><td data-l="One /24">does not know; packets vanish silently</td></tr><tr><th scope="row">a NIC cable that flaps</th><td data-l="Every /31">an UPDATE to every leaf each time</td><td data-l="One /24">stays inside that leaf</td></tr><tr><th scope="row">a NIC connected to two ToRs</th><td data-l="Every /31">the route moves to the other ToR</td><td data-l="One /24">half of the traffic goes to the ToR with the broken cable and is lost</td></tr></tbody></table></div>
+<p>In a rail network a NIC has one leaf in each plane, so when that cable is cut the plane cannot be used either way. What differs is how soon the fault is known, and the number of routes. Up to a few hundred switches, announcing every /31 makes faults easier to find; when the UPDATEs become a burden, sum them up. With a NIC on two ToRs there is no choice: server addresses have to be announced one by one, as HPN does.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Only the leaves may sum up. If a spine did it, one broken link between that spine and a leaf would go unnoticed by the other leaves, and their packets would be lost there. Section 5.2.3 of RFC 7938 warns of this.</li><li>“Up to a few hundred switches” is my judgement, not a measured limit.</li><li>leaf2 itself holds the /24 made with summary-only as well as its connected /31s; only the /24 is announced.</li></ul></details>
+</section>
+<section id="link" aria-labelledby="h-link"><h2 id="h-link">9. Link faults: how long is traffic lost?</h2>
+<p>In collective communication all GPUs wait for the slowest one. A short gap costs that much time; after about 30 s, with its default settings, NCCL reports an error and the job stops. So for every fault the question is: how many seconds until traffic takes another way?</p>
+<h3>A cable is cut</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for i in 1 2 3; do p=$(./bgp.sh used); ./gap.sh 5 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1.5
+  ./lab.sh cut $p &gt; /dev/null; wait; ./lab.sh join $p &gt; /dev/null; ./bgp.sh ready &gt; /dev/null; done</b>
+lost 1 of 501, longest silence 0.02 s
+lost 0 of 501, longest silence 0.00 s
+lost 0 of 501, longest silence 0.00 s</pre></div>
+<p>Almost nothing is lost, because the port goes down and the switch knows at once. bgpd ends the session without waiting for the hold time, and even before that orchagent takes the port out of the next hop group. Here all cables of one spine are cut and joined again, while the route is watched layer by layer on leaf1 and on that spine.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>p=$(./bgp.sh used); s=spine${p#*:}; ./layers.sh watch 26 leaf1 $s &amp; sleep 8; ./layers.sh mark &#x27;cables cut&#x27;
+./lab.sh cut $s:1 &gt; /dev/null; ./lab.sh cut $s:2 &gt; /dev/null; sleep 5; ./layers.sh mark &#x27;cables back&#x27;
+./lab.sh join $s:1 &gt; /dev/null; ./lab.sh join $s:2 &gt; /dev/null; wait; ./bgp.sh ready</b>
+  0.49 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet4             ASIC_DB Ethernet4
+  0.87 s  spine1  kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+  1.19 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet0+Ethernet4   ASIC_DB Ethernet0+Ethernet4
+  8.00 s  == cables cut
+  8.05 s  leaf1   kernel Ethernet4             APPL_DB Ethernet0+Ethernet4   ASIC_DB Ethernet4
+  8.11 s  leaf1   kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+  9.07 s  spine1  kernel -                     APPL_DB Ethernet4             ASIC_DB Ethernet4
+  9.14 s  spine1  kernel -                     APPL_DB -                     ASIC_DB -
+ 13.68 s  == cables back
+ 13.75 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet4             ASIC_DB Ethernet4
+ 15.33 s  spine1  kernel -                     APPL_DB Ethernet4             ASIC_DB -
+ 15.35 s  spine1  kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+ 15.44 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet0+Ethernet4   ASIC_DB Ethernet4
+ 15.46 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet0+Ethernet4   ASIC_DB Ethernet0+Ethernet4
+leaf1 has 2 paths to 172.16.64.2</pre></div>
+<p>After the cut, the port was gone from ASIC_DB of leaf1 within 50 ms. On the way back the order matters. The spine learns its routes first (after 1.7 s), and only then does ASIC_DB of leaf1 use that spine again (after 1.8 s). The other way round, packets would go to a spine that has no route yet.</p>
+<h3>The port is up, but one direction is dead</h3>
+<p>When packets vanish because of the software or the ASIC of a switch, the port stays up. The only sign is then that KEEPALIVEs stop coming. Everything that leaf1 sends on the port in use was dropped, five times.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for i in 1 2 3 4 5; do p=$(./bgp.sh used); ./gap.sh 15 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1.5
+  ./bgp.sh mute $p; wait; ./bgp.sh unmute $p; ./bgp.sh ready &gt; /dev/null; sleep $i; done</b>
+lost 1056 of 1392, longest silence 11.66 s
+lost 874 of 1407, longest silence 9.69 s
+lost 1045 of 1387, longest silence 11.60 s
+lost 892 of 1407, longest silence 9.87 s
+lost 1001 of 1395, longest silence 11.08 s</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 262" role="img" aria-label="One new KEEPALIVE arrives after the failure, and only 9 s after that does the session end" style="min-width:780px"><defs><marker id="ah-h" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="12.0" y="64.0" class="t tb keep" text-anchor="start">spine</text><text x="12.0" y="80.0" class="tm sm" text-anchor="start">sends</text><line x1="150" y1="64" x2="900" y2="64" class="life"/><text x="12.0" y="150.0" class="t tb keep" text-anchor="start">leaf1</text><text x="12.0" y="166.0" class="tm sm" text-anchor="start">receives</text><line x1="150" y1="150" x2="900" y2="150" class="life"/><rect x="309.1" y="24" width="430.5" height="158" class="bar nodefill"/><text x="315.1" y="40.0" class="t tb sm" text-anchor="start">everything leaf1 sends is lost</text><line x1="194.0" y1="66.0" x2="194.0" y2="146.0" class="ar" marker-end="url(#ah-h)"/><line x1="330.4" y1="66.0" x2="330.4" y2="146.0" class="ar" marker-end="url(#ah-h)"/><line x1="339.7" y1="66.0" x2="339.7" y2="146.0" class="ar dash" marker-end="url(#ah-h)"/><line x1="349.1" y1="66.0" x2="349.1" y2="146.0" class="ar dash" marker-end="url(#ah-h)"/><line x1="367.9" y1="66.0" x2="367.9" y2="146.0" class="ar dash" marker-end="url(#ah-h)"/><line x1="405.7" y1="66.0" x2="405.7" y2="146.0" class="ar dash" marker-end="url(#ah-h)"/><line x1="481.3" y1="66.0" x2="481.3" y2="146.0" class="ar dash" marker-end="url(#ah-h)"/><line x1="638.4" y1="66.0" x2="638.4" y2="146.0" class="ar dash" marker-end="url(#ah-h)"/><line x1="330.4" y1="212" x2="739.4" y2="212" class="ln a"/><text x="534.9" y="206.0" class="t tb sm" text-anchor="middle">hold time 9 s</text><line x1="330.3552727274523" y1="154" x2="330.3552727274523" y2="220" class="wire"/><line x1="739.4461818183613" y1="154" x2="739.4461818183613" y2="220" class="wire"/><text x="335.4" y="232.0" class="t sm" text-anchor="start">the last new KEEPALIVE</text><text x="744.4" y="196.0" class="t sm" text-anchor="start">session ends,</text><text x="744.4" y="211.0" class="t sm" text-anchor="start">other spine</text><text x="172.7" y="254.0" class="tm sm keep" text-anchor="middle">-3 s</text><text x="309.1" y="254.0" class="tm sm keep" text-anchor="middle">0 s</text><text x="445.5" y="254.0" class="tm sm keep" text-anchor="middle">3 s</text><text x="581.8" y="254.0" class="tm sm keep" text-anchor="middle">6 s</text><text x="718.2" y="254.0" class="tm sm keep" text-anchor="middle">9 s</text><text x="854.5" y="254.0" class="tm sm keep" text-anchor="middle">12 s</text></svg></div><figcaption>Figure 6. The KEEPALIVEs leaf1 received while one direction was dead (one capture). At 0 s everything leaf1 sends began to be lost. Solid: a new KEEPALIVE. Dashed: the same one again, because the spine never got the ACK. The hold time counts from the last new one.</figcaption></figure>
+<p>The hold time is 9 s, but the outage is longer, because the time counts from the last KEEPALIVE. One more of them still arrives from the spine after the fault. So the outage is usually longer than the hold time, by one keepalive interval at most: here, between 9 and 12 s.</p>
+<details class="exact fold"><summary>Show the capture behind figure 6</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>cat run/mute run/gap; ./lab.sh sh leaf1 &#x27;sudo tcpdump -nr /tmp/mute.pcap 2&gt; /dev/null | sed -E &quot;s/IP6 fe80::[0-9a-f:]+\.([0-9]+) &gt; fe80::[0-9a-f:]+\.([0-9]+)/\1 &gt; \2/; s/, win .*length/ length/; s/, options .*length/ length/&quot; | head -40
+  sudo grep -h &quot;Hold Timer&quot; /var/log/syslog /var/log/frr/bgpd.log | sort | tail -1&#x27;</b>
+14:25:48.927100537
+lost 854 of 1309, longest silence 9.47 s
+14:25:42.973243 37004 &gt; 179: Flags [P.], seq 3262649965:3262649984, ack 1919273533 length 19: BGP
+14:25:42.974364 179 &gt; 37004: Flags [.], ack 19 length 0
+14:25:42.974623 179 &gt; 37004: Flags [P.], seq 1:20, ack 19 length 19: BGP
+14:25:42.974653 37004 &gt; 179: Flags [.], ack 20 length 0
+14:25:45.973367 37004 &gt; 179: Flags [P.], seq 19:38, ack 20 length 19: BGP
+14:25:45.974986 179 &gt; 37004: Flags [P.], seq 20:39, ack 38 length 19: BGP
+14:25:45.975008 37004 &gt; 179: Flags [.], ack 39 length 0
+14:25:48.973395 37004 &gt; 179: Flags [P.], seq 38:57, ack 39 length 19: BGP
+14:25:48.975373 179 &gt; 37004: Flags [P.], seq 39:58, ack 38 length 19: BGP
+14:25:48.975391 37004 &gt; 179: Flags [.], ack 58 length 0
+14:25:49.180608 179 &gt; 37004: Flags [P.], seq 39:58, ack 38 length 19: BGP
+14:25:49.180636 37004 &gt; 179: Flags [.], ack 58 length 0
+14:25:49.188509 37004 &gt; 179: Flags [P.], seq 38:57, ack 58 length 19: BGP
+14:25:49.388551 179 &gt; 37004: Flags [P.], seq 39:58, ack 38 length 19: BGP
+14:25:49.388578 37004 &gt; 179: Flags [.], ack 58 length 0
+14:25:49.404508 37004 &gt; 179: Flags [P.], seq 38:57, ack 58 length 19: BGP
+14:25:49.800768 179 &gt; 37004: Flags [P.], seq 39:58, ack 38 length 19: BGP
+14:25:49.800798 37004 &gt; 179: Flags [.], ack 58 length 0
+14:25:49.860666 37004 &gt; 179: Flags [P.], seq 38:57, ack 58 length 19: BGP
+14:25:50.632600 179 &gt; 37004: Flags [P.], seq 39:58, ack 38 length 19: BGP
+14:25:50.632624 37004 &gt; 179: Flags [.], ack 58 length 0
+14:25:50.724514 37004 &gt; 179: Flags [P.], seq 38:57, ack 58 length 19: BGP
+14:25:52.296594 179 &gt; 37004: Flags [P.], seq 39:58, ack 38 length 19: BGP
+14:25:52.296626 37004 &gt; 179: Flags [.], ack 58 length 0
+14:25:52.452542 37004 &gt; 179: Flags [P.], seq 38:57, ack 58 length 19: BGP
+14:25:55.752675 179 &gt; 37004: Flags [P.], seq 39:58, ack 38 length 19: BGP
+14:25:55.752706 37004 &gt; 179: Flags [.], ack 58 length 0
+14:25:55.876551 37004 &gt; 179: Flags [P.], seq 38:57, ack 58 length 19: BGP
+14:25:55.988364 42802 &gt; 179: Flags [S], seq 4233514683 length 0
+14:25:55.988459 179 &gt; 42802: Flags [S.], seq 203861849, ack 4233514684 length 0
+14:25:56.996529 179 &gt; 42802: Flags [S.], seq 203861849, ack 4233514684 length 0
+14:25:57.000344 42802 &gt; 179: Flags [S], seq 4233514683 length 0
+14:25:57.000381 179 &gt; 42802: Flags [S.], seq 203861849, ack 4233514684 length 0
+14:25:58.024388 42802 &gt; 179: Flags [S], seq 4233514683 length 0
+14:25:58.024429 179 &gt; 42802: Flags [S.], seq 203861849, ack 4233514684 length 0
+14:25:58.988373 35700 &gt; 179: Flags [S], seq 1381009885 length 0
+14:25:59.048460 42802 &gt; 179: Flags [S], seq 4233514683 length 0
+14:25:59.048555 179 &gt; 42802: Flags [S.], seq 203861849, ack 4233514684 length 0
+14:26:00.004517 35700 &gt; 179: Flags [S], seq 1381009885 length 0
+14:26:00.072695 42802 &gt; 179: Flags [S], seq 4233514683 length 0
+2026 Dec 24 14:25:57.977557 leaf1 INFO bgp#bgpd[64]: [HZN6M-XRM1G] %NOTIFICATION: sent to neighbor Ethernet4 4/0 (Hold Timer Expired) 0 bytes</pre></div></details>
+<h3>With other timers</h3>
+<p>If no timers are configured, SONiC uses a keepalive of 60 s and a hold time of 180 s. Changing them in CONFIG_DB for a session that already exists has no effect, and there is no error message.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HSET &quot;BGP_NEIGHBOR|Ethernet0&quot; keepalive 1 holdtime 3; sleep 3
+  sonic-db-cli CONFIG_DB HGETALL &quot;BGP_NEIGHBOR|Ethernet0&quot;; vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep &quot;Configured hold&quot;&#x27;</b>
+0
+{&#x27;asn&#x27;: &#x27;65020&#x27;, &#x27;name&#x27;: &#x27;spine1&#x27;, &#x27;admin_status&#x27;: &#x27;up&#x27;, &#x27;keepalive&#x27;: &#x27;1&#x27;, &#x27;holdtime&#x27;: &#x27;3&#x27;}
+  Configured hold time is 9 seconds, keepalive interval is 3 seconds</pre></div>
+<p>The row has to be deleted and written again, which is what <code class="nb" translate="no">bgp.sh sessions</code> does. The same measurement with 1 s and 3 s, the minimum the protocol allows, and with the defaults:</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 1 3; ./bgp.sh ready
+for i in 1 2 3 4 5; do p=$(./bgp.sh used); ./gap.sh 8 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1.5
+  ./bgp.sh mute $p; wait; ./bgp.sh unmute $p; ./bgp.sh ready &gt; /dev/null; sleep $i; done</b>
+leaf1 has 2 paths to 172.16.64.2
+lost 290 of 770, longest silence 3.22 s
+lost 309 of 768, longest silence 3.43 s
+lost 332 of 766, longest silence 3.68 s
+lost 224 of 778, longest silence 2.48 s
+lost 321 of 766, longest silence 3.57 s
+<span class="pr">pc# </span><b>./bgp.sh sessions; ./bgp.sh ready
+for i in 1 2 3; do sleep $((i * 19)); p=$(./bgp.sh used); ./gap.sh 260 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1.5
+  ./bgp.sh mute $p; wait; ./bgp.sh unmute $p; ./bgp.sh ready &gt; /dev/null; done</b>
+leaf1 has 2 paths to 172.16.64.2
+lost 19361 of 23940, longest silence 214.23 s
+lost 19291 of 23947, longest silence 213.45 s
+lost 21392 of 23740, longest silence 236.54 s</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 264" role="img" aria-label="Outage by kind of failure and by timers" style="min-width:780px"><line x1="330.0" y1="26" x2="330.0" y2="236" class="grid"/><text x="330.0" y="254.0" class="tm sm keep" text-anchor="middle">0.01 s</text><line x1="432.1" y1="26" x2="432.1" y2="236" class="grid"/><text x="432.1" y="254.0" class="tm sm keep" text-anchor="middle">0.1 s</text><line x1="534.3" y1="26" x2="534.3" y2="236" class="grid"/><text x="534.3" y="254.0" class="tm sm keep" text-anchor="middle">1 s</text><line x1="636.4" y1="26" x2="636.4" y2="236" class="grid"/><text x="636.4" y="254.0" class="tm sm keep" text-anchor="middle">10 s</text><line x1="738.5" y1="26" x2="738.5" y2="236" class="grid"/><text x="738.5" y="254.0" class="tm sm keep" text-anchor="middle">100 s</text><text x="318.0" y="53.0" class="t sm keep" text-anchor="end">cable down at both ends</text><rect x="330" y="40" width="30.7" height="18" rx="4" class="bar solidctl"/><text x="930.0" y="54.0" class="t tn" text-anchor="end">≤ 0.02 s</text><text x="318.0" y="93.0" class="t sm keep" text-anchor="end">one direction dead, timers 1/3</text><rect x="330" y="80" width="262.0" height="18" rx="4" class="bar solid"/><text x="930.0" y="94.0" class="t tn" text-anchor="end">2.5–3.7 s</text><text x="318.0" y="133.0" class="t sm keep" text-anchor="end">one direction dead, timers 3/9</text><rect x="330" y="120" width="313.2" height="18" rx="4" class="bar solid"/><text x="930.0" y="134.0" class="t tn" text-anchor="end">9.7–11.7 s</text><text x="318.0" y="173.0" class="t sm keep" text-anchor="end">one direction dead, default 60/180</text><rect x="330" y="160" width="446.7" height="18" rx="4" class="bar solid"/><text x="930.0" y="174.0" class="t tn" text-anchor="end">213–237 s</text><text x="318.0" y="213.0" class="t sm keep" text-anchor="end">dead switch, graceful restart 240 s</text><rect x="330" y="200" width="448.9" height="18" rx="4" class="bar solidtask"/><text x="930.0" y="214.0" class="t tn" text-anchor="end">248 s</text><line x1="685.1" y1="16" x2="685.1" y2="236" class="gone"/><text x="679.1" y="22.0" class="t tb sm hl" text-anchor="end">NCCL reports an error (about 30 s)</text></svg></div><figcaption>Figure 7. How long traffic was lost in the lab (log scale). A bar ends at the longest run; the numbers give the shortest and the longest. The vertical line is where NCCL with its default settings gives up retransmitting.</figcaption></figure>
+<p>With the defaults, traffic is lost for 213–237 s, more than enough for NCCL to report an error. <b>On the switches of an AI data centre these defaults must not stay.</b> 3 s and 9 s keep the gap below 30 s. 1 s and 3 s make it shorter still, but on a switch with many sessions a busy CPU may then send its KEEPALIVEs too late and lose healthy sessions. If it has to be faster than that, the tool is BFD and not the timers of BGP.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The outage is the longest time between two answers to the pings of gap.sh, about 100 a second. The link that was broken is the one leaf1 had chosen, so this is what the flows on that link see; flows on the other link go on.</li><li>Cutting a cable is done by setting the ports of both virtual switches down. With real optics, the time a port needs to decide that it is down comes on top.</li><li>When the cables come back, the kernel of the virtual switch uses the port again before any route has been learned (the kernel column). A virtual switch forwards in the kernel, so it loses packets for 1 to 2 s at this point. In a real switch the ASIC forwards, and the order in ASIC_DB is the one that counts.</li><li>Why only one more KEEPALIVE arrives in figure 6: without an ACK, TCP on the spine repeats the same segment and lets the next KEEPALIVEs wait. The hold time must be zero or at least 3 s, and 90 s is suggested (<a href="https://www.rfc-editor.org/rfc/rfc4271" target="_blank" rel="noopener">RFC 4271</a>, sections 4.2 and 10). The FRR default of 180 s is longer than that.</li><li>The spine misses the KEEPALIVEs of leaf1 too, so its own hold timer runs out first and it sends a NOTIFICATION. Usually that has to wait behind the KEEPALIVE being retransmitted and never reaches leaf1. When it does get through, the outage is shorter than the hold time. That is the 2.48 s in the 1 s/3 s record above; in 19 more runs, not recorded here, it happened once.</li><li>The 30 s of NCCL follow from its defaults, timeout 20 and 7 retries.</li></ul></details>
+</section>
+<section id="silent" aria-labelledby="h-silent"><h2 id="h-silent">10. When the sessions and the traffic disagree</h2>
+<h3>Traffic flows, but one session is missing</h3>
+<p>On leaf1 the AS number of spine1 is set to 65021 by mistake.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB DEL &quot;BGP_NEIGHBOR|Ethernet0&quot; &gt; /dev/null; sleep 2
+  sonic-db-cli CONFIG_DB HSET &quot;BGP_NEIGHBOR|Ethernet0&quot; asn 65021 name spine1 admin_status up keepalive 3 holdtime 9 &gt; /dev/null; sleep 15
+  show ip bgp summary | grep -E &quot;^Neigh|^Ether&quot;; vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep &quot;Last reset&quot;&#x27;
+./reach.sh | sed -n 3p</b>
+Neighbhor      V     AS    MsgRcvd    MsgSent    TblVer    InQ    OutQ  Up/Down    State/PfxRcd    NeighborName
+Ethernet0      4  65021         17         33         0      0       0  never      Idle            spine1
+Ethernet4      4  65020         16         23       168      0       0  00:00:22   4               spine2
+  Last reset 00:00:15,  Notification sent (OPEN Message Error/Bad Peer AS)
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    yes, through 3 switches</pre></div>
+<p>The two sides compare numbers in the OPEN and refuse the session. And yet the ping is fine, because it goes over the other spine. What suffers is the bandwidth: one of two ways is gone, only half is left, and a check of reachability does not show it. <b>In a network with spare paths, watch the number of sessions and not the pings.</b></p>
+<h3>Sessions fine, no traffic: nothing is announced</h3>
+<p>leaf2 loads its configuration again (<code class="nb" translate="no">config reload</code>). What happens to the announcement that was set with vtysh in section 4?</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh reload leaf2; ./lab.sh sh leaf2 &#x27;show ip bgp summary | grep &quot;^Ether&quot;; vtysh -c &quot;show running-config bgpd&quot; | grep -c redistribute&#x27;
+./reach.sh | sed -n 3p</b>
+Ethernet0      4  65020         10         11        11      0       0  00:00:08                4  spine1
+Ethernet4      4  65020          8          9        11      0       0  00:00:01                4  spine2
+0
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable</pre></div>
+<p>Both sessions came back, but the announcement is gone: whenever the bgp container starts, SONiC writes the FRR configuration afresh from CONFIG_DB. To keep what was typed into vtysh, switch to split mode, in which FRR has its own configuration file, and save with <code class="nb" translate="no">write memory</code>.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh advertise; ./lab.sh sh leaf2 &#x27;sonic-db-cli CONFIG_DB HSET &quot;DEVICE_METADATA|localhost&quot; docker_routing_config_mode split; vtysh -c &quot;write memory&quot; | tail -1&#x27;
+./bgp.sh reload leaf2; ./bgp.sh ready; ./reach.sh | sed -n 3p</b>
+1
+Configuration saved to /etc/frr/staticd.conf
+leaf1 has 2 paths to 172.16.64.2
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    yes, through 3 switches</pre></div>
+<h3>Sessions and routes are fine, but the ASIC has nothing</h3>
+<p>On both ports of leaf1 the setting <code class="nb" translate="no">ipv6_use_link_local_only</code>, which unnumbered needs, was removed and the configuration loaded again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;for p in Ethernet0 Ethernet4; do sonic-db-cli CONFIG_DB DEL &quot;INTERFACE|$p&quot;; done&#x27;; ./bgp.sh reload leaf1; ./bgp.sh advertise; ./bgp.sh ready</b>
+1
+1
+leaf1 has 2 paths to 172.16.64.2
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary | grep &quot;^Ether&quot;; vtysh -c &quot;show ip route 172.16.64.2/31&quot; | grep via
+  for t in INTF_TABLE:Ethernet0 ROUTE_TABLE:172.16.64.2/31; do echo &quot;APPL_DB $t $(sonic-db-cli APPL_DB EXISTS $t)&quot;; done
+  echo &quot;ASIC_DB 172.16.64.2/31 $(sonic-db-cli ASIC_DB KEYS &quot;*ROUTE_ENTRY*172.16.64.2/31*&quot; | grep -c dest)&quot;&#x27;</b>
+Ethernet0      4  65020         12         15        10      0       0  00:00:10                4  spine1
+Ethernet4      4  65020         12         14        10      0       0  00:00:10                4  spine2
+  Known via &quot;bgp&quot;, distance 20, metric 0, best
+  * fe80::2087:67ff:fe57:1c2d, via Ethernet0, rmapsrc 10.0.0.11, weight 1
+  * fe80::20cb:88ff:fe4d:2d76, via Ethernet4, rmapsrc 10.0.0.11, weight 1
+APPL_DB INTF_TABLE:Ethernet0 0
+APPL_DB ROUTE_TABLE:172.16.64.2/31 1
+ASIC_DB 172.16.64.2/31 0</pre></div>
+<p>Linux gives a port its fe80 address with or without this setting, so the sessions are fine and FRR has the route. But SONiC has not registered the port as one that routes (there is no INTF_TABLE entry), and so orchagent could not put the route into the ASIC. A real switch would drop the packets. This is why ASIC_DB has to be checked even when <code class="nb" translate="no">show ip route</code> looks right; <code class="nb" translate="no">route_check.py</code> does the comparison.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>In split mode, new BGP_NEIGHBOR rows in CONFIG_DB are still applied. Two places then hold configuration, and a team has to agree which one is in charge. There is also <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/SONiC_Design_Doc_Unified_FRR_Mgmt_Interface.md" target="_blank" rel="noopener">frr_mgmt_framework_config</a>, which keeps everything in CONFIG_DB; I have not used it here.</li><li>In the lab the ping still worked without the link-local setting, because the kernel forwards. That a real switch would drop the packets is concluded from the missing route in ASIC_DB.</li><li>A spine can announce a route before it is in its own ASIC. That problem, and <code class="nb" translate="no">suppress-fib-pending</code>, are in section 9 of <a href="/en/net/sonic/">Anatomy of SONiC</a>.</li></ul></details>
+</section>
+<section id="maint" aria-labelledby="h-maint"><h2 id="h-maint">11. Maintenance and restarts</h2>
+<h3>Move the traffic away first</h3>
+<p>Switching a spine off for maintenance loses whatever is passing through it. <code class="nb" translate="no">TSA</code> (Traffic Shift Away) of SONiC withdraws all routes except its own loopback, and the leaves stop using that spine.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>s=spine$(./bgp.sh used | cut -d: -f2); echo $s &gt; run/spine; ./layers.sh watch 24 leaf1 &amp; sleep 4; ./gap.sh 19 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1
+./layers.sh mark &quot;TSA on $s&quot;; ./lab.sh sh $s &#x27;sudo TSA&#x27; | tail -1; ./layers.sh mark &#x27;TSA has returned&#x27;; wait</b>
+  0.55 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet0+Ethernet4   ASIC_DB Ethernet0+Ethernet4
+  5.01 s  == TSA on spine1
+Please execute &#x27;sudo config save&#x27; to preserve System mode in Maintenance after reboot or config reload
+  7.24 s  == TSA has returned
+ 12.38 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet4             ASIC_DB Ethernet0+Ethernet4
+ 12.40 s  leaf1   kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+lost 0 of 1901, longest silence 0.00 s
+<span class="pr">pc# </span><b>s=$(cat run/spine); ./gap.sh 6 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1; ./lab.sh cut $s:1 &gt; /dev/null; ./lab.sh cut $s:2 &gt; /dev/null; wait
+./lab.sh join $s:1 &gt; /dev/null; ./lab.sh join $s:2 &gt; /dev/null; sleep 15</b>
+lost 0 of 601, longest silence 0.00 s
+<span class="pr">pc# </span><b>s=$(cat run/spine); ./layers.sh watch 24 leaf1 &amp; sleep 4; ./gap.sh 19 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1
+./layers.sh mark &quot;TSB on $s&quot;; ./lab.sh sh $s &#x27;sudo TSB&#x27; | tail -1; ./layers.sh mark &#x27;TSB has returned&#x27;; wait</b>
+  0.84 s  leaf1   kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+  5.01 s  == TSB on spine1
+Please execute &#x27;sudo config save&#x27; to preserve System mode in Normal state after reboot or config reload
+  6.89 s  == TSB has returned
+ 12.03 s  leaf1   kernel Ethernet0+Ethernet4   APPL_DB Ethernet0+Ethernet4   ASIC_DB Ethernet0+Ethernet4
+lost 0 of 1901, longest silence 0.00 s</pre></div>
+<p>The command returned after 2 s, but leaf1 stopped using that spine only 7.4 s after it was started. <b>Do not start work when the command returns; check on the leaves that the routes are gone, and only then pull cables.</b></p>
+<p>Nothing is lost when the traffic moves away, when all cables are cut, or when <code class="nb" translate="no">TSB</code> (Traffic Shift Back) brings it back. In this order, spines can be serviced one after another while jobs run, provided that the remaining spines can carry the load. A leaf cannot be drained like this: in a rail network a NIC has one leaf in each plane, and while that leaf is serviced the bandwidth of the plane is gone.</p>
+<h3>bgpd dies</h3>
+<p>bgpd on the spine is killed, and the route is watched on that spine layer by layer.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>s=$(cat run/spine); ./layers.sh watch 75 $s &amp; sleep 4; ./gap.sh 65 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1
+./layers.sh mark &#x27;bgpd of &#x27;$s&#x27; killed&#x27;; ./lab.sh sh $s &#x27;sudo systemctl reset-failed bgp; docker exec bgp pkill -9 -x bgpd&#x27;; wait</b>
+  0.88 s  spine1  kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+  5.00 s  == bgpd of spine1 killed
+  5.55 s  spine1  kernel -                     APPL_DB -                     ASIC_DB -
+ 54.00 s  spine1  kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+lost 6 of 6500, longest silence 0.08 s</pre></div>
+<p>The TCP connections break, so the leaves know at once and use the other spine. SONiC stops the bgp container and starts it again; about 49 s later the route is back. Until then this spine is idle, which does no harm because there is another one.</p>
+<p>It is different for a switch that has no alternative. In the N-S network a server may have a single ToR; when bgpd dies there, the whole server is cut off. The ASIC is still fine, so the routes could simply stay in use until bgpd is back. That is graceful restart. SONiC turns it on only when the type of the device is ToRRouter. For comparison the spine gets the same settings, and its bgpd is killed again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>s=$(cat run/spine); ./bgp.sh graceful $s
+./lab.sh sh leaf1 &quot;vtysh -c &#x27;show bgp neighbors Ethernet$(((${s#spine} - 1) * 4)) graceful-restart&#x27; | grep -E &#x27;timer is|GR Mode:&#x27;&quot;</b>
+leaf1 has 2 paths to 172.16.64.2
+      Remote Restart timer is 240 seconds
+    Local GR Mode: Helper*
+    Remote GR Mode: Restart
+<span class="pr">pc# </span><b>s=$(cat run/spine); ./layers.sh watch 75 $s &amp; sleep 4; ./gap.sh 65 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1
+./layers.sh mark &#x27;bgpd of &#x27;$s&#x27; killed&#x27;; ./lab.sh sh $s &#x27;sudo systemctl reset-failed bgp; docker exec bgp pkill -9 -x bgpd&#x27;; wait</b>
+  0.89 s  spine1  kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+  5.00 s  == bgpd of spine1 killed
+ 11.53 s  spine1  kernel -                     APPL_DB Ethernet4             ASIC_DB Ethernet4
+ 51.78 s  spine1  kernel Ethernet4             APPL_DB Ethernet4             ASIC_DB Ethernet4
+lost 3465 of 5995, longest silence 15.16 s</pre></div>
+<p>The kernel lost the route again, but APPL_DB and ASIC_DB kept it all along. A real switch would go on forwarding.</p>
+<h3>The price of graceful restart</h3>
+<p>The whole idea rests on the assumption that only bgpd is restarting and the ASIC is healthy. If the entire switch hangs, the assumption is wrong. Graceful restart is turned on again (the setting is lost when the container restarts); then the ports stay up, but the spine sends nothing any more.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>s=$(cat run/spine); ./bgp.sh graceful $s; ./gap.sh 280 tray1 172.16.0.0 172.16.64.2 &amp; sleep 1; ./bgp.sh mute $s:1; ./bgp.sh mute $s:2; sleep 30
+./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bgp ipv4 unicast 172.16.64.2/31&quot; | grep -E &quot;available|stale|deleted&quot;&#x27;
+wait</b>
+leaf1 has 2 paths to 172.16.64.2
+Paths: (2 available, best #1, table default)
+  65020 65012, (stale)
+      Time until Graceful Restart stale route deleted: 217
+lost 22385 of 25557, longest silence 248.30 s</pre></div>
+<p>Even after the hold time has passed, the leaf marks the route as stale and waits for 240 s. Traffic was lost for 248 s. So graceful restart belongs on a ToR that is the only way, and not on a spine that is one of many. This is exactly the default of SONiC.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>In the recording with graceful restart the ping fares worse than without. That is the virtual switch: the kernel forwards, not an ASIC, and the kernel had lost the route. That a real switch goes on forwarding is concluded from ASIC_DB; I could not check it with packets. Even so, some pings got through. In one more run, not shown here, the route was watched on leaf1 as well: within 43 s it went from two ways to one and back 16 times, and the flow probably changed its way each time. Why the route changes I have not found out.</li><li>The warning that packets are lost if the forwarding state was not preserved is in section 6 of <a href="https://www.rfc-editor.org/rfc/rfc4724" target="_blank" rel="noopener">RFC 4724</a>. The settings for a ToRRouter are in <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/frr/bgpd/bgpd.main.conf.j2" target="_blank" rel="noopener">bgpd.main.conf.j2</a>. That graceful restart also applies after the hold time has expired is defined in <a href="https://www.rfc-editor.org/rfc/rfc8538" target="_blank" rel="noopener">RFC 8538</a>.</li><li>Why the routes leave later than the command: TSA changes route-maps, and FRR waits 5 s after a change before it applies it. The value is RMAP_DEFAULT_UPDATE_TIMER in <a href="https://github.com/FRRouting/frr/blob/stable/10.7/bgpd/bgpd.h" target="_blank" rel="noopener">bgpd.h</a>; the command bgp route-map delay-timer changes it.</li><li>Taking the sessions down before maintenance is also the advice of <a href="https://www.rfc-editor.org/rfc/rfc8327" target="_blank" rel="noopener">RFC 8327</a>: end the sessions, wait until the traffic has moved, then start.</li><li>systemd gives up when the bgp container has been started more than three times within 20 minutes. Then <code translate="no">sudo systemctl reset-failed bgp; sudo systemctl start bgp</code> is needed.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">12. Real size, and the settings</h2>
+<p>Apply the rules to the size of NVIDIA&#x27;s enterprise reference architecture for GB300: 8 racks, 576 GPUs, two planes. Each plane has 16 leaves and 6 spines, with six 400G links between every leaf and every spine.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">Reference network</th><th scope="col">576 GPUs, one plane</th></tr></thead><tbody><tr><th scope="row">leaves / spines</th><td data-l="Reference network">2 / 2</td><td data-l="576 GPUs, one plane">16 / 6</td></tr><tr><th scope="row">sessions of a leaf</th><td data-l="Reference network">2</td><td data-l="576 GPUs, one plane">36</td></tr><tr><th scope="row">sessions of a spine</th><td data-l="Reference network">2</td><td data-l="576 GPUs, one plane">96</td></tr><tr><th scope="row">/31s a leaf learns</th><td data-l="Reference network">2</td><td data-l="576 GPUs, one plane">540</td></tr><tr><th scope="row">paths in the BGP table of a leaf (one per session for each /31)</th><td data-l="Reference network">4</td><td data-l="576 GPUs, one plane">19,440</td></tr><tr><th scope="row">the same with /24 summaries</th><td data-l="Reference network">2</td><td data-l="576 GPUs, one plane">1,080</td></tr></tbody></table></div>
+<p>None of this is hard for a switch. It becomes hard at a much larger size, and when faults pile up. Alibaba says that a ToR could be asked to learn tens of millions of copies of routes, and has moved the service routes to route reflectors.</p>
+<p>These are the settings of this page in one place.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:38.3em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:10.2em"></colgroup><thead><tr><th scope="col">Setting</th><th scope="col">Reference network</th><th scope="col">SONiC default</th><th scope="col">Reason</th></tr></thead><tbody><tr><th scope="row">how a neighbor is named</th><td data-l="Reference network">name of the port (unnumbered)</td><td data-l="SONiC default">—</td><td data-l="Reason">no addresses to plan between switches</td></tr><tr><th scope="row">keepalive / hold time</th><td data-l="Reference network">3 / 9 s</td><td data-l="SONiC default">60 / 180 s</td><td data-l="Reason">has to stay below the 30 s of NCCL</td></tr><tr><th scope="row">AS numbers</th><td data-l="Reference network">one for all spines, one per leaf</td><td data-l="SONiC default">—</td><td data-l="Reason">detours are dropped, leaves accept each other</td></tr><tr><th scope="row">what is announced</th><td data-l="Reference network">/31s inside 172.16.0.0/12</td><td data-l="SONiC default">loopback, VLAN subnets</td><td data-l="Reason">the /31s of the server ports have to be added</td></tr><tr><th scope="row">graceful restart</th><td data-l="Reference network">off</td><td data-l="SONiC default">on for ToRRouter only</td><td data-l="Reason">with other ways left, moving fast is better</td></tr><tr><th scope="row">ECMP</th><td data-l="Reference network">up to 514 ways</td><td data-l="SONiC default">up to 514 ways</td><td data-l="Reason">the next page</td></tr><tr><th scope="row">BFD</th><td data-l="Reference network">off</td><td data-l="SONiC default">off</td><td data-l="Reason">for faults that must be found faster than the hold time</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The 32 leaves, 12 spines (over both planes) and 6 links are from <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">the reference architecture</a>. The number of sessions assumes one session per link; with the links bundled into LAGs it would be a sixth.</li><li>Since the six spines share an AS number, a leaf gets one path per session. It sends only its best path back to the spines, and they drop it.</li></ul></details>
+</section>
+<section id="others" aria-labelledby="h-others"><h2 id="h-others">13. Why not OSPF, IS-IS or PIM?</h2>
+<p>OSPF and IS-IS are link-state protocols. Every switch tells the whole network about its links, and each one builds the full map and computes the shortest paths. BGP has no map; it only handles the best routes its neighbors tell it.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.9em"><colgroup><col style="--w:8.7em"><col style="--w:13.4em"><col style="--w:10.7em"></colgroup><thead><tr><th scope="col"></th><th scope="col">BGP (eBGP)</th><th scope="col">OSPF, IS-IS</th></tr></thead><tbody><tr><th scope="row">when one link fails</th><td data-l="BGP (eBGP)">stops at the first switch that has another way; those behind it hear nothing</td><td data-l="OSPF, IS-IS">spreads through the network, and everybody computes again</td></tr><tr><th scope="row">finding neighbors</th><td data-l="BGP (eBGP)">configured; with unnumbered only the port</td><td data-l="OSPF, IS-IS">automatic</td></tr><tr><th scope="row">policies for routes</th><td data-l="BGP (eBGP)">fine-grained, per route (maintenance, weights, what to announce)</td><td data-l="OSPF, IS-IS">none inside an area</td></tr><tr><th scope="row">transport</th><td data-l="BGP (eBGP)">TCP</td><td data-l="OSPF, IS-IS">retransmission and states of its own</td></tr><tr><th scope="row">with EVPN</th><td data-l="BGP (eBGP)">carried in the same sessions</td><td data-l="OSPF, IS-IS">needs BGP as well</td></tr></tbody></table></div>
+<p>In a small network OSPF and IS-IS do well, and some operators run single-level IS-IS with thousands of devices. In a densely meshed leaf-spine network the same news arrives many times over, which hurts as it grows, and once routes need policies, for maintenance or for weights, BGP is more convenient. Of these protocols SONiC starts only bgpd by default.</p>
+<p>PIM does another job. It builds the paths of multicast, where a packet sent once reaches many servers. The collectives of NCCL are made of one-to-one (unicast) transfers between GPUs, so the E-W network has no use for it. Broadcasts in EVPN, which do have to be copied to many servers, are a topic of the overlay pages.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: section 5.1 of <a href="https://www.rfc-editor.org/rfc/rfc7938" target="_blank" rel="noopener">RFC 7938</a> and <a href="https://blog.ipspace.net/2018/06/is-ebgp-really-better-than-ospf-in-leaf/" target="_blank" rel="noopener">ipSpace: Is EBGP Really Better Than OSPF in Leaf-and-Spine Fabrics?</a>. The latter points out that with badly chosen AS numbers BGP floods as much as a link-state protocol, which is what the rules of section 7 prevent.</li><li>The bgp container of 202611 also contains the programs ospfd, isisd and pimd, but does not start them.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">14. Failures and repairs</h2>
+<p>Work through figure 3 from the left: the session, the announcement, the routing table, the ASIC.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.1em"><colgroup><col style="--w:8.7em"><col style="--w:12.9em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Check and repair</th></tr></thead><tbody><tr><th scope="row">session Idle, last reset says Bad Peer AS</th><td data-l="Cause">the configured AS number is not that of the other side</td><td data-l="Check and repair">delete the BGP_NEIGHBOR row and write it again with the right number</td></tr><tr><th scope="row">session stays Active or Connect</th><td data-l="Cause">the other switch is not configured, or the cable leads to a different one</td><td data-l="Check and repair">find out with LLDP who is there, and whether that switch has a session for this cable</td></tr><tr><th scope="row">sessions fine, one subnet missing</th><td data-l="Cause">its leaf does not announce it; typical after a config reload</td><td data-l="Check and repair">look at advertised-routes on that leaf, set the announcement again</td></tr><tr><th scope="row">the spine has the route, the leaf has not</th><td data-l="Cause">two leaves have the same AS number</td><td data-l="Check and repair">check AS-PATH loop in show bgp neighbors, change the number</td></tr><tr><th scope="row">the route is there, packets vanish</th><td data-l="Cause">it has not reached the ASIC</td><td data-l="Check and repair">compare with route_check.py; check the link-local setting of the ports, and orchagent</td></tr><tr><th scope="row">some flows stop for seconds or minutes</th><td data-l="Cause">a link that is up but loses packets</td><td data-l="Check and repair">check the hold time; shutting the suspected port moves the traffic at once</td></tr><tr><th scope="row">changed timers have no effect</th><td data-l="Cause">they are not applied to an existing session</td><td data-l="Check and repair">delete the row and write it again; this ends the session, so one switch at a time</td></tr><tr><th scope="row">traffic flows, bandwidth is down</th><td data-l="Cause">some sessions are missing, or TSB was forgotten after maintenance</td><td data-l="Check and repair">count sessions and received routes; TSC shows whether a switch is still in maintenance</td></tr><tr><th scope="row">the bgp container does not start</th><td data-l="Cause">too many restarts within 20 minutes, the limit of systemd</td><td data-l="Check and repair">find the cause in syslog, then run systemctl reset-failed bgp and systemctl start bgp</td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">15. The commands</h2>
+<p>All 14 were run on leaf1.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">show ip bgp summary</td><td>all sessions, their state and the number of routes received</td></tr><tr><td translate="no">vtysh -c &quot;show bgp ipv4 unicast 172.<wbr>16.<wbr>64.<wbr>2/<wbr>31&quot;</td><td>one route: AS paths, next hops, multipath or not</td></tr><tr><td translate="no">vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep -E &quot;BGP state|<wbr>hold time|<wbr>Last reset|<wbr>loop&quot;</td><td>one session: state, timers, why it last ended, routes dropped because of an AS path loop</td></tr><tr><td translate="no">vtysh -c &quot;show bgp ipv4 unicast neighbors Ethernet0 advertised-routes&quot;</td><td>routes announced to this neighbor</td></tr><tr><td translate="no">vtysh -c &quot;show bgp ipv4 unicast neighbors Ethernet0 routes&quot;</td><td>routes accepted from this neighbor</td></tr><tr><td translate="no">vtysh -c &quot;show ip route bgp&quot;</td><td>BGP routes in the routing table</td></tr><tr><td translate="no">sonic-db-cli ASIC_DB KEYS &quot;*ROUTE_ENTRY*172.<wbr>16.<wbr>*&quot;</td><td>routes that have reached the ASIC</td></tr><tr><td translate="no">sudo route_check.<wbr>py; echo rc=$?</td><td>compares the routes of FRR, APPL_DB and ASIC_DB (0: they agree)</td></tr><tr><td translate="no">crm show resources ipv4 route</td><td>routes in the ASIC and the room left</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGETALL &#x27;BGP_NEIGHBOR|<wbr>Ethernet0&#x27;</td><td>the configuration of one session</td></tr><tr><td translate="no">sudo grep -hE &#x27;ADJCHANGE|<wbr>NOTIFICATION&#x27; /var/<wbr>log/<wbr>syslog /var/<wbr>log/<wbr>frr/<wbr>bgpd.<wbr>log | sort | tail -4</td><td>when sessions came and went, and why</td></tr><tr><td translate="no">vtysh -c &quot;clear bgp ipv4 unicast Ethernet0 soft&quot;</td><td>exchanges the routes again without ending the session</td></tr><tr><td translate="no">sudo TSC | grep &#x27;System Mode&#x27;</td><td>is the switch in maintenance? (Normal or Maintenance)</td></tr><tr><td translate="no">systemctl show bgp -p NRestarts -p StartLimitBurst -p StartLimitIntervalUSec</td><td>how often the bgp container was restarted, and the limit</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">16. Not checked</h2>
+<ul><li>How fast a real ASIC changes over. The switches of the lab are virtual; I could check the order and the times only down to ASIC_DB.</li><li>Convergence with dozens of sessions and hundreds of routes. In the reference network a switch has two sessions.</li><li>The effect on GPUs at work. The 30 s of NCCL are computed from its documented defaults; no job was run on this network.</li><li>Whether timers of 1 s and 3 s really lose healthy sessions on a switch with many of them. The warning is my judgement.</li><li>Handing out service routes with route reflectors. I have read only a summary of the talk.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">What does BGP do in an AI data centre?</span><span class="a" id="ca0">says which subnet is behind which switch, and which ways are usable</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does BGP not do?</span><span class="a" id="ca1">spread traffic over links; that is ECMP or adaptive routing</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What goes into an unnumbered configuration?</span><span class="a" id="ca2">the name of the port and the AS number of the other side</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How does unnumbered find the address of the other side?</span><span class="a" id="ca3">Router Advertisement (fe80::)</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does SONiC announce by default?</span><span class="a" id="ca4">loopback and VLAN subnets, not the /31 of a port</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Why do all spines share an AS number?</span><span class="a" id="ca5">so that detours through a leaf are dropped</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Two leaves with the same AS number?</span><span class="a" id="ca6">sessions are fine, but each drops the routes of the other</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">One direction dead, timers 3 and 9 s: how long is the outage?</span><span class="a" id="ca7">9 to 12 s</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Default hold time in SONiC?</span><span class="a" id="ca8">180 s, far more than the 30 s of NCCL</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Session and route fine, packets vanish: where to look?</span><span class="a" id="ca9">ASIC_DB (route_check.py)</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What to run on a spine before maintenance?</span><span class="a" id="ca10">sudo TSA, and sudo TSB afterwards</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Why is graceful restart off on spines?</span><span class="a" id="ca11">if the switch hangs, the dead way stays in use for up to 240 s more</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Designs of AI data centres: <a href="https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf" target="_blank" rel="noopener">Alibaba HPN, SIGCOMM 2024</a> · <a href="https://doi.org/10.1145/3651890.3672233" target="_blank" rel="noopener">RDMA over Ethernet at Meta, SIGCOMM 2024</a> · <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X multiplane, 2026</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC and SRv6, 2026</a> · <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-alibaba-beyond-bgp/" target="_blank" rel="noopener">OCP 2026: Alibaba HPN Pivot</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA NVL72 AI Factory</a></span><span>BGP standards: <a href="https://www.rfc-editor.org/rfc/rfc4271" target="_blank" rel="noopener">RFC 4271 (BGP-4)</a> · <a href="https://www.rfc-editor.org/rfc/rfc7938" target="_blank" rel="noopener">RFC 7938 (BGP in data centres)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8950" target="_blank" rel="noopener">RFC 8950 (IPv6 next hop)</a> · <a href="https://www.rfc-editor.org/rfc/rfc6996" target="_blank" rel="noopener">RFC 6996 (private AS numbers)</a> · <a href="https://www.rfc-editor.org/rfc/rfc4724" target="_blank" rel="noopener">RFC 4724 (graceful restart)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8538" target="_blank" rel="noopener">RFC 8538</a> · <a href="https://www.rfc-editor.org/rfc/rfc8327" target="_blank" rel="noopener">RFC 8327 (maintenance)</a></span><span>Comparison: <a href="https://blog.ipspace.net/2018/06/is-ebgp-really-better-than-ospf-in-leaf/" target="_blank" rel="noopener">ipSpace: EBGP or OSPF</a></span><span>SONiC, FRR: <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/frr/bgpd/bgpd.main.conf.j2" target="_blank" rel="noopener">bgpd.main.conf.j2</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/frr/bgpd/templates/general/instance.conf.j2" target="_blank" rel="noopener">instance.conf.j2</a> · <a href="https://docs.frrouting.org/en/latest/bgp.html" target="_blank" rel="noopener">FRR: BGP</a></span><span>Related pages: <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/sonic-lab/">A SONiC lab on one machine</a> · <a href="/en/net/sonic/">Anatomy of SONiC</a> · <a href="/en/ai-infra/beyond-rack/">Beyond the rack</a></span><span>My run: 2026-12-24, on the four E-W switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1). The commands with a prompt were run by a script, in the order of this page. Only the comparison on spine2 in section 7 was run once more after the rest.</span><span>Documents and sources were downloaded and checked on 2026-12-23 and 24.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="bgp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 6 of 6</a> <a class="site-order-pn" href="/en/net/ip-plan/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">The reference network: who has an IP address, and in which subnet</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-24 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
