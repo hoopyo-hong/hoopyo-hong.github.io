@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>기준망과 IP 설계: 누가 IP 를 갖고, 어떤 서브넷에 속하는가</title>
+<meta name="description" content="프로토콜보다 주소가 먼저다. GB300 NVL72 의 공개 자료를 바탕으로 작은 기준망을 정하고, tray 의 어느 포트가 IP 를 갖는지, 케이블마다 /31 을 쓰는 이유, SONiC 에 넣은 주소가 ASIC 에 반영되는 과정, 주소만으로 되는 통신과 안 되는 통신, 주소를 잘못 넣었을 때의 증상을 실습망에서 확인한다."><meta property="og:title" content="기준망과 IP 설계: 누가 IP 를 갖고, 어떤 서브넷에 속하는가"><meta property="og:description" content="프로토콜보다 주소가 먼저다. GB300 NVL72 의 공개 자료를 바탕으로 작은 기준망을 정하고, tray 의 어느 포트가 IP 를 갖는지, 케이블마다 /31 을 쓰는 이유, SONiC 에 넣은 주소가 ASIC 에 반영되는 과정, 주소만으로 되는 통신과 안 되는 통신, 주소를 잘못 넣었을 때의 증상을 실습망에서 확인한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/ip-plan/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/ip-plan/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/ip-plan/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:2.6}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.calc{border:1px solid var(--rule);border-radius:12px;background:var(--sheet);padding:14px 16px;display:flex;flex-direction:column;gap:10px} .calc .in{display:flex;flex-wrap:wrap;gap:10px 18px}
+.calc label{display:flex;align-items:center;gap:8px;font-size:14px} .calc input{width:5.2em;font:inherit;padding:6px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink)}
+.calc output{font-family:var(--f-mono);font-size:14px;line-height:1.7;overflow-wrap:anywhere} .calc output b{font-weight:600}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/ip-plan/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("ip-plan-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 5 · underlay</span>
+<h1>기준망과 IP 설계: 누가 IP 를 갖고, 어떤 서브넷에 속하는가</h1>
+<p class="lede">망을 이해하는 출발점은 프로토콜이 아니라 주소다. 어느 장비의 어느 포트가 IP 를 갖는지, 그 포트가 어떤 서브넷에 속하는지를 알아야 BGP 나 VXLAN 이 무엇을 해결하는지 알 수 있다. 이 글에서는 GB300 NVL72 랙의 공개된 설정 자료를 바탕으로 작은 기준망을 정하고, <a href="/ko/net/sonic-lab/">실습망</a>에 그 주소를 넣은 뒤, 주소만으로 되는 통신과 되지 않는 통신을 확인한다. 이 연재의 다음 글은 모두 이 망에서 이어진다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
+<div class="qbox"><span class="q">핵심 세 가지</span><ol class="keep3">
+<li>GPU 에는 IP 주소가 없다. NIC 의 포트와 BMC 가 주소를 갖는다. GB300 compute tray 하나에 12개다.</li>
+<li>GPU 망(E-W)은 케이블마다 /31 서브넷 하나를 쓴다. 주소를 규칙대로 정하면 주소만 보고도 plane, rail, 랙, tray 를 알 수 있다.</li>
+<li>주소만 넣으면 스위치 한 대에 함께 연결된 상대까지만 통신된다. 그다음부터가 BGP, VXLAN 같은 프로토콜이 하는 일이다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">12</b><span>tray 하나의 IP 주소</span></div><div><b class="k">251</b><span>랙 하나의 IP 주소 (계산)</span></div><div><b class="k">/31</b><span>E-W 의 서브넷: 케이블마다 하나</span></div><div><b class="k">/24</b><span>in-band 의 서브넷: 랙 8개가 공유</span></div><div><b class="k">4</b><span>주소 하나로 ASIC 에 생기는 항목</span></div><div><b class="k">3 / 6</b><span>주소만으로 통신되는 쌍</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#who">누가 IP 를 갖는가</a></li><li><a href="#subnet">서브넷의 크기</a></li><li><a href="#refnet">기준망</a></li><li><a href="#rule">주소의 규칙</a></li><li><a href="#build">만들기</a></li><li><a href="#switch">스위치 내부</a></li><li><a href="#server">서버의 routing</a></li><li><a href="#reach">되는 통신, 안 되는 통신</a></li><li><a href="#wrong">잘못 넣은 주소</a></li><li><a href="#scale">실제 크기</a></li><li><a href="#fail">장애와 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="who" aria-labelledby="h-who"><h2 id="h-who">1. 누가 IP 주소를 갖는가</h2>
+<p>아파트의 주소는 동, 층, 호수로 되어 있다. 처음 가는 배달원도 주소만 보고 찾아간다. 새로 지은 단지라면 가장 먼저 할 일은 배달 경로를 짜는 것이 아니라 모든 집의 주소를 정하는 것이다. 망도 같다. 주소를 가진 포트가 집이고, 서브넷이 동이고, routing 이 배달 경로다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 342" role="img" aria-label="compute tray 에서 ConnectX-8 포트 8개, BlueField-3 포트와 BMC 가 주소를 갖고 GPU 와 NVLink 는 갖지 않는다" style="min-width:780px"><rect x="8.0" y="8.0" width="600.0" height="326.0" rx="6" class="bx inner"/><text x="24.0" y="32.0" class="t tb keep" text-anchor="start">GB300 compute tray 하나</text><rect x="24.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="88.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 0</text><rect x="24.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="88.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 0</text><rect x="32" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="59.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="90" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="117.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="88" y1="86" x2="88" y2="104" class="wire"/><rect x="168.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="232.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 1</text><rect x="168.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="232.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 1</text><rect x="176" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="203.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="234" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="261.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="232" y1="86" x2="232" y2="104" class="wire"/><rect x="312.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="376.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 2</text><rect x="312.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="376.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 2</text><rect x="320" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="347.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="378" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="405.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="376" y1="86" x2="376" y2="104" class="wire"/><rect x="456.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="520.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 3</text><rect x="456.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="520.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 3</text><rect x="464" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="491.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="522" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="549.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="520" y1="86" x2="520" y2="104" class="wire"/><rect x="24.0" y="190.0" width="272.0" height="40.0" rx="6" class="bx none2"/><text x="160.0" y="215.0" class="t tb keep" text-anchor="middle">Grace CPU × 2</text><rect x="24.0" y="248.0" width="272.0" height="74.0" rx="6" class="bx ctl"/><text x="160.0" y="268.0" class="t tb sm keep" text-anchor="middle">BlueField-3</text><rect x="36" y="280" width="76" height="28" rx="4" class="bar ctl"/><text x="74.0" y="299.0" class="t sm keep" text-anchor="middle">M1</text><rect x="122" y="280" width="76" height="28" rx="4" class="bar ctl"/><text x="160.0" y="299.0" class="t sm keep" text-anchor="middle">S1</text><rect x="208" y="280" width="76" height="28" rx="4" class="bar task2"/><text x="246.0" y="299.0" class="t sm keep" text-anchor="middle">BMC</text><rect x="328.0" y="248.0" width="128.0" height="74.0" rx="6" class="bx task"/><text x="392.0" y="268.0" class="t tb sm keep" text-anchor="middle">BMC</text><rect x="354" y="280" width="76" height="28" rx="4" class="bar task2"/><text x="392.0" y="299.0" class="t sm" text-anchor="middle">관리 포트</text><rect x="328.0" y="190.0" width="264.0" height="40.0" rx="6" class="bx none2"/><text x="460.0" y="215.0" class="t tb keep" text-anchor="middle">NVLink 포트</text><rect x="628" y="102" width="8" height="42" rx="3" class="bar solid"/><text x="646.0" y="116.0" class="t tb sm keep" text-anchor="start">E-W 망 (GPU 사이의 RDMA)</text><text x="646.0" y="133.0" class="t sm" text-anchor="start">주소 8개</text><text x="926.0" y="133.0" class="tm sm tn" text-anchor="end">172.16.0.0/12 → /31</text><rect x="628" y="164" width="8" height="42" rx="3" class="bar solidctl"/><text x="646.0" y="178.0" class="t tb sm keep" text-anchor="start">in-band 망 (OS, Slurm, Kubernetes)</text><text x="646.0" y="195.0" class="t sm" text-anchor="start">주소 1개 (M1)</text><text x="926.0" y="195.0" class="tm sm tn" text-anchor="end">192.168.1.0/24</text><rect x="628" y="218" width="8" height="42" rx="3" class="bar solidctl"/><text x="646.0" y="232.0" class="t tb sm keep" text-anchor="start">storage 망</text><text x="646.0" y="249.0" class="t sm" text-anchor="start">주소 1개 (S1)</text><text x="926.0" y="249.0" class="tm sm tn" text-anchor="end">100.127.0.0/16 → /31</text><rect x="628" y="272" width="8" height="42" rx="3" class="bar solidtask"/><text x="646.0" y="286.0" class="t tb sm keep" text-anchor="start">관리망 (OOB)</text><text x="646.0" y="303.0" class="t sm" text-anchor="start">주소 2개 (BMC 둘)</text><text x="926.0" y="303.0" class="tm sm tn" text-anchor="end"></text><text x="628.0" y="60.0" class="tm" text-anchor="start">점선: IP 주소가 없다</text></svg></div><figcaption>그림 1. tray 하나에서 IP 주소를 갖는 것과 갖지 않는 것. NIC 의 포트와 BMC 가 주소를 갖고, GPU 와 NVLink 포트에는 주소가 없다. 오른쪽은 각 포트가 연결되는 망과 이 글에서 쓰는 서브넷이다.</figcaption></figure>
+<p><b>GPU 에는 IP 주소가 없다.</b> 랙 사이에서 GPU 가 데이터를 주고받을 때 packet 의 출발지와 목적지는 NIC 포트의 IP 주소다. NIC 는 받은 데이터를 GPU 메모리에 직접 쓴다. 랙 안에서 GPU 를 연결하는 NVLink 도 IP 를 쓰지 않는다. NVLink 스위치 tray 에 있는 주소 세 개는 데이터용이 아니라 관리용이다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:29.3em"><colgroup><col style="--w:8.7em"><col style="--w:3.5em"><col style="--w:7.3em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">주소를 갖는 포트</th><th scope="col">tray 당</th><th scope="col">망</th><th scope="col">쓰는 곳</th></tr></thead><tbody><tr><th scope="row">ConnectX-8 (GPU 4개 × plane 2개)</th><td data-l="tray 당">8</td><td data-l="망">E-W</td><td data-l="쓰는 곳">NCCL, RDMA</td></tr><tr><th scope="row">BlueField-3 M1</th><td data-l="tray 당">1</td><td data-l="망">in-band</td><td data-l="쓰는 곳">OS, SSH, Slurm, Kubernetes</td></tr><tr><th scope="row">BlueField-3 S1</th><td data-l="tray 당">1</td><td data-l="망">storage</td><td data-l="쓰는 곳">파일 시스템, checkpoint</td></tr><tr><th scope="row">BMC, BlueField-3 의 BMC</th><td data-l="tray 당">2</td><td data-l="망">관리망 (OOB)</td><td data-l="쓰는 곳">전원, console, firmware</td></tr></tbody></table></div>
+<p>compute tray 18대에 216개, NVLink 스위치 tray 9대에 27개, power shelf 8대에 8개로 랙 하나에 251개다. 스위치도 loopback 과 관리 포트에 주소를 하나씩 갖는다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>GB300 의 포트 구성은 <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/north-south-network-deployment-guide/nsnetcfg-input-file-format-manifest" target="_blank" rel="noopener">NVIDIA Mission Control 의 north-south 망 설정 문서</a> 를 따랐다. M1 은 in-band, S1 은 storage 에 연결하고, 연결하지 않는 포트(LOM1)도 있다. E-W 의 8개는 <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">NVIDIA k8s-launch-kit</a> 의 기본값(GB300 은 plane 2개)으로 계산했다. 두 자료를 합친 것은 이 글의 구성이고, 한 문서에 모두 있는 구성은 찾지 못했다.</li><li>power shelf 를 8대로, NVLink 스위치 tray 의 주소를 3개(BMC, eth0, eth1)로 계산했다. 랙의 PDU 는 넣지 않았다.</li><li>RoCEv2 의 GID 는 NIC 포트의 IP 주소에서 만들어진다. NCCL 로그에 나오는 GID index 는 이 주소 가운데 어느 것을 쓸지 고른 결과다.</li></ul></details>
+<details class="exact fold"><summary>실제 GB200 tray 의 주소 목록 (NVIDIA 공개 문서)</summary><div class="tbl-scroll"><table style="--tw:36.1em"><colgroup><col style="--w:9.5em"><col style="--w:8.9em"><col style="--w:7.9em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">interface</th><th scope="col">IP</th><th scope="col">망 이름</th><th scope="col">용도</th></tr></thead><tbody><tr><th scope="row">rf0</th><td>7.241.4.13</td><td>ipminet3</td><td>tray 의 BMC</td></tr><tr><th scope="row">bond0</th><td>7.241.18.139</td><td>dgxnet2</td><td>in-band, 두 BlueField-3 의 포트를 묶은 bond</td></tr><tr><th scope="row">enP6p3s0f1np1</th><td>100.127.2.1</td><td>storagenet</td><td>storage</td></tr><tr><th scope="row">enP22p3s0f1np1</th><td>100.127.130.1</td><td>storagenet</td><td>storage</td></tr><tr><th scope="row">enP5p9s0</th><td>7.241.19.83</td><td>internalnet2</td><td>LOM</td></tr><tr><th scope="row">enP6p9s0</th><td>7.241.4.11</td><td>ipminet3</td><td>관리망</td></tr><tr><th scope="row">eth4</th><td>7.241.4.12</td><td>ipminet3</td><td>관리망</td></tr></tbody></table></div><p>GB200 은 BlueField-3 가 두 장이라 주소가 더 많다. 이 랙의 E-W 는 InfiniBand 이고, 그 포트 네 개에는 IP 주소가 없다(0.0.0.0). GPU 와 NVLink 는 목록에 나오지 않는다.</p><p class="note">출처: <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/rack-bring-up-install/config-for-provisioning/automated-rack-import-process" target="_blank" rel="noopener">NVIDIA Mission Control, Automated Rack Import Process</a></p></details>
+</section>
+<section id="subnet" aria-labelledby="h-subnet"><h2 id="h-subnet">2. 서브넷의 크기를 정하는 기준</h2>
+<p>서버는 목적지가 자기 서브넷 안에 있으면 ARP 로 상대의 MAC 주소를 직접 묻고, 밖에 있으면 gateway 로 보낸다. 그래서 서브넷의 크기를 정하는 것은 누구와 직접 통신하고 누구와는 스위치의 routing 을 거칠지 정하는 일이다. AI 데이터센터에서는 세 가지 크기를 함께 쓴다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:45.4em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">서브넷</th><th scope="col">쓰는 곳</th><th scope="col">장점</th><th scope="col">단점</th></tr></thead><tbody><tr><th scope="row">/31, 케이블 하나</th><td data-l="쓰는 곳">E-W 의 NIC 와 leaf, storage</td><td data-l="장점">케이블이 끊기면 그 주소의 경로만 사라진다. ARP 를 받는 장비가 상대 하나뿐이다. 잘못 연결한 케이블은 통신이 되지 않아 바로 드러난다</td><td data-l="단점">경로가 NIC 수만큼 늘어난다. gateway 가 NIC 마다 다르다</td></tr><tr><th scope="row">/24, 서버 여러 대</th><td data-l="쓰는 곳">in-band, 일부 E-W 설계</td><td data-l="장점">서버 설정이 간단하다. gateway 가 하나이고, 서버를 다른 포트로 옮겨도 주소가 그대로다</td><td data-l="단점">서브넷이 스위치 여러 대에 걸치면 VXLAN 이 필요하다. 케이블이 끊겨도 서브넷의 경로는 남는다</td></tr><tr><th scope="row">/32, 장비 하나</th><td data-l="쓰는 곳">loopback, 서비스용 VIP</td><td data-l="장점">포트 하나가 down 되어도 주소가 사라지지 않는다</td><td data-l="단점">경로를 광고할 프로토콜이 필요하다</td></tr></tbody></table></div>
+<p>E-W 에서 NIC 와 leaf 사이의 서브넷은 회사마다 다르다. 공개된 설정 문서를 비교하면 /31 이 가장 많다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:26.0em"><colgroup><col style="--w:8.7em"><col style="--w:7.6em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">문서</th><th scope="col">서브넷</th><th scope="col">주소 예</th></tr></thead><tbody><tr><th scope="row">NVIDIA k8s-launch-kit (Spectrum-X)</th><td data-l="서브넷">/31</td><td data-l="주소 예">NIC 172.16.0.0, leaf 172.16.0.1</td></tr><tr><th scope="row">Broadcom 957608-AN210</th><td data-l="서브넷">/31</td><td data-l="주소 예">스위치(SONiC) 1.1.101.14, NIC 1.1.101.15</td></tr><tr><th scope="row">AMD ROCm RoCE</th><td data-l="서브넷">/31</td><td data-l="주소 예">NIC 192.168.1.1, 스위치 192.168.1.0</td></tr><tr><th scope="row">Cisco Live 2026 BRKXAR-2041</th><td data-l="서브넷">/30 또는 /31</td><td data-l="주소 예">—</td></tr><tr><th scope="row">Juniper JVD (AMD GPU)</th><td data-l="서브넷">NIC 마다 /24</td><td data-l="주소 예">NIC 10.200.16.18, gateway 10.200.16.254</td></tr><tr><th scope="row">Asterfusion CX864E</th><td data-l="서브넷">leaf 마다 /25</td><td data-l="주소 예">gateway 10.10.1.1</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>출처: <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">k8s-launch-kit addressing.go</a>, <a href="https://docs.broadcom.com/doc/957608-AN2XX" target="_blank" rel="noopener">Broadcom AN210</a>, <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD</a>, <a href="https://www.ciscolive.com/c/dam/r/ciscolive/global-event/docs/2026/pdf/BRKXAR-2041.pdf" target="_blank" rel="noopener">Cisco</a>, <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-apstra-amd/jvd-ai-dc-apstra-amd.pdf" target="_blank" rel="noopener">Juniper</a>, <a href="https://docs.asternos.com/aidc/technical-docs/enterprise-sonic-os-configure-ai-fabric-data-center/" target="_blank" rel="noopener">Asterfusion</a>.</li><li>172.16.0.0 처럼 0 으로 끝나는 주소도 /31 에서는 포트에 쓸 수 있다(RFC 3021). /31 에는 주소가 두 개뿐이고 network 주소와 broadcast 주소를 따로 두지 않는다.</li><li>스위치 사이의 link 에는 IPv4 주소를 넣지 않는 설계가 많다. IPv6 link-local 주소만으로 BGP 를 연결하는 방식이고 unnumbered 라고 한다. 자세한 내용은 BGP 글에서 다룬다.</li></ul></details>
+</section>
+<section id="refnet" aria-labelledby="h-refnet"><h2 id="h-refnet">3. 기준망</h2>
+<p>랙 전체를 PC 한 대에 만들 수는 없으므로 같은 규칙을 지키면서 크기를 줄인다. tray 는 두 대, tray 마다 rail 은 네 개 중 두 개, plane 은 두 개 중 하나다. 주소는 원래 크기일 때 그 자리에서 쓸 값 그대로다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 360" role="img" aria-label="spine 두 대, leaf 두 대, tray 두 대와 케이블마다의 /31 주소" style="min-width:780px"><line x1="250" y1="62" x2="250" y2="122" class="wire"/><line x1="250" y1="62" x2="690" y2="122" class="wire"/><line x1="690" y1="62" x2="250" y2="122" class="wire"/><line x1="690" y1="62" x2="690" y2="122" class="wire"/><line x1="150" y1="192" x2="130" y2="290" class="wire r0"/><line x1="350" y1="192" x2="590" y2="290" class="wire r0"/><line x1="590" y1="192" x2="350" y2="290" class="wire r1"/><line x1="790" y1="192" x2="810" y2="290" class="wire r1"/><rect x="150.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="250.0" y="28.0" class="t tb keep" text-anchor="middle">spine1  (AS 65020)</text><text x="250.0" y="46.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.21/32</text><rect x="590.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="690.0" y="28.0" class="t tb keep" text-anchor="middle">spine2  (AS 65020)</text><text x="690.0" y="46.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.22/32</text><rect x="40.0" y="122.0" width="420.0" height="70.0" rx="6" class="bx node"/><text x="250.0" y="142.0" class="t tb keep" text-anchor="middle">leaf1 = rail 0  (AS 65011)</text><text x="250.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.11/32</text><rect x="480.0" y="122.0" width="420.0" height="70.0" rx="6" class="bx ctl"/><text x="690.0" y="142.0" class="t tb keep" text-anchor="middle">leaf2 = rail 1  (AS 65012)</text><text x="690.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.12/32</text><text x="150.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet16  172.16.0.1/31</text><text x="350.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet20  172.16.0.3/31</text><text x="590.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet16  172.16.64.1/31</text><text x="790.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet20  172.16.64.3/31</text><rect x="30.0" y="286.0" width="420.0" height="66.0" rx="6" class="bx inner"/><text x="44.0" y="342.0" class="t tb keep" text-anchor="start">tray1</text><rect x="490.0" y="286.0" width="420.0" height="66.0" rx="6" class="bx inner"/><text x="504.0" y="342.0" class="t tb keep" text-anchor="start">tray2</text><rect x="50.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="130.0" y="315.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0/31</text><rect x="510.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="590.0" y="315.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.2/31</text><rect x="270.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="350.0" y="315.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.0/31</text><rect x="730.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="810.0" y="315.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.2/31</text><text x="236.0" y="97.0" class="tm sm" text-anchor="end">스위치 사이: IPv4 주소 없음</text></svg></div><figcaption>그림 2. 기준망의 E-W 절반. rail 마다 leaf 가 하나이고, tray 의 rail0 은 leaf1 에, rail1 은 leaf2 에 연결한다. tray 와 leaf 사이의 케이블마다 /31 서브넷이 하나씩 있다.</figcaption></figure>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 384" role="img" aria-label="core 한 대, ToR 두 대, tray 두 대, storage 서버와 각 포트의 주소" style="min-width:780px"><line x1="470" y1="62" x2="250" y2="122" class="wire"/><line x1="470" y1="62" x2="690" y2="122" class="wire"/><line x1="130" y1="208" x2="90" y2="300" class="wire r0"/><line x1="350" y1="208" x2="300" y2="300" class="wire r1"/><line x1="560" y1="208" x2="500" y2="300" class="wire r0"/><line x1="690" y1="208" x2="690" y2="300" class="wire r1"/><line x1="820" y1="208" x2="870" y2="300" class="wire r1"/><rect x="370.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="470.0" y="28.0" class="t tb keep" text-anchor="middle">core1  (AS 65040)</text><text x="470.0" y="46.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.41/32</text><rect x="40.0" y="122.0" width="420.0" height="86.0" rx="6" class="bx bx"/><text x="250.0" y="142.0" class="t tb keep" text-anchor="middle">tor1  (AS 65031)</text><text x="250.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.31/32</text><rect x="480.0" y="122.0" width="420.0" height="86.0" rx="6" class="bx bx"/><text x="690.0" y="142.0" class="t tb keep" text-anchor="middle">tor2  (AS 65032)</text><text x="690.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.32/32</text><text x="130.0" y="184.0" class="t sm tn hl" text-anchor="middle">Vlan101</text><text x="130.0" y="200.0" class="t sm tn hl" text-anchor="middle">192.168.1.2/24</text><text x="350.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet12</text><text x="350.0" y="200.0" class="t sm tn hl" text-anchor="middle">100.127.1.1/31</text><text x="560.0" y="184.0" class="t sm tn hl" text-anchor="middle">Vlan101</text><text x="560.0" y="200.0" class="t sm tn hl" text-anchor="middle">192.168.1.3/24</text><text x="690.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet12</text><text x="690.0" y="200.0" class="t sm tn hl" text-anchor="middle">100.127.1.3/31</text><text x="820.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet16</text><text x="820.0" y="200.0" class="t sm tn hl" text-anchor="middle">100.127.2.1/31</text><rect x="8.0" y="296.0" width="384.0" height="80.0" rx="6" class="bx inner"/><text x="22.0" y="366.0" class="t tb keep" text-anchor="start">tray1</text><rect x="418.0" y="296.0" width="364.0" height="80.0" rx="6" class="bx inner"/><text x="432.0" y="366.0" class="t tb keep" text-anchor="start">tray2</text><rect x="800.0" y="296.0" width="134.0" height="80.0" rx="6" class="bx inner"/><text x="814.0" y="366.0" class="t tb keep" text-anchor="start">stor1</text><rect x="15.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx node"/><text x="90.0" y="321.0" class="t sm" text-anchor="middle">inband</text><text x="90.0" y="338.0" class="t sm tn" text-anchor="middle">192.168.1.11/24</text><rect x="225.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx ctl"/><text x="300.0" y="321.0" class="t sm" text-anchor="middle">storage</text><text x="300.0" y="338.0" class="t sm tn" text-anchor="middle">100.127.1.0/31</text><rect x="425.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx node"/><text x="500.0" y="321.0" class="t sm" text-anchor="middle">inband</text><text x="500.0" y="338.0" class="t sm tn" text-anchor="middle">192.168.1.12/24</text><rect x="615.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx ctl"/><text x="690.0" y="321.0" class="t sm" text-anchor="middle">storage</text><text x="690.0" y="338.0" class="t sm tn" text-anchor="middle">100.127.1.2/31</text><rect x="805.0" y="302.0" width="124.0" height="46.0" rx="6" class="bx ctl"/><text x="867.0" y="321.0" class="t sm" text-anchor="middle">storage</text><text x="867.0" y="338.0" class="t sm tn" text-anchor="middle">100.127.2.0/31</text></svg></div><figcaption>그림 3. 기준망의 N-S 절반. in-band 는 서브넷 하나(/24)가 ToR 두 대에 걸쳐 있고, storage 는 케이블마다 /31 이다. E-W 절반과 스위치로는 연결되지 않고, 같은 tray 의 다른 포트에 연결된다.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:42.6em"><colgroup><col style="--w:6.5em"><col style="--w:9.7em"><col style="--w:8.3em"><col style="--w:8.3em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">망</th><th scope="col">서브넷</th><th scope="col">tray1</th><th scope="col">tray2</th><th scope="col">gateway</th></tr></thead><tbody><tr><th scope="row">E-W rail 0</th><td data-l="서브넷">172.16.0.0/18 → /31</td><td data-l="tray1">172.16.0.0</td><td data-l="tray2">172.16.0.2</td><td data-l="gateway">leaf1 의 .1, .3</td></tr><tr><th scope="row">E-W rail 1</th><td data-l="서브넷">172.16.64.0/18 → /31</td><td data-l="tray1">172.16.64.0</td><td data-l="tray2">172.16.64.2</td><td data-l="gateway">leaf2 의 .1, .3</td></tr><tr><th scope="row">in-band</th><td data-l="서브넷">192.168.1.0/24, VLAN 101</td><td data-l="tray1">192.168.1.11</td><td data-l="tray2">192.168.1.12</td><td data-l="gateway">tor1 의 .2, tor2 의 .3</td></tr><tr><th scope="row">storage</th><td data-l="서브넷">100.127.0.0/16 → /31</td><td data-l="tray1">100.127.1.0</td><td data-l="tray2">100.127.1.2</td><td data-l="gateway">tor1 의 .1, tor2 의 .3</td></tr><tr><th scope="row">관리망</th><td data-l="서브넷">10.80.0.0/24, 스위치의 eth0</td><td data-l="tray1">—</td><td data-l="tray2">—</td><td data-l="gateway">PC 의 .1</td></tr></tbody></table></div>
+<p>in-band 만 서브넷 하나를 tray 여러 대가 함께 쓴다. E-W 와 storage 는 케이블마다 서브넷이 다르다. 이 차이 때문에 망마다 필요한 프로토콜도 달라진다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>in-band 의 /24 와 VLAN 101 은 <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">NVIDIA Mission Control 의 IP 계획 예시</a> 에서 가져왔다. GB300 랙 8개가 /24 하나(dgxnet)를 쓴다. storage 의 100.127.0.0/16 과 /31 도 Mission Control 의 값이다. 이 문서의 E-W 는 InfiniBand 이므로 이더넷 E-W 의 주소는 k8s-launch-kit 의 규칙으로 정했다.</li><li>실제와 다른 점: in-band ToR 과 storage ToR 을 한 대로 합쳤고, BMC 와 관리망 스위치는 만들지 않았다. ToR 마다 다른 gateway(.2, .3)를 가상 주소 하나(.1)로 바꾸는 방법은 anycast gateway 글에서 다룬다.</li><li>기준망의 tray 는 망마다 ToR 한 대에만 연결된다. <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/north-south-network-deployment-guide/nsnetcfg-input-file-format-manifest" target="_blank" rel="noopener">Mission Control 의 GB300 배선</a> 이 그렇고, ToR 이 고장 나면 그 tray 에 접속할 수 없다. <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">기업용 참조 설계</a> 에서는 tray 의 포트 두 개를 스위치 두 대에 연결해 이중화한다. 이 방법은 EVPN multihoming 글에서 다룬다.</li><li>100.127.0.0/16 은 10.0.0.0/8 이나 192.168.0.0/16 같은 사설 주소(<a href="https://www.rfc-editor.org/rfc/rfc1918" target="_blank" rel="noopener">RFC 1918</a>)가 아니라, 통신사의 NAT 용으로 정한 100.64.0.0/10(<a href="https://www.rfc-editor.org/rfc/rfc6598" target="_blank" rel="noopener">RFC 6598</a>)의 일부다. 그래서 회사 안에서 이미 쓰고 있는 사설 주소와 겹치지 않는다.</li><li>AS 번호는 leaf 와 ToR 마다 다르고 spine 끼리는 같다. 이유는 BGP 글에서 설명한다.</li></ul></details>
+</section>
+<section id="rule" aria-labelledby="h-rule"><h2 id="h-rule">4. 주소만 보고 위치를 아는 규칙</h2>
+<p>GPU 576개(랙 8개)만 되어도 E-W 의 NIC 주소는 1,152개다. 순서대로 붙이면 표 없이는 어느 케이블인지 알 수 없다. NVIDIA 의 k8s-launch-kit 은 위치를 숫자로 바꿔 주소에 넣는다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 114" role="img" aria-label="주소 32 bit 중 plane 2 bit, rail 2 bit, SU 6 bit, tray 7 bit, leaf 여부 1 bit" style="min-width:780px"><rect x="20" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="32.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="47" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="59.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="74" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="86.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="101" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="113.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="128" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="140.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="155" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="167.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="182" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="194.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="209" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="221.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><text x="237.0" y="62.0" class="t tb" text-anchor="middle">.</text><rect x="244" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="256.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="271" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="283.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="298" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="310.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="325" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="337.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="352" y="34" width="24" height="34" rx="4" class="cell a"/><text x="364.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="379" y="34" width="24" height="34" rx="4" class="cell a"/><text x="391.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="377.5" y="90.0" class="t tb sm keep" text-anchor="middle">plane</text><text x="377.5" y="107.0" class="tm" text-anchor="middle">1</text><rect x="406" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="418.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="433" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="445.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><text x="461.0" y="62.0" class="t tb" text-anchor="middle">.</text><rect x="468" y="34" width="24" height="34" rx="4" class="cell b"/><text x="480.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="495" y="34" width="24" height="34" rx="4" class="cell b"/><text x="507.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="493.5" y="90.0" class="t tb sm keep" text-anchor="middle">rail</text><text x="493.5" y="107.0" class="tm" text-anchor="middle">3</text><rect x="522" y="34" width="24" height="34" rx="4" class="cell c"/><text x="534.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="549" y="34" width="24" height="34" rx="4" class="cell c"/><text x="561.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="576" y="34" width="24" height="34" rx="4" class="cell c"/><text x="588.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="603" y="34" width="24" height="34" rx="4" class="cell c"/><text x="615.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="630" y="34" width="24" height="34" rx="4" class="cell c"/><text x="642.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="657" y="34" width="24" height="34" rx="4" class="cell c"/><text x="669.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="685.0" y="62.0" class="t tb" text-anchor="middle">.</text><text x="601.5" y="90.0" class="t tb sm keep" text-anchor="middle">SU</text><text x="601.5" y="107.0" class="tm" text-anchor="middle">1</text><rect x="692" y="34" width="24" height="34" rx="4" class="cell d"/><text x="704.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="719" y="34" width="24" height="34" rx="4" class="cell d"/><text x="731.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="746" y="34" width="24" height="34" rx="4" class="cell d"/><text x="758.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="773" y="34" width="24" height="34" rx="4" class="cell d"/><text x="785.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="800" y="34" width="24" height="34" rx="4" class="cell d"/><text x="812.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="827" y="34" width="24" height="34" rx="4" class="cell d"/><text x="839.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="854" y="34" width="24" height="34" rx="4" class="cell d"/><text x="866.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="785.0" y="90.0" class="t tb sm keep" text-anchor="middle">tray − 1</text><text x="785.0" y="107.0" class="tm" text-anchor="middle">17</text><rect x="881" y="34" width="24" height="34" rx="4" class="cell e"/><text x="893.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="932.0" y="90.0" class="t tb sm keep" text-anchor="end">NIC 0, leaf 1</text><text x="932.0" y="107.0" class="tm" text-anchor="end">leaf</text><text x="128.0" y="22.0" class="t tb tn keep" text-anchor="middle">172</text><text x="352.0" y="22.0" class="t tb tn keep" text-anchor="middle">20</text><text x="576.0" y="22.0" class="t tb tn keep" text-anchor="middle">193</text><text x="800.0" y="22.0" class="t tb tn keep" text-anchor="middle">35</text></svg></div><figcaption>그림 4. 주소 172.20.193.35 의 bit. 둘째 byte 의 20 은 16 + plane 1 × 4, 셋째 byte 의 193 은 rail 3 × 64 + SU 1, 넷째 byte 의 35 는 17 × 2 + 1 이다.</figcaption></figure>
+<p>SU(scalable unit)는 망을 늘리는 단위다. 이 글에서는 랙 하나를 SU 하나로 계산한다. 마지막 bit 는 케이블의 어느 쪽 끝인지를 나타낸다. 0 이면 NIC, 1 이면 leaf 의 포트다.</p>
+<div class="calc jsonly" id="calc"><div class="in"><label>plane (0–1) <input type="number" name="plane" min="0" max="1" value="1" inputmode="numeric"></label><label>rail (0–3) <input type="number" name="rail" min="0" max="3" value="3" inputmode="numeric"></label><label>SU (0–63) <input type="number" name="su" min="0" max="63" value="1" inputmode="numeric"></label><label>tray (1–18) <input type="number" name="tray" min="1" max="18" value="18" inputmode="numeric"></label></div><output id="calc-out" style="white-space:pre-line" translate="no">NIC 172.20.193.34/31
+leaf 172.20.193.35/31</output></div>
+<p>큰 단위부터 순서대로 넣었기 때문에 서브넷도 그 단위로 묶인다. plane 하나가 /14, 그 안의 rail 하나가 /18, SU 하나가 /24, 케이블 하나가 /31 이다. 경로를 요약하거나 ACL 을 쓸 때 이 경계를 그대로 쓸 수 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ipplan.py 0 1</b>
+plane 0  rail 0   NIC 172.16.0.0/31        leaf 172.16.0.1/31
+plane 0  rail 1   NIC 172.16.64.0/31       leaf 172.16.64.1/31
+plane 0  rail 2   NIC 172.16.128.0/31      leaf 172.16.128.1/31
+plane 0  rail 3   NIC 172.16.192.0/31      leaf 172.16.192.1/31
+plane 1  rail 0   NIC 172.20.0.0/31        leaf 172.20.0.1/31
+plane 1  rail 1   NIC 172.20.64.0/31       leaf 172.20.64.1/31
+plane 1  rail 2   NIC 172.20.128.0/31      leaf 172.20.128.1/31
+plane 1  rail 3   NIC 172.20.192.0/31      leaf 172.20.192.1/31
+<span class="pr">pc# </span><b>./ipplan.py 172.20.193.35</b>
+plane 1, rail 3, SU 1, tray 18, port of the leaf</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>규칙은 <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">addressing.go</a> 의 IPv4, 2-tier 방식이다. <code class="nb" translate="no">ipplan.py</code> 의 결과가 이 저장소의 단위 시험에 있는 값과 같은지 확인했다. 이 도구는 IPv6 도 지원한다.</li><li>tray 자리는 7 bit 이므로 SU 하나에 128대까지 넣을 수 있다. SU 의 크기는 설계마다 다르다. <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA 의 GB300 기업용 참조 설계</a> 에서는 랙 1개(18대), <a href="https://docs.nvidia.com/pdf/dgx-spod-gb300-ra.pdf" target="_blank" rel="noopener">DGX SuperPOD</a> 에서는 랙 8개(144대)다. 144대는 이 규칙의 SU 하나에 들어가지 않으므로 SU 번호를 그대로 옮겨 쓸 수 없다.</li><li>둘째 byte 의 마지막 bit 는 rail 이 8개인 서버에서 rail 4 ~ 7 을 나타낸다. rail 이 4개인 GB300 에서는 항상 0 이다.</li><li>rail 이 8개인 서버에서는 rail 4 의 주소가 172.17.0.0 부터 시작한다. Docker 의 기본 bridge 가 쓰는 172.17.0.0/16 과 겹치므로, 서버에 Docker 가 있으면 bridge 의 서브넷을 먼저 바꿔야 한다. GB300 의 rail 은 172.16.x.x 와 172.20.x.x 만 쓴다.</li></ul></details>
+</section>
+<section id="build" aria-labelledby="h-build"><h2 id="h-build">5. 실습망에 만들기</h2>
+<p>실습망 만들기 글의 4절까지 실행한 상태에서 시작한다. 명령은 <code class="nb" translate="no">~/sonic-lab</code> 에서 root 로 실행한다. 그 뒤에 다른 글의 실습을 했다면 <code translate="no">./lab.sh clean; ./fabric.sh</code> 로 망을 새로 만든다. 필요한 파일은 다섯 개다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">파일</th><th scope="col">하는 일</th></tr></thead><tbody><tr><th scope="row">ipplan.py</th><td data-l="하는 일">위의 규칙으로 주소를 계산한다</td></tr><tr><th scope="row">plan.txt</th><td data-l="하는 일">기준망의 모든 주소. 다른 파일은 이 표를 읽는다</td></tr><tr><th scope="row">addr.py</th><td data-l="하는 일">스위치 한 대의 주소를 config_db.json 에 쓴다</td></tr><tr><th scope="row">refnet.sh</th><td data-l="하는 일">기준망을 만든다. 케이블을 끊고 다시 연결하는 명령도 있다</td></tr><tr><th scope="row">reach.sh</th><td data-l="하는 일">여섯 쌍의 통신을 확인한다</td></tr></tbody></table></div>
+<details class="exact fold"><summary><code class="nb" translate="no">ipplan.py</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ipplan-py" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-ipplan-py" translate="no"><code>cat &gt; ipplan.py &lt;&lt;&#x27;END_OF_IPPLAN&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;ipplan.py: the east-west addresses of a GB300 NVL72 network, computed as in NVIDIA&#x27;s k8s-launch-kit (addressing.go, two tiers).
+usage: ipplan.py SU TRAY      the NIC addresses of one compute tray (SU 0 to 63, TRAY 1 to 128)
+       ipplan.py ADDRESS      where an address belongs&quot;&quot;&quot;
+import ipaddress
+import sys
+
+RAILS, PLANES = 4, 2                      # GB300: four GPUs, each with a ConnectX-8 that has one port in each plane
+
+
+def nic(su, tray, rail, plane):           # 172 . 16 + plane*4 . rail*64 + su . (tray-1)*2      the port of the leaf has the next address
+    assert 0 &lt;= su &lt; 64 and 1 &lt;= tray &lt;= 128, &quot;the plan has room for SU 0 to 63 and 128 trays in each&quot;
+    return ipaddress.ip_address(bytes([172, 16 | plane &lt;&lt; 2, rail &lt;&lt; 6 | su, (tray - 1) &lt;&lt; 1]))
+
+
+if len(sys.argv) == 3:
+    su, tray = map(int, sys.argv[1:])
+    for plane in range(PLANES):
+        for rail in range(RAILS):
+            a = nic(su, tray, rail, plane)
+            print(f&quot;plane {plane}  rail {rail}   NIC {a}/31&quot;.ljust(42), f&quot;leaf {a + 1}/31&quot;)
+elif len(sys.argv) == 2:
+    _, b, c, d = ipaddress.ip_address(sys.argv[1]).packed
+    print(f&quot;plane {b &gt;&gt; 2 &amp; 3}, rail {c &gt;&gt; 6}, SU {c &amp; 63}, tray {(d &gt;&gt; 1) + 1},&quot;, &quot;port of the leaf&quot; if d &amp; 1 else &quot;NIC of the tray&quot;)
+else:
+    print(__doc__)
+END_OF_IPPLAN
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan-txt" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan-txt" translate="no"><code>cat &gt; plan.txt &lt;&lt;&#x27;END_OF_PLAN&#x27;
+# switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+END_OF_PLAN
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">addr.py</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-addr-py" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-addr-py" translate="no"><code>cat &gt; addr.py &lt;&lt;&#x27;END_OF_ADDR&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;addr.py: writes the addresses of one switch into config_db.json.   (run on the switch, as root)
+usage: addr.py NAME ASN LOOPBACK PORT,PORT... [PORT=ADDRESS | VlanN=ADDRESS=PORT,PORT...]...&quot;&quot;&quot;
+import json
+import sys
+
+name, asn, loopback, uplinks, *ports = sys.argv[1:]
+path = &quot;/etc/sonic/config_db.json&quot;
+conf = json.load(open(path))
+for table in (&quot;INTERFACE&quot;, &quot;LOOPBACK_INTERFACE&quot;, &quot;BGP_NEIGHBOR&quot;, &quot;BGP_PEER_RANGE&quot;, &quot;DEVICE_NEIGHBOR&quot;, &quot;DEVICE_NEIGHBOR_METADATA&quot;,
+              &quot;VLAN&quot;, &quot;VLAN_MEMBER&quot;, &quot;VLAN_INTERFACE&quot;, &quot;PORTCHANNEL&quot;, &quot;PORTCHANNEL_MEMBER&quot;, &quot;PORTCHANNEL_INTERFACE&quot;):
+    conf.pop(table, None)                                                    # start from bare ports
+conf[&quot;DEVICE_METADATA&quot;][&quot;localhost&quot;].update(hostname=name, bgp_asn=asn, type=&quot;LeafRouter&quot;)
+conf[&quot;MGMT_VRF_CONFIG&quot;] = {&quot;vrf_global&quot;: {&quot;mgmtVrfEnabled&quot;: &quot;true&quot;}}            # the management port gets a routing table of its own
+conf[&quot;LOOPBACK_INTERFACE&quot;] = {&quot;Loopback0&quot;: {}, f&quot;Loopback0|{loopback}/32&quot;: {}}
+conf[&quot;INTERFACE&quot;] = {p: {&quot;ipv6_use_link_local_only&quot;: &quot;enable&quot;} for p in uplinks.split(&quot;,&quot;)}       # switch to switch: no address of its own
+for port in ports:
+    where, address, *members = port.split(&quot;=&quot;)
+    if members:                                                              # several servers in one subnet: the address sits on the VLAN
+        conf[&quot;VLAN&quot;] = {where: {&quot;vlanid&quot;: where[4:]}}
+        conf[&quot;VLAN_MEMBER&quot;] = {f&quot;{where}|{m}&quot;: {&quot;tagging_mode&quot;: &quot;untagged&quot;} for m in members[0].split(&quot;,&quot;)}
+        conf[&quot;VLAN_INTERFACE&quot;] = {where: {}, f&quot;{where}|{address}&quot;: {}}
+    else:                                                                    # one server on one cable: the address sits on the port
+        conf[&quot;INTERFACE&quot;].update({where: {}, f&quot;{where}|{address}&quot;: {}})
+json.dump(conf, open(path, &quot;w&quot;), indent=2, sort_keys=True)
+END_OF_ADDR
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">refnet.sh</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-refnet-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-refnet-sh" translate="no"><code>cat &gt; refnet.sh &lt;&lt;&#x27;END_OF_REFNET&#x27;
+#!/bin/bash
+# refnet.sh: builds the reference network from plan.txt: addresses only, no routing protocol.   (run as root, after fabric.sh)
+#   ew             gives leaf1 leaf2 spine1 spine2 their addresses and connects the rail ports of the trays
+#   ns             starts tor1 tor2 core1 and connects the in-band and storage ports
+#   cut HOST NIC   takes the cable of a NIC down at both ends      join HOST NIC   brings it back
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+num() { grep &quot;^host  *$1 &quot; plan.txt | awk &#x27;{print $3}&#x27; | grep -nx &quot;$2&quot; | cut -d: -f1; }                             # the port number of a NIC
+switch() { local sw=$1; shift
+  L &quot;$sw&quot; &#x27;cat &gt; addr.py&#x27; &lt; addr.py; L &quot;$sw&quot; &#x27;sudo tee /usr/local/bin/carrier.py &gt; /dev/null&#x27; &lt; carrier.py
+  L &quot;$sw&quot; &quot;printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/carrier.py\nRestart=always\n[Install]\nWantedBy=multi-user.target\n&#x27; | sudo tee /etc/systemd/system/carrier.service &gt; /dev/null
+    sudo systemctl enable --now carrier 2&gt; /dev/null; sudo python3 addr.py $sw $*; rm -f reload.done
+    nohup sh -c &#x27;sudo config reload -y -f; touch reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;        # moving eth0 to its VRF cuts open SSH sessions
+  sleep 5; until timeout 10 ./lab.sh sh &quot;$sw&quot; test -e reload.done 2&gt; /dev/null; do sleep 2; done; echo &quot;$sw has its addresses&quot;; }
+nic() { local host=$1 dev=$2 ip=$3 cable=$4 gw=$5 dst=$6 n t; n=$(num &quot;$host&quot; &quot;$dev&quot;); t=$((100 + n))
+  [ -e &quot;/run/netns/$host&quot; ] || { ip netns add &quot;$host&quot;; ip -n &quot;$host&quot; link set lo up; }
+  ip link del &quot;$host-p$n&quot; 2&gt; /dev/null || true
+  ip link add &quot;$host-p$n&quot; mtu 9216 type veth peer name &quot;$dev&quot; netns &quot;$host&quot;; ip link set &quot;$host-p$n&quot; up; ./lab.sh wire &quot;$host:$n&quot; &quot;$cable&quot; &gt; /dev/null
+  ip netns exec &quot;$host&quot; ethtool -K &quot;$dev&quot; tx off &gt; /dev/null
+  ip -n &quot;$host&quot; link set &quot;$dev&quot; mtu 9000 up; ip -n &quot;$host&quot; addr add &quot;$ip&quot; dev &quot;$dev&quot;
+  ip -n &quot;$host&quot; route add &quot;$dst&quot; via &quot;$gw&quot; dev &quot;$dev&quot; metric &quot;$t&quot;
+  case $dev in rail*) ip -n &quot;$host&quot; route add default via &quot;$gw&quot; dev &quot;$dev&quot; table &quot;$t&quot;                                 # what comes from this address
+                      ip -n &quot;$host&quot; rule del table &quot;$t&quot; 2&gt; /dev/null || true; ip -n &quot;$host&quot; rule add from &quot;${ip%/*}&quot; table &quot;$t&quot; ;; esac; }     # leaves by this NIC
+case ${1:-} in
+ew) sws=&quot;leaf1 leaf2 spine1 spine2&quot;; devs=&quot;rail&quot; ;;
+ns) sws=&quot;tor1 tor2 core1&quot;; devs=&quot;inband|storage&quot;
+    ./lab.sh start tor1 31 6 || true; ./lab.sh start tor2 32 6 || true; ./lab.sh start core1 41 4 || true
+    ./lab.sh wire tor1:1 core1:1; ./lab.sh wire tor2:1 core1:2; ./lab.sh wait $sws ;;
+cut | join) n=$(num &quot;$2&quot; &quot;$3&quot;); far=$(grep &quot;^host  *$2 *$3 &quot; plan.txt | awk &#x27;{print $5}&#x27;)
+    ip link set &quot;$2-p$n&quot; &quot;$([ &quot;$1&quot; = cut ] &amp;&amp; echo down || echo up)&quot;; ./lab.sh &quot;$1&quot; &quot;$far&quot; one; exit ;;
+*)  grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3-; exit ;;
+esac
+for s in $sws; do switch $(grep &quot;^switch $s &quot; plan.txt | cut -d&#x27; &#x27; -f2-) &amp; done; wait
+grep -E &quot;^host .* ($devs)&quot; plan.txt | while read -r _ host dev ip cable gw dst; do nic &quot;$host&quot; &quot;$dev&quot; &quot;$ip&quot; &quot;$cable&quot; &quot;$gw&quot; &quot;$dst&quot; &lt; /dev/null; done
+for h in tray1 tray2; do for gw in $(grep -E &quot;^host  *$h .*($devs)&quot; plan.txt | awk &#x27;{print $6}&#x27;); do
+  until ip netns exec $h ping -c 1 -W 1 &quot;$gw&quot; &gt; /dev/null; do sleep 1; done; done; done
+echo &quot;every tray reaches its gateways after $SECONDS s&quot;
+END_OF_REFNET
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">reach.sh</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-reach-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-reach-sh" translate="no"><code>cat &gt; reach.sh &lt;&lt;&#x27;END_OF_REACH&#x27;
+#!/bin/bash
+# reach.sh: who reaches whom in the reference network.   (run as root)
+cd &quot;$(dirname &quot;$0&quot;)&quot;
+addr() { grep &quot;^host  *$1  *$2 &quot; plan.txt | awk &#x27;{print $4}&#x27; | cut -d/ -f1; }
+while read -r a an b bn; do
+  from=$(addr &quot;$a&quot; &quot;$an&quot;); to=$(addr &quot;$b&quot; &quot;$bn&quot;)
+  out=$(ip netns exec &quot;$a&quot; ping -c 3 -i 0.3 -W 1 -I &quot;$from&quot; &quot;$to&quot; 2&gt;&amp;1); ttl=$(grep -o &#x27;ttl=[0-9]*&#x27; &lt;&lt;&lt; &quot;$out&quot; | tail -1 | cut -d= -f2)
+  if [ -n &quot;$ttl&quot; ]; then n=$((64 - ttl)); r=&quot;yes, through $n switch&quot;; [ &quot;$n&quot; = 1 ] || r+=es
+  else r=&quot;no: $(grep -m1 -oE &#x27;From .* Unreachable&#x27; &lt;&lt;&lt; &quot;$out&quot; | sed &#x27;s/ icmp_seq=[0-9]*//&#x27;)&quot;
+    [ &quot;$r&quot; = &quot;no: &quot; ] &amp;&amp; r=&quot;no: $(ip -n &quot;$a&quot; neigh show &quot;$to&quot; | grep -qE &#x27;INCOMPLETE|FAILED&#x27; &amp;&amp; echo &quot;nobody answers the ARP request&quot; || echo &quot;no answer&quot;)&quot;; fi
+  printf &#x27;%-14s %-14s -&gt; %-14s %-14s %s\n&#x27; &quot;$a $an&quot; &quot;$from&quot; &quot;$b $bn&quot; &quot;$to&quot; &quot;$r&quot;
+done &lt;&lt;&lt; &quot;tray1 rail0 tray2 rail0
+tray1 rail1 tray2 rail1
+tray1 rail0 tray2 rail1
+tray1 inband tray2 inband
+tray2 storage stor1 storage
+tray1 storage stor1 storage&quot;
+END_OF_REACH
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x ipplan.py addr.py refnet.sh reach.sh
+</code></pre></div>
+<p><code class="nb" translate="no">refnet.sh ew</code> 는 이미 실행 중인 스위치 네 대의 주소를 기준망의 주소로 바꾸고 tray 두 대를 연결한다. tray 는 Linux 의 network namespace 로 만든다. <code class="nb" translate="no">refnet.sh ns</code> 는 스위치 세 대를 더 시작한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./refnet.sh ew</b>
+leaf2 has its addresses
+spine2 has its addresses
+spine1 has its addresses
+leaf1 has its addresses
+every tray reaches its gateways after 30 s
+<span class="pr">pc# </span><b>./refnet.sh ns</b>
+tor1 started, 10.80.0.31
+tor2 started, 10.80.0.32
+core1 started, 10.80.0.41
+tor1-p1 &lt;-&gt; core1-p1
+tor2-p1 &lt;-&gt; core1-p2
+tor1 answers after 42 s
+tor2 answers after 43 s
+core1 answers after 44 s
+core1 has its addresses
+tor1 has its addresses
+tor2 has its addresses
+every tray reaches its gateways after 84 s</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>스위치 일곱 대는 메모리를 약 24 GB 쓴다. 부족하면 E-W 의 네 대와 N-S 의 세 대를 따로 실행한다. 두 절반은 스위치로 연결되지 않으므로 한쪽만 있어도 된다. 안 쓰는 스위치는 <code class="nb" translate="no">./lab.sh stop leaf1</code> 처럼 종료한다.</li><li><code class="nb" translate="no">addr.py</code> 는 이전 BGP 설정을 지운다. 이 글에서는 routing 프로토콜 없이 주소만 넣은 상태를 보기 위해서다. BGP 는 다음 글에서 추가한다.</li><li>tray 의 MTU 는 9000, 스위치 포트는 9100 이다.</li></ul></details>
+</section>
+<section id="switch" aria-labelledby="h-switch"><h2 id="h-switch">6. 스위치 내부: 주소 하나를 넣으면 생기는 일</h2>
+<p>SONiC 에서는 포트와 주소를 <code class="nb" translate="no">|</code> 로 이은 key 하나가 주소 하나다. leaf1 의 설정은 이렇다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;jq &quot;{LOOPBACK_INTERFACE, INTERFACE}&quot; /etc/sonic/config_db.json&#x27;</b>
+{
+  &quot;LOOPBACK_INTERFACE&quot;: {
+    &quot;Loopback0&quot;: {},
+    &quot;Loopback0|10.0.0.11/32&quot;: {}
+  },
+  &quot;INTERFACE&quot;: {
+    &quot;Ethernet0&quot;: {
+      &quot;ipv6_use_link_local_only&quot;: &quot;enable&quot;
+    },
+    &quot;Ethernet16&quot;: {},
+    &quot;Ethernet16|172.16.0.1/31&quot;: {},
+    &quot;Ethernet20&quot;: {},
+    &quot;Ethernet20|172.16.0.3/31&quot;: {},
+    &quot;Ethernet4&quot;: {
+      &quot;ipv6_use_link_local_only&quot;: &quot;enable&quot;
+    }
+  }
+}</pre></div>
+<p>in-band 에서는 서버 여러 대가 서브넷 하나를 쓴다. 그래서 주소를 포트가 아니라 VLAN 에 넣는다. tor1 의 설정이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;jq &quot;{VLAN, VLAN_MEMBER, VLAN_INTERFACE}&quot; /etc/sonic/config_db.json&#x27;</b>
+{
+  &quot;VLAN&quot;: {
+    &quot;Vlan101&quot;: {
+      &quot;vlanid&quot;: &quot;101&quot;
+    }
+  },
+  &quot;VLAN_MEMBER&quot;: {
+    &quot;Vlan101|Ethernet8&quot;: {
+      &quot;tagging_mode&quot;: &quot;untagged&quot;
+    }
+  },
+  &quot;VLAN_INTERFACE&quot;: {
+    &quot;Vlan101&quot;: {},
+    &quot;Vlan101|192.168.1.2/24&quot;: {}
+  }
+}</pre></div>
+<p>설정이 적용된 상태는 <code class="nb" translate="no">show ip interfaces</code> 로 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip interfaces&#x27;</b>
+Interface    Master    IPv4 address/mask    Admin/Oper    BGP Neighbor    Neighbor IP
+-----------  --------  -------------------  ------------  --------------  -------------
+Ethernet16             172.16.0.1/31        up/up         N/A             N/A
+Ethernet20             172.16.0.3/31        up/up         N/A             N/A
+Loopback0              10.0.0.11/32         up/up         N/A             N/A
+docker0                240.127.1.1/24       up/down       N/A             N/A
+eth0         mgmt      10.80.0.11/24        up/up         N/A             N/A
+lo                     127.0.0.1/16         up/up         N/A             N/A
+lo-m         mgmt      127.0.0.1/16         up/up         N/A             N/A
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ip -br addr show Ethernet0&#x27;</b>
+Ethernet0        UNKNOWN        fe80::2049:bbff:fea8:d235/64</pre></div>
+<p>Ethernet0 과 Ethernet4 는 spine 으로 가는 포트다. 설정에 <code class="nb" translate="no">ipv6_use_link_local_only</code> 만 있고 IPv4 주소가 없으므로 이 목록에는 나오지 않고, IPv6 link-local 주소(fe80::)만 있다. eth0 은 <code class="nb" translate="no">mgmt</code> 라는 VRF 에 있다. VRF 는 독립된 routing table 이다. 관리 포트를 따로 두는 이유는 9절에서 확인한다.</p>
+<p>주소 하나를 넣으면 ASIC 에는 네 가지가 만들어진다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">항목</th><th scope="col">하는 일</th></tr></thead><tbody><tr><th scope="row">1</th><td data-l="항목">router interface (포트)</td><td data-l="하는 일">이 포트로 들어온 packet 을 routing 한다</td></tr><tr><th scope="row">2</th><td data-l="항목">172.16.0.3/32 → CPU</td><td data-l="하는 일">스위치 자신에게 온 packet (ping, BGP) 을 CPU 로 보낸다</td></tr><tr><th scope="row">3</th><td data-l="항목">172.16.0.2/31 → 포트</td><td data-l="하는 일">서브넷 안의 상대에게 보낸다</td></tr><tr><th scope="row">4</th><td data-l="항목">neighbor, next hop</td><td data-l="하는 일">상대의 MAC 주소. ARP 가 끝나야 만들어진다</td></tr></tbody></table></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 586" role="img" aria-label="주소 설정이 router interface, 자기 주소, 서브넷 경로, neighbor 순서로 ASIC 에 반영되는 sequence diagram" style="min-width:820px"><defs><marker id="ah-ad" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep" text-anchor="middle">intfmgrd</text><text x="150.0" y="38.0" class="tm keep" text-anchor="middle">swss 컨테이너</text><line x1="150" y1="46" x2="150" y2="578" class="life"/><text x="340.0" y="20.0" class="t tb keep" text-anchor="middle">Linux kernel</text><text x="340.0" y="38.0" class="tm keep" text-anchor="middle">Ethernet20</text><line x1="340" y1="46" x2="340" y2="578" class="life"/><text x="530.0" y="20.0" class="t tb keep" text-anchor="middle">zebra, neighsyncd</text><text x="530.0" y="38.0" class="tm keep" text-anchor="middle">bgp, swss 컨테이너</text><line x1="530" y1="46" x2="530" y2="578" class="life"/><text x="712.0" y="20.0" class="t tb keep" text-anchor="middle">orchagent</text><text x="712.0" y="38.0" class="tm keep" text-anchor="middle">swss 컨테이너</text><line x1="712" y1="46" x2="712" y2="578" class="life"/><text x="872.0" y="20.0" class="t tb keep" text-anchor="middle">syncd, ASIC</text><text x="872.0" y="38.0" class="tm keep" text-anchor="middle">SAI</text><line x1="872" y1="46" x2="872" y2="578" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">config interface ip add Ethernet20 172.16.0.3/31</text><text x="14.0" y="113.0" class="t tn" text-anchor="start">0 ms</text><line x1="154.0" y1="109.0" x2="708.0" y2="109.0" class="ar" marker-end="url(#ah-ad)"/><rect x="352.8" y="91.0" width="156.4" height="14" class="bg"/><text x="431.0" y="102.0" class="t" text-anchor="middle">INTF_TABLE:Ethernet20</text><text x="14.0" y="155.0" class="t tn" text-anchor="start">1 ms</text><line x1="716.0" y1="151.0" x2="868.0" y2="151.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="144.0" class="t" text-anchor="middle">router interface</text><text x="792.0" y="166.0" class="tm sm" text-anchor="middle">(1)</text><text x="14.0" y="197.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="193.0" x2="336.0" y2="193.0" class="ar" marker-end="url(#ah-ad)"/><text x="245.0" y="186.0" class="t" text-anchor="middle">ip address add</text><text x="14.0" y="239.0" class="t tn" text-anchor="start">9 ms</text><line x1="154.0" y1="235.0" x2="708.0" y2="235.0" class="ar" marker-end="url(#ah-ad)"/><rect x="340.3" y="217.0" width="181.4" height="14" class="bg"/><text x="431.0" y="228.0" class="t" text-anchor="middle">INTF_TABLE:…172.16.0.3/31</text><text x="14.0" y="281.0" class="t tn" text-anchor="start">9 ms</text><line x1="716.0" y1="277.0" x2="868.0" y2="277.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="270.0" class="t" text-anchor="middle">172.16.0.3/32</text><text x="792.0" y="292.0" class="tm sm" text-anchor="middle">(2) CPU 로</text><text x="14.0" y="323.0" class="t tn" text-anchor="start"></text><line x1="344.0" y1="319.0" x2="526.0" y2="319.0" class="ar" marker-end="url(#ah-ad)"/><text x="435.0" y="312.0" class="t" text-anchor="middle">connected 경로</text><text x="14.0" y="365.0" class="t tn" text-anchor="start">23 ms</text><line x1="534.0" y1="361.0" x2="708.0" y2="361.0" class="ar" marker-end="url(#ah-ad)"/><text x="621.0" y="354.0" class="t" text-anchor="middle">ROUTE_TABLE</text><text x="621.0" y="376.0" class="tm sm" text-anchor="middle">172.16.0.2/31</text><text x="14.0" y="407.0" class="t tn" text-anchor="start">23 ms</text><line x1="716.0" y1="403.0" x2="868.0" y2="403.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="396.0" class="t" text-anchor="middle">172.16.0.2/31</text><text x="792.0" y="418.0" class="tm sm" text-anchor="middle">(3) 포트로</text><rect x="8" y="424" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="438.0" class="t tb sm keep" text-anchor="start">상대가 첫 packet 을 보내면 (이 실행에서는 약 2초 뒤)</text><text x="14.0" y="475.0" class="t tn" text-anchor="start"></text><line x1="344.0" y1="471.0" x2="526.0" y2="471.0" class="ar" marker-end="url(#ah-ad)"/><text x="435.0" y="464.0" class="t" text-anchor="middle">ARP 결과</text><text x="14.0" y="517.0" class="t tn" text-anchor="start">2038 ms</text><line x1="534.0" y1="513.0" x2="708.0" y2="513.0" class="ar" marker-end="url(#ah-ad)"/><text x="621.0" y="506.0" class="t" text-anchor="middle">NEIGH_TABLE</text><text x="621.0" y="528.0" class="tm sm" text-anchor="middle">172.16.0.2 → MAC</text><text x="14.0" y="559.0" class="t tn" text-anchor="start">2041 ms</text><line x1="716.0" y1="555.0" x2="868.0" y2="555.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="548.0" class="t" text-anchor="middle">neighbor, next hop</text><text x="792.0" y="570.0" class="tm sm" text-anchor="middle">(4) MAC</text></svg></div><figcaption>그림 5. 주소 하나를 넣은 뒤 ASIC 에 네 가지가 만들어질 때까지. 시간은 leaf1 의 swss.rec 와 sairedis.rec 에서 계산했고, 첫 기록을 0으로 했다. 시간이 없는 단계는 기록이 남지 않는 단계다.</figcaption></figure>
+<p>처음 세 가지는 23 ms 안에 만들어졌고, 네 번째는 상대가 packet 을 보낸 뒤에 만들어졌다. 그래서 주소를 막 넣은 스위치의 <code class="nb" translate="no">show arp</code> 에 상대가 없는 것은 정상이다. ping 을 한 번 보내도 없으면 문제다.</p>
+<p>결과는 두 곳에서 확인한다. FRR 의 routing table 에는 서브넷 경로(3)만 있고, ASIC_DB 에는 자기 주소(2)까지 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route connected&quot; | grep 172&#x27;</b>
+C&gt;* 172.16.0.0/31 is directly connected, Ethernet16, weight 1, 00:01:30
+C&gt;* 172.16.0.2/31 is directly connected, Ethernet20, weight 1, 00:01:30
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli ASIC_DB keys &quot;*ROUTE_ENTRY*172.16*&quot;&#x27; | sed &#x27;s/,&quot;switch_id.*//&#x27;</b>
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.3/32&quot;
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.1/32&quot;
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.2/31&quot;
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.0/31&quot;</pre></div>
+<details class="exact fold"><summary>leaf1 의 기록 전체 보기</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo config interface ip remove Ethernet20 172.16.0.3/31; sleep 3; date -u +%F.%T.%6N &gt; t0
+  sudo config interface ip add Ethernet20 172.16.0.3/31&#x27;; sleep 2
+ip netns exec tray2 ping -c 1 172.16.0.3 &gt; /dev/null; sleep 1
+./lab.sh sh leaf1 &#x27;sudo cat /var/log/swss/swss.rec /var/log/swss/sairedis.rec | awk -v t=$(cat t0) &quot;\$0 &gt; t&quot; |
+  grep -E &quot;INTF_TABLE|_TABLE:.*172.16.0|\|[cC]\|.*(ROUTER_INTERFACE:|172.16.0)&quot; | sort | cut -c1-210&#x27;</b>
+2026-12-24.04:31:37.623907|INTF_TABLE:Ethernet20|SET|NULL:NULL|mac_addr:00:00:00:00:00:00
+2026-12-24.04:31:37.624436|c|SAI_OBJECT_TYPE_ROUTER_INTERFACE:oid:0x60000000005e8|SAI_ROUTER_INTERFACE_ATTR_VIRTUAL_ROUTER_ID=oid:0x300000000000c|SAI_ROUTER_INTERFACE_ATTR_SRC_MAC_ADDRESS=22:49:BB:A8:D2:35|SAI_
+2026-12-24.04:31:37.633311|INTF_TABLE:Ethernet20:172.16.0.3/31|SET|scope:global|family:IPv4
+2026-12-24.04:31:37.633397|c|SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.3/32&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;,&quot;vr&quot;:&quot;oid:0x300000000000c&quot;}|SAI_ROUTE_ENTRY_ATTR_PACKET_ACTION=SAI_PACKET_ACTION_FORWARD|SAI_R
+2026-12-24.04:31:37.647048|ROUTE_TABLE:172.16.0.2/31|SET|protocol:kernel|nexthop:0.0.0.0|ifname:Ethernet20|weight:1
+2026-12-24.04:31:37.647174|C|SAI_OBJECT_TYPE_ROUTE_ENTRY||{&quot;dest&quot;:&quot;172.16.0.2/31&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;,&quot;vr&quot;:&quot;oid:0x300000000000c&quot;}|SAI_ROUTE_ENTRY_ATTR_NEXT_HOP_ID=oid:0x60000000005e8
+2026-12-24.04:31:39.661624|NEIGH_TABLE:Ethernet20:172.16.0.2|SET|neigh:8a:c2:17:e8:07:53|family:IPv4
+2026-12-24.04:31:39.661876|c|SAI_OBJECT_TYPE_NEIGHBOR_ENTRY:{&quot;ip&quot;:&quot;172.16.0.2&quot;,&quot;rif&quot;:&quot;oid:0x60000000005e8&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;}|SAI_NEIGHBOR_ENTRY_ATTR_DST_MAC_ADDRESS=8A:C2:17:E8:07:53
+2026-12-24.04:31:39.664950|c|SAI_OBJECT_TYPE_NEXT_HOP:oid:0x40000000005e9|SAI_NEXT_HOP_ATTR_TYPE=SAI_NEXT_HOP_TYPE_IP|SAI_NEXT_HOP_ATTR_IP=172.16.0.2|SAI_NEXT_HOP_ATTR_ROUTER_INTERFACE_ID=oid:0x60000000005e8</pre></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>소스: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/intfmgr.cpp" target="_blank" rel="noopener">intfmgrd</a> 가 kernel 에 주소를 넣고 INTF_TABLE 에 기록하고, <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/intfsorch.cpp" target="_blank" rel="noopener">orchagent 의 IntfsOrch</a> 가 1 과 2 를 만든다. 3 은 kernel 의 connected 경로가 FRR(zebra)과 fpmsyncd 를 거쳐 온 것이고, 4 는 neighsyncd 가 kernel 의 ARP 결과를 전달한 것이다.</li><li>각 DB 와 컨테이너의 역할은 <a href="/ko/net/sonic/">SONiC 해부도</a> 에 정리했다.</li></ul></details>
+</section>
+<section id="server" aria-labelledby="h-server"><h2 id="h-server">7. 서버의 routing: NIC 마다 table 하나</h2>
+<p>tray 하나에 서브넷이 여러 개이므로 어떤 packet 을 어느 NIC 로 보낼지도 정해야 한다. 기준망의 tray1 은 이렇게 설정되어 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ip -br -4 addr</b>
+lo               UNKNOWN        127.0.0.1/8
+rail0@if408      UP             172.16.0.0/31
+rail1@if409      UP             172.16.64.0/31
+inband@if431     UP             192.168.1.11/24
+storage@if433    UP             100.127.1.0/31
+<span class="pr">pc# </span><b>ip netns exec tray1 ip route</b>
+default via 192.168.1.2 dev inband metric 103
+100.127.0.0/16 via 100.127.1.1 dev storage metric 104
+100.127.1.0/31 dev storage proto kernel scope link src 100.127.1.0
+172.16.0.0/31 dev rail0 proto kernel scope link src 172.16.0.0
+172.16.0.0/12 via 172.16.0.1 dev rail0 metric 101
+172.16.0.0/12 via 172.16.64.1 dev rail1 metric 102
+172.16.64.0/31 dev rail1 proto kernel scope link src 172.16.64.0
+192.168.1.0/24 dev inband proto kernel scope link src 192.168.1.11
+<span class="pr">pc# </span><b>ip netns exec tray1 ip rule | grep &#x27;from 172&#x27;</b>
+32764:	from 172.16.64.0 lookup 102
+32765:	from 172.16.0.0 lookup 101
+<span class="pr">pc# </span><b>ip netns exec tray1 ip route show table 101</b>
+default via 172.16.0.1 dev rail0
+<span class="pr">pc# </span><b>ip netns exec tray1 ip route show table 102</b>
+default via 172.16.64.1 dev rail1</pre></div>
+<p>default route 는 in-band 에 하나만 있고, storage 는 100.127.0.0/16 경로를 따로 쓴다. E-W 에서는 rail 마다 gateway 가 다른데 목적지 범위(172.16.0.0/12)는 같다. 목적지만 보면 항상 metric 이 낮은 rail0 으로 나간다. 그래서 rail 마다 routing table 을 따로 두고, <b>출발지 주소</b>를 보고 table 을 고르는 규칙(source rule)을 추가한다. table 101 은 rail0, 102 는 rail1 이다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 252" role="img" aria-label="source rule 이 있으면 rail1 의 packet 은 leaf2 로, 없으면 leaf1 로 간다" style="min-width:780px"><defs><marker id="ah-ru" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="452.0" height="236.0" rx="6" class="bx inner"/><text x="22.0" y="30.0" class="t tb keep" text-anchor="start">source rule 이 있을 때</text><rect x="22.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx node"/><text x="122.0" y="64.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="122.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.0.0/31, .2/31</text><rect x="246.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx ctl"/><text x="346.0" y="64.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="346.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.64.0/31, .2/31</text><rect x="22.0" y="162.0" width="424.0" height="72.0" rx="6" class="bx"/><text x="234.0" y="226.0" class="t tb sm keep" text-anchor="middle">tray1</text><rect x="42.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="122.0" y="191.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0</text><rect x="266.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="346.0" y="191.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.0</text><line x1="122" y1="98" x2="122" y2="166" class="wire"/><line x1="346.0" y1="166.0" x2="346.0" y2="100.0" class="ar big" marker-end="url(#ah-ru)"/><text x="336.0" y="130.0" class="t sm tn hl" text-anchor="end">172.16.64.0 → 172.16.64.2</text><text x="336.0" y="148.0" class="t tb sm hl" text-anchor="end">목적지 경로가 있다</text><rect x="480.0" y="8.0" width="452.0" height="236.0" rx="6" class="bx inner"/><text x="494.0" y="30.0" class="t tb keep" text-anchor="start">source rule 이 없을 때</text><rect x="494.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx node"/><text x="594.0" y="64.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="594.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.0.0/31, .2/31</text><rect x="718.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx ctl"/><text x="818.0" y="64.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="818.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.64.0/31, .2/31</text><rect x="494.0" y="162.0" width="424.0" height="72.0" rx="6" class="bx"/><text x="706.0" y="226.0" class="t tb sm keep" text-anchor="middle">tray1</text><rect x="514.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="594.0" y="191.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0</text><rect x="738.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="818.0" y="191.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.0</text><line x1="818" y1="98" x2="818" y2="166" class="wire"/><line x1="594.0" y1="166.0" x2="594.0" y2="100.0" class="ar big" marker-end="url(#ah-ru)"/><text x="604.0" y="130.0" class="t sm tn hl" text-anchor="start">172.16.64.0 → 172.16.64.2</text><text x="604.0" y="148.0" class="t tb sm hl" text-anchor="start">목적지 경로가 없다</text></svg></div><figcaption>그림 6. tray1 의 rail1 주소에서 tray2 의 rail1 주소로 보내는 packet. rule 이 없으면 metric 이 낮은 rail0 으로 나가고, 그 packet 을 받은 leaf1 에는 172.16.64.2 로 가는 경로가 없다.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ip route get 172.16.64.2 from 172.16.64.0 | head -1</b>
+172.16.64.2 from 172.16.64.0 via 172.16.64.1 dev rail1 table 102 uid 0
+<span class="pr">pc# </span><b>ip netns exec tray1 ip rule del table 102; ip netns exec tray1 ip route get 172.16.64.2 from 172.16.64.0 | head -1</b>
+172.16.64.2 from 172.16.64.0 via 172.16.0.1 dev rail0 uid 0
+<span class="pr">pc# </span><b>./reach.sh | grep &#x27;^tray1 rail&#x27;</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    no: no answer
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable
+<span class="pr">pc# </span><b>ip netns exec tray1 ip rule add from 172.16.64.0 table 102; ./reach.sh | grep &#x27;^tray1 rail&#x27;</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable</pre></div>
+<p>rule 하나를 지우자 rail1 의 통신이 끊겼다. rail1 의 케이블과 leaf2 는 정상이고, 문제는 tray 안에 있다. BGP 를 추가한 뒤에는 증상이 달라진다. leaf1 에도 경로가 생기므로 연결은 되지만, rail1 의 주소로 보내는 packet 까지 rail0 의 케이블로 나간다. 느려지기만 하고 끊기지 않으므로 더 찾기 어렵다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>위의 내용은 ping 이나 TCP 의 경우다. RDMA 에서는 QP 를 만들 때 NIC 가 정해지고, <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/infiniband/core/addr.c" target="_blank" rel="noopener">kernel</a> 은 그 NIC 로 나가는 경로 중에서 gateway 를 찾는다. 그래서 rule 이 없어도 다른 rail 의 NIC 로 나가지 않는다. 대신 그 NIC 로 나가는 경로가 하나도 없으면 연결되지 않는다. 실습망에서도 rule 을 지운 뒤 ping 에 NIC 를 지정하면(ping -I rail1) 통신되었다.</li><li>BGP 를 추가한 뒤의 증상은 실제 스위치에서 예상되는 것이다. 실습망에 BGP 를 추가하고 rule 을 지우면 packet 20개가 모두 rail0 으로 나갔지만 연결은 되지 않았다. spine 역할을 하는 Linux kernel 이 출발지 주소 검사(reverse path filter)로 버렸기 때문이다. 실제 스위치에서는 ASIC 이 전달하므로 kernel 의 이 검사를 거치지 않는다.</li><li>이 방식은 <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD</a> 와 <a href="https://docs.broadcom.com/doc/957608-AN2XX" target="_blank" rel="noopener">Broadcom</a> 의 설정 문서에도 있다. Broadcom 문서는 NIC 8개에 table 101 ~ 108 을 쓴다.</li><li>NIC 가 여러 개일 때 NCCL 이 rail 을 고르는 과정은 <a href="/ko/net/nccl-rails/">NCCL multi-rail</a> 글에서 다루었다.</li><li>plane 이 두 개인 GB300 에서는 rail 마다 주소가 둘이고 table 과 rule 도 plane 마다 필요하다. 여기서는 plane 하나만 만들었다.</li></ul></details>
+</section>
+<section id="reach" aria-labelledby="h-reach"><h2 id="h-reach">8. 주소만으로 되는 통신과 되지 않는 통신</h2>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./reach.sh</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.127.1.1 Destination Net Unreachable</pre></div>
+<p>통신된 것은 세 쌍이고, 모두 양쪽이 같은 스위치에 연결된 경우다. 스위치는 자기 포트에 있는 서브넷만 안다. 나머지 세 쌍의 이유는 출력에서 바로 확인할 수 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.0.2/31&quot;&#x27; | grep connected</b>
+  Known via &quot;connected&quot;, distance 0, metric 0, best
+  * directly connected, Ethernet20, weight 1
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.64.2/31&quot;&#x27;</b>
+% Network not in table
+<span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;show ip route 100.127.2.0/31&quot;&#x27;</b>
+% Network not in table
+<span class="pr">pc# </span><b>ip netns exec tray1 ip neigh show 192.168.1.12</b>
+192.168.1.12 dev inband FAILED</pre></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.0em"><colgroup><col style="--w:8.7em"><col style="--w:3.7em"><col style="--w:11.8em"><col style="--w:8.8em"></colgroup><thead><tr><th scope="col">통신</th><th scope="col">결과</th><th scope="col">이유</th><th scope="col">프로토콜</th></tr></thead><tbody><tr><th scope="row">같은 rail (rail0 → rail0)</th><td data-l="결과">됨</td><td data-l="이유">두 서브넷이 모두 leaf1 에 있다</td><td data-l="프로토콜">—</td></tr><tr><th scope="row">다른 rail (rail0 → rail1)</th><td data-l="결과">안 됨</td><td data-l="이유">leaf1 에 leaf2 의 서브넷으로 가는 경로가 없다</td><td data-l="프로토콜">BGP</td></tr><tr><th scope="row">storage, 다른 ToR (tray1 → stor1)</th><td data-l="결과">안 됨</td><td data-l="이유">tor1 에 tor2 의 서브넷으로 가는 경로가 없다</td><td data-l="프로토콜">BGP</td></tr><tr><th scope="row">in-band, 다른 ToR (tray1 → tray2)</th><td data-l="결과">안 됨</td><td data-l="이유">같은 서브넷이라 ARP 로 직접 찾지만, ARP 는 다른 ToR 로 전달되지 않는다</td><td data-l="프로토콜">VXLAN 과 EVPN</td></tr></tbody></table></div>
+<p>in-band 의 경우를 눈여겨볼 만하다. 주소와 mask 는 맞고, 두 tray 는 같은 서브넷에 있고, 각자의 gateway 와는 통신된다. 그런데 두 tray 끼리는 통신되지 않는다. 서브넷 하나가 스위치 두 대에 걸쳐 있는데, 그 사이를 이어 주는 것이 없기 때문이다.</p>
+<h3>주소만으로 풀리지 않는 문제가 이 연재의 순서다</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">기준망의 상태</th><th scope="col">남은 문제</th><th scope="col">프로토콜</th></tr></thead><tbody><tr><th scope="row">rail 1 의 /31 은 leaf2 에만 있다</th><td data-l="남은 문제">leaf1 은 그 경로를 어떻게 아는가</td><td data-l="프로토콜">BGP</td></tr><tr><th scope="row">leaf 사이에 경로가 두 개 있다 (spine 두 대)</th><td data-l="남은 문제">트래픽을 어떻게 나누는가</td><td data-l="프로토콜">ECMP</td></tr><tr><th scope="row">포트가 down 되어야 경로가 사라진다</th><td data-l="남은 문제">포트는 up 인데 통신이 안 되면</td><td data-l="프로토콜">BFD</td></tr><tr><th scope="row">in-band /24 가 ToR 두 대에 걸쳐 있다</th><td data-l="남은 문제">같은 서브넷인데 통신되지 않는다</td><td data-l="프로토콜">VXLAN, EVPN</td></tr><tr><th scope="row">gateway 주소가 ToR 마다 다르다</th><td data-l="남은 문제">서버를 옮기면 설정을 바꿔야 한다</td><td data-l="프로토콜">anycast gateway, DHCP relay</td></tr><tr><th scope="row">in-band 와 storage 가 같은 스위치를 쓴다</th><td data-l="남은 문제">서로 접근하지 못하게 나누려면</td><td data-l="프로토콜">VRF</td></tr><tr><th scope="row">tray 는 ToR 한 대에만 연결된다</th><td data-l="남은 문제">ToR 이 고장 나면</td><td data-l="프로토콜">EVPN multihoming</td></tr><tr><th scope="row">여러 tray 가 /31 link 하나로 보낸다</th><td data-l="남은 문제">버퍼가 넘치면</td><td data-l="프로토콜">PFC, ECN, packet trimming</td></tr></tbody></table></div>
+</section>
+<section id="wrong" aria-labelledby="h-wrong"><h2 id="h-wrong">9. 주소를 잘못 넣으면</h2>
+<p>주소가 틀려도 포트는 down 되지 않는다. LED 와 <code class="nb" translate="no">show interfaces status</code> 는 정상으로 보이고 통신만 안 된다. 기준망에서 하나씩 만들어 보고 증상을 확인한다.</p>
+<h3>mask 를 /31 대신 /24 로 넣었다</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ip addr del 172.16.0.0/31 dev rail0; ip netns exec tray1 ip addr add 172.16.0.0/24 dev rail0
+for d in 172.16.0.1 172.16.0.2; do ip netns exec tray1 ping -c 2 -W 1 $d | grep loss; done
+ip netns exec tray1 ip neigh show dev rail0</b>
+2 packets transmitted, 2 received, 0% packet loss, time 1039ms
+2 packets transmitted, 0 received, 100% packet loss, time 1020ms
+172.16.0.2 INCOMPLETE
+172.16.0.1 lladdr 22:49:bb:a8:d2:35 REACHABLE</pre></div>
+<p>gateway 까지는 통신되므로 정상처럼 보인다. 하지만 tray1 은 172.16.0.2 가 같은 서브넷에 있다고 판단해서 gateway 로 보내지 않고 ARP 로 직접 찾는다. leaf1 은 ARP 를 다른 포트로 전달하지 않으므로 응답이 없다(<code class="nb" translate="no">INCOMPLETE</code>). gateway 는 되고 옆 tray 는 안 되면 mask 부터 확인한다.</p>
+<h3>케이블 두 개를 바꿔 연결했다</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh wire tray1:1 leaf1:6; ./lab.sh wire tray2:1 leaf1:5
+ip netns exec tray1 ip neigh flush dev rail0
+./lab.sh sh leaf1 &#x27;sudo ip neigh flush dev Ethernet16; sudo ip neigh flush dev Ethernet20
+  sudo timeout 4 tcpdump -i Ethernet20 -nn -c 1 arp 2&gt; /dev/null&#x27; &amp; sleep 1.5
+ip netns exec tray1 ping -c 2 -W 1 172.16.0.1 | grep loss; wait</b>
+tray1-p1 &lt;-&gt; leaf1-p6
+tray2-p1 &lt;-&gt; leaf1-p5
+04:32:12.559706 ARP, Request who-has 172.16.0.1 tell 172.16.0.0, length 28
+2 packets transmitted, 0 received, 100% packet loss, time 1009ms</pre></div>
+<p>tcpdump 를 보면 Ethernet20 에서 172.16.0.0 이 172.16.0.1 을 찾고 있다. Ethernet20 의 서브넷은 172.16.0.2/31 이므로 이 주소는 여기에 있으면 안 된다. 주소의 규칙을 알면 어느 tray 의 케이블인지도 바로 알 수 있다. /31 을 쓰지 않고 rail 전체를 서브넷 하나로 만들었다면 이 상태로도 통신이 되고, 배선이 도면과 다르다는 사실은 나중에야 드러난다.</p>
+<h3>서브넷이 다른 포트와 겹친다</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config interface ip add Ethernet24 172.16.0.9/24; echo &quot;exit code $?&quot;; sleep 2
+  show ip interfaces | grep Ethernet24
+  for a in 172.16.0.1 172.16.0.9; do echo &quot;$a/32 in ASIC_DB: $(sonic-db-cli ASIC_DB keys &quot;*$a/32*&quot; | grep -c dest)&quot;; done
+  sudo grep -h overlaps /var/log/syslog | tail -1&#x27; | sed &#x27;s/.*setIntf: //&#x27;</b>
+exit code 0
+Ethernet24             172.16.0.9/24        up/up         N/A             N/A
+172.16.0.1/32 in ASIC_DB: 1
+172.16.0.9/32 in ASIC_DB: 0
+Rejecting interface Ethernet24 address 172.16.0.9/24: overlaps with interface Ethernet16 address 172.16.0.1/31 in the same VRF</pre></div>
+<p>명령은 오류 없이 끝나고 <code class="nb" translate="no">show ip interfaces</code> 에도 주소가 나온다. 그러나 orchagent 가 거부해서 ASIC 에는 자기 주소(/32) 항목이 없다. 이 사실은 syslog 에만 남는다. 주소를 넣은 뒤에는 명령의 결과가 아니라 ASIC_DB 나 syslog 를 확인해야 한다.</p>
+<h3>관리 포트의 default route 가 데이터 트래픽에 섞인다</h3>
+<p>관리 포트 eth0 은 DHCP 로 주소와 default route 를 받는다. <code class="nb" translate="no">addr.py</code> 는 eth0 을 mgmt VRF 에 넣어 두었다. 이 설정을 지우고 다른 rail 로 packet 을 보낸다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;nohup sudo config vrf del mgmt &gt; /dev/null 2&gt;&amp;1 &lt; /dev/null &amp;&#x27;; sleep 20</b>
+<span class="pr">pc# </span><b>timeout 5 tcpdump -i leaf1-m -nn -c 1 icmp 2&gt; /dev/null &amp; sleep 1; ./reach.sh | sed -n 3p; wait</b>
+04:32:45.346556 IP 172.16.0.0 &gt; 172.16.64.2: ICMP echo request, id 41272, seq 1, length 64
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: no answer
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ip route show default&#x27;</b>
+default via 10.80.0.1 dev eth0 metric 202
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli ASIC_DB hget &quot;$(sonic-db-cli ASIC_DB keys &quot;*0.0.0.0/0*&quot;)&quot; SAI_ROUTE_ENTRY_ATTR_PACKET_ACTION&#x27;</b>
+SAI_PACKET_ACTION_DROP
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;nohup sudo config vrf add mgmt &gt; /dev/null 2&gt;&amp;1 &lt; /dev/null &amp;&#x27;; sleep 20
+./reach.sh | sed -n 3p</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable</pre></div>
+<p>leaf1 은 경로를 모르는 packet 을 default route 를 따라 관리망으로 보냈다. GPU 망의 packet 이 관리망에 나타난 것이다. 보낸 tray 는 아무 응답도 받지 못한다. mgmt VRF 가 있으면 <code translate="no">Destination Net Unreachable</code> 이 바로 돌아오므로 원인을 찾기도 쉽다.</p>
+<h3>케이블 하나가 끊겼다</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./refnet.sh cut tray1 rail0; sleep 3; ./reach.sh
+./lab.sh sh leaf1 &#x27;show ip interfaces | grep Ethernet; vtysh -c &quot;show ip route connected&quot; | grep 172&#x27;</b>
+leaf1:5 off
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     no: no answer
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.0 Destination Host Unreachable
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.127.1.1 Destination Net Unreachable
+Ethernet16             172.16.0.1/31        up/down       N/A             N/A
+Ethernet20             172.16.0.3/31        up/up         N/A             N/A
+C&gt;* 172.16.0.2/31 is directly connected, Ethernet20, weight 1, 00:01:53
+<span class="pr">pc# </span><b>./refnet.sh join tray1 rail0; sleep 3; ./reach.sh | head -1</b>
+leaf1:5 on
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch</pre></div>
+<p>주소가 아니라 케이블의 장애이지만, IP 별로 무엇이 끊기는지 볼 수 있다. leaf1 에서 172.16.0.0/31 경로가 사라졌고, tray1 의 rail0 만 통신이 끊겼다. 같은 tray 의 rail1, storage 는 그대로다. 다만 이 사실은 leaf1 만 안다. 다른 스위치에 알리는 것은 BGP 가 하는 일이다.</p>
+<h3>한 서브넷에 같은 서버의 NIC 가 둘 있다</h3>
+<p>tray1 에 in-band 포트를 하나 더 연결하고 같은 /24 의 주소를 넣는다. 그리고 tor1 에서 192.168.1.11 의 MAC 을 묻는다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip link add tray1-p5 mtu 9216 type veth peer name inband2 netns tray1; ip link set tray1-p5 up
+./lab.sh wire tray1:5 tor1:5
+ip netns exec tray1 ip link set inband2 up; ip netns exec tray1 ip addr add 192.168.1.21/24 dev inband2
+./lab.sh sh tor1 &#x27;sudo config vlan member add -u 101 Ethernet16&#x27;; sleep 5</b>
+tray1-p5 &lt;-&gt; tor1-p5
+<span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;sudo ip neigh flush dev Vlan101&#x27;
+for p in 3 5; do timeout 4 tcpdump -i tray1-p$p -nn arp 2&gt; /dev/null | grep ARP | sed &quot;s/^/port $p  /&quot; &amp; done; sleep 1
+./lab.sh sh tor1 &#x27;ping -c 1 -W 1 192.168.1.11 &gt; /dev/null&#x27;; wait</b>
+port 5  04:33:43.677995 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+port 5  04:33:43.678024 ARP, Reply 192.168.1.11 is-at 3e:1d:ed:cf:40:c7, length 28
+port 3  04:33:43.678112 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+port 3  04:33:43.678119 ARP, Reply 192.168.1.11 is-at 6e:0b:da:be:80:74, length 28</pre></div>
+<p>주소는 port 3 의 NIC 에만 있는데 두 NIC 가 모두 자기 MAC 으로 응답했다. ARP flux 라고 한다. Linux 는 기본 설정에서 자기 주소라면 어느 NIC 로 들어온 ARP 에도 응답하기 때문이다. 스위치의 ARP table 에 어느 MAC 이 남을지 알 수 없으므로 트래픽이 다른 NIC 로 갈 수 있고, RDMA 연결이 실패하기도 한다. 두 가지 방법으로 막는다. NIC 마다 서브넷을 나누거나(/31), sysctl 두 개를 바꾼다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 sysctl -w net.ipv4.conf.all.arp_ignore=1 net.ipv4.conf.all.arp_announce=2
+./lab.sh sh tor1 &#x27;sudo ip neigh flush dev Vlan101&#x27;
+for p in 3 5; do timeout 4 tcpdump -i tray1-p$p -nn arp 2&gt; /dev/null | grep ARP | sed &quot;s/^/port $p  /&quot; &amp; done; sleep 1
+./lab.sh sh tor1 &#x27;ping -c 1 -W 1 192.168.1.11 &gt; /dev/null&#x27;; wait</b>
+net.ipv4.conf.all.arp_ignore = 1
+net.ipv4.conf.all.arp_announce = 2
+port 3  04:33:48.244214 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+port 3  04:33:48.244235 ARP, Reply 192.168.1.11 is-at 6e:0b:da:be:80:74, length 28
+port 3  04:33:49.056197 ARP, Request who-has 192.168.1.2 tell 192.168.1.11, length 28
+port 3  04:33:49.056807 ARP, Reply 192.168.1.2 is-at 22:19:d1:32:bc:fa, length 28
+port 5  04:33:48.244254 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+<span class="pr">pc# </span><b>ip link del tray1-p5; ./lab.sh sh tor1 &#x27;sudo config vlan member del 101 Ethernet16&#x27;
+./reach.sh</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.127.1.1 Destination Net Unreachable</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>관리망으로 나간 packet 은 가상 스위치라서 보이는 것이다. 여기서는 Linux kernel 이 packet 을 전달한다. 실제 스위치에서는 ASIC 이 전달하고, 위의 출력처럼 ASIC 의 default route 는 DROP 이므로 이 packet 은 버려진다. 하지만 스위치의 CPU 가 직접 보내는 packet(ping, BGP)은 실제 스위치에서도 kernel 의 routing table 을 따른다.</li><li>겹치는 주소를 넣은 스위치의 ASIC_DB 에는 /24 경로 자체는 있었다. 이 경로는 kernel 과 FRR 을 거쳐 따로 오기 때문이다. 그래서 상태가 더 헷갈린다.</li><li><code class="nb" translate="no">arp_ignore</code> 와 <code class="nb" translate="no">arp_announce</code> 의 값은 <a href="https://docs.kernel.org/networking/ip-sysctl.html" target="_blank" rel="noopener">Linux kernel 문서</a> 에 있다. ARP 응답만 고쳐지고, 나가는 packet 이 쓸 NIC 는 여전히 7절의 source rule 이 정한다.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. 실제 크기로 계산하기</h2>
+<p>기준망의 규칙을 NVIDIA 의 GB300 기업용 참조 설계 크기로 늘린다. 랙 8개, GPU 576개, plane 2개이고 leaf 한 대에 랙 2개를 연결한다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">기준망</th><th scope="col">랙 1개</th><th scope="col">랙 8개</th></tr></thead><tbody><tr><th scope="row">compute tray</th><td data-l="기준망">2</td><td data-l="랙 1개">18</td><td data-l="랙 8개">144</td></tr><tr><th scope="row">E-W 의 NIC 주소</th><td data-l="기준망">4</td><td data-l="랙 1개">144</td><td data-l="랙 8개">1,152</td></tr><tr><th scope="row">E-W 의 leaf / spine</th><td data-l="기준망">2 / 2</td><td data-l="랙 1개">—</td><td data-l="랙 8개">32 / 12</td></tr><tr><th scope="row">leaf 한 대에 연결된 /31</th><td data-l="기준망">2</td><td data-l="랙 1개">—</td><td data-l="랙 8개">36</td></tr><tr><th scope="row">plane 하나의 /31 전체</th><td data-l="기준망">4</td><td data-l="랙 1개">72</td><td data-l="랙 8개">576</td></tr><tr><th scope="row">in-band 의 /24</th><td data-l="기준망">1</td><td data-l="랙 1개">1</td><td data-l="랙 8개">1</td></tr><tr><th scope="row">storage 의 /31 (tray 쪽)</th><td data-l="기준망">2</td><td data-l="랙 1개">18</td><td data-l="랙 8개">144</td></tr></tbody></table></div>
+<p>plane 하나의 leaf 가 /31 을 모두 그대로 광고하면 leaf 한 대는 경로 540개를 다른 leaf 에서 배운다. 지금의 스위치에서는 문제가 되지 않는 수지만 NIC 수에 비례해 늘어난다. SU 단위의 /24 로 요약하면 경로는 줄지만, 끊긴 케이블 하나를 다른 leaf 가 알 수 없게 된다. 어느 쪽을 고를지는 BGP 글에서 비교한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>leaf 32대, spine 12대, leaf 한 대에 랙 2개는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">참조 설계 문서</a> 의 값이고 두 plane 을 합친 수다. 나머지는 이 글의 규칙으로 계산했다. 설계의 전체 모습은 <a href="/ko/ai-infra/beyond-rack/">랙 밖 해부도</a> 에 있다.</li><li>in-band 의 /24 하나를 랙 8개(144대)가 쓰는 것은 Mission Control 의 예시와 같다. gateway 와 다른 서버를 더해도 254개 안에 들어간다.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">11. 장애와 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.2em"><colgroup><col style="--w:8.7em"><col style="--w:10.0em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">gateway 와 통신이 안 되고 ip neigh 가 INCOMPLETE</th><td data-l="원인">케이블이 다른 포트에 연결되었거나 한쪽 주소가 틀렸다</td><td data-l="조치">스위치 포트에서 tcpdump 로 ARP 를 보낸 주소를 확인하고, LLDP 로 배선을 비교한다</td></tr><tr><th scope="row">gateway 는 되고 같은 leaf 의 다른 tray 는 안 된다</th><td data-l="원인">서버의 mask 가 실제 서브넷보다 크다</td><td data-l="조치">ip -br addr 로 mask 를 확인한다</td></tr><tr><th scope="row">rail0 은 되고 다른 rail 은 안 되거나 느리다</th><td data-l="원인">source rule 이 없어 모두 rail0 으로 나간다</td><td data-l="조치">ip route get 목적지 from 출발지 로 NIC 를 확인하고 rule 과 table 을 추가한다</td></tr><tr><th scope="row">주소는 보이는데 스위치가 ping 에 응답하지 않는다</th><td data-l="원인">서브넷이 다른 포트와 겹쳐 orchagent 가 거부했다</td><td data-l="조치">syslog 에서 overlaps 를 찾고 잘못 넣은 주소를 삭제한다</td></tr><tr><th scope="row">관리망에 데이터망의 주소가 보인다</th><td data-l="원인">관리 포트의 default route 를 데이터 트래픽이 쓴다</td><td data-l="조치">config vrf add mgmt 로 관리 포트를 분리한다. 명령을 실행하면 SSH 연결이 끊길 수 있다</td></tr><tr><th scope="row">RDMA 연결이 가끔 실패하고 IP 의 MAC 이 바뀐다</th><td data-l="원인">한 서브넷에 같은 서버의 NIC 가 여러 개 있다 (ARP flux)</td><td data-l="조치">NIC 마다 서브넷을 나누거나 arp_ignore, arp_announce 를 설정한다</td></tr><tr><th scope="row">같은 서브넷인데 다른 ToR 의 서버와 통신이 안 된다</th><td data-l="원인">서브넷이 두 스위치에 나뉘어 있고 VXLAN 이 없거나 고장 났다</td><td data-l="조치">상대가 연결된 ToR 을 확인하고 EVPN 의 상태를 본다</td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">12. 주요 명령어</h2>
+<p>16개 모두 실습망에서 실행해 확인했다. 먼저 SONiC 스위치의 명령이다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">하는 일</th></tr></thead><tbody><tr><td translate="no">show ip interfaces</td><td>IPv4 주소와 포트 상태</td></tr><tr><td translate="no">sudo config interface ip add Ethernet24 10.<wbr>9.<wbr>9.<wbr>1/<wbr>31</td><td>포트에 주소 추가</td></tr><tr><td translate="no">sudo config interface ip remove Ethernet24 10.<wbr>9.<wbr>9.<wbr>1/<wbr>31</td><td>포트의 주소 삭제</td></tr><tr><td translate="no">sudo config interface ipv6 enable use-link-local-only Ethernet24</td><td>주소 없이 link-local 만 쓰는 포트로 설정 (unnumbered)</td></tr><tr><td translate="no">sudo config interface ipv6 disable use-link-local-only Ethernet24</td><td>위의 설정을 취소</td></tr><tr><td translate="no">vtysh -c &#x27;show ip route connected&#x27;</td><td>주소를 넣어서 생긴 경로만 출력</td></tr><tr><td translate="no">vtysh -c &#x27;show ip route 172.<wbr>16.<wbr>64.<wbr>2&#x27;</td><td>목적지 하나의 경로. 출력이 없으면 경로가 없다</td></tr><tr><td translate="no">show arp</td><td>ARP table 과 포트</td></tr><tr><td translate="no">show mgmt-vrf routes</td><td>관리 포트가 쓰는 routing table</td></tr><tr><td translate="no">sonic-db-cli APPL_DB keys &#x27;INTF_TABLE:<wbr>*&#x27;</td><td>orchagent 에 전달된 주소</td></tr><tr><td translate="no">sudo grep -h overlaps /var/<wbr>log/<wbr>syslog</td><td>서브넷이 겹쳐 거부된 주소</td></tr><tr><td translate="no">sudo config save -y</td><td>현재 설정을 config_db.json 에 저장</td></tr></tbody></table></div>
+<p>서버(Linux)의 명령이다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">하는 일</th></tr></thead><tbody><tr><td translate="no">ip -br -4 addr</td><td>포트마다 가진 주소</td></tr><tr><td translate="no">ip rule</td><td>출발지 주소별로 쓸 routing table</td></tr><tr><td translate="no">ip route get 172.<wbr>16.<wbr>64.<wbr>2 from 172.<wbr>16.<wbr>64.<wbr>0</td><td>이 packet 이 나갈 NIC 와 gateway</td></tr><tr><td translate="no">ip neigh</td><td>ARP 결과. INCOMPLETE, FAILED 는 응답이 없다는 뜻</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">13. 확인하지 못한 것</h2>
+<ul><li>이더넷 E-W 를 쓰는 실제 GB300 tray 의 <code class="nb" translate="no">ip addr</code> 출력. 공개된 것을 찾지 못해 도구의 규칙과 GB200 의 목록으로 구성했다.</li><li>실제 ASIC 에서 겹치는 주소를 넣었을 때의 동작. 가상 스위치에서 orchagent 가 거부하는 것까지 확인했다.</li><li>BMC 와 관리망 스위치. 실습망의 관리망은 PC 안의 bridge 하나다.</li><li>ARP flux 가 RDMA 연결에 주는 영향. AMD 문서의 설명이고 직접 재현하지는 않았다.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">GPU 의 IP 주소는?</span><span class="a" id="ca0">없다. NIC 의 포트가 갖는다</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">GB300 tray 하나의 IP 주소는 몇 개인가?</span><span class="a" id="ca1">12개 (E-W 8, in-band 1, storage 1, BMC 2)</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">E-W 에서 /31 을 쓰면 케이블이 끊겼을 때 무엇이 사라지는가?</span><span class="a" id="ca2">그 NIC 주소의 경로 하나</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">이 규칙에서 plane, rail, SU 의 서브넷 크기는?</span><span class="a" id="ca3">/14, /18, /24</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">172.16.64.2 는 어느 rail 인가?</span><span class="a" id="ca4">rail 1 (64 = rail 1 × 64), 두 번째 tray</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">주소가 172.16.0.2/31 인 NIC 의 gateway 는?</span><span class="a" id="ca5">172.16.0.3</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">주소 하나를 넣으면 ASIC 에 생기는 네 가지는?</span><span class="a" id="ca6">router interface, 자기 주소(/32), 서브넷 경로, neighbor</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">rail 마다 routing table 을 고르는 기준은?</span><span class="a" id="ca7">출발지 주소 (source rule)</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">gateway 는 되고 옆 tray 가 안 되면 먼저 확인할 것은?</span><span class="a" id="ca8">mask</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">같은 서브넷인데 다른 ToR 의 서버와 통신되지 않는 이유는?</span><span class="a" id="ca9">ARP 가 다른 ToR 로 전달되지 않는다</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">관리 포트를 mgmt VRF 에 넣는 이유는?</span><span class="a" id="ca10">데이터 트래픽이 관리망의 default route 를 쓰지 않게 한다</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">ARP flux 란?</span><span class="a" id="ca11">다른 NIC 의 주소를 묻는 ARP 에도 응답하는 것</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>NVIDIA: <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">k8s-launch-kit: addressing.go</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">Mission Control: North-South Network Planning and Design</a> · <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/north-south-network-deployment-guide/nsnetcfg-input-file-format-manifest" target="_blank" rel="noopener">Mission Control: Input File Format (Manifest)</a> · <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/rack-bring-up-install/config-for-provisioning/automated-rack-import-process" target="_blank" rel="noopener">Mission Control: Automated Rack Import Process</a> · <a href="https://docs.nvidia.com/pdf/dgx-spod-gb300-ra.pdf" target="_blank" rel="noopener">DGX SuperPOD with DGX GB300</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVL72 AI Factory: Network Logical Architecture</a></span><span>다른 회사의 설정 문서: <a href="https://docs.broadcom.com/doc/957608-AN2XX" target="_blank" rel="noopener">Broadcom 957608-AN210</a> · <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD: RoCE cluster network configuration</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-apstra-amd/jvd-ai-dc-apstra-amd.pdf" target="_blank" rel="noopener">Juniper JVD: AI DC with AMD GPUs</a> · <a href="https://www.ciscolive.com/c/dam/r/ciscolive/global-event/docs/2026/pdf/BRKXAR-2041.pdf" target="_blank" rel="noopener">Cisco Live 2026 BRKXAR-2041</a> · <a href="https://docs.asternos.com/aidc/technical-docs/enterprise-sonic-os-configure-ai-fabric-data-center/" target="_blank" rel="noopener">Asterfusion: CX864E</a></span><span>SONiC: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/intfmgr.cpp" target="_blank" rel="noopener">intfmgrd</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/intfsorch.cpp" target="_blank" rel="noopener">IntfsOrch</a></span><span>표준과 Linux: <a href="https://www.rfc-editor.org/rfc/rfc3021" target="_blank" rel="noopener">RFC 3021 (/31)</a> · <a href="https://www.rfc-editor.org/rfc/rfc1918" target="_blank" rel="noopener">RFC 1918</a> · <a href="https://www.rfc-editor.org/rfc/rfc6598" target="_blank" rel="noopener">RFC 6598</a> · <a href="https://docs.kernel.org/networking/ip-sysctl.html" target="_blank" rel="noopener">ip-sysctl</a> · <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/infiniband/core/addr.c" target="_blank" rel="noopener">RDMA addr.c</a></span><span>관련 글: <a href="/ko/net/sonic-lab/">SONiC 실습망 만들기</a> · <a href="/ko/net/sonic/">SONiC 해부도</a> · <a href="/ko/net/lldp/">LLDP</a> · <a href="/ko/net/lacp/">LACP</a> · <a href="/ko/ai-infra/beyond-rack/">랙 밖 해부도</a></span><span>내 실행: 2026-12-23, 실습망 만들기 글의 망(Ubuntu 24.04, SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228)에 스위치 세 대를 더했다. 프롬프트가 붙은 명령과 출력은 이 글의 순서대로 스크립트로 실행해 기록했다.</span><span>문서와 소스는 2026-12-23 에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="ip-plan-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<script>
+(function(){var f=document.getElementById('calc'); if(!f) return; var o=document.getElementById('calc-out'), g=function(n){var e=f.querySelector('[name='+n+']'),v=Math.floor(+e.value);
+  return Math.max(+e.min,Math.min(+e.max,isNaN(v)?+e.min:v));};
+function run(){var p=g('plane'),r=g('rail'),s=g('su'),t=g('tray'),a=['172',16+4*p,64*r+s,2*(t-1)].join('.'),b=['172',16+4*p,64*r+s,2*(t-1)+1].join('.');
+  o.textContent='NIC '+a+'/31\nleaf '+b+'/31';}
+f.addEventListener('input',run); f.addEventListener('change',function(e){if(e.target.name) e.target.value=g(e.target.name); run();}); run();})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 5 / 5</a> <a class="site-order-pn" href="/ko/net/lacp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">LACP: 케이블 두 개를 link 하나로</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-24 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

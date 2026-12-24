@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The reference network: who has an IP address, and in which subnet</title>
+<meta name="description" content="Addresses come before protocols. A small reference network built from public material on the GB300 NVL72: which ports of a tray have an IP address, why every cable is a /31, how an address set in SONiC reaches the ASIC, what works with addresses alone and what does not, and the symptoms of a wrong address."><meta property="og:title" content="The reference network: who has an IP address, and in which subnet"><meta property="og:description" content="Addresses come before protocols. A small reference network built from public material on the GB300 NVL72: which ports of a tray have an IP address, why every cable is a /31, how an address set in SONiC reaches the ASIC, what works with addresses alone and what does not, and the symptoms of a wrong address."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/ip-plan/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/ip-plan/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/ip-plan/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:2.6}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.calc{border:1px solid var(--rule);border-radius:12px;background:var(--sheet);padding:14px 16px;display:flex;flex-direction:column;gap:10px} .calc .in{display:flex;flex-wrap:wrap;gap:10px 18px}
+.calc label{display:flex;align-items:center;gap:8px;font-size:14px} .calc input{width:5.2em;font:inherit;padding:6px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink)}
+.calc output{font-family:var(--f-mono);font-size:14px;line-height:1.7;overflow-wrap:anywhere} .calc output b{font-weight:600}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/ip-plan/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("ip-plan-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 5 · underlay</span>
+<h1>The reference network: who has an IP address, and in which subnet</h1>
+<p class="lede">To understand a network, start with its addresses and not with its protocols. Only when you know which port of which device has an IP address, and in which subnet, can you see what BGP or VXLAN is there to solve. This page fixes a small reference network, based on published configurations for GB300 NVL72 racks, puts its addresses on <a href="/en/net/sonic-lab/">the lab network</a>, and checks what works with addresses alone and what does not. Every later page of this series builds on this network. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>A GPU has no IP address. The ports of the NICs and the BMCs do: 12 addresses in one GB300 compute tray.</li>
+<li>In the GPU network (E-W) every cable is a /31 subnet of its own. If the addresses follow a rule, an address alone tells you plane, rail, rack and tray.</li>
+<li>With addresses alone, only ports on the same switch can reach each other. Everything beyond that is the work of protocols such as BGP and VXLAN.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">12</b><span>IP addresses in one tray</span></div><div><b class="k">251</b><span>IP addresses in one rack (computed)</span></div><div><b class="k">/31</b><span>the E-W subnet: one for every cable</span></div><div><b class="k">/24</b><span>the in-band subnet: shared by 8 racks</span></div><div><b class="k">4</b><span>objects one address becomes in the ASIC</span></div><div><b class="k">3 / 6</b><span>pairs that can talk with addresses alone</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#who">Who has an IP</a></li><li><a href="#subnet">Subnet sizes</a></li><li><a href="#refnet">The reference network</a></li><li><a href="#rule">The address rule</a></li><li><a href="#build">Building it</a></li><li><a href="#switch">Inside the switch</a></li><li><a href="#server">Routing on the server</a></li><li><a href="#reach">What works, what does not</a></li><li><a href="#wrong">Wrong addresses</a></li><li><a href="#scale">Real size</a></li><li><a href="#fail">Failures and repairs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="who" aria-labelledby="h-who"><h2 id="h-who">1. Who has an IP address?</h2>
+<p>An address in a block of flats names the building, the floor and the door, and a courier who has never been there can find it. When a new estate is built, the first job is to give every flat an address, not to plan the delivery routes. A network is the same: ports with an address are the flats, a subnet is a building, and routing is the delivery plan.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 342" role="img" aria-label="In a compute tray eight ConnectX-8 ports, the BlueField-3 ports and the BMCs have addresses; GPUs and NVLink do not" style="min-width:780px"><rect x="8.0" y="8.0" width="600.0" height="326.0" rx="6" class="bx inner"/><text x="24.0" y="32.0" class="t tb keep" text-anchor="start">One GB300 compute tray</text><rect x="24.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="88.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 0</text><rect x="24.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="88.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 0</text><rect x="32" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="59.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="90" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="117.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="88" y1="86" x2="88" y2="104" class="wire"/><rect x="168.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="232.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 1</text><rect x="168.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="232.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 1</text><rect x="176" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="203.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="234" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="261.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="232" y1="86" x2="232" y2="104" class="wire"/><rect x="312.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="376.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 2</text><rect x="312.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="376.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 2</text><rect x="320" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="347.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="378" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="405.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="376" y1="86" x2="376" y2="104" class="wire"/><rect x="456.0" y="46.0" width="128.0" height="40.0" rx="6" class="bx none2"/><text x="520.0" y="71.0" class="t tb keep" text-anchor="middle">GPU 3</text><rect x="456.0" y="104.0" width="128.0" height="62.0" rx="6" class="bx node"/><text x="520.0" y="124.0" class="t tb sm keep" text-anchor="middle">ConnectX-8  rail 3</text><rect x="464" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="491.0" y="151.0" class="tm sm" text-anchor="middle">plane 0</text><rect x="522" y="134" width="54" height="24" rx="4" class="bar nodefill"/><text x="549.0" y="151.0" class="tm sm" text-anchor="middle">plane 1</text><line x1="520" y1="86" x2="520" y2="104" class="wire"/><rect x="24.0" y="190.0" width="272.0" height="40.0" rx="6" class="bx none2"/><text x="160.0" y="215.0" class="t tb keep" text-anchor="middle">Grace CPU × 2</text><rect x="24.0" y="248.0" width="272.0" height="74.0" rx="6" class="bx ctl"/><text x="160.0" y="268.0" class="t tb sm keep" text-anchor="middle">BlueField-3</text><rect x="36" y="280" width="76" height="28" rx="4" class="bar ctl"/><text x="74.0" y="299.0" class="t sm keep" text-anchor="middle">M1</text><rect x="122" y="280" width="76" height="28" rx="4" class="bar ctl"/><text x="160.0" y="299.0" class="t sm keep" text-anchor="middle">S1</text><rect x="208" y="280" width="76" height="28" rx="4" class="bar task2"/><text x="246.0" y="299.0" class="t sm keep" text-anchor="middle">BMC</text><rect x="328.0" y="248.0" width="128.0" height="74.0" rx="6" class="bx task"/><text x="392.0" y="268.0" class="t tb sm keep" text-anchor="middle">BMC</text><rect x="354" y="280" width="76" height="28" rx="4" class="bar task2"/><text x="392.0" y="299.0" class="t sm" text-anchor="middle">mgmt port</text><rect x="328.0" y="190.0" width="264.0" height="40.0" rx="6" class="bx none2"/><text x="460.0" y="215.0" class="t tb keep" text-anchor="middle">NVLink ports</text><rect x="628" y="102" width="8" height="42" rx="3" class="bar solid"/><text x="646.0" y="116.0" class="t tb sm keep" text-anchor="start">E-W network (RDMA between GPUs)</text><text x="646.0" y="133.0" class="t sm" text-anchor="start">8 addresses</text><text x="926.0" y="133.0" class="tm sm tn" text-anchor="end">172.16.0.0/12 → /31</text><rect x="628" y="164" width="8" height="42" rx="3" class="bar solidctl"/><text x="646.0" y="178.0" class="t tb sm keep" text-anchor="start">in-band network (OS, Slurm, Kubernetes)</text><text x="646.0" y="195.0" class="t sm" text-anchor="start">1 address (M1)</text><text x="926.0" y="195.0" class="tm sm tn" text-anchor="end">192.168.1.0/24</text><rect x="628" y="218" width="8" height="42" rx="3" class="bar solidctl"/><text x="646.0" y="232.0" class="t tb sm keep" text-anchor="start">storage network</text><text x="646.0" y="249.0" class="t sm" text-anchor="start">1 address (S1)</text><text x="926.0" y="249.0" class="tm sm tn" text-anchor="end">100.127.0.0/16 → /31</text><rect x="628" y="272" width="8" height="42" rx="3" class="bar solidtask"/><text x="646.0" y="286.0" class="t tb sm keep" text-anchor="start">management network (OOB)</text><text x="646.0" y="303.0" class="t sm" text-anchor="start">2 addresses (both BMCs)</text><text x="926.0" y="303.0" class="tm sm tn" text-anchor="end"></text><text x="628.0" y="60.0" class="tm" text-anchor="start">Dashed: no IP address</text></svg></div><figcaption>Figure 1. What has an IP address in a tray and what has not. The ports of the NICs and the BMCs do; GPUs and NVLink ports do not. On the right: the networks these ports belong to, with the subnets used on this page.</figcaption></figure>
+<p><b>A GPU has no IP address.</b> When GPUs in different racks exchange data, the source and the destination of each packet are the addresses of NIC ports; the NIC writes what it receives straight into GPU memory. NVLink, which connects the GPUs inside a rack, does not use IP either. The three addresses of an NVLink switch tray are for its management, not for data.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.7em"><colgroup><col style="--w:8.7em"><col style="--w:3.5em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Port with an address</th><th scope="col">Per tray</th><th scope="col">Network</th><th scope="col">Used by</th></tr></thead><tbody><tr><th scope="row">ConnectX-8 (4 GPUs × 2 planes)</th><td data-l="Per tray">8</td><td data-l="Network">E-W</td><td data-l="Used by">NCCL, RDMA</td></tr><tr><th scope="row">BlueField-3 M1</th><td data-l="Per tray">1</td><td data-l="Network">in-band</td><td data-l="Used by">OS, SSH, Slurm, Kubernetes</td></tr><tr><th scope="row">BlueField-3 S1</th><td data-l="Per tray">1</td><td data-l="Network">storage</td><td data-l="Used by">file system, checkpoints</td></tr><tr><th scope="row">BMC, BMC of the BlueField-3</th><td data-l="Per tray">2</td><td data-l="Network">management (OOB)</td><td data-l="Used by">power, console, firmware</td></tr></tbody></table></div>
+<p>That makes 216 for the 18 compute trays, 27 for the 9 NVLink switch trays and 8 for the power shelves: 251 in one rack. Each switch of the network adds one for its loopback and one for its management port.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The ports of the GB300 follow <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/north-south-network-deployment-guide/nsnetcfg-input-file-format-manifest" target="_blank" rel="noopener">the north-south network guide of NVIDIA Mission Control</a>: M1 goes to the in-band network, S1 to storage, and one port (LOM1) stays unconnected. The eight E-W addresses follow the defaults of <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">NVIDIA k8s-launch-kit</a>, which gives a GB300 two planes. Putting the two together is my choice; I found no single document that has both.</li><li>The count assumes 8 power shelves and three addresses (BMC, eth0, eth1) for each NVLink switch tray. PDUs are not included.</li><li>The GID of RoCEv2 is made from the IP address of the NIC port. When the NCCL log mentions a GID index, it is choosing one of these addresses.</li></ul></details>
+<details class="exact fold"><summary>The addresses of a real GB200 tray, from a public NVIDIA document</summary><div class="tbl-scroll"><table style="--tw:36.1em"><colgroup><col style="--w:9.5em"><col style="--w:8.9em"><col style="--w:7.9em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">interface</th><th scope="col">IP</th><th scope="col">Network name</th><th scope="col">Purpose</th></tr></thead><tbody><tr><th scope="row">rf0</th><td>7.241.4.13</td><td>ipminet3</td><td>BMC of the tray</td></tr><tr><th scope="row">bond0</th><td>7.241.18.139</td><td>dgxnet2</td><td>in-band, a bond over both BlueField-3 cards</td></tr><tr><th scope="row">enP6p3s0f1np1</th><td>100.127.2.1</td><td>storagenet</td><td>storage</td></tr><tr><th scope="row">enP22p3s0f1np1</th><td>100.127.130.1</td><td>storagenet</td><td>storage</td></tr><tr><th scope="row">enP5p9s0</th><td>7.241.19.83</td><td>internalnet2</td><td>LOM</td></tr><tr><th scope="row">enP6p9s0</th><td>7.241.4.11</td><td>ipminet3</td><td>management</td></tr><tr><th scope="row">eth4</th><td>7.241.4.12</td><td>ipminet3</td><td>management</td></tr></tbody></table></div><p>A GB200 tray has two BlueField-3 cards and therefore more addresses. The E-W network of this rack is InfiniBand; its four ports have no IP address (0.0.0.0). GPUs and NVLink do not appear in the list.</p><p class="note">Source: <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/rack-bring-up-install/config-for-provisioning/automated-rack-import-process" target="_blank" rel="noopener">NVIDIA Mission Control, Automated Rack Import Process</a></p></details>
+</section>
+<section id="subnet" aria-labelledby="h-subnet"><h2 id="h-subnet">2. How large should a subnet be?</h2>
+<p>If the destination is in its own subnet, a server asks for the MAC address with ARP and sends directly; otherwise it sends to the gateway. So choosing the size of a subnet means choosing who talks directly and who goes through routing on a switch. An AI data centre uses three sizes side by side.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:45.4em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Subnet</th><th scope="col">Used for</th><th scope="col">Good</th><th scope="col">Bad</th></tr></thead><tbody><tr><th scope="row">/31, one cable</th><td data-l="Used for">E-W NIC to leaf; storage</td><td data-l="Good">when a cable fails, only the route of that address goes away; ARP reaches one device only; a cable in the wrong port does not work, so it is found at once</td><td data-l="Bad">as many routes as NICs; every NIC has its own gateway</td></tr><tr><th scope="row">/24, many servers</th><td data-l="Used for">in-band; some E-W designs</td><td data-l="Good">simple servers: one gateway, and the address stays when a server moves to another port</td><td data-l="Bad">needs VXLAN when it spans several switches; when a cable fails, the route of the subnet stays</td></tr><tr><th scope="row">/32, one device</th><td data-l="Used for">loopbacks, service VIPs</td><td data-l="Good">the address survives the loss of a port</td><td data-l="Bad">needs a protocol to announce it</td></tr></tbody></table></div>
+<p>Vendors choose different subnets between NIC and leaf in the E-W network. Among the published configuration guides, /31 is the most common.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Document</th><th scope="col">Subnet</th><th scope="col">Example</th></tr></thead><tbody><tr><th scope="row">NVIDIA k8s-launch-kit (Spectrum-X)</th><td data-l="Subnet">/31</td><td data-l="Example">NIC 172.16.0.0, leaf 172.16.0.1</td></tr><tr><th scope="row">Broadcom 957608-AN210</th><td data-l="Subnet">/31</td><td data-l="Example">switch (SONiC) 1.1.101.14, NIC 1.1.101.15</td></tr><tr><th scope="row">AMD ROCm RoCE</th><td data-l="Subnet">/31</td><td data-l="Example">NIC 192.168.1.1, switch 192.168.1.0</td></tr><tr><th scope="row">Cisco Live 2026 BRKXAR-2041</th><td data-l="Subnet">/30 or /31</td><td data-l="Example">—</td></tr><tr><th scope="row">Juniper JVD (AMD GPU)</th><td data-l="Subnet">/24 for each NIC</td><td data-l="Example">NIC 10.200.16.18, gateway 10.200.16.254</td></tr><tr><th scope="row">Asterfusion CX864E</th><td data-l="Subnet">/25 for each leaf</td><td data-l="Example">gateway 10.10.1.1</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">k8s-launch-kit addressing.go</a>, <a href="https://docs.broadcom.com/doc/957608-AN2XX" target="_blank" rel="noopener">Broadcom AN210</a>, <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD</a>, <a href="https://www.ciscolive.com/c/dam/r/ciscolive/global-event/docs/2026/pdf/BRKXAR-2041.pdf" target="_blank" rel="noopener">Cisco</a>, <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-apstra-amd/jvd-ai-dc-apstra-amd.pdf" target="_blank" rel="noopener">Juniper</a>, <a href="https://docs.asternos.com/aidc/technical-docs/enterprise-sonic-os-configure-ai-fabric-data-center/" target="_blank" rel="noopener">Asterfusion</a>.</li><li>An address that ends in 0, such as 172.16.0.0, can be used on a port in a /31 (RFC 3021). A /31 has just two addresses and sets none aside for network and broadcast.</li><li>Many designs put no IPv4 address on the links between switches. BGP then runs over the IPv6 link-local addresses alone; this is called unnumbered. The page on BGP covers it.</li></ul></details>
+</section>
+<section id="refnet" aria-labelledby="h-refnet"><h2 id="h-refnet">3. The reference network</h2>
+<p>A whole rack does not fit into one PC, so the network is made smaller by the same rules: two trays, two of the four rails, one of the two planes. Each address is the one the same place would have in the full network.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 360" role="img" aria-label="Two spines, two leaves, two trays, and the /31 addresses on every cable" style="min-width:780px"><line x1="250" y1="62" x2="250" y2="122" class="wire"/><line x1="250" y1="62" x2="690" y2="122" class="wire"/><line x1="690" y1="62" x2="250" y2="122" class="wire"/><line x1="690" y1="62" x2="690" y2="122" class="wire"/><line x1="150" y1="192" x2="130" y2="290" class="wire r0"/><line x1="350" y1="192" x2="590" y2="290" class="wire r0"/><line x1="590" y1="192" x2="350" y2="290" class="wire r1"/><line x1="790" y1="192" x2="810" y2="290" class="wire r1"/><rect x="150.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="250.0" y="28.0" class="t tb keep" text-anchor="middle">spine1  (AS 65020)</text><text x="250.0" y="46.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.21/32</text><rect x="590.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="690.0" y="28.0" class="t tb keep" text-anchor="middle">spine2  (AS 65020)</text><text x="690.0" y="46.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.22/32</text><rect x="40.0" y="122.0" width="420.0" height="70.0" rx="6" class="bx node"/><text x="250.0" y="142.0" class="t tb keep" text-anchor="middle">leaf1 = rail 0  (AS 65011)</text><text x="250.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.11/32</text><rect x="480.0" y="122.0" width="420.0" height="70.0" rx="6" class="bx ctl"/><text x="690.0" y="142.0" class="t tb keep" text-anchor="middle">leaf2 = rail 1  (AS 65012)</text><text x="690.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.12/32</text><text x="150.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet16  172.16.0.1/31</text><text x="350.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet20  172.16.0.3/31</text><text x="590.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet16  172.16.64.1/31</text><text x="790.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet20  172.16.64.3/31</text><rect x="30.0" y="286.0" width="420.0" height="66.0" rx="6" class="bx inner"/><text x="44.0" y="342.0" class="t tb keep" text-anchor="start">tray1</text><rect x="490.0" y="286.0" width="420.0" height="66.0" rx="6" class="bx inner"/><text x="504.0" y="342.0" class="t tb keep" text-anchor="start">tray2</text><rect x="50.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="130.0" y="315.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0/31</text><rect x="510.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="590.0" y="315.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.2/31</text><rect x="270.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="350.0" y="315.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.0/31</text><rect x="730.0" y="292.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="810.0" y="315.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.2/31</text><text x="236.0" y="97.0" class="tm sm" text-anchor="end">between switches: no IPv4 address</text></svg></div><figcaption>Figure 2. The E-W half of the reference network. Each rail has its own leaf: rail0 of every tray goes to leaf1, rail1 to leaf2. Every cable between a tray and a leaf is a /31 subnet of its own.</figcaption></figure>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 384" role="img" aria-label="One core switch, two ToRs, two trays and a storage server with the address of every port" style="min-width:780px"><line x1="470" y1="62" x2="250" y2="122" class="wire"/><line x1="470" y1="62" x2="690" y2="122" class="wire"/><line x1="130" y1="208" x2="90" y2="300" class="wire r0"/><line x1="350" y1="208" x2="300" y2="300" class="wire r1"/><line x1="560" y1="208" x2="500" y2="300" class="wire r0"/><line x1="690" y1="208" x2="690" y2="300" class="wire r1"/><line x1="820" y1="208" x2="870" y2="300" class="wire r1"/><rect x="370.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="470.0" y="28.0" class="t tb keep" text-anchor="middle">core1  (AS 65040)</text><text x="470.0" y="46.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.41/32</text><rect x="40.0" y="122.0" width="420.0" height="86.0" rx="6" class="bx bx"/><text x="250.0" y="142.0" class="t tb keep" text-anchor="middle">tor1  (AS 65031)</text><text x="250.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.31/32</text><rect x="480.0" y="122.0" width="420.0" height="86.0" rx="6" class="bx bx"/><text x="690.0" y="142.0" class="t tb keep" text-anchor="middle">tor2  (AS 65032)</text><text x="690.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.32/32</text><text x="130.0" y="184.0" class="t sm tn hl" text-anchor="middle">Vlan101</text><text x="130.0" y="200.0" class="t sm tn hl" text-anchor="middle">192.168.1.2/24</text><text x="350.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet12</text><text x="350.0" y="200.0" class="t sm tn hl" text-anchor="middle">100.127.1.1/31</text><text x="560.0" y="184.0" class="t sm tn hl" text-anchor="middle">Vlan101</text><text x="560.0" y="200.0" class="t sm tn hl" text-anchor="middle">192.168.1.3/24</text><text x="690.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet12</text><text x="690.0" y="200.0" class="t sm tn hl" text-anchor="middle">100.127.1.3/31</text><text x="820.0" y="184.0" class="t sm tn hl" text-anchor="middle">Ethernet16</text><text x="820.0" y="200.0" class="t sm tn hl" text-anchor="middle">100.127.2.1/31</text><rect x="8.0" y="296.0" width="384.0" height="80.0" rx="6" class="bx inner"/><text x="22.0" y="366.0" class="t tb keep" text-anchor="start">tray1</text><rect x="418.0" y="296.0" width="364.0" height="80.0" rx="6" class="bx inner"/><text x="432.0" y="366.0" class="t tb keep" text-anchor="start">tray2</text><rect x="800.0" y="296.0" width="134.0" height="80.0" rx="6" class="bx inner"/><text x="814.0" y="366.0" class="t tb keep" text-anchor="start">stor1</text><rect x="15.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx node"/><text x="90.0" y="321.0" class="t sm" text-anchor="middle">inband</text><text x="90.0" y="338.0" class="t sm tn" text-anchor="middle">192.168.1.11/24</text><rect x="225.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx ctl"/><text x="300.0" y="321.0" class="t sm" text-anchor="middle">storage</text><text x="300.0" y="338.0" class="t sm tn" text-anchor="middle">100.127.1.0/31</text><rect x="425.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx node"/><text x="500.0" y="321.0" class="t sm" text-anchor="middle">inband</text><text x="500.0" y="338.0" class="t sm tn" text-anchor="middle">192.168.1.12/24</text><rect x="615.0" y="302.0" width="150.0" height="46.0" rx="6" class="bx ctl"/><text x="690.0" y="321.0" class="t sm" text-anchor="middle">storage</text><text x="690.0" y="338.0" class="t sm tn" text-anchor="middle">100.127.1.2/31</text><rect x="805.0" y="302.0" width="124.0" height="46.0" rx="6" class="bx ctl"/><text x="867.0" y="321.0" class="t sm" text-anchor="middle">storage</text><text x="867.0" y="338.0" class="t sm tn" text-anchor="middle">100.127.2.0/31</text></svg></div><figcaption>Figure 3. The N-S half. The in-band network is one /24 subnet spread over both ToRs; storage has a /31 for each cable. No switch connects this half with the E-W half; they only meet in the trays, on different ports.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:42.9em"><colgroup><col style="--w:6.8em"><col style="--w:9.7em"><col style="--w:8.3em"><col style="--w:8.3em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Network</th><th scope="col">Subnet</th><th scope="col">tray1</th><th scope="col">tray2</th><th scope="col">gateway</th></tr></thead><tbody><tr><th scope="row">E-W rail 0</th><td data-l="Subnet">172.16.0.0/18 → /31</td><td data-l="tray1">172.16.0.0</td><td data-l="tray2">172.16.0.2</td><td data-l="gateway">.1 and .3 on leaf1</td></tr><tr><th scope="row">E-W rail 1</th><td data-l="Subnet">172.16.64.0/18 → /31</td><td data-l="tray1">172.16.64.0</td><td data-l="tray2">172.16.64.2</td><td data-l="gateway">.1 and .3 on leaf2</td></tr><tr><th scope="row">in-band</th><td data-l="Subnet">192.168.1.0/24, VLAN 101</td><td data-l="tray1">192.168.1.11</td><td data-l="tray2">192.168.1.12</td><td data-l="gateway">.2 on tor1, .3 on tor2</td></tr><tr><th scope="row">storage</th><td data-l="Subnet">100.127.0.0/16 → /31</td><td data-l="tray1">100.127.1.0</td><td data-l="tray2">100.127.1.2</td><td data-l="gateway">.1 on tor1, .3 on tor2</td></tr><tr><th scope="row">management</th><td data-l="Subnet">10.80.0.0/24, eth0 of the switches</td><td data-l="tray1">—</td><td data-l="tray2">—</td><td data-l="gateway">.1 on the PC</td></tr></tbody></table></div>
+<p>Only the in-band network has one subnet for many trays. In the E-W and storage networks every cable has its own. This difference decides which protocols each network needs.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The /24 and VLAN 101 of the in-band network come from <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">the example IP plan of NVIDIA Mission Control</a>, where 8 GB300 racks share one /24 (dgxnet). The 100.127.0.0/16 cut into /31 for storage is also from Mission Control. Its E-W network is InfiniBand, so the Ethernet addresses follow the rule of k8s-launch-kit.</li><li>Differences from the real thing: the in-band and the storage ToR are one switch here, and BMCs and management switches are missing. How the two gateways (.2 and .3) become one virtual address (.1) is the subject of the page on anycast gateways.</li><li>In each network, a tray of the reference network is connected to one ToR only. That is <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/north-south-network-deployment-guide/nsnetcfg-input-file-format-manifest" target="_blank" rel="noopener">how Mission Control cables a GB300</a>: without its ToR a tray cannot be reached. <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">The enterprise reference architecture</a> connects two ports of a tray to two switches for redundancy, which is the subject of the page on EVPN multihoming.</li><li>100.127.0.0/16 is not one of the private ranges such as 10.0.0.0/8 or 192.168.0.0/16 (<a href="https://www.rfc-editor.org/rfc/rfc1918" target="_blank" rel="noopener">RFC 1918</a>) but part of 100.64.0.0/10, which is set aside for the NAT of network operators (<a href="https://www.rfc-editor.org/rfc/rfc6598" target="_blank" rel="noopener">RFC 6598</a>). It therefore does not overlap with private addresses that a company already uses.</li><li>Every leaf and ToR has its own AS number, and the spines share one. The page on BGP explains why.</li></ul></details>
+</section>
+<section id="rule" aria-labelledby="h-rule"><h2 id="h-rule">4. A rule that puts the location into the address</h2>
+<p>With only 576 GPUs, or 8 racks, the E-W network already has 1,152 NIC addresses. Numbered one after the other, nobody could tell the cable from the address without a table. NVIDIA&#x27;s k8s-launch-kit turns the location into numbers and puts them into the address.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 114" role="img" aria-label="Of the 32 bits of the address, 2 are the plane, 2 the rail, 6 the SU, 7 the tray and 1 tells NIC from leaf" style="min-width:780px"><rect x="20" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="32.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="47" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="59.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="74" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="86.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="101" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="113.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="128" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="140.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="155" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="167.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="182" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="194.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="209" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="221.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><text x="237.0" y="62.0" class="t tb" text-anchor="middle">.</text><rect x="244" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="256.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="271" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="283.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="298" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="310.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="325" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="337.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="352" y="34" width="24" height="34" rx="4" class="cell a"/><text x="364.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="379" y="34" width="24" height="34" rx="4" class="cell a"/><text x="391.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="377.5" y="90.0" class="t tb sm keep" text-anchor="middle">plane</text><text x="377.5" y="107.0" class="tm" text-anchor="middle">1</text><rect x="406" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="418.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="433" y="34" width="24" height="34" rx="4" class="cell fix"/><text x="445.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><text x="461.0" y="62.0" class="t tb" text-anchor="middle">.</text><rect x="468" y="34" width="24" height="34" rx="4" class="cell b"/><text x="480.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="495" y="34" width="24" height="34" rx="4" class="cell b"/><text x="507.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="493.5" y="90.0" class="t tb sm keep" text-anchor="middle">rail</text><text x="493.5" y="107.0" class="tm" text-anchor="middle">3</text><rect x="522" y="34" width="24" height="34" rx="4" class="cell c"/><text x="534.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="549" y="34" width="24" height="34" rx="4" class="cell c"/><text x="561.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="576" y="34" width="24" height="34" rx="4" class="cell c"/><text x="588.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="603" y="34" width="24" height="34" rx="4" class="cell c"/><text x="615.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="630" y="34" width="24" height="34" rx="4" class="cell c"/><text x="642.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="657" y="34" width="24" height="34" rx="4" class="cell c"/><text x="669.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="685.0" y="62.0" class="t tb" text-anchor="middle">.</text><text x="601.5" y="90.0" class="t tb sm keep" text-anchor="middle">SU</text><text x="601.5" y="107.0" class="tm" text-anchor="middle">1</text><rect x="692" y="34" width="24" height="34" rx="4" class="cell d"/><text x="704.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="719" y="34" width="24" height="34" rx="4" class="cell d"/><text x="731.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="746" y="34" width="24" height="34" rx="4" class="cell d"/><text x="758.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><rect x="773" y="34" width="24" height="34" rx="4" class="cell d"/><text x="785.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="800" y="34" width="24" height="34" rx="4" class="cell d"/><text x="812.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="827" y="34" width="24" height="34" rx="4" class="cell d"/><text x="839.0" y="57.0" class="t tb tn" text-anchor="middle">0</text><rect x="854" y="34" width="24" height="34" rx="4" class="cell d"/><text x="866.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="785.0" y="90.0" class="t tb sm keep" text-anchor="middle">tray − 1</text><text x="785.0" y="107.0" class="tm" text-anchor="middle">17</text><rect x="881" y="34" width="24" height="34" rx="4" class="cell e"/><text x="893.0" y="57.0" class="t tb tn" text-anchor="middle">1</text><text x="932.0" y="90.0" class="t tb sm keep" text-anchor="end">NIC 0, leaf 1</text><text x="932.0" y="107.0" class="tm" text-anchor="end">leaf</text><text x="128.0" y="22.0" class="t tb tn keep" text-anchor="middle">172</text><text x="352.0" y="22.0" class="t tb tn keep" text-anchor="middle">20</text><text x="576.0" y="22.0" class="t tb tn keep" text-anchor="middle">193</text><text x="800.0" y="22.0" class="t tb tn keep" text-anchor="middle">35</text></svg></div><figcaption>Figure 4. The bits of 172.20.193.35. The 20 of the second byte is 16 + plane 1 × 4, the 193 of the third is rail 3 × 64 + SU 1, and the 35 of the fourth is 17 × 2 + 1.</figcaption></figure>
+<p>An SU, a scalable unit, is the step in which the network grows. On this page one rack is one SU. The last bit says which end of the cable it is: 0 for the NIC, 1 for the port of the leaf.</p>
+<div class="calc jsonly" id="calc"><div class="in"><label>plane (0–1) <input type="number" name="plane" min="0" max="1" value="1" inputmode="numeric"></label><label>rail (0–3) <input type="number" name="rail" min="0" max="3" value="3" inputmode="numeric"></label><label>SU (0–63) <input type="number" name="su" min="0" max="63" value="1" inputmode="numeric"></label><label>tray (1–18) <input type="number" name="tray" min="1" max="18" value="18" inputmode="numeric"></label></div><output id="calc-out" style="white-space:pre-line" translate="no">NIC 172.20.193.34/31
+leaf 172.20.193.35/31</output></div>
+<p>Because the largest unit comes first, subnets follow the same borders: a plane is a /14, a rail in it a /18, an SU a /24 and a cable a /31. Route summaries and ACLs can use these borders as they are.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ipplan.py 0 1</b>
+plane 0  rail 0   NIC 172.16.0.0/31        leaf 172.16.0.1/31
+plane 0  rail 1   NIC 172.16.64.0/31       leaf 172.16.64.1/31
+plane 0  rail 2   NIC 172.16.128.0/31      leaf 172.16.128.1/31
+plane 0  rail 3   NIC 172.16.192.0/31      leaf 172.16.192.1/31
+plane 1  rail 0   NIC 172.20.0.0/31        leaf 172.20.0.1/31
+plane 1  rail 1   NIC 172.20.64.0/31       leaf 172.20.64.1/31
+plane 1  rail 2   NIC 172.20.128.0/31      leaf 172.20.128.1/31
+plane 1  rail 3   NIC 172.20.192.0/31      leaf 172.20.192.1/31
+<span class="pr">pc# </span><b>./ipplan.py 172.20.193.35</b>
+plane 1, rail 3, SU 1, tray 18, port of the leaf</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The rule is the IPv4, two-tier scheme of <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">addressing.go</a>. I checked that <code class="nb" translate="no">ipplan.py</code> gives the values in the unit tests of that repository. The tool supports IPv6 as well.</li><li>The tray field has 7 bits, so an SU can hold 128 trays. The size of an SU depends on the design: 1 rack (18 trays) in <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA’s enterprise reference architecture for GB300</a>, 8 racks (144 trays) in a <a href="https://docs.nvidia.com/pdf/dgx-spod-gb300-ra.pdf" target="_blank" rel="noopener">DGX SuperPOD</a>. Since 144 trays do not fit into one SU of this rule, SU numbers cannot simply be carried over.</li><li>The last bit of the second byte is used for rails 4 to 7 of servers with eight rails. With the four rails of a GB300 it is always 0.</li><li>On a server with eight rails, the addresses of rail 4 start at 172.17.0.0. That overlaps with 172.17.0.0/16, the default bridge of Docker, so if Docker runs on the server, change the subnet of the bridge first. The rails of a GB300 use only 172.16.x.x and 172.20.x.x.</li></ul></details>
+</section>
+<section id="build" aria-labelledby="h-build"><h2 id="h-build">5. Building it in the lab</h2>
+<p>Start with the lab as it is after section 4 of the lab page, and run the commands as root in <code class="nb" translate="no">~/sonic-lab</code>. If you have worked through other pages since, build the network afresh with <code translate="no">./lab.sh clean; ./fabric.sh</code>. Five files are needed.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">File</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row">ipplan.py</th><td data-l="What it does">computes addresses by the rule above</td></tr><tr><th scope="row">plan.txt</th><td data-l="What it does">all addresses of the reference network; the other files read this table</td></tr><tr><th scope="row">addr.py</th><td data-l="What it does">writes the addresses of one switch into config_db.json</td></tr><tr><th scope="row">refnet.sh</th><td data-l="What it does">builds the network; can also cut and join a cable</td></tr><tr><th scope="row">reach.sh</th><td data-l="What it does">checks six pairs</td></tr></tbody></table></div>
+<details class="exact fold"><summary>Show all of <code class="nb" translate="no">ipplan.py</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ipplan-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-ipplan-py" translate="no"><code>cat &gt; ipplan.py &lt;&lt;&#x27;END_OF_IPPLAN&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;ipplan.py: the east-west addresses of a GB300 NVL72 network, computed as in NVIDIA&#x27;s k8s-launch-kit (addressing.go, two tiers).
+usage: ipplan.py SU TRAY      the NIC addresses of one compute tray (SU 0 to 63, TRAY 1 to 128)
+       ipplan.py ADDRESS      where an address belongs&quot;&quot;&quot;
+import ipaddress
+import sys
+
+RAILS, PLANES = 4, 2                      # GB300: four GPUs, each with a ConnectX-8 that has one port in each plane
+
+
+def nic(su, tray, rail, plane):           # 172 . 16 + plane*4 . rail*64 + su . (tray-1)*2      the port of the leaf has the next address
+    assert 0 &lt;= su &lt; 64 and 1 &lt;= tray &lt;= 128, &quot;the plan has room for SU 0 to 63 and 128 trays in each&quot;
+    return ipaddress.ip_address(bytes([172, 16 | plane &lt;&lt; 2, rail &lt;&lt; 6 | su, (tray - 1) &lt;&lt; 1]))
+
+
+if len(sys.argv) == 3:
+    su, tray = map(int, sys.argv[1:])
+    for plane in range(PLANES):
+        for rail in range(RAILS):
+            a = nic(su, tray, rail, plane)
+            print(f&quot;plane {plane}  rail {rail}   NIC {a}/31&quot;.ljust(42), f&quot;leaf {a + 1}/31&quot;)
+elif len(sys.argv) == 2:
+    _, b, c, d = ipaddress.ip_address(sys.argv[1]).packed
+    print(f&quot;plane {b &gt;&gt; 2 &amp; 3}, rail {c &gt;&gt; 6}, SU {c &amp; 63}, tray {(d &gt;&gt; 1) + 1},&quot;, &quot;port of the leaf&quot; if d &amp; 1 else &quot;NIC of the tray&quot;)
+else:
+    print(__doc__)
+END_OF_IPPLAN
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">plan.txt</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan-txt" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan-txt" translate="no"><code>cat &gt; plan.txt &lt;&lt;&#x27;END_OF_PLAN&#x27;
+# switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+END_OF_PLAN
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">addr.py</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-addr-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-addr-py" translate="no"><code>cat &gt; addr.py &lt;&lt;&#x27;END_OF_ADDR&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;addr.py: writes the addresses of one switch into config_db.json.   (run on the switch, as root)
+usage: addr.py NAME ASN LOOPBACK PORT,PORT... [PORT=ADDRESS | VlanN=ADDRESS=PORT,PORT...]...&quot;&quot;&quot;
+import json
+import sys
+
+name, asn, loopback, uplinks, *ports = sys.argv[1:]
+path = &quot;/etc/sonic/config_db.json&quot;
+conf = json.load(open(path))
+for table in (&quot;INTERFACE&quot;, &quot;LOOPBACK_INTERFACE&quot;, &quot;BGP_NEIGHBOR&quot;, &quot;BGP_PEER_RANGE&quot;, &quot;DEVICE_NEIGHBOR&quot;, &quot;DEVICE_NEIGHBOR_METADATA&quot;,
+              &quot;VLAN&quot;, &quot;VLAN_MEMBER&quot;, &quot;VLAN_INTERFACE&quot;, &quot;PORTCHANNEL&quot;, &quot;PORTCHANNEL_MEMBER&quot;, &quot;PORTCHANNEL_INTERFACE&quot;):
+    conf.pop(table, None)                                                    # start from bare ports
+conf[&quot;DEVICE_METADATA&quot;][&quot;localhost&quot;].update(hostname=name, bgp_asn=asn, type=&quot;LeafRouter&quot;)
+conf[&quot;MGMT_VRF_CONFIG&quot;] = {&quot;vrf_global&quot;: {&quot;mgmtVrfEnabled&quot;: &quot;true&quot;}}            # the management port gets a routing table of its own
+conf[&quot;LOOPBACK_INTERFACE&quot;] = {&quot;Loopback0&quot;: {}, f&quot;Loopback0|{loopback}/32&quot;: {}}
+conf[&quot;INTERFACE&quot;] = {p: {&quot;ipv6_use_link_local_only&quot;: &quot;enable&quot;} for p in uplinks.split(&quot;,&quot;)}       # switch to switch: no address of its own
+for port in ports:
+    where, address, *members = port.split(&quot;=&quot;)
+    if members:                                                              # several servers in one subnet: the address sits on the VLAN
+        conf[&quot;VLAN&quot;] = {where: {&quot;vlanid&quot;: where[4:]}}
+        conf[&quot;VLAN_MEMBER&quot;] = {f&quot;{where}|{m}&quot;: {&quot;tagging_mode&quot;: &quot;untagged&quot;} for m in members[0].split(&quot;,&quot;)}
+        conf[&quot;VLAN_INTERFACE&quot;] = {where: {}, f&quot;{where}|{address}&quot;: {}}
+    else:                                                                    # one server on one cable: the address sits on the port
+        conf[&quot;INTERFACE&quot;].update({where: {}, f&quot;{where}|{address}&quot;: {}})
+json.dump(conf, open(path, &quot;w&quot;), indent=2, sort_keys=True)
+END_OF_ADDR
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">refnet.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-refnet-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-refnet-sh" translate="no"><code>cat &gt; refnet.sh &lt;&lt;&#x27;END_OF_REFNET&#x27;
+#!/bin/bash
+# refnet.sh: builds the reference network from plan.txt: addresses only, no routing protocol.   (run as root, after fabric.sh)
+#   ew             gives leaf1 leaf2 spine1 spine2 their addresses and connects the rail ports of the trays
+#   ns             starts tor1 tor2 core1 and connects the in-band and storage ports
+#   cut HOST NIC   takes the cable of a NIC down at both ends      join HOST NIC   brings it back
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+num() { grep &quot;^host  *$1 &quot; plan.txt | awk &#x27;{print $3}&#x27; | grep -nx &quot;$2&quot; | cut -d: -f1; }                             # the port number of a NIC
+switch() { local sw=$1; shift
+  L &quot;$sw&quot; &#x27;cat &gt; addr.py&#x27; &lt; addr.py; L &quot;$sw&quot; &#x27;sudo tee /usr/local/bin/carrier.py &gt; /dev/null&#x27; &lt; carrier.py
+  L &quot;$sw&quot; &quot;printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/carrier.py\nRestart=always\n[Install]\nWantedBy=multi-user.target\n&#x27; | sudo tee /etc/systemd/system/carrier.service &gt; /dev/null
+    sudo systemctl enable --now carrier 2&gt; /dev/null; sudo python3 addr.py $sw $*; rm -f reload.done
+    nohup sh -c &#x27;sudo config reload -y -f; touch reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;        # moving eth0 to its VRF cuts open SSH sessions
+  sleep 5; until timeout 10 ./lab.sh sh &quot;$sw&quot; test -e reload.done 2&gt; /dev/null; do sleep 2; done; echo &quot;$sw has its addresses&quot;; }
+nic() { local host=$1 dev=$2 ip=$3 cable=$4 gw=$5 dst=$6 n t; n=$(num &quot;$host&quot; &quot;$dev&quot;); t=$((100 + n))
+  [ -e &quot;/run/netns/$host&quot; ] || { ip netns add &quot;$host&quot;; ip -n &quot;$host&quot; link set lo up; }
+  ip link del &quot;$host-p$n&quot; 2&gt; /dev/null || true
+  ip link add &quot;$host-p$n&quot; mtu 9216 type veth peer name &quot;$dev&quot; netns &quot;$host&quot;; ip link set &quot;$host-p$n&quot; up; ./lab.sh wire &quot;$host:$n&quot; &quot;$cable&quot; &gt; /dev/null
+  ip netns exec &quot;$host&quot; ethtool -K &quot;$dev&quot; tx off &gt; /dev/null
+  ip -n &quot;$host&quot; link set &quot;$dev&quot; mtu 9000 up; ip -n &quot;$host&quot; addr add &quot;$ip&quot; dev &quot;$dev&quot;
+  ip -n &quot;$host&quot; route add &quot;$dst&quot; via &quot;$gw&quot; dev &quot;$dev&quot; metric &quot;$t&quot;
+  case $dev in rail*) ip -n &quot;$host&quot; route add default via &quot;$gw&quot; dev &quot;$dev&quot; table &quot;$t&quot;                                 # what comes from this address
+                      ip -n &quot;$host&quot; rule del table &quot;$t&quot; 2&gt; /dev/null || true; ip -n &quot;$host&quot; rule add from &quot;${ip%/*}&quot; table &quot;$t&quot; ;; esac; }     # leaves by this NIC
+case ${1:-} in
+ew) sws=&quot;leaf1 leaf2 spine1 spine2&quot;; devs=&quot;rail&quot; ;;
+ns) sws=&quot;tor1 tor2 core1&quot;; devs=&quot;inband|storage&quot;
+    ./lab.sh start tor1 31 6 || true; ./lab.sh start tor2 32 6 || true; ./lab.sh start core1 41 4 || true
+    ./lab.sh wire tor1:1 core1:1; ./lab.sh wire tor2:1 core1:2; ./lab.sh wait $sws ;;
+cut | join) n=$(num &quot;$2&quot; &quot;$3&quot;); far=$(grep &quot;^host  *$2 *$3 &quot; plan.txt | awk &#x27;{print $5}&#x27;)
+    ip link set &quot;$2-p$n&quot; &quot;$([ &quot;$1&quot; = cut ] &amp;&amp; echo down || echo up)&quot;; ./lab.sh &quot;$1&quot; &quot;$far&quot; one; exit ;;
+*)  grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3-; exit ;;
+esac
+for s in $sws; do switch $(grep &quot;^switch $s &quot; plan.txt | cut -d&#x27; &#x27; -f2-) &amp; done; wait
+grep -E &quot;^host .* ($devs)&quot; plan.txt | while read -r _ host dev ip cable gw dst; do nic &quot;$host&quot; &quot;$dev&quot; &quot;$ip&quot; &quot;$cable&quot; &quot;$gw&quot; &quot;$dst&quot; &lt; /dev/null; done
+for h in tray1 tray2; do for gw in $(grep -E &quot;^host  *$h .*($devs)&quot; plan.txt | awk &#x27;{print $6}&#x27;); do
+  until ip netns exec $h ping -c 1 -W 1 &quot;$gw&quot; &gt; /dev/null; do sleep 1; done; done; done
+echo &quot;every tray reaches its gateways after $SECONDS s&quot;
+END_OF_REFNET
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">reach.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-reach-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-reach-sh" translate="no"><code>cat &gt; reach.sh &lt;&lt;&#x27;END_OF_REACH&#x27;
+#!/bin/bash
+# reach.sh: who reaches whom in the reference network.   (run as root)
+cd &quot;$(dirname &quot;$0&quot;)&quot;
+addr() { grep &quot;^host  *$1  *$2 &quot; plan.txt | awk &#x27;{print $4}&#x27; | cut -d/ -f1; }
+while read -r a an b bn; do
+  from=$(addr &quot;$a&quot; &quot;$an&quot;); to=$(addr &quot;$b&quot; &quot;$bn&quot;)
+  out=$(ip netns exec &quot;$a&quot; ping -c 3 -i 0.3 -W 1 -I &quot;$from&quot; &quot;$to&quot; 2&gt;&amp;1); ttl=$(grep -o &#x27;ttl=[0-9]*&#x27; &lt;&lt;&lt; &quot;$out&quot; | tail -1 | cut -d= -f2)
+  if [ -n &quot;$ttl&quot; ]; then n=$((64 - ttl)); r=&quot;yes, through $n switch&quot;; [ &quot;$n&quot; = 1 ] || r+=es
+  else r=&quot;no: $(grep -m1 -oE &#x27;From .* Unreachable&#x27; &lt;&lt;&lt; &quot;$out&quot; | sed &#x27;s/ icmp_seq=[0-9]*//&#x27;)&quot;
+    [ &quot;$r&quot; = &quot;no: &quot; ] &amp;&amp; r=&quot;no: $(ip -n &quot;$a&quot; neigh show &quot;$to&quot; | grep -qE &#x27;INCOMPLETE|FAILED&#x27; &amp;&amp; echo &quot;nobody answers the ARP request&quot; || echo &quot;no answer&quot;)&quot;; fi
+  printf &#x27;%-14s %-14s -&gt; %-14s %-14s %s\n&#x27; &quot;$a $an&quot; &quot;$from&quot; &quot;$b $bn&quot; &quot;$to&quot; &quot;$r&quot;
+done &lt;&lt;&lt; &quot;tray1 rail0 tray2 rail0
+tray1 rail1 tray2 rail1
+tray1 rail0 tray2 rail1
+tray1 inband tray2 inband
+tray2 storage stor1 storage
+tray1 storage stor1 storage&quot;
+END_OF_REACH
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x ipplan.py addr.py refnet.sh reach.sh
+</code></pre></div>
+<p><code class="nb" translate="no">refnet.sh ew</code> replaces the addresses of the four running switches with those of the reference network and connects two trays, which are Linux network namespaces. <code class="nb" translate="no">refnet.sh ns</code> starts three more switches.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./refnet.sh ew</b>
+leaf2 has its addresses
+spine2 has its addresses
+spine1 has its addresses
+leaf1 has its addresses
+every tray reaches its gateways after 30 s
+<span class="pr">pc# </span><b>./refnet.sh ns</b>
+tor1 started, 10.80.0.31
+tor2 started, 10.80.0.32
+core1 started, 10.80.0.41
+tor1-p1 &lt;-&gt; core1-p1
+tor2-p1 &lt;-&gt; core1-p2
+tor1 answers after 42 s
+tor2 answers after 43 s
+core1 answers after 44 s
+core1 has its addresses
+tor1 has its addresses
+tor2 has its addresses
+every tray reaches its gateways after 84 s</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>Seven switches use about 24 GB of memory. With less, run the four E-W switches and the three N-S switches at different times: no switch connects the two halves. <code class="nb" translate="no">./lab.sh stop leaf1</code> stops a switch.</li><li><code class="nb" translate="no">addr.py</code> removes the earlier BGP configuration, because this page is about addresses without any routing protocol. BGP is added on the next page.</li><li>The MTU is 9000 on the trays and 9100 on the switch ports.</li></ul></details>
+</section>
+<section id="switch" aria-labelledby="h-switch"><h2 id="h-switch">6. Inside the switch: what one address does</h2>
+<p>In SONiC an address is one key, made of the port and the address with a <code class="nb" translate="no">|</code> between them. This is the configuration of leaf1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;jq &quot;{LOOPBACK_INTERFACE, INTERFACE}&quot; /etc/sonic/config_db.json&#x27;</b>
+{
+  &quot;LOOPBACK_INTERFACE&quot;: {
+    &quot;Loopback0&quot;: {},
+    &quot;Loopback0|10.0.0.11/32&quot;: {}
+  },
+  &quot;INTERFACE&quot;: {
+    &quot;Ethernet0&quot;: {
+      &quot;ipv6_use_link_local_only&quot;: &quot;enable&quot;
+    },
+    &quot;Ethernet16&quot;: {},
+    &quot;Ethernet16|172.16.0.1/31&quot;: {},
+    &quot;Ethernet20&quot;: {},
+    &quot;Ethernet20|172.16.0.3/31&quot;: {},
+    &quot;Ethernet4&quot;: {
+      &quot;ipv6_use_link_local_only&quot;: &quot;enable&quot;
+    }
+  }
+}</pre></div>
+<p>In the in-band network many servers share one subnet, so the address belongs to the VLAN and not to a port. This is tor1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;jq &quot;{VLAN, VLAN_MEMBER, VLAN_INTERFACE}&quot; /etc/sonic/config_db.json&#x27;</b>
+{
+  &quot;VLAN&quot;: {
+    &quot;Vlan101&quot;: {
+      &quot;vlanid&quot;: &quot;101&quot;
+    }
+  },
+  &quot;VLAN_MEMBER&quot;: {
+    &quot;Vlan101|Ethernet8&quot;: {
+      &quot;tagging_mode&quot;: &quot;untagged&quot;
+    }
+  },
+  &quot;VLAN_INTERFACE&quot;: {
+    &quot;Vlan101&quot;: {},
+    &quot;Vlan101|192.168.1.2/24&quot;: {}
+  }
+}</pre></div>
+<p><code class="nb" translate="no">show ip interfaces</code> shows the state that this configuration leads to.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip interfaces&#x27;</b>
+Interface    Master    IPv4 address/mask    Admin/Oper    BGP Neighbor    Neighbor IP
+-----------  --------  -------------------  ------------  --------------  -------------
+Ethernet16             172.16.0.1/31        up/up         N/A             N/A
+Ethernet20             172.16.0.3/31        up/up         N/A             N/A
+Loopback0              10.0.0.11/32         up/up         N/A             N/A
+docker0                240.127.1.1/24       up/down       N/A             N/A
+eth0         mgmt      10.80.0.11/24        up/up         N/A             N/A
+lo                     127.0.0.1/16         up/up         N/A             N/A
+lo-m         mgmt      127.0.0.1/16         up/up         N/A             N/A
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ip -br addr show Ethernet0&#x27;</b>
+Ethernet0        UNKNOWN        fe80::2049:bbff:fea8:d235/64</pre></div>
+<p>Ethernet0 and Ethernet4 lead to the spines. Their configuration holds only <code class="nb" translate="no">ipv6_use_link_local_only</code> and no IPv4 address, so the list leaves them out; all they have is an IPv6 link-local address (fe80::). eth0 is in a VRF called <code class="nb" translate="no">mgmt</code>. A VRF is a routing table of its own; section 9 shows why the management port needs one.</p>
+<p>One address becomes four things in the ASIC.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">Object</th><th scope="col">What it is for</th></tr></thead><tbody><tr><th scope="row">1</th><td data-l="Object">router interface (the port)</td><td data-l="What it is for">packets that arrive on this port are routed</td></tr><tr><th scope="row">2</th><td data-l="Object">172.16.0.3/32 → CPU</td><td data-l="What it is for">packets for the switch itself, such as ping and BGP, go to the CPU</td></tr><tr><th scope="row">3</th><td data-l="Object">172.16.0.2/31 → the port</td><td data-l="What it is for">packets for the other side of the subnet go out here</td></tr><tr><th scope="row">4</th><td data-l="Object">neighbor, next hop</td><td data-l="What it is for">the MAC address of the other side; appears only after ARP</td></tr></tbody></table></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 586" role="img" aria-label="Sequence diagram: an address becomes a router interface, an entry for itself, a route for its subnet and a neighbor in the ASIC" style="min-width:820px"><defs><marker id="ah-ad" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep" text-anchor="middle">intfmgrd</text><text x="150.0" y="38.0" class="tm keep" text-anchor="middle">swss container</text><line x1="150" y1="46" x2="150" y2="578" class="life"/><text x="340.0" y="20.0" class="t tb keep" text-anchor="middle">Linux kernel</text><text x="340.0" y="38.0" class="tm keep" text-anchor="middle">Ethernet20</text><line x1="340" y1="46" x2="340" y2="578" class="life"/><text x="530.0" y="20.0" class="t tb keep" text-anchor="middle">zebra, neighsyncd</text><text x="530.0" y="38.0" class="tm keep" text-anchor="middle">bgp, swss containers</text><line x1="530" y1="46" x2="530" y2="578" class="life"/><text x="712.0" y="20.0" class="t tb keep" text-anchor="middle">orchagent</text><text x="712.0" y="38.0" class="tm keep" text-anchor="middle">swss container</text><line x1="712" y1="46" x2="712" y2="578" class="life"/><text x="872.0" y="20.0" class="t tb keep" text-anchor="middle">syncd, ASIC</text><text x="872.0" y="38.0" class="tm keep" text-anchor="middle">SAI</text><line x1="872" y1="46" x2="872" y2="578" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">config interface ip add Ethernet20 172.16.0.3/31</text><text x="14.0" y="113.0" class="t tn" text-anchor="start">0 ms</text><line x1="154.0" y1="109.0" x2="708.0" y2="109.0" class="ar" marker-end="url(#ah-ad)"/><rect x="352.8" y="91.0" width="156.4" height="14" class="bg"/><text x="431.0" y="102.0" class="t" text-anchor="middle">INTF_TABLE:Ethernet20</text><text x="14.0" y="155.0" class="t tn" text-anchor="start">1 ms</text><line x1="716.0" y1="151.0" x2="868.0" y2="151.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="144.0" class="t" text-anchor="middle">router interface</text><text x="792.0" y="166.0" class="tm sm" text-anchor="middle">(1)</text><text x="14.0" y="197.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="193.0" x2="336.0" y2="193.0" class="ar" marker-end="url(#ah-ad)"/><text x="245.0" y="186.0" class="t" text-anchor="middle">ip address add</text><text x="14.0" y="239.0" class="t tn" text-anchor="start">9 ms</text><line x1="154.0" y1="235.0" x2="708.0" y2="235.0" class="ar" marker-end="url(#ah-ad)"/><rect x="340.3" y="217.0" width="181.4" height="14" class="bg"/><text x="431.0" y="228.0" class="t" text-anchor="middle">INTF_TABLE:…172.16.0.3/31</text><text x="14.0" y="281.0" class="t tn" text-anchor="start">9 ms</text><line x1="716.0" y1="277.0" x2="868.0" y2="277.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="270.0" class="t" text-anchor="middle">172.16.0.3/32</text><text x="792.0" y="292.0" class="tm sm" text-anchor="middle">(2) to the CPU</text><text x="14.0" y="323.0" class="t tn" text-anchor="start"></text><line x1="344.0" y1="319.0" x2="526.0" y2="319.0" class="ar" marker-end="url(#ah-ad)"/><text x="435.0" y="312.0" class="t" text-anchor="middle">connected route</text><text x="14.0" y="365.0" class="t tn" text-anchor="start">23 ms</text><line x1="534.0" y1="361.0" x2="708.0" y2="361.0" class="ar" marker-end="url(#ah-ad)"/><text x="621.0" y="354.0" class="t" text-anchor="middle">ROUTE_TABLE</text><text x="621.0" y="376.0" class="tm sm" text-anchor="middle">172.16.0.2/31</text><text x="14.0" y="407.0" class="t tn" text-anchor="start">23 ms</text><line x1="716.0" y1="403.0" x2="868.0" y2="403.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="396.0" class="t" text-anchor="middle">172.16.0.2/31</text><text x="792.0" y="418.0" class="tm sm" text-anchor="middle">(3) to the port</text><rect x="8" y="424" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="438.0" class="t tb sm keep" text-anchor="start">When the other side sends its first packet (about 2 s later in this run)</text><text x="14.0" y="475.0" class="t tn" text-anchor="start"></text><line x1="344.0" y1="471.0" x2="526.0" y2="471.0" class="ar" marker-end="url(#ah-ad)"/><text x="435.0" y="464.0" class="t" text-anchor="middle">ARP result</text><text x="14.0" y="517.0" class="t tn" text-anchor="start">2038 ms</text><line x1="534.0" y1="513.0" x2="708.0" y2="513.0" class="ar" marker-end="url(#ah-ad)"/><text x="621.0" y="506.0" class="t" text-anchor="middle">NEIGH_TABLE</text><text x="621.0" y="528.0" class="tm sm" text-anchor="middle">172.16.0.2 → MAC</text><text x="14.0" y="559.0" class="t tn" text-anchor="start">2041 ms</text><line x1="716.0" y1="555.0" x2="868.0" y2="555.0" class="ar" marker-end="url(#ah-ad)"/><text x="792.0" y="548.0" class="t" text-anchor="middle">neighbor, next hop</text><text x="792.0" y="570.0" class="tm sm" text-anchor="middle">(4) MAC</text></svg></div><figcaption>Figure 5. From one address to four objects in the ASIC. The times are computed from swss.rec and sairedis.rec of leaf1, counted from the first entry. Steps without a time leave no record there.</figcaption></figure>
+<p>The first three were there after 23 ms, the fourth only after the other side had sent something. So it is normal that <code class="nb" translate="no">show arp</code> does not list the other side right after an address has been set. If it is still missing after a ping, something is wrong.</p>
+<p>Look at the result in two places: the routing table of FRR has only the subnets (3), ASIC_DB has the switch’s own addresses (2) as well.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route connected&quot; | grep 172&#x27;</b>
+C&gt;* 172.16.0.0/31 is directly connected, Ethernet16, weight 1, 00:01:30
+C&gt;* 172.16.0.2/31 is directly connected, Ethernet20, weight 1, 00:01:30
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli ASIC_DB keys &quot;*ROUTE_ENTRY*172.16*&quot;&#x27; | sed &#x27;s/,&quot;switch_id.*//&#x27;</b>
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.3/32&quot;
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.1/32&quot;
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.2/31&quot;
+ASIC_STATE:SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.0/31&quot;</pre></div>
+<details class="exact fold"><summary>Show the recording of leaf1</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;
+  sudo config interface ip remove Ethernet20 172.16.0.3/31; sleep 3; date -u +%F.%T.%6N &gt; t0
+  sudo config interface ip add Ethernet20 172.16.0.3/31&#x27;; sleep 2
+ip netns exec tray2 ping -c 1 172.16.0.3 &gt; /dev/null; sleep 1
+./lab.sh sh leaf1 &#x27;sudo cat /var/log/swss/swss.rec /var/log/swss/sairedis.rec | awk -v t=$(cat t0) &quot;\$0 &gt; t&quot; |
+  grep -E &quot;INTF_TABLE|_TABLE:.*172.16.0|\|[cC]\|.*(ROUTER_INTERFACE:|172.16.0)&quot; | sort | cut -c1-210&#x27;</b>
+2026-12-24.04:31:37.623907|INTF_TABLE:Ethernet20|SET|NULL:NULL|mac_addr:00:00:00:00:00:00
+2026-12-24.04:31:37.624436|c|SAI_OBJECT_TYPE_ROUTER_INTERFACE:oid:0x60000000005e8|SAI_ROUTER_INTERFACE_ATTR_VIRTUAL_ROUTER_ID=oid:0x300000000000c|SAI_ROUTER_INTERFACE_ATTR_SRC_MAC_ADDRESS=22:49:BB:A8:D2:35|SAI_
+2026-12-24.04:31:37.633311|INTF_TABLE:Ethernet20:172.16.0.3/31|SET|scope:global|family:IPv4
+2026-12-24.04:31:37.633397|c|SAI_OBJECT_TYPE_ROUTE_ENTRY:{&quot;dest&quot;:&quot;172.16.0.3/32&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;,&quot;vr&quot;:&quot;oid:0x300000000000c&quot;}|SAI_ROUTE_ENTRY_ATTR_PACKET_ACTION=SAI_PACKET_ACTION_FORWARD|SAI_R
+2026-12-24.04:31:37.647048|ROUTE_TABLE:172.16.0.2/31|SET|protocol:kernel|nexthop:0.0.0.0|ifname:Ethernet20|weight:1
+2026-12-24.04:31:37.647174|C|SAI_OBJECT_TYPE_ROUTE_ENTRY||{&quot;dest&quot;:&quot;172.16.0.2/31&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;,&quot;vr&quot;:&quot;oid:0x300000000000c&quot;}|SAI_ROUTE_ENTRY_ATTR_NEXT_HOP_ID=oid:0x60000000005e8
+2026-12-24.04:31:39.661624|NEIGH_TABLE:Ethernet20:172.16.0.2|SET|neigh:8a:c2:17:e8:07:53|family:IPv4
+2026-12-24.04:31:39.661876|c|SAI_OBJECT_TYPE_NEIGHBOR_ENTRY:{&quot;ip&quot;:&quot;172.16.0.2&quot;,&quot;rif&quot;:&quot;oid:0x60000000005e8&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;}|SAI_NEIGHBOR_ENTRY_ATTR_DST_MAC_ADDRESS=8A:C2:17:E8:07:53
+2026-12-24.04:31:39.664950|c|SAI_OBJECT_TYPE_NEXT_HOP:oid:0x40000000005e9|SAI_NEXT_HOP_ATTR_TYPE=SAI_NEXT_HOP_TYPE_IP|SAI_NEXT_HOP_ATTR_IP=172.16.0.2|SAI_NEXT_HOP_ATTR_ROUTER_INTERFACE_ID=oid:0x60000000005e8</pre></div></details>
+<details class="exact"><summary>To be exact</summary><ul><li>Source: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/intfmgr.cpp" target="_blank" rel="noopener">intfmgrd</a> sets the address in the kernel and writes INTF_TABLE; <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/intfsorch.cpp" target="_blank" rel="noopener">IntfsOrch of orchagent</a> makes 1 and 2. Object 3 is the connected route of the kernel, which arrives through FRR (zebra) and fpmsyncd; 4 is the ARP result of the kernel, passed on by neighsyncd.</li><li><a href="/en/net/sonic/">Anatomy of SONiC</a> explains the databases and containers.</li></ul></details>
+</section>
+<section id="server" aria-labelledby="h-server"><h2 id="h-server">7. Routing on the server: one table for each NIC</h2>
+<p>A tray is in several subnets, so it also has to decide which NIC a packet leaves by. This is tray1 of the reference network.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ip -br -4 addr</b>
+lo               UNKNOWN        127.0.0.1/8
+rail0@if408      UP             172.16.0.0/31
+rail1@if409      UP             172.16.64.0/31
+inband@if431     UP             192.168.1.11/24
+storage@if433    UP             100.127.1.0/31
+<span class="pr">pc# </span><b>ip netns exec tray1 ip route</b>
+default via 192.168.1.2 dev inband metric 103
+100.127.0.0/16 via 100.127.1.1 dev storage metric 104
+100.127.1.0/31 dev storage proto kernel scope link src 100.127.1.0
+172.16.0.0/31 dev rail0 proto kernel scope link src 172.16.0.0
+172.16.0.0/12 via 172.16.0.1 dev rail0 metric 101
+172.16.0.0/12 via 172.16.64.1 dev rail1 metric 102
+172.16.64.0/31 dev rail1 proto kernel scope link src 172.16.64.0
+192.168.1.0/24 dev inband proto kernel scope link src 192.168.1.11
+<span class="pr">pc# </span><b>ip netns exec tray1 ip rule | grep &#x27;from 172&#x27;</b>
+32764:	from 172.16.64.0 lookup 102
+32765:	from 172.16.0.0 lookup 101
+<span class="pr">pc# </span><b>ip netns exec tray1 ip route show table 101</b>
+default via 172.16.0.1 dev rail0
+<span class="pr">pc# </span><b>ip netns exec tray1 ip route show table 102</b>
+default via 172.16.64.1 dev rail1</pre></div>
+<p>There is one default route, through the in-band network, and storage has its own route for 100.127.0.0/16. In the E-W network every rail has a different gateway but the same range of destinations, 172.16.0.0/12. Judged by the destination alone, everything would leave by rail0, whose route has the lower metric. So each rail gets a routing table of its own, and a rule picks the table by the <b>source address</b> (a source rule): 101 for rail0, 102 for rail1.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 252" role="img" aria-label="With source rules the packet of rail1 goes to leaf2, without them to leaf1" style="min-width:780px"><defs><marker id="ah-ru" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="452.0" height="236.0" rx="6" class="bx inner"/><text x="22.0" y="30.0" class="t tb keep" text-anchor="start">With source rules</text><rect x="22.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx node"/><text x="122.0" y="64.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="122.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.0.0/31, .2/31</text><rect x="246.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx ctl"/><text x="346.0" y="64.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="346.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.64.0/31, .2/31</text><rect x="22.0" y="162.0" width="424.0" height="72.0" rx="6" class="bx"/><text x="234.0" y="226.0" class="t tb sm keep" text-anchor="middle">tray1</text><rect x="42.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="122.0" y="191.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0</text><rect x="266.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="346.0" y="191.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.0</text><line x1="122" y1="98" x2="122" y2="166" class="wire"/><line x1="346.0" y1="166.0" x2="346.0" y2="100.0" class="ar big" marker-end="url(#ah-ru)"/><text x="336.0" y="130.0" class="t sm tn hl" text-anchor="end">172.16.64.0 → 172.16.64.2</text><text x="336.0" y="148.0" class="t tb sm hl" text-anchor="end">has the route</text><rect x="480.0" y="8.0" width="452.0" height="236.0" rx="6" class="bx inner"/><text x="494.0" y="30.0" class="t tb keep" text-anchor="start">Without them</text><rect x="494.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx node"/><text x="594.0" y="64.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="594.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.0.0/31, .2/31</text><rect x="718.0" y="44.0" width="200.0" height="52.0" rx="6" class="bx ctl"/><text x="818.0" y="64.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="818.0" y="82.0" class="tm sm tn" text-anchor="middle">172.16.64.0/31, .2/31</text><rect x="494.0" y="162.0" width="424.0" height="72.0" rx="6" class="bx"/><text x="706.0" y="226.0" class="t tb sm keep" text-anchor="middle">tray1</text><rect x="514.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx node"/><text x="594.0" y="191.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0</text><rect x="738.0" y="168.0" width="160.0" height="36.0" rx="6" class="bx ctl"/><text x="818.0" y="191.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.0</text><line x1="818" y1="98" x2="818" y2="166" class="wire"/><line x1="594.0" y1="166.0" x2="594.0" y2="100.0" class="ar big" marker-end="url(#ah-ru)"/><text x="604.0" y="130.0" class="t sm tn hl" text-anchor="start">172.16.64.0 → 172.16.64.2</text><text x="604.0" y="148.0" class="t tb sm hl" text-anchor="start">has no route</text></svg></div><figcaption>Figure 6. A packet from tray1&#x27;s rail1 address to tray2&#x27;s rail1 address. Without the rule it leaves by rail0, whose route has the lower metric, and reaches leaf1, which has no route to 172.16.64.2.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ip route get 172.16.64.2 from 172.16.64.0 | head -1</b>
+172.16.64.2 from 172.16.64.0 via 172.16.64.1 dev rail1 table 102 uid 0
+<span class="pr">pc# </span><b>ip netns exec tray1 ip rule del table 102; ip netns exec tray1 ip route get 172.16.64.2 from 172.16.64.0 | head -1</b>
+172.16.64.2 from 172.16.64.0 via 172.16.0.1 dev rail0 uid 0
+<span class="pr">pc# </span><b>./reach.sh | grep &#x27;^tray1 rail&#x27;</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    no: no answer
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable
+<span class="pr">pc# </span><b>ip netns exec tray1 ip rule add from 172.16.64.0 table 102; ./reach.sh | grep &#x27;^tray1 rail&#x27;</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable</pre></div>
+<p>Deleting one rule broke rail1. Its cable and leaf2 are fine; the fault is inside the tray. Once BGP is running, the symptom changes: leaf1 then has a route and the connection works, but packets sent from the address of rail1 also leave by the cable of rail0. It is slow and not broken, which is harder to find.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>This is about ping and TCP. With RDMA the NIC is fixed when the QP is created, and <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/infiniband/core/addr.c" target="_blank" rel="noopener">the kernel</a> looks for the gateway only among the routes of that NIC. So even without the rule nothing leaves by the NIC of another rail; but if no route uses that NIC, there is no connection. In the lab, too, a ping bound to the NIC (ping -I rail1) got through after the rule had been deleted.</li><li>The symptom with BGP is what I expect on a real switch. In the lab, with BGP added and the rule deleted, all 20 packets left by rail0, but the connection did not work: the Linux kernel that plays the spine dropped them in its check of the source address (reverse path filter). A real switch forwards in the ASIC, so packets do not pass this check of the kernel.</li><li>The guides of <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD</a> and <a href="https://docs.broadcom.com/doc/957608-AN2XX" target="_blank" rel="noopener">Broadcom</a> do the same; Broadcom uses tables 101 to 108 for eight NICs.</li><li>How NCCL chooses rails when there are several NICs is on the page <a href="/en/net/nccl-rails/">NCCL multi-rail</a>.</li><li>With the two planes of a GB300, a rail has two addresses and needs a table and a rule for each plane. Only one plane is built here.</li></ul></details>
+</section>
+<section id="reach" aria-labelledby="h-reach"><h2 id="h-reach">8. What works with addresses alone, and what does not</h2>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./reach.sh</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.127.1.1 Destination Net Unreachable</pre></div>
+<p>Three pairs work, and in each of them both ends are on the same switch. A switch knows only the subnets of its own ports. The output shows why the other three fail.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.0.2/31&quot;&#x27; | grep connected</b>
+  Known via &quot;connected&quot;, distance 0, metric 0, best
+  * directly connected, Ethernet20, weight 1
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show ip route 172.16.64.2/31&quot;&#x27;</b>
+% Network not in table
+<span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;show ip route 100.127.2.0/31&quot;&#x27;</b>
+% Network not in table
+<span class="pr">pc# </span><b>ip netns exec tray1 ip neigh show 192.168.1.12</b>
+192.168.1.12 dev inband FAILED</pre></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:36.5em"><colgroup><col style="--w:8.7em"><col style="--w:4.6em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Pair</th><th scope="col">Result</th><th scope="col">Why</th><th scope="col">Protocol</th></tr></thead><tbody><tr><th scope="row">same rail (rail0 → rail0)</th><td data-l="Result">yes</td><td data-l="Why">both subnets are on leaf1</td><td data-l="Protocol">—</td></tr><tr><th scope="row">other rail (rail0 → rail1)</th><td data-l="Result">no</td><td data-l="Why">leaf1 has no route to the subnets of leaf2</td><td data-l="Protocol">BGP</td></tr><tr><th scope="row">storage behind the other ToR (tray1 → stor1)</th><td data-l="Result">no</td><td data-l="Why">tor1 has no route to the subnets of tor2</td><td data-l="Protocol">BGP</td></tr><tr><th scope="row">in-band behind the other ToR (tray1 → tray2)</th><td data-l="Result">no</td><td data-l="Why">the same subnet, so tray1 asks with ARP; but ARP does not cross to the other ToR</td><td data-l="Protocol">VXLAN with EVPN</td></tr></tbody></table></div>
+<p>The in-band pair deserves a second look. Addresses and masks are right, both trays are in the same subnet, and each reaches its gateway; yet they cannot reach each other. One subnet is spread over two switches, and nothing joins the two parts.</p>
+<h3>The problems this plan leaves are the outline of the series</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:28.1em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">In the reference network</th><th scope="col">Problem left</th><th scope="col">Protocol</th></tr></thead><tbody><tr><th scope="row">the /31s of rail 1 exist only on leaf2</th><td data-l="Problem left">how does leaf1 learn them?</td><td data-l="Protocol">BGP</td></tr><tr><th scope="row">there are two ways between the leaves, one over each spine</th><td data-l="Problem left">how is traffic split?</td><td data-l="Protocol">ECMP</td></tr><tr><th scope="row">a route goes away only when its port is down</th><td data-l="Problem left">what if the port is up but nothing gets through?</td><td data-l="Protocol">BFD</td></tr><tr><th scope="row">the in-band /24 spans two ToRs</th><td data-l="Problem left">one subnet, but its parts are not joined</td><td data-l="Protocol">VXLAN, EVPN</td></tr><tr><th scope="row">each ToR has its own gateway address</th><td data-l="Problem left">moving a server means changing its settings</td><td data-l="Protocol">anycast gateway, DHCP relay</td></tr><tr><th scope="row">in-band and storage share the switches</th><td data-l="Problem left">how are they kept apart?</td><td data-l="Protocol">VRF</td></tr><tr><th scope="row">a tray is connected to one ToR only</th><td data-l="Problem left">what if that ToR fails?</td><td data-l="Protocol">EVPN multihoming</td></tr><tr><th scope="row">many trays send to one /31 link</th><td data-l="Problem left">what if its buffer overflows?</td><td data-l="Protocol">PFC, ECN, packet trimming</td></tr></tbody></table></div>
+</section>
+<section id="wrong" aria-labelledby="h-wrong"><h2 id="h-wrong">9. When an address is wrong</h2>
+<p>A wrong address does not take a port down. The LEDs and <code class="nb" translate="no">show interfaces status</code> look fine; only the traffic does not flow. Here each mistake is made on purpose on the reference network, to see its symptom.</p>
+<h3>The mask is /24 instead of /31</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ip addr del 172.16.0.0/31 dev rail0; ip netns exec tray1 ip addr add 172.16.0.0/24 dev rail0
+for d in 172.16.0.1 172.16.0.2; do ip netns exec tray1 ping -c 2 -W 1 $d | grep loss; done
+ip netns exec tray1 ip neigh show dev rail0</b>
+2 packets transmitted, 2 received, 0% packet loss, time 1039ms
+2 packets transmitted, 0 received, 100% packet loss, time 1020ms
+172.16.0.2 INCOMPLETE
+172.16.0.1 lladdr 22:49:bb:a8:d2:35 REACHABLE</pre></div>
+<p>The gateway answers, so all seems well. But tray1 now believes that 172.16.0.2 is in its own subnet and asks for it with ARP instead of sending to the gateway. leaf1 does not pass ARP on to another port, so nobody answers (<code class="nb" translate="no">INCOMPLETE</code>). If the gateway works and the next tray does not, check the mask first.</p>
+<h3>Two cables are swapped</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh wire tray1:1 leaf1:6; ./lab.sh wire tray2:1 leaf1:5
+ip netns exec tray1 ip neigh flush dev rail0
+./lab.sh sh leaf1 &#x27;sudo ip neigh flush dev Ethernet16; sudo ip neigh flush dev Ethernet20
+  sudo timeout 4 tcpdump -i Ethernet20 -nn -c 1 arp 2&gt; /dev/null&#x27; &amp; sleep 1.5
+ip netns exec tray1 ping -c 2 -W 1 172.16.0.1 | grep loss; wait</b>
+tray1-p1 &lt;-&gt; leaf1-p6
+tray2-p1 &lt;-&gt; leaf1-p5
+04:32:12.559706 ARP, Request who-has 172.16.0.1 tell 172.16.0.0, length 28
+2 packets transmitted, 0 received, 100% packet loss, time 1009ms</pre></div>
+<p>tcpdump on Ethernet20 shows 172.16.0.0 asking for 172.16.0.1. The subnet of this port is 172.16.0.2/31, so that address does not belong here, and the address rule tells at once whose cable it is. If the whole rail were one subnet, traffic would flow in spite of the mistake, and nobody would notice for a while that the cabling differs from the plan.</p>
+<h3>The subnet overlaps with another port</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config interface ip add Ethernet24 172.16.0.9/24; echo &quot;exit code $?&quot;; sleep 2
+  show ip interfaces | grep Ethernet24
+  for a in 172.16.0.1 172.16.0.9; do echo &quot;$a/32 in ASIC_DB: $(sonic-db-cli ASIC_DB keys &quot;*$a/32*&quot; | grep -c dest)&quot;; done
+  sudo grep -h overlaps /var/log/syslog | tail -1&#x27; | sed &#x27;s/.*setIntf: //&#x27;</b>
+exit code 0
+Ethernet24             172.16.0.9/24        up/up         N/A             N/A
+172.16.0.1/32 in ASIC_DB: 1
+172.16.0.9/32 in ASIC_DB: 0
+Rejecting interface Ethernet24 address 172.16.0.9/24: overlaps with interface Ethernet16 address 172.16.0.1/31 in the same VRF</pre></div>
+<p>The command ends without an error, and <code class="nb" translate="no">show ip interfaces</code> lists the address. But orchagent rejected it: the ASIC has no entry (/32) for it, and only syslog says so. After setting an address, look at ASIC_DB or syslog and not at the exit code.</p>
+<h3>The default route of the management port gets mixed in</h3>
+<p>The management port eth0 gets its address and a default route from DHCP. <code class="nb" translate="no">addr.py</code> has put eth0 into the mgmt VRF. Take that away and send a packet to the other rail.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;nohup sudo config vrf del mgmt &gt; /dev/null 2&gt;&amp;1 &lt; /dev/null &amp;&#x27;; sleep 20</b>
+<span class="pr">pc# </span><b>timeout 5 tcpdump -i leaf1-m -nn -c 1 icmp 2&gt; /dev/null &amp; sleep 1; ./reach.sh | sed -n 3p; wait</b>
+04:32:45.346556 IP 172.16.0.0 &gt; 172.16.64.2: ICMP echo request, id 41272, seq 1, length 64
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: no answer
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ip route show default&#x27;</b>
+default via 10.80.0.1 dev eth0 metric 202
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli ASIC_DB hget &quot;$(sonic-db-cli ASIC_DB keys &quot;*0.0.0.0/0*&quot;)&quot; SAI_ROUTE_ENTRY_ATTR_PACKET_ACTION&#x27;</b>
+SAI_PACKET_ACTION_DROP
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;nohup sudo config vrf add mgmt &gt; /dev/null 2&gt;&amp;1 &lt; /dev/null &amp;&#x27;; sleep 20
+./reach.sh | sed -n 3p</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable</pre></div>
+<p>leaf1 had no route for the packet, followed the default route, and sent it into the management network: a packet of the GPU network where it must never be. The tray that sent it hears nothing. With the mgmt VRF, <code translate="no">Destination Net Unreachable</code> comes back at once, and the cause is easy to find.</p>
+<h3>A cable is cut</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./refnet.sh cut tray1 rail0; sleep 3; ./reach.sh
+./lab.sh sh leaf1 &#x27;show ip interfaces | grep Ethernet; vtysh -c &quot;show ip route connected&quot; | grep 172&#x27;</b>
+leaf1:5 off
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     no: no answer
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.0 Destination Host Unreachable
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.127.1.1 Destination Net Unreachable
+Ethernet16             172.16.0.1/31        up/down       N/A             N/A
+Ethernet20             172.16.0.3/31        up/up         N/A             N/A
+C&gt;* 172.16.0.2/31 is directly connected, Ethernet20, weight 1, 00:01:53
+<span class="pr">pc# </span><b>./refnet.sh join tray1 rail0; sleep 3; ./reach.sh | head -1</b>
+leaf1:5 on
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch</pre></div>
+<p>This is a fault of the cable and not of the address, but it shows what is lost, IP by IP. The route 172.16.0.0/31 is gone from leaf1, and only rail0 of tray1 is cut off; rail1 and storage of the same tray go on. So far only leaf1 knows. Telling the other switches is the job of BGP.</p>
+<h3>Two NICs of one server in the same subnet</h3>
+<p>Give tray1 a second in-band port with an address in the same /24. Then let tor1 ask for the MAC address of 192.168.1.11.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip link add tray1-p5 mtu 9216 type veth peer name inband2 netns tray1; ip link set tray1-p5 up
+./lab.sh wire tray1:5 tor1:5
+ip netns exec tray1 ip link set inband2 up; ip netns exec tray1 ip addr add 192.168.1.21/24 dev inband2
+./lab.sh sh tor1 &#x27;sudo config vlan member add -u 101 Ethernet16&#x27;; sleep 5</b>
+tray1-p5 &lt;-&gt; tor1-p5
+<span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;sudo ip neigh flush dev Vlan101&#x27;
+for p in 3 5; do timeout 4 tcpdump -i tray1-p$p -nn arp 2&gt; /dev/null | grep ARP | sed &quot;s/^/port $p  /&quot; &amp; done; sleep 1
+./lab.sh sh tor1 &#x27;ping -c 1 -W 1 192.168.1.11 &gt; /dev/null&#x27;; wait</b>
+port 5  04:33:43.677995 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+port 5  04:33:43.678024 ARP, Reply 192.168.1.11 is-at 3e:1d:ed:cf:40:c7, length 28
+port 3  04:33:43.678112 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+port 3  04:33:43.678119 ARP, Reply 192.168.1.11 is-at 6e:0b:da:be:80:74, length 28</pre></div>
+<p>Only the NIC on port 3 has this address, but both NICs answered, each with its own MAC address. This is called ARP flux: by default Linux answers an ARP request for any of its addresses on whichever NIC it arrives. Which of the two the switch keeps in its ARP table is a matter of chance, so traffic may go to the wrong NIC, and RDMA connections can fail. There are two cures: one subnet for each NIC, as with /31, or two sysctl settings.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 sysctl -w net.ipv4.conf.all.arp_ignore=1 net.ipv4.conf.all.arp_announce=2
+./lab.sh sh tor1 &#x27;sudo ip neigh flush dev Vlan101&#x27;
+for p in 3 5; do timeout 4 tcpdump -i tray1-p$p -nn arp 2&gt; /dev/null | grep ARP | sed &quot;s/^/port $p  /&quot; &amp; done; sleep 1
+./lab.sh sh tor1 &#x27;ping -c 1 -W 1 192.168.1.11 &gt; /dev/null&#x27;; wait</b>
+net.ipv4.conf.all.arp_ignore = 1
+net.ipv4.conf.all.arp_announce = 2
+port 3  04:33:48.244214 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+port 3  04:33:48.244235 ARP, Reply 192.168.1.11 is-at 6e:0b:da:be:80:74, length 28
+port 3  04:33:49.056197 ARP, Request who-has 192.168.1.2 tell 192.168.1.11, length 28
+port 3  04:33:49.056807 ARP, Reply 192.168.1.2 is-at 22:19:d1:32:bc:fa, length 28
+port 5  04:33:48.244254 ARP, Request who-has 192.168.1.11 tell 192.168.1.2, length 28
+<span class="pr">pc# </span><b>ip link del tray1-p5; ./lab.sh sh tor1 &#x27;sudo config vlan member del 101 Ethernet16&#x27;
+./reach.sh</b>
+tray1 rail0    172.16.0.0     -&gt; tray2 rail0    172.16.0.2     yes, through 1 switch
+tray1 rail1    172.16.64.0    -&gt; tray2 rail1    172.16.64.2    yes, through 1 switch
+tray1 rail0    172.16.0.0     -&gt; tray2 rail1    172.16.64.2    no: From 172.16.0.1 Destination Net Unreachable
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.127.1.1 Destination Net Unreachable</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The packet reached the management network because this switch is virtual and its Linux kernel forwards. A real switch forwards in the ASIC, whose default route is DROP, as the output shows, and the packet would be discarded. But packets that the CPU of the switch sends itself, such as pings and BGP, follow the kernel&#x27;s routing table on a real switch too.</li><li>With the overlapping address, ASIC_DB did contain the route for the /24, because that one arrives separately, through the kernel and FRR. This makes the state even more confusing.</li><li>The values of <code class="nb" translate="no">arp_ignore</code> and <code class="nb" translate="no">arp_announce</code> are explained in <a href="https://docs.kernel.org/networking/ip-sysctl.html" target="_blank" rel="noopener">the Linux kernel documentation</a>. They only fix the ARP answers; which NIC a packet leaves by is still decided by the source rules of section 7.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. The same plan at real size</h2>
+<p>Now apply the rules of the reference network to the size of NVIDIA&#x27;s enterprise reference architecture for GB300: 8 racks, 576 GPUs, two planes, two racks on each leaf.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">Reference network</th><th scope="col">1 rack</th><th scope="col">8 racks</th></tr></thead><tbody><tr><th scope="row">compute tray</th><td data-l="Reference network">2</td><td data-l="1 rack">18</td><td data-l="8 racks">144</td></tr><tr><th scope="row">E-W NIC addresses</th><td data-l="Reference network">4</td><td data-l="1 rack">144</td><td data-l="8 racks">1,152</td></tr><tr><th scope="row">E-W leaves / spines</th><td data-l="Reference network">2 / 2</td><td data-l="1 rack">—</td><td data-l="8 racks">32 / 12</td></tr><tr><th scope="row">/31 subnets on one leaf</th><td data-l="Reference network">2</td><td data-l="1 rack">—</td><td data-l="8 racks">36</td></tr><tr><th scope="row">/31 subnets in one plane</th><td data-l="Reference network">4</td><td data-l="1 rack">72</td><td data-l="8 racks">576</td></tr><tr><th scope="row">in-band /24 subnets</th><td data-l="Reference network">1</td><td data-l="1 rack">1</td><td data-l="8 racks">1</td></tr><tr><th scope="row">storage /31 subnets (trays)</th><td data-l="Reference network">2</td><td data-l="1 rack">18</td><td data-l="8 racks">144</td></tr></tbody></table></div>
+<p>If every leaf of a plane announces its /31s one by one, a leaf learns 540 routes from the others. That is little for a switch of today, but it grows with the number of NICs. Summing them up as one /24 for each SU needs fewer routes, but then the other leaves cannot see that a single cable has failed. The page on BGP compares the two.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The 32 leaves and 12 spines, counted over both planes, and the two racks on a leaf are from <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">the reference architecture</a>. The rest is computed with the rules of this page. <a href="/en/ai-infra/beyond-rack/">Beyond the rack</a> shows the whole design.</li><li>One /24 for the in-band network of 8 racks (144 trays) matches the example of Mission Control. With gateways and other servers it still stays within 254 addresses.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">11. Failures and repairs</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:34.7em"><colgroup><col style="--w:8.7em"><col style="--w:12.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Repair</th></tr></thead><tbody><tr><th scope="row">the gateway does not answer; ip neigh says INCOMPLETE</th><td data-l="Cause">the cable is in the wrong port, or one of the two addresses is wrong</td><td data-l="Repair">look with tcpdump on the switch port which address is asking; compare the cabling with LLDP</td></tr><tr><th scope="row">the gateway answers, another tray on the same leaf does not</th><td data-l="Cause">the mask on the server is too wide</td><td data-l="Repair">check the mask with ip -br addr</td></tr><tr><th scope="row">rail0 works, the other rails fail or are slow</th><td data-l="Cause">no source rules, so everything leaves by rail0</td><td data-l="Repair">check the NIC with ip route get DESTINATION from SOURCE; add the rule and the table</td></tr><tr><th scope="row">the address is listed, but the switch does not answer pings</th><td data-l="Cause">the subnet overlaps with another port and orchagent rejected it</td><td data-l="Repair">look for “overlaps” in syslog and remove the wrong address</td></tr><tr><th scope="row">addresses of the data network show up in the management network</th><td data-l="Cause">data traffic uses the default route of the management port</td><td data-l="Repair">separate the port with config vrf add mgmt; the SSH session may drop</td></tr><tr><th scope="row">RDMA connections fail now and then; the MAC address of an IP keeps changing</th><td data-l="Cause">several NICs of a server in one subnet (ARP flux)</td><td data-l="Repair">use one subnet per NIC, or set arp_ignore and arp_announce</td></tr><tr><th scope="row">a server behind another ToR in the same subnet does not answer</th><td data-l="Cause">the subnet is split over two switches, and VXLAN is missing or broken</td><td data-l="Repair">find the ToR of the other server, then check EVPN</td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">12. The commands</h2>
+<p>All 16 were run in the lab. First, on a SONiC switch:</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">show ip interfaces</td><td>IPv4 addresses and the state of the ports</td></tr><tr><td translate="no">sudo config interface ip add Ethernet24 10.<wbr>9.<wbr>9.<wbr>1/<wbr>31</td><td>put an address on a port</td></tr><tr><td translate="no">sudo config interface ip remove Ethernet24 10.<wbr>9.<wbr>9.<wbr>1/<wbr>31</td><td>take it off again</td></tr><tr><td translate="no">sudo config interface ipv6 enable use-link-local-only Ethernet24</td><td>a port without an address of its own (unnumbered)</td></tr><tr><td translate="no">sudo config interface ipv6 disable use-link-local-only Ethernet24</td><td>undo that</td></tr><tr><td translate="no">vtysh -c &#x27;show ip route connected&#x27;</td><td>only the routes that come from addresses</td></tr><tr><td translate="no">vtysh -c &#x27;show ip route 172.<wbr>16.<wbr>64.<wbr>2&#x27;</td><td>the route to one destination; no output means no route</td></tr><tr><td translate="no">show arp</td><td>the ARP table with the ports</td></tr><tr><td translate="no">show mgmt-vrf routes</td><td>the routing table of the management port</td></tr><tr><td translate="no">sonic-db-cli APPL_DB keys &#x27;INTF_TABLE:<wbr>*&#x27;</td><td>the addresses handed to orchagent</td></tr><tr><td translate="no">sudo grep -h overlaps /var/<wbr>log/<wbr>syslog</td><td>addresses rejected because subnets overlap</td></tr><tr><td translate="no">sudo config save -y</td><td>write the running configuration to config_db.json</td></tr></tbody></table></div>
+<p>On a server (Linux):</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">ip -br -4 addr</td><td>the address of every port</td></tr><tr><td translate="no">ip rule</td><td>which routing table a source address uses</td></tr><tr><td translate="no">ip route get 172.<wbr>16.<wbr>64.<wbr>2 from 172.<wbr>16.<wbr>64.<wbr>0</td><td>the NIC and the gateway this packet will take</td></tr><tr><td translate="no">ip neigh</td><td>ARP results; INCOMPLETE and FAILED mean no answer</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">13. Not checked</h2>
+<ul><li>The <code class="nb" translate="no">ip addr</code> output of a real GB300 tray with an Ethernet E-W network. I found none in public, so the plan is built from the rule of the tool and the list of a GB200.</li><li>What a real ASIC does with an overlapping address. On the virtual switch I saw orchagent reject it.</li><li>BMCs and management switches. The management network of the lab is one bridge inside the PC.</li><li>The effect of ARP flux on RDMA. That is from the AMD guide; I have not reproduced it.</li></ul>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">What is the IP address of a GPU?</span><span class="a" id="ca0">it has none; the ports of its NIC do</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">How many IP addresses does a GB300 tray have?</span><span class="a" id="ca1">12 (E-W 8, in-band 1, storage 1, BMC 2)</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">With /31 in the E-W network, what goes away when a cable fails?</span><span class="a" id="ca2">the route of that one NIC address</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Subnet sizes of a plane, a rail and an SU in this rule?</span><span class="a" id="ca3">/14, /18, /24</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which rail is 172.16.64.2?</span><span class="a" id="ca4">rail 1 (64 = rail 1 × 64), second tray</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Gateway of a NIC with 172.16.0.2/31?</span><span class="a" id="ca5">172.16.0.3</span><button type="button" class="cbtn" aria-controls="ca5" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Which four objects does an address become in the ASIC?</span><span class="a" id="ca6">router interface, its own /32, the subnet route, the neighbor</span><button type="button" class="cbtn" aria-controls="ca6" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What does a tray use to pick the routing table of a rail?</span><span class="a" id="ca7">the source address (source rule)</span><button type="button" class="cbtn" aria-controls="ca7" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">The gateway answers, the next tray does not. What to check first?</span><span class="a" id="ca8">mask</span><button type="button" class="cbtn" aria-controls="ca8" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Same subnet, other ToR: why no answer?</span><span class="a" id="ca9">ARP does not cross to the other ToR</span><button type="button" class="cbtn" aria-controls="ca9" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Why does the management port go into the mgmt VRF?</span><span class="a" id="ca10">so that data traffic never uses its default route</span><button type="button" class="cbtn" aria-controls="ca10" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What is ARP flux?</span><span class="a" id="ca11">a NIC answering ARP for the address of another NIC</span><button type="button" class="cbtn" aria-controls="ca11" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>NVIDIA: <a href="https://github.com/NVIDIA/k8s-launch-kit/blob/main/pkg/networkoperatorplugin/spectrumx/addressing.go" target="_blank" rel="noopener">k8s-launch-kit: addressing.go</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">Mission Control: North-South Network Planning and Design</a> · <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/north-south-network-deployment-guide/nsnetcfg-input-file-format-manifest" target="_blank" rel="noopener">Mission Control: Input File Format (Manifest)</a> · <a href="https://docs.nvidia.com/mission-control/docs/2.5.0/rack-bring-up-install/config-for-provisioning/automated-rack-import-process" target="_blank" rel="noopener">Mission Control: Automated Rack Import Process</a> · <a href="https://docs.nvidia.com/pdf/dgx-spod-gb300-ra.pdf" target="_blank" rel="noopener">DGX SuperPOD with DGX GB300</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVL72 AI Factory: Network Logical Architecture</a></span><span>Guides of other vendors: <a href="https://docs.broadcom.com/doc/957608-AN2XX" target="_blank" rel="noopener">Broadcom 957608-AN210</a> · <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD: RoCE cluster network configuration</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-apstra-amd/jvd-ai-dc-apstra-amd.pdf" target="_blank" rel="noopener">Juniper JVD: AI DC with AMD GPUs</a> · <a href="https://www.ciscolive.com/c/dam/r/ciscolive/global-event/docs/2026/pdf/BRKXAR-2041.pdf" target="_blank" rel="noopener">Cisco Live 2026 BRKXAR-2041</a> · <a href="https://docs.asternos.com/aidc/technical-docs/enterprise-sonic-os-configure-ai-fabric-data-center/" target="_blank" rel="noopener">Asterfusion: CX864E</a></span><span>SONiC: <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/intfmgr.cpp" target="_blank" rel="noopener">intfmgrd</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/intfsorch.cpp" target="_blank" rel="noopener">IntfsOrch</a></span><span>Standards and Linux: <a href="https://www.rfc-editor.org/rfc/rfc3021" target="_blank" rel="noopener">RFC 3021 (/31)</a> · <a href="https://www.rfc-editor.org/rfc/rfc1918" target="_blank" rel="noopener">RFC 1918</a> · <a href="https://www.rfc-editor.org/rfc/rfc6598" target="_blank" rel="noopener">RFC 6598</a> · <a href="https://docs.kernel.org/networking/ip-sysctl.html" target="_blank" rel="noopener">ip-sysctl</a> · <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/infiniband/core/addr.c" target="_blank" rel="noopener">RDMA addr.c</a></span><span>Related pages: <a href="/en/net/sonic-lab/">A SONiC lab on one machine</a> · <a href="/en/net/sonic/">Anatomy of SONiC</a> · <a href="/en/net/lldp/">LLDP</a> · <a href="/en/net/lacp/">LACP</a> · <a href="/en/ai-infra/beyond-rack/">Beyond the rack</a></span><span>My run: 2026-12-23, on the network of the lab page (Ubuntu 24.04, the sonic-vs image of the SONiC 202611 branch, build 1316228) with three more switches. The commands with a prompt were run by a script, in the order of this page.</span><span>Documents and sources were downloaded and checked on 2026-12-23.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="ip-plan-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<script>
+(function(){var f=document.getElementById('calc'); if(!f) return; var o=document.getElementById('calc-out'), g=function(n){var e=f.querySelector('[name='+n+']'),v=Math.floor(+e.value);
+  return Math.max(+e.min,Math.min(+e.max,isNaN(v)?+e.min:v));};
+function run(){var p=g('plane'),r=g('rail'),s=g('su'),t=g('tray'),a=['172',16+4*p,64*r+s,2*(t-1)].join('.'),b=['172',16+4*p,64*r+s,2*(t-1)+1].join('.');
+  o.textContent='NIC '+a+'/31\nleaf '+b+'/31';}
+f.addEventListener('input',run); f.addEventListener('change',function(e){if(e.target.name) e.target.value=g(e.target.name); run();}); run();})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 5 of 5</a> <a class="site-order-pn" href="/en/net/lacp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">LACP: two cables, one link</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-24 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
