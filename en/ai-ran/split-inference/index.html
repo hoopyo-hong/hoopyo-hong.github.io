@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Does an AI answer arrive sooner when the phone and a nearby server split the work?</title>
+<meta name="description" content="Can a small model on the phone and a larger one on a server near the base station answer faster together? I measured how often the small model guesses right with public models, then compared five methods across round-trip times and device speeds. The page also covers routing by question and what happens to the conversation when the phone moves."><meta property="og:title" content="Does an AI answer arrive sooner when the phone and a nearby server split the work?"><meta property="og:description" content="Can a small model on the phone and a larger one on a server near the base station answer faster together? I measured how often the small model guesses right with public models, then compared five methods across round-trip times and device speeds. The page also covers routing by question and what happens to the conversation when the phone moves."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/ai-ran/split-inference/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/split-inference/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/split-inference/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#14756e;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap>*{min-width:0}
+.wrap{overflow-wrap:break-word}
+.qbox ol{margin:0;padding-left:1.45em;max-width:74ch}
+.qbox li+li{margin-top:8px}
+.wrap section>ol,.wrap section>ul{padding-left:1.45em;margin:0;max-width:70ch}
+.wrap section>ol>li+li,.wrap section>ul>li+li{margin-top:.6em}
+.wrap details{border:1px solid var(--rule);border-radius:9px;padding:11px 15px;background:var(--sheet);min-width:0}
+.wrap summary{cursor:pointer;color:var(--accent);font-weight:700}
+.wrap details>*+*{margin-top:10px}
+.wrap details p{font-size:14px}
+.wrap caption{padding:10px 12px;text-align:left;font-weight:700}
+.narrow .fig-scroll{width:100%;max-width:470px;margin:auto}
+.narrow figcaption{margin:0 auto;max-width:62ch}
+.narrow svg text{font-size:14px}
+.narrow svg .tb{font-size:14.5px}
+.narrow svg .sm{font-size:12.5px}
+@media(max-width:560px){.wrap{gap:32px}}
+
+@media(max-width:640px){.wrap .strip b{font-size:15px;white-space:nowrap}}
+.lab{display:grid;gap:10px}
+.lab .controls label{display:block;flex:1 1 100%;font-weight:700}
+.lab input{display:block;width:100%;max-width:470px;margin-top:8px;accent-color:var(--accent);min-height:32px}
+.lab .res{background:var(--accent-soft);border-radius:7px;padding:10px 13px;font-size:15px}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/ko/ai-ran/split-inference/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("split-inference-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 13 Split inference</div><h1>Does an AI answer arrive sooner when the phone and a nearby server split the work?</h1>
+<p class="lede">Phones can already run small AI models. A server near the base station can run a larger one. Sharing the work sounds faster, but there is a radio link in between.</p>
+<p>A small model on the phone can draft the answer a few tokens at a time while a large model on the server checks it. (A token is the piece of text a model writes at a time.) If the server is already fast, this does not speed things up. The server alone can stream the answer as it writes it, but with split work the two sides wait for each other every few tokens. It does help when the server’s model is large and slow, yet even then it was faster to let the server run the small model as well. There is still a reason to split: one server can serve more people.</p>
+<div class="qbox"><b>Three things to remember</b><ol><li><b>For speed, leave it to the server.</b> A fast server writes 40 tokens per second alone. With drafts from the phone it slows to 36; drafting for itself, it reaches 73.</li><li><b>What splitting buys is server capacity.</b> When the phone drafts four tokens at a time, the server time for a 1,000-token answer falls from 25 seconds to 8, but the answer slows to 30 tokens per second. A server that drafts for itself needs 14 seconds.</li><li><b>The phone can take the easy questions.</b> It took the 20% its small model was surest of. Accuracy slipped from 90.2% to 89.4%.</li></ol></div>
+<p class="note"><span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">40 → 36</b><span>Tokens per second on a fast server once the phone drafts</span></div><div><b class="k">25 → 8 s</b><span>Server time per 1,000 tokens when the phone drafts four at a time</span></div><div><b class="k">20%</b><span>Questions the phone answered, for 1 point of accuracy</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#ways">Four ways</a></li><li><a href="#wait">Server alone</a></li><li><a href="#guess">Draft accuracy</a></li><li><a href="#race">Speed</a></li><li><a href="#why">Capacity</a></li><li><a href="#route">By question</a></li><li><a href="#move">Moving</a></li><li><a href="#choose">How to choose</a></li><li><a href="#cards">Cards</a></li><li><a href="#src">Sources</a></li></ul></nav>
+<section id="ways" aria-labelledby="h-ways"><h2 id="h-ways">There are four ways to split</h2>
+<p>They differ in what is exchanged. For most of them, the number of round trips matters more than the amount of data.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">What is split</th><th scope="col">What is sent</th><th scope="col">Round trips for 128 tokens</th></tr></thead><tbody><tr><th scope="row">Questions: either the phone or the server answers</th><td>The text of question and answer</td><td>0 or 1</td></tr><tr><th scope="row">Layers: the first part of the model on the phone, the rest on the server</th><td>8 KB of layer output (hidden state) per token</td><td>128</td></tr><tr><th scope="row">Drafts: the phone writes a few tokens ahead, the server checks them</th><td>A few token IDs</td><td>about 38</td></tr><tr><th scope="row">KV cache: one side reads the question (prefill), the other writes the answer (decode)</th><td>147 MB for a 1,000-token question</td><td>1</td></tr></tbody></table></div>
+<p>Sizes are calculated for Qwen3-8B at 16 bits. The KV cache holds values the model keeps so that it need not recompute earlier text (<a href="/en/ai/hello-trace/">explained here</a>). A thousand tokens are about 4 KB as text but 147 MB as KV cache. On commercial 5G in Europe, <a href="https://arxiv.org/pdf/2310.11000" target="_blank" rel="noopener">measured uplink speeds</a> mostly averaged 20–80 Mbps. At 50 Mbps, sending the cache takes 24 seconds. It is better to send the text and compute again.</p>
+</section>
+<section id="wait" aria-labelledby="h-wait"><h2 id="h-wait">Why is the server fast on its own?</h2>
+<p>Because the round trip is added only once. While it writes the answer, the server does not wait for the phone.</p>
+<p>Each run of the model (a step) makes one token, and the server sends it at once (streaming). Whether the round trip (RTT) is 20 ms or 80 ms, only the first token is late by that much. After that, tokens arrive at the speed the server makes them. When the work is split, the next step cannot start until the other side’s result arrives, so the round trip is paid again and again.</p>
+<figure class="plate narrow"><div class="legend"><span><i style="background:var(--link);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>Phone computing</span><span><i style="background:var(--accent);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>Server computing</span><span><i style="border:0;border-top:2px dashed var(--muted);height:0;vertical-align:4px"></i>On the network</span></div><div class="fig-scroll"><svg viewBox="0 0 348 256" role="img" aria-label="Tokens made in the 400 ms after the first token: 16 for the server alone, 8 with layers split, about 11 with phone drafts." style="min-width:0px"><text x="6" y="26" class="t tb sm keep" text-anchor="start">Server alone</text><rect x="6.6" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="27.5" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="48.4" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="69.2" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="90.1" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="111.0" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="131.8" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="152.7" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="173.6" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="194.5" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="215.3" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="236.2" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="257.1" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="278.0" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="298.9" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="319.7" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><circle cx="26.9" cy="64" r="3" fill="var(--ink)"/><circle cx="47.8" cy="64" r="3" fill="var(--ink)"/><circle cx="68.6" cy="64" r="3" fill="var(--ink)"/><circle cx="89.5" cy="64" r="3" fill="var(--ink)"/><circle cx="110.4" cy="64" r="3" fill="var(--ink)"/><circle cx="131.2" cy="64" r="3" fill="var(--ink)"/><circle cx="152.1" cy="64" r="3" fill="var(--ink)"/><circle cx="173.0" cy="64" r="3" fill="var(--ink)"/><circle cx="193.9" cy="64" r="3" fill="var(--ink)"/><circle cx="214.8" cy="64" r="3" fill="var(--ink)"/><circle cx="235.6" cy="64" r="3" fill="var(--ink)"/><circle cx="256.5" cy="64" r="3" fill="var(--ink)"/><circle cx="277.4" cy="64" r="3" fill="var(--ink)"/><circle cx="298.2" cy="64" r="3" fill="var(--ink)"/><circle cx="319.1" cy="64" r="3" fill="var(--ink)"/><circle cx="340.0" cy="64" r="3" fill="var(--ink)"/><text x="342" y="26" class="t sm keep" text-anchor="end">16 tokens</text><text x="6" y="92" class="t tb sm keep" text-anchor="start">Layers split</text><line x1="6.0" y1="110" x2="14.3" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="14.9" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="35.2" y1="110" x2="43.6" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="43.6" y1="110" x2="51.9" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="52.5" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="72.8" y1="110" x2="81.1" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="81.1" y1="110" x2="89.5" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="90.1" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="110.4" y1="110" x2="118.7" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="118.7" y1="110" x2="127.1" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="127.7" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="147.9" y1="110" x2="156.3" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="156.3" y1="110" x2="164.7" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="165.2" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="185.5" y1="110" x2="193.9" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="193.9" y1="110" x2="202.2" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="202.8" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="223.1" y1="110" x2="231.4" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="231.4" y1="110" x2="239.8" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="240.4" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="260.7" y1="110" x2="269.0" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="269.0" y1="110" x2="277.4" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="278.0" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="298.2" y1="110" x2="306.6" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="306.6" y1="110" x2="314.9" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="315.6" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="335.8" y1="110" x2="340.0" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><circle cx="43.6" cy="130" r="3" fill="var(--ink)"/><circle cx="81.1" cy="130" r="3" fill="var(--ink)"/><circle cx="118.7" cy="130" r="3" fill="var(--ink)"/><circle cx="156.3" cy="130" r="3" fill="var(--ink)"/><circle cx="193.9" cy="130" r="3" fill="var(--ink)"/><circle cx="231.4" cy="130" r="3" fill="var(--ink)"/><circle cx="269.0" cy="130" r="3" fill="var(--ink)"/><circle cx="306.6" cy="130" r="3" fill="var(--ink)"/><text x="342" y="92" class="t sm keep" text-anchor="end">8 tokens</text><text x="6" y="158" class="t tb sm keep" text-anchor="start">Phone drafts four</text><rect x="6.6" y="166" width="62.3" height="20" rx="2" fill="var(--link)" opacity="1"/><line x1="69.5" y1="176" x2="77.8" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="78.4" y="166" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="98.7" y1="176" x2="107.0" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="107.6" y="166" width="62.3" height="20" rx="2" fill="var(--link)" opacity="1"/><line x1="170.5" y1="176" x2="178.8" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="179.4" y="166" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="199.7" y1="176" x2="208.1" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="208.7" y="166" width="62.3" height="20" rx="2" fill="var(--link)" opacity="1"/><line x1="271.5" y1="176" x2="279.9" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="280.5" y="166" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="300.8" y1="176" x2="309.1" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="309.7" y="166" width="29.7" height="20" rx="2" fill="var(--link)" opacity="1"/><circle cx="107.0" cy="196" r="5" fill="var(--ink)"/><circle cx="208.1" cy="196" r="5" fill="var(--ink)"/><circle cx="309.1" cy="196" r="5" fill="var(--ink)"/><text x="342" y="158" class="t sm keep" text-anchor="end">about 11 tokens</text><text x="6.0" y="232" class="tm sm keep" text-anchor="start">0</text><text x="89.5" y="232" class="tm sm keep" text-anchor="middle">100</text><text x="173.0" y="232" class="tm sm keep" text-anchor="middle">200</text><text x="256.5" y="232" class="tm sm keep" text-anchor="middle">300</text><text x="340.0" y="232" class="tm sm keep" text-anchor="end">400</text><text x="174" y="250" class="tm sm keep" text-anchor="middle">Time after the first token arrives (ms)</text></svg></div><figcaption>Dots are tokens arriving at the phone; a large dot is several at once. Calculated with a 20 ms round trip, 25 ms per server step and 19 ms per draft token on the phone.</figcaption></figure>
+<p>On real networks the round trip depends on where the server is. A <a href="https://ahmadhassandebugs.github.io/assets/pdf/5Gmmwavelatency_pam23.pdf" target="_blank" rel="noopener">study of commercial mmWave 5G</a> in the US measured 17 ms to a server inside the operator’s network, 38 ms to a data centre in the metro area and 44 ms to a regional one. The radio part was about 7 ms in every case.</p>
+<p>So if the server writes the answer alone, moving it from a data centre into the operator’s network brings the first token forward by only 20–30 ms. It is the split methods, with their many round trips, that gain most from a nearby server.</p>
+<p>The server can also beat the device working alone. On a <a href="https://arxiv.org/pdf/2602.23722" target="_blank" rel="noopener">5G AI-RAN testbed</a> at SUTD in Singapore, a model looked at a robot’s camera picture and answered which way to move. The same 3B model took 4.7–5.4 seconds on the device (Jetson Orin NX), 0.4–0.5 seconds on a server shared by the base station software and AI, and 0.5–0.6 seconds in a distant cloud.</p>
+</section>
+<section id="guess" aria-labelledby="h-guess"><h2 id="h-guess">How often does the small model guess the large one’s answer?</h2>
+<p>About eight tokens in ten. With four draft tokens per check, each check gained 3.3 tokens on average.</p>
+<p>In speculative decoding, a small model writes a few tokens ahead and the large model checks them all at once. From the first wrong token on, the draft is dropped and replaced by the large model’s token. The final answer is therefore the same as the large model’s own. A wrong guess costs time, not quality.</p>
+<p>I took Qwen3-8B as the server model and Qwen3-1.7B as the phone model, and compared 13,314 answer tokens over 120 questions.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Kind of question</th><th scope="col">Tokens guessed right</th><th scope="col">Tokens per check (at most 5)</th></tr></thead><tbody><tr><th scope="row">Maths problems</th><td>92%</td><td>4.2</td></tr><tr><th scope="row">Answering from documents (RAG)</th><td>80%</td><td>3.2</td></tr><tr><th scope="row">Summaries</th><td>78%</td><td>3.1</td></tr><tr><th scope="row">Translation (German to English)</th><td>87%</td><td>3.7</td></tr><tr><th scope="row">General chat</th><td>81%</td><td>3.4</td></tr><tr><th scope="row">Short knowledge questions</th><td>73%</td><td>2.9</td></tr><tr><th scope="row">Everyday questions in English</th><td>79%</td><td>3.2</td></tr><tr><th scope="row">The same questions in Korean</th><td>75%</td><td>3.0</td></tr></tbody></table></div>
+<p>The same question was harder to guess in Korean. Korean was lower in 17 of 24 pairs, by 4.5 percentage points on average (95% interval 1.1–8.0). Do not expect a gain measured in English to hold in a Korean service.</p>
+</section>
+<section id="race" aria-labelledby="h-race"><h2 id="h-race">Do phone drafts make the answer faster?</h2>
+<p>Only when the server is slow. Even then, a server that drafts for itself was slightly faster.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Method</th><th scope="col">Fast server (25 ms per step)</th><th scope="col">Slow server (67 ms)</th></tr></thead><tbody><tr><th scope="row">Server alone</th><td>40 tokens/s</td><td>15 tokens/s</td></tr><tr><th scope="row">Server also drafts</th><td>73 tokens/s</td><td>27 tokens/s</td></tr><tr><th scope="row">Phone drafts without pausing</th><td>36 tokens/s</td><td>24 tokens/s</td></tr><tr><th scope="row">Phone drafts, then waits</th><td>29 tokens/s</td><td>20 tokens/s</td></tr><tr><th scope="row">Layers split</th><td>22 tokens/s</td><td>11 tokens/s</td></tr></tbody></table></div>
+<p>Calculated with a 20 ms round trip and a phone that drafts 52 tokens per second, which Google <a href="https://developers.google.com/edge/litert-lm/overview" target="_blank" rel="noopener">measured</a> for Gemma 4 E2B on the GPU of a Galaxy S26 Ultra. The 25 ms and 67 ms steps are the <a href="https://arxiv.org/pdf/2608.16477" target="_blank" rel="noopener">token intervals reported</a> for Llama-3-8B and Qwen3-32B on one GPU (RTX A6000). I used my measured draft accuracy in every case, although the models differ.</p>
+<p>With a fast server, the trouble is the time the phone needs to draft. Four draft tokens take 76 ms, the round trip 20 ms and the check 25 ms, 121 ms in all. In that time the server alone writes almost five tokens. The draft yields 3.3 on average. Only when each server step is long is there time to draft.</p>
+<p>The gap grows as the server moves away. When the round trip goes from 20 ms to 80 ms, even drafting without pausing slows from 36 to 25 tokens per second on a fast server. The server alone keeps its speed. You can change the conditions below.</p>
+<div class="lab"><div class="controls"><label for="rt">Round trip: <output id="rv" for="rt"></output><input id="rt" type="range" min="5" max="100" step="5" value="20"></label><label for="sv">One server step: <output id="sw" for="sv"></output><input id="sv" type="range" min="10" max="100" step="1" value="25"></label><label for="ph">Phone time per draft token: <output id="pw" for="ph"></output><input id="ph" type="range" min="5" max="100" step="1" value="19"></label></div>
+<figure class="plate narrow" id="labfig"><div class="fig-scroll"><svg class="live" viewBox="0 0 348 236" role="img" aria-label="Tokens per second for five methods. The values follow the settings above." style="min-width:0px"><text x="4" y="17" class="t sm keep" text-anchor="start">Server alone</text><rect id="b-server" x="4" y="23" width="10" height="16" rx="3" fill="var(--accent)"/><text id="t-server" x="20" y="36" class="t tb sm keep"></text><text x="4" y="63" class="t sm keep" text-anchor="start">Server also drafts</text><rect id="b-serverplus" x="4" y="69" width="10" height="16" rx="3" fill="var(--accent)"/><text id="t-serverplus" x="20" y="82" class="t tb sm keep"></text><text x="4" y="109" class="t sm keep" text-anchor="start">Phone drafts without pausing</text><rect id="b-ahead" x="4" y="115" width="10" height="16" rx="3" fill="var(--link)"/><text id="t-ahead" x="20" y="128" class="t tb sm keep"></text><text x="4" y="155" class="t sm keep" text-anchor="start">Phone drafts, then waits</text><rect id="b-split" x="4" y="161" width="10" height="16" rx="3" fill="var(--link)"/><text id="t-split" x="20" y="174" class="t tb sm keep"></text><text x="4" y="201" class="t sm keep" text-anchor="start">Layers split</text><rect id="b-layers" x="4" y="207" width="10" height="16" rx="3" fill="var(--muted)"/><text id="t-layers" x="20" y="220" class="t tb sm keep"></text></svg></div><figcaption>Speed after the first token arrives, in tokens per second. Drafts are right as often as in the measurement above.</figcaption></figure>
+<p class="res" id="labres" role="status"></p></div>
+<p>Published measurements point the same way. In the <a href="https://arxiv.org/pdf/2603.19133" target="_blank" rel="noopener">PicoSpec paper</a>, an NVIDIA Jetson AGX drafted and a distant A100 server checked. Alone, the servers wrote 14 and 7 tokens per second, about as slow as my slow server or slower. Drafting without pausing was 1.1–1.5 times faster with the 14-token server and 2.5–2.9 times with the 7-token one. Drafting and then waiting was slower with the 14-token server, 0.4–0.6 times. Splitting layers gave 0.5–0.7 times on both.</p>
+<p>There is a result the other way. In <a href="https://arxiv.org/pdf/2611.18963" target="_blank" rel="noopener">SpecRelay</a> from Georgia Tech and Apple, a desktop GPU (RTX 4090) that drafted without pausing beat an A100 server that drafted for itself. Adding 50–200 ms of round trip reversed the order again. So splitting can win when the device drafts as fast as the server and sits close to it.</p>
+<p>Researchers at the University of Victoria in Canada worked this comparison out in formulas in a <a href="https://arxiv.org/pdf/2606.25091" target="_blank" rel="noopener">2026 paper</a>. At equal drafting speed, a device that drafts and then waits is always slower than a server that drafts for itself. Drafting without pausing wins only if the round trip is shorter than the time spent drafting. They also conclude, as my calculation does, that the main benefit of splitting is server capacity.</p>
+<p>For an answer that a person reads, the difference is hard to notice. Adults read English at <a href="https://www.gwern.net/doc/psychology/linguistics/2019-brysbaert.pdf" target="_blank" rel="noopener">238 words per minute on average</a>, roughly five tokens per second, and every method above is at least twice as fast. Token speed matters when an AI has to finish a long text or a program before the next step can start. For a reader, what counts more is when the first token arrives.</p>
+<details><summary>In detail · What was measured and what was calculated?</summary>
+<p>What I measured is how often drafts are right. Qwen3-8B wrote answers of up to 128 tokens, always taking the most likely token (greedy decoding). Qwen3-1.7B then read each answer, and I recorded at every position whether it would have chosen the same token. With that record, the result can be calculated exactly for any draft length. For six questions I also ran a real draft-and-check program and confirmed that every round matched (up to the first 64 tokens of each answer).</p>
+<p>The speeds are calculated from that record. I assumed that a check on the server takes one step whatever the draft length, and that the small model on the server needs a fifth of that per token. Draft lengths were chosen on half of the questions and evaluated on the other half. Two programs written in different ways gave the same values in every condition.</p>
+<p>The time the server needs for the small model is an assumption that can change the result. At a third of a step instead of a fifth, a slow server drafting for itself reaches 22 tokens per second, slightly behind the 24 with a phone that drafts without pausing. On a fast server the order does not change.</p>
+<p>If checking drafts takes longer than one step, the gain is smaller. The vLLM team <a href="https://blog.vllm.ai/2024/10/17/spec-decode.html" target="_blank" rel="noopener">measured</a> at most 1.5 times with a small draft model at one request per second. In my calculation, a server drafting for itself gains 1.8 times.</p>
+<p>For splitting by question, I compared confidence by the raw scores (logits), not the probabilities. At first I stored probabilities at 32 bits, and more than half of the questions rounded to exactly 1.0, so they could not be ranked. That rounding was why no threshold was found, so I stored the scores and measured again.</p>
+<p>Varying radio delay and queueing at the server are left out. The more often a method makes round trips, the more an uneven delay hurts it.</p>
+</details>
+</section>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">Then why split at all?</h2>
+<p>Because one server can serve more people. While it waits for one phone’s draft, it can work on other people’s requests. What splitting buys is server capacity more than speed.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">On a fast server</th><th scope="col">Tokens per second</th><th scope="col">Server time per 1,000 tokens</th></tr></thead><tbody><tr><th scope="row">Server alone</th><td>40</td><td>25 s</td></tr><tr><th scope="row">Server also drafts</th><td>73</td><td>14 s</td></tr><tr><th scope="row">Phone drafts two at a time without pausing</th><td>36</td><td>12 s</td></tr><tr><th scope="row">Phone drafts four at a time without pausing</th><td>30</td><td>8 s</td></tr></tbody></table></div>
+<p>To write 100 tokens alone, the server runs its model 100 times. Checking the phone’s drafts four tokens at a time, it needs 32. Unlike a server that drafts for itself, it also spends no time on the small model.</p>
+<p>Speed and server time do not improve together. With two tokens at a time the answer keeps the 36 tokens per second of the earlier table, but the server time is 12 seconds, only a little less than when the server drafts for itself. With four, the server time falls to 8 seconds and the answer slows to 30 tokens per second. That is still several times faster than people read.</p>
+<p>Published experiments agree. In <a href="https://arxiv.org/pdf/2611.18963" target="_blank" rel="noopener">SpecRelay</a>, a server that also drafted used 25 seconds of GPU time per 1,000 tokens. Moving the drafting to the device side cut that to about 8 seconds. In <a href="https://arxiv.org/pdf/2505.17052" target="_blank" rel="noopener">SpecEdge</a> from KAIST, server throughput rose 2.2 times. Both used a desktop GPU (RTX 4090) for drafting, not a phone.</p>
+<p>The gain shrinks on a busy server, though. A busy server computes many people’s requests together (batching). Checking drafts then takes extra time, and the time spent on wrong drafts is wasted. The vLLM team reported that speculative decoding made a heavily loaded server <a href="https://blog.vllm.ai/2024/10/17/spec-decode.html" target="_blank" rel="noopener">1.4–1.8 times slower</a>. So test at the request rate of the busiest hour.</p>
+</section>
+<section id="route" aria-labelledby="h-route"><h2 id="h-route">What if the phone answers only the easy questions?</h2>
+<p>The phone could take one question in five, with a small loss of accuracy.</p>
+<p>Instead of writing one answer together, decide for each question who answers (routing). I tested this on four-choice science questions (ARC-Challenge). If the phone model is surer of its answer than a threshold, that answer is used; otherwise the question goes to the server. I set the threshold on 295 validation questions, at the lowest value where accuracy does not fall below the server’s, and applied it once to 1,165 test questions.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Questions the phone takes</th><th scope="col">Accuracy, most confident first</th><th scope="col">Accuracy, at random</th></tr></thead><tbody><tr><th scope="row">None (server only)</th><td>90.2%</td><td>90.2%</td></tr><tr><th scope="row">20% (the threshold)</th><td>89.4%</td><td>86.7%</td></tr><tr><th scope="row">40%</th><td>88.7%</td><td>83.0%</td></tr><tr><th scope="row">60%</th><td>86.7%</td><td>79.5%</td></tr><tr><th scope="row">All (phone only)</th><td>72.3%</td><td>72.3%</td></tr></tbody></table></div>
+<p>Accuracy had not fallen on the validation questions, but on new ones it dropped by 0.9 percentage points (95% interval 0.3–1.5). Handing over more costs more, because the small model is sure of itself even when it is wrong. It gave more than 99% to 70% of its wrong answers. So do not pick a threshold by feel, such as “above 99%”. With that one the phone would take 86% of the questions and accuracy would fall to 77.7%.</p>
+<p>A better way of choosing lets the phone take more. SpecRelay looked up similar questions it had already tried and gave the device only the kinds it had answered well. When needed, the device’s model also wrote out its reasoning before answering. While keeping the 79.6% accuracy of the 14B server model, the device took 32% of the questions, and 57% when 500 ms was added to the round trip. The device was an RTX 4090.</p>
+<p>Products already use this method. With <a href="https://developer.android.com/ai/hybrid" target="_blank" rel="noopener">hybrid inference on Android</a>, the app decides whether to try the phone or the cloud first. Apple handles requests on the phone and sends more complex ones to <a href="https://security.apple.com/blog/private-cloud-compute/" target="_blank" rel="noopener">larger models in its cloud</a>.</p>
+</section>
+<section id="move" aria-labelledby="h-move"><h2 id="h-move">What happens to the conversation when the phone moves?</h2>
+<p>While an answer is arriving, it is simplest to let the original server finish. For a long conversation, send the text to the new server and let it compute again.</p>
+<p>If every base station has a server, the new station’s server is closer after a handover. But the KV cache of the conversation is still on the old one. An <a href="https://arxiv.org/pdf/2608.16477" target="_blank" rel="noopener">August 2026 paper</a> from the University of Science and Technology of China (not yet peer reviewed) compared how long the answer stops when a 4,000-token conversation with Qwen3-32B moves to the new server, with 300 Mbps between base stations.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">How it moves</th><th scope="col">How long the answer stops</th></tr></thead><tbody><tr><th scope="row">Send the whole KV cache</th><td>29 s</td></tr><tr><th scope="row">Send only the text and recompute</th><td>2.1 s</td></tr><tr><th scope="row">Predict the handover and move ahead of time</th><td>about 0.3 s</td></tr></tbody></table></div>
+<p>The last value is an average over repeated handovers along recorded vehicle routes, so its conditions differ slightly. Base stations linked by fibre can move data much faster: at 10 Gbps, 1 GB takes less than a second.</p>
+<p>If the original server keeps sending, the interruption is short but the path grows. In this paper the average gap between tokens rose from 67 ms to 283 ms after repeated handovers, which the authors attribute to the longer path. With plain streaming, though, a longer path should delay only the first token. The paper does not show how the gap itself grew, so check this in your own tests.</p>
+<p>The 5G specifications define how to switch a device’s path to a closer server. Moving the state of the conversation is <a href="https://www.3gpp.org/ftp/Specs/archive/23_series/23.548/23548-j50.zip" target="_blank" rel="noopener">outside their scope</a> and left to the application.</p>
+</section>
+<section id="choose" aria-labelledby="h-choose"><h2 id="h-choose">Which method should you choose?</h2>
+<p>Interpretation · This is how I would sum up my measurements and the published studies.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Situation</th><th scope="col">What to try first</th></tr></thead><tbody><tr><th scope="row">A person reads the answer and the server has room</th><td>Let the server write it alone and stream it</td></tr><tr><th scope="row">Many questions are within reach of the phone’s small model</th><td>Split by question, with a threshold set on real questions</td></tr><tr><th scope="row">The whole answer is needed sooner (the next step waits for a finished text or program)</th><td>Have the server run a small model too and draft for itself</td></tr><tr><th scope="row">Server capacity is short</th><td>Draft on the device and check on the server. With a phone the answer gets slower. Test at busy-hour load</td></tr><tr><th scope="row">The data is private and must not leave the phone</th><td>Let the phone answer alone</td></tr></tbody></table></div>
+<p>When someone shows that splitting made AI faster, check four things.</p>
+<ol><li><b>Did the server-only case stream its answer?</b> If a round trip was added to every token, the baseline is slower than in reality.</li><li><b>Was it also compared with a server that drafts for itself?</b> The benefit of drafting is not the benefit of splitting.</li><li><b>What was the device?</b> Results from a desktop GPU do not carry over to a phone.</li><li><b>How many people shared the server?</b> A gain measured with one user can vanish at busy hours.</li></ol>
+<p>I have checked these conclusions only under the conditions stated above. A small model trained to imitate the large one may guess right more often. The routing result comes from multiple-choice questions and does not carry over directly to long written answers. I did not measure power on the phone either: its GPU stays busy while drafting, so battery use needs a separate check.</p>
+<p>The <a href="/en/ai-ran/gpu-sharing/">GPU sharing article</a> covers how much of a base station’s GPU can be lent to AI, and the <a href="/en/ai-ran/ran-basics/">AI-RAN basics article</a> covers the 5G feature that decides which AI a question goes to.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">Number cards</h2><p class="jsonly">Read the question, say the answer, then tap to check. Shuffle changes the order.</p><div class="controls"><button id="cardsMix" type="button">Shuffle</button><button id="cardsAll" type="button">Show all / hide all</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">How many times does the server-only method pay the round trip?</span><span class="a" id="ca0">Once. Only the first token is late; the rest stream in.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What happens when a draft is wrong in speculative decoding?</span><span class="a" id="ca1">It is dropped from the wrong token on and replaced by the large model’s token. The final answer equals the large model’s.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What do phone drafts buy?</span><span class="a" id="ca2">Server capacity. With four at a time, server time per 1,000 tokens falls from 25 seconds to 8, but the answer gets slower.</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">Why not send the KV cache of a 1,000-token question?</span><span class="a" id="ca3">The text is 4 KB, the KV cache 147 MB. That is 24 seconds at 50 Mbps.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">Show answer</button></div><div class="card"><span class="q">What should you check first in a claim that splitting is faster?</span><span class="a" id="ca4">Whether the server it is compared with streamed its answer and drafted for itself.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">Show answer</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Studies of split execution: <a href="https://arxiv.org/pdf/2611.18963" target="_blank" rel="noopener">SpecRelay (2026-11, preprint)</a> · <a href="https://arxiv.org/pdf/2505.17052" target="_blank" rel="noopener">SpecEdge, NeurIPS 2025</a> · <a href="https://arxiv.org/pdf/2606.25091" target="_blank" rel="noopener">Speculation at a Distance, SEC 2026 workshop</a> · <a href="https://arxiv.org/pdf/2603.19133" target="_blank" rel="noopener">PicoSpec (2026-03, preprint)</a></span><span>Mobility: <a href="https://arxiv.org/pdf/2608.16477" target="_blank" rel="noopener">Pallas (2026-08, preprint)</a> · <a href="https://www.3gpp.org/ftp/Specs/archive/23_series/23.548/23548-j50.zip" target="_blank" rel="noopener">3GPP TS 23.548 V19.5.0 §6.3.5</a></span><span>Radio network speed and delay: <a href="https://ahmadhassandebugs.github.io/assets/pdf/5Gmmwavelatency_pam23.pdf" target="_blank" rel="noopener">mmWave 5G latency study, PAM 2023</a> · <a href="https://arxiv.org/pdf/2310.11000" target="_blank" rel="noopener">5G speeds in Europe and the US (2023)</a> · <a href="https://arxiv.org/pdf/2602.23722" target="_blank" rel="noopener">Response times on an AI-RAN testbed, INFOCOM Workshops 2026</a></span><span>Models and phones: <a href="https://huggingface.co/Qwen/Qwen3-8B" target="_blank" rel="noopener">Qwen3-8B</a> · <a href="https://github.com/hemingkx/Spec-Bench" target="_blank" rel="noopener">Spec-Bench questions</a> · <a href="https://huggingface.co/datasets/allenai/ai2_arc" target="_blank" rel="noopener">ARC-Challenge questions</a> · <a href="https://developers.google.com/edge/litert-lm/overview" target="_blank" rel="noopener">Phone speeds from LiteRT-LM</a> · <a href="https://blog.vllm.ai/2024/10/17/spec-decode.html" target="_blank" rel="noopener">Speculative decoding in vLLM (2024-10)</a></span><span>Products and reading speed: <a href="https://developer.android.com/ai/hybrid" target="_blank" rel="noopener">Android hybrid inference</a> · <a href="https://security.apple.com/blog/private-cloud-compute/" target="_blank" rel="noopener">Apple Private Cloud Compute</a> · <a href="https://www.gwern.net/doc/psychology/linguistics/2019-brysbaert.pdf" target="_blank" rel="noopener">Meta-analysis of reading speed (2019)</a></span><span>Checked on 23 December 2026. I measured draft accuracy and answer accuracy with public models and calculated the speeds from them. Nothing was measured on a phone or a radio network. “Interpretation” marks my judgement.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "cards": "Number cards", "cardsHint": "Read the question, say the answer, then tap to check. Shuffle changes the order.", "mix": "Shuffle", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="split-inference-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "Show answer", "hide": "Hide answer", "value": "Hidden value", "figure": "The values in this figure are hidden. Press Enter to show them all."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>
+(function(){
+const LANG=false,D=["128:e53edddf790f7ff6fff77f676fdabdd7", "128:ffffed52be63aeff1b97bea0df3b9ffb", "128:fe6a3fb791db338ffb5fddf9fd7edd9e", "128:5ff67bb92e2fbf7bdf7ffffe7ffe7e9f", "43:67bdfefefde", "128:767fbe5dfffffffffffff4f3eefffdef", "128:ff76eff7effffe7fffffffffbfefffff", "128:7ffa6ff7fedfdf7ffcebbf7ffffff7ff", "128:bfbff279ff7ffffffffffffffbfff7f9", "128:ffef9fdf2ff779ef3fdffe1fb7c3fbef", "128:7df3d3f77dafdfff7fdcddbfbebefcff", "128:f6bdeffffffffaefdff9be7effdf9dff", "18:1fffc", "25:7fddf78", "10:eec", "16:7bf7", "36:fff7dfef7", "26:ddfff7c", "20:97ff7", "14:fffc", "40:fffff7ffff", "33:ffffffaf8", "23:b9d9fe", "23:fdfdd6", "128:fb6f1de7fdfe36fa1b58bfcfffbfe6fe", "128:7e7fffff68ffedf3f9fbefeedf8593ef", "128:fffff9dff6f77ffafdffabefbccff2f5", "128:7ff7ffa337dffefbfefbfffcbdfb92be", "128:ff2ffffdeffefffe9fefffffbff576df", "128:3ffdfbfffd6ffffdfffdfdffcfff7ffa", "128:9ecfc2ff3f7dfffff435ecfdff3ffffc", "128:ffff3e637ff6903fdf3ff5fbfeb7dfe6", "128:fff7fffbfecf7fdffb7faf7ed49e5f9f", "128:7fcfffd7fbfb57fbb595ef4fbf1f3bf3", "128:e2f7bc0feb7f913fbeef75b1c3fdd5f7", "128:fe4feeb77bdff7fbf5ffbf4d7355ceea", "69:fff7ebded9bbf72bc8", "128:d7ff3fe6dfe55b7db79e6dfd6fcd3b79", "128:7ffb99479fbe7cf77cdb774f366b3def", "128:e7f37ffbddff3f7ff7fd2dfdbf5b7f7c", "128:f7f15aff77ecef3f6e38a6df6dbdfbf5", "128:5f4bbf08db56ec11b97efefe696a555b", "113:fff7d65bb8fc7cbfe72c7b67b6dd8", "121:7ffec15f7db776ecff0bda5c6bf3df8", "128:bbffebab8f76ffab3bdbd6fbce89fffb", "106:eedeffeef79f7dc7edaca8ff738", "128:ff7ff973ff9f3eed5f3fd7dfbffe137b", "128:ffbfffdffdf776d7f3ff5ff99fdddbb5", "128:5bfdff7ffffbf3fffffffffeffff7fff", "128:dffeffffffffeffbfffffbffffffffff", "128:eefffffffe7eefffbffdf3ffd7d5efff", "128:ffdf6fdffff77ffffffffefeffffffff", "128:f7bfefebffdffffffffff7ffffffffdf", "128:67f6bbffffffffffffffffdffc6fffff", "128:7efe5d7fb7bfefffffffffffffffffff", "128:eb7ffffffff5ffff7effffffffffdbfb", "128:ddfffffdffbedfffbfbffffbbfdfffff", "128:cfffdbffef5ffffff3fefffffdffffff", "128:ffeffffffeff9b7ffff7fffffffffbff", "128:ddffeedfff7fb8fffffffffffffffdff", "128:df7d77dbdd7afffbfffdf5afffeffebf", "128:fffffb1e7f3affd3efe53df7cedef2f7", "28:f7fffff", "128:dfffebcacefaffe17fde7faf6d0dffaf", "128:fbffcfef9eb5ffbfeefbb57ff7fec9b7", "128:ffc7ffefaff9c7ff7fafffb67fe1ffff", "32:dfbfbe7c", "128:5fcaf5bfff9dfbefbb3cfbfdfffa51fb", "128:bff5ddb7effffff6f5ff78ffc3fdfcf8", "128:fff757bf77deffa7effffadfe5f7fd7b", "67:3ffbff7f1fff883fa", "128:bf9ff7e9fffffdfffffff37f7cf7ff9a", "128:ffffdd7bdff7fafdde0f17ffaa6effef", "128:fff7e43f8bc7372f75d6f0eff6ffc8dd", "128:f9b67bfe5bef7ffffbf0354aafadd2cb", "128:6dfffd2edafed1cf2fcf9fd3d7ff59ed", "128:dff92387efdf3bffcf7a7b77a35b03ff", "128:fbffd5dbdf9fffe723afffdf7fe7fb7f", "128:edffbf7f7ecddd9486c17ef3b5fdd1bc", "85:d5fefffb7fbbf17ddcbff8", "128:fff3f3ff6e39fdeefb77fff77d39fbfe", "128:fffebfaefdf9bffd71eefef7ffbbefdd", "89:fffff9ffd89bffdff2ffff8", "85:ffbfff7dfffffefff43f78", "128:77f3fbe5fffffbdffb7feedffbfd73fd", "128:deffffffffeffaefffbfffffffffefff", "128:7e7b3fcffff9f7febf7b97fdc6dbbf6e", "128:7fef7ffffffffffffff7dffffbffffff", "49:f7f0e094fbd50", "76:ffed705b6ffdc9a92d7", "128:fffebfefa63abdfff3b33fe2977efebf", "128:fdb3dddffffffeb51fb67fff7cdef6bf", "128:ffcffdbbb9677f3fbfffffffb57eddea", "128:fea1cfe7dfcf7f7eecf3ff9fefbb1bef", "128:e7ffedf7dd39ddff2cfbfffdaf3ffbf6", "128:bffedf17fffffff7ffbb53fffdffeff7", "128:7ebf77dbd9b7fffeb6fa8f61dfbffdfa", "128:ffdeffdfadf25fa9fd7c6f5c7ae780bd", "128:7ffdffbddbbffff7f7eedfffedfbf6fc", "128:ebffffa5fffffeb6586dff7fea6b666b", "128:fffeae349367ee7af8bde77fd6cbf1bc", "128:fbd1f1ef6dddffedf6bbff79f7c7fc77", "128:ff86dd55b9fc593bebfb8ad9e7ed354d", "128:7fb7e077dfcb7daf5ffdfffbffdfbbff", "128:f77f4f8f4fef7bbdfb6d5fefcad9fffe", "128:7f5edbb7fbf7fffbad7d91ef96fddbdf", "128:77ffff9a5fee9e3d577df0ffffffffff", "128:bf7babae3feff6fefbfdfffffffffffd", "128:fffefbf6efb6ff97eee9ef7ff9e77ce7", "128:ff7fefffef37bff77ee18b6af7677a1d", "128:ebb7eb3ff9dfc33ebb8b66bdfbdfffdf", "128:eb1fddefe6efeb87fdaa757cc86fbf9b", "109:67afde3d53dffaf7d77213aaa3f8", "97:ffffffb7bffefffb97ffff5f8", "128:bcc676f77daf1fcb6f7deed667cd8fe3", "128:ff6f6eb6f7b5e56ffa7e77dff6ebcdd7", "128:ffb891e3f2fd6ffdbeefeeb7d7b5f5cf", "128:ffe7f4f93ffec7b0afb1f72ddebfdf5b", "109:dbff3df134f9c16bb37f79794ff8", "104:df7fe9febf3ee6df8b57fffeef"];
+ const KS=[1,2,3,4,6,8,12],V=D.map(s=>{const [n,h]=s.split(':'),m=[];for(const c of h)for(let b=3;b>=0;b--)m.push(parseInt(c,16)>>b&1);return m.slice(0,+n)});
+ const acc=(m,j,k)=>{let a=0;while(a<k&&m[j+a])a++;return a};
+ function rounds(m,K){let j=1,o=[];while(j<m.length){const k=Math.min(K,m.length-1-j);j+=acc(m,j,k)+1;o.push(k)}return o}
+ function ahead(m,R,ts,td,K){
+  const n=m.length;let j=1,t=0,free=0,st=0;
+  while(j<n){let s=j,tb=t;
+   for(;;){const e=Math.min(s+K,n);tb+=(e-s)*td;const fin=Math.max(tb+R/2,free)+ts;free=fin;st++;
+    const a=acc(m,s,e-s);if(a<e-s){j=s+a+1;t=fin+R/2;break}
+    if(e===n)return [fin+R/2,st];
+    if(!m[e]){j=e+1;t=fin+R/2;break}
+    s=e}}
+  return [t,st]}
+ const one={server:(m,R,ts)=>[(m.length-1)*ts,m.length-1],layers:(m,R,ts)=>[(m.length-1)*(ts+R),m.length-1],
+  serverplus:(m,R,ts,td,K)=>{const r=rounds(m,K);return [r.reduce((a,k)=>a+k*ts/5+ts,0),r.length]},
+  split:(m,R,ts,td,K)=>{const r=rounds(m,K);return [r.reduce((a,k)=>a+k*td+ts+R,0),r.length]},ahead};
+ function run(way,R,ts,td){
+  const f=one[way],ks=way==='server'||way==='layers'?[1]:KS;let best=1,low=1/0;
+  for(const K of ks){let s=0;for(let i=0;i<V.length;i+=2)s+=f(V[i],R,ts,td,K)[0];if(s<low){low=s;best=K}}
+  let t=0,st=0,n=0;for(let i=1;i<V.length;i+=2){const r=f(V[i],R,ts,td,best);t+=r[0];st+=r[1];n+=V[i].length-1}
+  return {ms:t/n,steps:100*st/n,K:best}}
+ const ko=LANG,g=id=>document.getElementById(id),W=['server','serverplus','ahead','split','layers'];
+ function draw(){
+   const R=+g('rt').value,ts=+g('sv').value,td=+g('ph').value,o={};
+   for(const k of W)o[k]=run(k,R,ts,td);
+   const v=k=>1000/o[k].ms,top=Math.max(...W.map(v));
+   g('rv').textContent=R+' ms';g('sw').textContent=ts+' ms';g('pw').textContent=td+' ms';
+   for(const k of W){const w=Math.max(2,v(k)/top*280);g('b-'+k).setAttribute('width',w.toFixed(1));g('t-'+k).setAttribute('x',(w+12).toFixed(1));g('t-'+k).textContent=Math.round(v(k))}
+   const p=o.ahead.ms<=o.split.ms?'ahead':'split',a=Math.round((o.server.ms/o[p].ms-1)*100),b=Math.round((o.serverplus.ms/o[p].ms-1)*100),s=Math.round(o[p].steps);
+   const say=(n,who)=>ko?(n>0?who+'보다 '+n+'% 빠르다':n<0?who+'보다 '+-n+'% 느리다':who+'와 속도가 같다'):(n>0?n+'% faster than '+who:n<0?-n+'% slower than '+who:'as fast as '+who);
+   g('labres').textContent=ko?'휴대폰이 draft 를 만들면 서버 혼자 할 때'+say(a,'')+'. 서버가 draft 까지 만들 때'+say(b,'')+'. 서버가 모델을 실행하는 횟수는 100토큰에 '+s+'번이다.':'With phone drafts, the answer is '+say(a,'the server alone')+' and '+say(b,'the server drafting for itself')+'. The server runs its model '+s+' times per 100 tokens.';
+ }
+ for(const i of ['rt','sv','ph'])g(i).addEventListener('input',draw);draw();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-ai-ran"><span class="site-order-u">Reading order</span> · AI-RAN · 13 of 13</a> <a class="site-order-pn" href="/en/ai-ran/gpu-sharing/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">Can a base station share its GPU with AI?</span></a></div>
+<footer class="site-foot"><div>Changes</div><ul><li>2026-12-23 — First published</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>휴대폰과 기지국 서버가 AI 계산을 나누면 답이 빨라질까?</title>
+<meta name="description" content="휴대폰의 작은 모델과 기지국 가까이에 둔 서버의 큰 모델이 함께 답을 만들면 빨라지는지 확인한다. 공개 모델로 작은 모델이 답을 맞히는 비율을 측정하고, 왕복 지연과 장비 속도를 바꿔 가며 다섯 방식을 비교한다. 질문별로 나누는 방법과 이동 중의 대화 상태도 다룬다."><meta property="og:title" content="휴대폰과 기지국 서버가 AI 계산을 나누면 답이 빨라질까?"><meta property="og:description" content="휴대폰의 작은 모델과 기지국 가까이에 둔 서버의 큰 모델이 함께 답을 만들면 빨라지는지 확인한다. 공개 모델로 작은 모델이 답을 맞히는 비율을 측정하고, 왕복 지연과 장비 속도를 바꿔 가며 다섯 방식을 비교한다. 질문별로 나누는 방법과 이동 중의 대화 상태도 다룬다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/split-inference/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/split-inference/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/split-inference/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#14756e;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap>*{min-width:0}
+.wrap{overflow-wrap:break-word}
+.qbox ol{margin:0;padding-left:1.45em;max-width:74ch}
+.qbox li+li{margin-top:8px}
+.wrap section>ol,.wrap section>ul{padding-left:1.45em;margin:0;max-width:70ch}
+.wrap section>ol>li+li,.wrap section>ul>li+li{margin-top:.6em}
+.wrap details{border:1px solid var(--rule);border-radius:9px;padding:11px 15px;background:var(--sheet);min-width:0}
+.wrap summary{cursor:pointer;color:var(--accent);font-weight:700}
+.wrap details>*+*{margin-top:10px}
+.wrap details p{font-size:14px}
+.wrap caption{padding:10px 12px;text-align:left;font-weight:700}
+.narrow .fig-scroll{width:100%;max-width:470px;margin:auto}
+.narrow figcaption{margin:0 auto;max-width:62ch}
+.narrow svg text{font-size:14px}
+.narrow svg .tb{font-size:14.5px}
+.narrow svg .sm{font-size:12.5px}
+@media(max-width:560px){.wrap{gap:32px}}
+
+@media(max-width:640px){.wrap .strip b{font-size:15px;white-space:nowrap}}
+.lab{display:grid;gap:10px}
+.lab .controls label{display:block;flex:1 1 100%;font-weight:700}
+.lab input{display:block;width:100%;max-width:470px;margin-top:8px;accent-color:var(--accent);min-height:32px}
+.lab .res{background:var(--accent-soft);border-radius:7px;padding:10px 13px;font-size:15px}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/en/ai-ran/split-inference/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("split-inference-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 13 분산 추론</div><h1>휴대폰과 기지국 서버가 AI 계산을 나누면 답이 빨라질까?</h1>
+<p class="lede">휴대폰도 작은 AI 모델은 직접 실행한다. 기지국 가까이에 둔 서버에서는 더 큰 모델을 실행할 수 있다. 둘이 나눠 계산하면 답이 더 빨리 나올 것 같지만, 그 사이에는 무선 구간이 있다.</p>
+<p>휴대폰의 작은 모델이 답을 몇 토큰씩 미리 쓰고, 서버의 큰 모델이 검증하게 할 수 있다. 토큰은 모델이 한 번에 하나씩 쓰는 글의 단위이고, 미리 쓴 토큰을 draft 라고 한다. 서버가 이미 빠르면 이렇게 나눠도 빨라지지 않는다. 서버 혼자라면 답을 쓰는 대로 바로 보내면 되지만, 나누면 몇 토큰마다 서로 기다려야 한다. 서버의 모델이 크고 느리면 빨라지지만, 그때도 서버가 작은 모델까지 함께 실행하는 편이 더 빨랐다. 그래도 나눌 이유는 있다. 서버 한 대가 더 많은 사람을 받을 수 있다.</p>
+<div class="qbox"><b>핵심 세 가지</b><ol><li><b>속도가 목적이면 서버에 맡긴다.</b> 빠른 서버는 혼자서 초당 40토큰을 쓴다. 휴대폰이 draft 를 만들면 36토큰으로 느려지고, 서버가 draft 까지 만들면 73토큰으로 빨라진다.</li><li><b>나눠서 얻는 이득은 서버 용량이다.</b> 휴대폰이 draft 를 네 토큰씩 만들면 답 1,000토큰에 드는 서버 시간이 25초에서 8초로 준다. 대신 답은 초당 30토큰으로 느려진다. 서버가 draft 까지 만들면 14초다.</li><li><b>쉬운 질문은 휴대폰이 맡을 수 있다.</b> 작은 모델이 가장 확신한 질문 20%를 휴대폰에 맡겼다. 정답률은 90.2%에서 89.4%로 조금 떨어졌다.</li></ol></div>
+<p class="note"><span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">40 → 36</b><span>빠른 서버에서 휴대폰이 draft 를 만들 때의 초당 토큰 수</span></div><div><b class="k">25 → 8초</b><span>휴대폰이 draft 를 네 토큰씩 만들 때 답 1,000토큰에 드는 서버 시간</span></div><div><b class="k">20%</b><span>휴대폰이 대신 답한 질문. 정답률은 1%포인트 떨어졌다</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#ways">네 가지 방법</a></li><li><a href="#wait">서버 혼자</a></li><li><a href="#guess">draft 정확도</a></li><li><a href="#race">속도 비교</a></li><li><a href="#why">서버 용량</a></li><li><a href="#route">질문별로</a></li><li><a href="#move">이동</a></li><li><a href="#choose">고르는 법</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="ways" aria-labelledby="h-ways"><h2 id="h-ways">나누는 방법은 네 가지다</h2>
+<p>방법마다 주고받는 데이터가 다르다. 대부분은 전송량보다 왕복 횟수가 더 중요하다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">나누는 단위</th><th scope="col">주고받는 것</th><th scope="col">128토큰을 쓸 때의 왕복</th></tr></thead><tbody><tr><th scope="row">질문: 휴대폰이나 서버 중 한쪽이 답한다</th><td>질문과 답 텍스트</td><td>0~1번</td></tr><tr><th scope="row">레이어: 모델의 앞부분은 휴대폰, 뒷부분은 서버</th><td>토큰마다 레이어의 출력(hidden state) 8 KB</td><td>128번</td></tr><tr><th scope="row">draft: 휴대폰이 몇 토큰을 미리 쓰고 서버가 검증(verify)한다</th><td>토큰 ID 몇 개</td><td>약 38번</td></tr><tr><th scope="row">KV 캐시: 한쪽이 질문을 읽고(prefill) 다른 쪽이 답을 쓴다(decode)</th><td>질문 1,000토큰에 147 MB</td><td>1번</td></tr></tbody></table></div>
+<p>데이터 크기는 Qwen3-8B 를 16비트로 실행한다고 보고 계산했다. KV 캐시는 모델이 앞의 내용을 다시 계산하지 않으려고 저장해 둔 값이다(<a href="/ko/ai/hello-trace/">설명 글</a>). 1,000토큰이면 텍스트로는 4 KB 쯤이지만 KV 캐시로는 147 MB 다. 유럽 상용 5G 에서 <a href="https://arxiv.org/pdf/2310.11000" target="_blank" rel="noopener">측정한 상향링크 속도</a>는 대부분 평균 20~80 Mbps 였다. 50 Mbps 라면 보내는 데만 24초가 걸린다. 텍스트를 보내고 다시 계산하는 편이 낫다.</p>
+</section>
+<section id="wait" aria-labelledby="h-wait"><h2 id="h-wait">서버 혼자 하면 왜 빠를까?</h2>
+<p>왕복 지연이 한 번만 더해지기 때문이다. 서버는 답을 쓰는 동안 휴대폰의 응답을 기다리지 않는다.</p>
+<p>서버는 모델을 한 번 실행할 때마다(step) 토큰을 하나씩 만들어 바로 보낸다(스트리밍). 왕복 지연(RTT)이 20 ms 든 80 ms 든 첫 토큰만 그만큼 늦고, 그다음부터는 서버가 만드는 속도 그대로 도착한다. 나눠서 계산하면 상대 쪽 결과를 받아야 다음 계산을 시작할 수 있어 왕복 지연이 계속 더해진다.</p>
+<figure class="plate narrow"><div class="legend"><span><i style="background:var(--link);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>휴대폰이 계산</span><span><i style="background:var(--accent);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>서버가 계산</span><span><i style="border:0;border-top:2px dashed var(--muted);height:0;vertical-align:4px"></i>네트워크로 전송</span></div><div class="fig-scroll"><svg viewBox="0 0 348 256" role="img" aria-label="첫 토큰이 도착한 뒤 400 ms 동안 세 방식이 만든 토큰 수. 서버 혼자 16토큰, 레이어를 나누면 8토큰, 휴대폰이 draft 를 만들면 약 11토큰." style="min-width:0px"><text x="6" y="26" class="t tb sm keep" text-anchor="start">서버 혼자</text><rect x="6.6" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="27.5" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="48.4" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="69.2" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="90.1" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="111.0" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="131.8" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="152.7" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="173.6" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="194.5" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="215.3" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="236.2" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="257.1" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="278.0" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="298.9" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><rect x="319.7" y="34" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><circle cx="26.9" cy="64" r="3" fill="var(--ink)"/><circle cx="47.8" cy="64" r="3" fill="var(--ink)"/><circle cx="68.6" cy="64" r="3" fill="var(--ink)"/><circle cx="89.5" cy="64" r="3" fill="var(--ink)"/><circle cx="110.4" cy="64" r="3" fill="var(--ink)"/><circle cx="131.2" cy="64" r="3" fill="var(--ink)"/><circle cx="152.1" cy="64" r="3" fill="var(--ink)"/><circle cx="173.0" cy="64" r="3" fill="var(--ink)"/><circle cx="193.9" cy="64" r="3" fill="var(--ink)"/><circle cx="214.8" cy="64" r="3" fill="var(--ink)"/><circle cx="235.6" cy="64" r="3" fill="var(--ink)"/><circle cx="256.5" cy="64" r="3" fill="var(--ink)"/><circle cx="277.4" cy="64" r="3" fill="var(--ink)"/><circle cx="298.2" cy="64" r="3" fill="var(--ink)"/><circle cx="319.1" cy="64" r="3" fill="var(--ink)"/><circle cx="340.0" cy="64" r="3" fill="var(--ink)"/><text x="342" y="26" class="t sm keep" text-anchor="end">16토큰</text><text x="6" y="92" class="t tb sm keep" text-anchor="start">레이어를 나눔</text><line x1="6.0" y1="110" x2="14.3" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="14.9" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="35.2" y1="110" x2="43.6" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="43.6" y1="110" x2="51.9" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="52.5" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="72.8" y1="110" x2="81.1" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="81.1" y1="110" x2="89.5" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="90.1" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="110.4" y1="110" x2="118.7" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="118.7" y1="110" x2="127.1" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="127.7" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="147.9" y1="110" x2="156.3" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="156.3" y1="110" x2="164.7" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="165.2" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="185.5" y1="110" x2="193.9" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="193.9" y1="110" x2="202.2" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="202.8" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="223.1" y1="110" x2="231.4" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="231.4" y1="110" x2="239.8" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="240.4" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="260.7" y1="110" x2="269.0" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="269.0" y1="110" x2="277.4" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="278.0" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="298.2" y1="110" x2="306.6" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><line x1="306.6" y1="110" x2="314.9" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="315.6" y="100" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="335.8" y1="110" x2="340.0" y2="110" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><circle cx="43.6" cy="130" r="3" fill="var(--ink)"/><circle cx="81.1" cy="130" r="3" fill="var(--ink)"/><circle cx="118.7" cy="130" r="3" fill="var(--ink)"/><circle cx="156.3" cy="130" r="3" fill="var(--ink)"/><circle cx="193.9" cy="130" r="3" fill="var(--ink)"/><circle cx="231.4" cy="130" r="3" fill="var(--ink)"/><circle cx="269.0" cy="130" r="3" fill="var(--ink)"/><circle cx="306.6" cy="130" r="3" fill="var(--ink)"/><text x="342" y="92" class="t sm keep" text-anchor="end">8토큰</text><text x="6" y="158" class="t tb sm keep" text-anchor="start">휴대폰이 4토큰씩 draft</text><rect x="6.6" y="166" width="62.3" height="20" rx="2" fill="var(--link)" opacity="1"/><line x1="69.5" y1="176" x2="77.8" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="78.4" y="166" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="98.7" y1="176" x2="107.0" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="107.6" y="166" width="62.3" height="20" rx="2" fill="var(--link)" opacity="1"/><line x1="170.5" y1="176" x2="178.8" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="179.4" y="166" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="199.7" y1="176" x2="208.1" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="208.7" y="166" width="62.3" height="20" rx="2" fill="var(--link)" opacity="1"/><line x1="271.5" y1="176" x2="279.9" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="280.5" y="166" width="19.7" height="20" rx="2" fill="var(--accent)" opacity="1"/><line x1="300.8" y1="176" x2="309.1" y2="176" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 2"/><rect x="309.7" y="166" width="29.7" height="20" rx="2" fill="var(--link)" opacity="1"/><circle cx="107.0" cy="196" r="5" fill="var(--ink)"/><circle cx="208.1" cy="196" r="5" fill="var(--ink)"/><circle cx="309.1" cy="196" r="5" fill="var(--ink)"/><text x="342" y="158" class="t sm keep" text-anchor="end">약 11토큰</text><text x="6.0" y="232" class="tm sm keep" text-anchor="start">0</text><text x="89.5" y="232" class="tm sm keep" text-anchor="middle">100</text><text x="173.0" y="232" class="tm sm keep" text-anchor="middle">200</text><text x="256.5" y="232" class="tm sm keep" text-anchor="middle">300</text><text x="340.0" y="232" class="tm sm keep" text-anchor="end">400</text><text x="174" y="250" class="tm sm keep" text-anchor="middle">첫 토큰이 도착한 뒤의 시간 (ms)</text></svg></div><figcaption>점은 휴대폰에 도착한 토큰이다. 큰 점은 여러 토큰이 한꺼번에 도착한 것이다. 왕복 지연 20 ms, 서버의 한 step 25 ms, 휴대폰의 draft 한 토큰 19 ms 로 계산했다.</figcaption></figure>
+<p>실제 상용망의 왕복 지연은 서버의 위치에 따라 달라진다. 미국의 mmWave 5G 에서 <a href="https://ahmadhassandebugs.github.io/assets/pdf/5Gmmwavelatency_pam23.pdf" target="_blank" rel="noopener">측정한 연구</a>를 보면 통신사 망 안에 둔 서버까지 17 ms, 같은 도시의 데이터센터까지 38 ms, 먼 지역의 데이터센터까지 44 ms 였다. 이 가운데 무선 구간은 어디서나 7 ms 쯤이었다.</p>
+<p>그래서 서버 혼자 답을 쓴다면, 서버를 데이터센터에서 통신사 망 안으로 옮겨도 첫 토큰이 20~30 ms 빨라질 뿐이다. 왕복이 잦은 분산 추론에서는 서버가 가까울수록 이득이 크다.</p>
+<p>서버에 맡기면 휴대폰 혼자 답할 때보다도 빠를 수 있다. 싱가포르 SUTD 의 <a href="https://arxiv.org/pdf/2602.23722" target="_blank" rel="noopener">5G AI-RAN 시험망</a>에서는 로봇이 찍은 사진을 보고 움직일 방향을 답하게 했다. 같은 3B 모델을 단말(Jetson Orin NX)에서 실행하면 4.7~5.4초, 기지국 소프트웨어와 AI 가 함께 쓰는 서버에서는 0.4~0.5초, 멀리 있는 클라우드에서는 0.5~0.6초가 걸렸다.</p>
+</section>
+<section id="guess" aria-labelledby="h-guess"><h2 id="h-guess">작은 모델은 큰 모델의 답을 얼마나 맞힐까?</h2>
+<p>열 토큰 가운데 여덟 토큰쯤 맞혔다. 그래서 draft 를 네 토큰씩 보내면 검증 한 번에 평균 3.3토큰이 확정됐다.</p>
+<p>작은 모델이 몇 토큰을 미리 쓰고 큰 모델이 한꺼번에 검증하는 방법을 speculative decoding 이라고 한다. 처음 틀린 토큰부터는 버리고 큰 모델의 토큰으로 바꾼다. 그래서 최종 답은 큰 모델이 혼자 쓴 답과 같다. draft 가 틀려도 답은 나빠지지 않고 시간만 더 걸린다.</p>
+<p>서버용 모델은 Qwen3-8B, 휴대폰용 모델은 Qwen3-1.7B 로 정했다. 질문 120개의 답 13,314토큰에서 두 모델이 고른 토큰을 비교했다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">질문의 종류</th><th scope="col">맞힌 비율</th><th scope="col">검증 한 번에 확정되는 토큰 (최대 5)</th></tr></thead><tbody><tr><th scope="row">수학 문제</th><td>92%</td><td>4.2</td></tr><tr><th scope="row">자료를 읽고 답하기 (RAG)</th><td>80%</td><td>3.2</td></tr><tr><th scope="row">요약</th><td>78%</td><td>3.1</td></tr><tr><th scope="row">번역 (독일어 → 영어)</th><td>87%</td><td>3.7</td></tr><tr><th scope="row">일반 대화</th><td>81%</td><td>3.4</td></tr><tr><th scope="row">짧은 지식 질문</th><td>73%</td><td>2.9</td></tr><tr><th scope="row">생활 질문 (영어)</th><td>79%</td><td>3.2</td></tr><tr><th scope="row">같은 질문 (한국어)</th><td>75%</td><td>3.0</td></tr></tbody></table></div>
+<p>같은 질문이라도 한국어로 물으면 맞힌 비율이 낮았다. 24쌍 가운데 17쌍에서 한국어가 낮았고, 차이는 평균 4.5%포인트였다(95% 구간 1.1~8.0). 영어로 측정한 이득이 한국어 서비스에서도 그대로 나온다고 보면 안 된다.</p>
+</section>
+<section id="race" aria-labelledby="h-race"><h2 id="h-race">draft 를 보내면 답이 빨라질까?</h2>
+<p>서버가 느릴 때만 빨라졌다. 그때도 서버가 draft 까지 만드는 편이 조금 더 빨랐다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">방식</th><th scope="col">빠른 서버 (한 step 25 ms)</th><th scope="col">느린 서버 (67 ms)</th></tr></thead><tbody><tr><th scope="row">서버 혼자</th><td>40토큰/초</td><td>15토큰/초</td></tr><tr><th scope="row">서버가 draft 까지 생성</th><td>73토큰/초</td><td>27토큰/초</td></tr><tr><th scope="row">휴대폰이 쉬지 않고 draft 생성</th><td>36토큰/초</td><td>24토큰/초</td></tr><tr><th scope="row">휴대폰이 draft 생성 후 대기</th><td>29토큰/초</td><td>20토큰/초</td></tr><tr><th scope="row">레이어를 나눔</th><td>22토큰/초</td><td>11토큰/초</td></tr></tbody></table></div>
+<p>왕복 지연 20 ms, 휴대폰의 draft 속도 초당 52토큰으로 계산했다. 52토큰은 구글이 Galaxy S26 Ultra 의 GPU 에서 Gemma 4 E2B 를 실행해 <a href="https://developers.google.com/edge/litert-lm/overview" target="_blank" rel="noopener">측정한 값</a>이다. 25 ms 와 67 ms 는 GPU 한 장(RTX A6000)에서 Llama-3-8B 와 Qwen3-32B 를 실행한 <a href="https://arxiv.org/pdf/2608.16477" target="_blank" rel="noopener">논문의 토큰 간격</a>이다. 모델이 달라도 draft 가 맞는 비율은 앞의 측정값을 그대로 썼다.</p>
+<p>빠른 서버에서는 휴대폰이 draft 를 만드는 시간이 문제다. draft 네 토큰을 만드는 데 76 ms, 왕복에 20 ms, 검증에 25 ms 가 걸려 모두 121 ms 다. 그동안 서버 혼자서는 거의 다섯 토큰을 쓴다. 같은 시간에 draft 로 확정되는 토큰은 평균 3.3개다. 서버의 한 step 이 길어야 draft 를 만들 시간이 생긴다.</p>
+<p>서버가 멀어지면 차이는 더 커진다. 왕복 지연이 20 ms 에서 80 ms 로 늘면, 쉬지 않고 draft 를 만드는 방식도 빠른 서버에서 초당 36토큰에서 25토큰으로 느려진다. 서버 혼자 쓰는 속도는 그대로다. 아래에서 조건을 직접 바꿔 볼 수 있다.</p>
+<div class="lab"><div class="controls"><label for="rt">왕복 지연: <output id="rv" for="rt"></output><input id="rt" type="range" min="5" max="100" step="5" value="20"></label><label for="sv">서버의 한 step: <output id="sw" for="sv"></output><input id="sv" type="range" min="10" max="100" step="1" value="25"></label><label for="ph">휴대폰이 draft 한 토큰을 만드는 시간: <output id="pw" for="ph"></output><input id="ph" type="range" min="5" max="100" step="1" value="19"></label></div>
+<figure class="plate narrow" id="labfig"><div class="fig-scroll"><svg class="live" viewBox="0 0 348 236" role="img" aria-label="다섯 방식의 초당 토큰 수. 값은 위의 조건에 따라 바뀐다." style="min-width:0px"><text x="4" y="17" class="t sm keep" text-anchor="start">서버 혼자</text><rect id="b-server" x="4" y="23" width="10" height="16" rx="3" fill="var(--accent)"/><text id="t-server" x="20" y="36" class="t tb sm keep"></text><text x="4" y="63" class="t sm keep" text-anchor="start">서버가 draft 까지 생성</text><rect id="b-serverplus" x="4" y="69" width="10" height="16" rx="3" fill="var(--accent)"/><text id="t-serverplus" x="20" y="82" class="t tb sm keep"></text><text x="4" y="109" class="t sm keep" text-anchor="start">휴대폰이 쉬지 않고 draft 생성</text><rect id="b-ahead" x="4" y="115" width="10" height="16" rx="3" fill="var(--link)"/><text id="t-ahead" x="20" y="128" class="t tb sm keep"></text><text x="4" y="155" class="t sm keep" text-anchor="start">휴대폰이 draft 생성 후 대기</text><rect id="b-split" x="4" y="161" width="10" height="16" rx="3" fill="var(--link)"/><text id="t-split" x="20" y="174" class="t tb sm keep"></text><text x="4" y="201" class="t sm keep" text-anchor="start">레이어를 나눔</text><rect id="b-layers" x="4" y="207" width="10" height="16" rx="3" fill="var(--muted)"/><text id="t-layers" x="20" y="220" class="t tb sm keep"></text></svg></div><figcaption>첫 토큰이 도착한 뒤의 속도(토큰/초)다. draft 가 맞는 비율은 앞의 측정값을 그대로 썼다.</figcaption></figure>
+<p class="res" id="labres" role="status"></p></div>
+<p>공개된 측정 결과도 비슷하다. 중국 연구진의 <a href="https://arxiv.org/pdf/2603.19133" target="_blank" rel="noopener">PicoSpec 논문</a>에서는 NVIDIA Jetson AGX 가 draft 를 만들고, 멀리 있는 A100 서버가 검증했다. 서버 혼자 할 때의 속도는 초당 14토큰과 7토큰으로, 위의 느린 서버와 비슷하거나 더 느리다. 쉬지 않고 draft 를 만들면 14토큰 서버에서 1.1~1.5배, 7토큰 서버에서 2.5~2.9배 빨라졌다. draft 를 보내고 기다리면 14토큰 서버에서는 0.4~0.6배로 오히려 느려졌다. 레이어를 나누면 두 서버 모두 0.5~0.7배였다.</p>
+<p>반대 결과도 있다. 조지아공대와 Apple 의 <a href="https://arxiv.org/pdf/2611.18963" target="_blank" rel="noopener">SpecRelay</a>에서는 데스크톱 GPU(RTX 4090)가 쉬지 않고 draft 를 만들자, A100 서버가 draft 까지 만드는 방식보다 빨랐다. 왕복 지연을 50~200 ms 더하자 순서가 다시 바뀌었다. 단말이 서버만큼 빠르게 draft 를 만들고 가까이 있으면 나누는 편이 유리하다는 뜻이다.</p>
+<p>캐나다 빅토리아대 연구진은 2026년 <a href="https://arxiv.org/pdf/2606.25091" target="_blank" rel="noopener">논문</a>에서 이 비교를 수식으로 정리했다. draft 를 만드는 속도가 같다면, 단말이 draft 를 만들고 기다리는 방식은 서버가 draft 까지 만드는 방식보다 항상 느리다. 쉬지 않고 만들어도 왕복 지연이 draft 를 만드는 시간보다 짧아야 앞선다. 나눠서 얻는 주된 이득이 서버 용량이라는 결론도 내 계산과 같다.</p>
+<p>사람이 읽는 답이라면 이 차이를 느끼기 어렵다. 성인이 영어를 읽는 속도는 <a href="https://www.gwern.net/doc/psychology/linguistics/2019-brysbaert.pdf" target="_blank" rel="noopener">분당 평균 238단어</a>, 토큰으로는 초당 다섯 개쯤이다. 위의 방식은 모두 그보다 두 배 이상 빠르다. 토큰 속도는 AI 가 긴 글이나 코드를 다 써야 다음 일을 시작할 수 있을 때 중요하다. 읽는 사람에게는 첫 토큰이 언제 오는지가 더 중요하다.</p>
+<details><summary>정확히 말하면 · 무엇을 측정하고 무엇을 계산했나?</summary>
+<p>draft 가 맞는 비율은 직접 측정했다. Qwen3-8B 가 greedy decoding(매번 확률이 가장 높은 토큰을 선택)으로 답을 최대 128토큰까지 쓰게 하고, Qwen3-1.7B 가 그 답을 읽으면서 토큰 위치마다 같은 토큰을 고르는지 기록했다. 이 기록이 있으면 draft 의 길이를 바꿔도 결과를 정확히 계산할 수 있다. 질문 여섯 개로는 draft 와 검증을 하는 프로그램을 실제로 실행해 계산과 대조했다(답마다 앞의 64토큰까지). 모두 같았다.</p>
+<p>속도는 이 기록으로 계산했다. 서버가 draft 를 검증하는 시간은 길이와 관계없이 한 step 으로, 서버가 작은 모델을 실행하는 시간은 한 step 의 5분의 1로 가정했다. draft 의 길이는 질문 절반으로 고르고 나머지 절반으로 평가했다. 서로 다른 방식으로 작성한 두 프로그램의 결과가 모든 조건에서 같았다.</p>
+<p>서버가 작은 모델을 실행하는 시간은 가정이라 결과를 바꿀 수 있다. 한 step 의 3분의 1로 늘리면 느린 서버가 draft 까지 만들 때 초당 22토큰이 되어, 휴대폰이 쉬지 않고 draft 를 만들 때의 24토큰보다 조금 느려진다. 빠른 서버에서는 순서가 바뀌지 않는다.</p>
+<p>draft 를 검증하는 계산이 한 step 보다 오래 걸리면 이득은 더 작다. vLLM 개발팀이 요청을 초당 한 건만 보내며 작은 draft 모델로 <a href="https://blog.vllm.ai/2024/10/17/spec-decode.html" target="_blank" rel="noopener">측정한 이득</a>은 최대 1.5배였다. 내 계산에서 서버가 draft 까지 만들 때의 이득은 1.8배다.</p>
+<p>질문별로 나눌 때는 확률이 아니라 확률로 바꾸기 전의 값(logit)으로 확신도를 비교했다. 처음에는 확률을 32비트로 저장했는데, 절반이 넘는 문제가 똑같이 1.0 이 되어 순서를 가릴 수 없었다. 기준을 찾지 못한 이유가 이 반올림이어서, logit 을 저장해 다시 측정했다.</p>
+<p>무선 지연의 변동과 서버의 대기 시간은 계산에 넣지 않았다. 지연이 일정하지 않으면 왕복이 잦은 방식일수록 불리하다.</p>
+</details>
+</section>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">그런데도 왜 나누려고 할까?</h2>
+<p>서버 한 대가 더 많은 사람을 받을 수 있기 때문이다. 서버는 휴대폰의 draft 를 기다리는 동안 다른 사람의 요청을 처리할 수 있다. 나누면 속도보다 서버 용량에서 이득을 본다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">빠른 서버에서</th><th scope="col">초당 토큰 수</th><th scope="col">1,000토큰에 드는 서버 시간</th></tr></thead><tbody><tr><th scope="row">서버 혼자</th><td>40</td><td>25초</td></tr><tr><th scope="row">서버가 draft 까지 생성</th><td>73</td><td>14초</td></tr><tr><th scope="row">휴대폰이 쉬지 않고 두 토큰씩 draft 생성</th><td>36</td><td>12초</td></tr><tr><th scope="row">휴대폰이 쉬지 않고 네 토큰씩 draft 생성</th><td>30</td><td>8초</td></tr></tbody></table></div>
+<p>서버가 혼자 100토큰을 쓰려면 모델을 100번 실행한다. 휴대폰이 보낸 draft 를 네 토큰씩 검증하면 32번이면 된다. 서버가 draft 까지 만들 때와 달리 작은 모델을 실행하는 시간도 들지 않는다.</p>
+<p>속도와 서버 시간은 함께 좋아지지 않는다. 두 토큰씩 보내면 앞의 표처럼 초당 36토큰이지만, 서버 시간은 12초로 서버가 draft 까지 만들 때보다 조금 적을 뿐이다. 네 토큰씩 보내면 서버 시간은 8초로 줄고 답은 초당 30토큰으로 느려진다. 그래도 사람이 읽는 속도보다는 몇 배 빠르다.</p>
+<p>공개된 실험도 비슷하다. <a href="https://arxiv.org/pdf/2611.18963" target="_blank" rel="noopener">SpecRelay</a>에서는 서버가 draft 까지 만들 때 1,000토큰에 GPU 시간이 25초 들었다. draft 를 단말 쪽에 맡기자 약 8초로 줄었다. KAIST 의 <a href="https://arxiv.org/pdf/2505.17052" target="_blank" rel="noopener">SpecEdge</a>에서는 서버의 처리량이 2.2배로 늘었다. 다만 두 연구 모두 휴대폰이 아니라 데스크톱 GPU(RTX 4090)로 draft 를 만들었다.</p>
+<p>서버가 붐비면 이 이득이 줄어든다. 이때 서버는 여러 사람의 요청을 묶어 한 번에 계산한다(batch). 그러면 draft 를 검증하는 데에도 시간이 더 걸리고, 틀린 draft 를 검증한 시간은 낭비된다. vLLM 개발팀은 요청이 몰릴 때 speculative decoding 을 켜면 오히려 <a href="https://blog.vllm.ai/2024/10/17/spec-decode.html" target="_blank" rel="noopener">1.4~1.8배 느려졌다고</a> 보고했다. 그래서 가장 붐비는 시간의 요청량으로 시험해야 한다.</p>
+</section>
+<section id="route" aria-labelledby="h-route"><h2 id="h-route">쉬운 질문만 휴대폰이 답하면 어떨까?</h2>
+<p>질문 다섯 개 가운데 하나는 휴대폰에 맡길 수 있었다. 정답률은 조금 떨어졌다.</p>
+<p>답을 함께 만드는 대신 휴대폰과 서버 중 어느 쪽이 답할지 질문마다 정하는 방법이다(routing). 사지선다 과학 문제(ARC-Challenge)로 시험했다. 휴대폰 모델의 확신도(confidence)가 기준(threshold)보다 높으면 그 답을 쓰고, 낮으면 서버로 보낸다. 기준은 validation 세트 295문제에서 정답률이 서버보다 떨어지지 않는 가장 낮은 값으로 정했다. 그 기준을 test 세트 1,165문제에 한 번 적용했다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">휴대폰이 맡는 질문</th><th scope="col">확신도가 높은 순서로 맡길 때의 정답률</th><th scope="col">무작위로 맡길 때</th></tr></thead><tbody><tr><th scope="row">없음 (서버만)</th><td>90.2%</td><td>90.2%</td></tr><tr><th scope="row">20% (미리 정한 기준)</th><td>89.4%</td><td>86.7%</td></tr><tr><th scope="row">40%</th><td>88.7%</td><td>83.0%</td></tr><tr><th scope="row">60%</th><td>86.7%</td><td>79.5%</td></tr><tr><th scope="row">모두 (휴대폰만)</th><td>72.3%</td><td>72.3%</td></tr></tbody></table></div>
+<p>validation 세트에서는 떨어지지 않던 정답률이 test 세트에서는 0.9%포인트 떨어졌다(95% 구간 0.3~1.5). 더 맡기면 정답률이 더 떨어진다. 작은 모델은 틀릴 때도 확신하기 때문이다. 틀린 문제의 70%에도 99% 넘는 확률을 매겼다. 그래서 “99% 넘게 확신하면 맡긴다”처럼 감으로 정하면 안 된다. 그 기준이라면 휴대폰이 질문의 86%를 맡고 정답률은 77.7%로 떨어진다.</p>
+<p>고르는 방법이 좋으면 더 맡길 수 있다. SpecRelay 는 미리 풀어 본 질문 가운데 비슷한 것을 찾아, 단말이 잘 맞힌 종류의 질문만 단말에 맡겼다. 단말의 모델은 필요하면 풀이 과정까지 쓰고 답했다. 14B 서버 모델의 정답률 79.6%를 유지하면서 질문의 32%를 단말이 맡았고, 왕복 지연이 500 ms 늘면 57%를 맡았다. 단말은 RTX 4090 이다.</p>
+<p>이미 제품에도 쓰이는 방법이다. <a href="https://developer.android.com/ai/hybrid" target="_blank" rel="noopener">Android 의 hybrid inference</a>에서는 휴대폰과 클라우드 가운데 어느 쪽을 먼저 쓸지 앱이 정한다. Apple 은 요청을 휴대폰에서 처리하고, 더 복잡한 요청은 <a href="https://security.apple.com/blog/private-cloud-compute/" target="_blank" rel="noopener">클라우드의 큰 모델</a>로 보낸다.</p>
+</section>
+<section id="move" aria-labelledby="h-move"><h2 id="h-move">이동하면 대화 상태는 어떻게 할까?</h2>
+<p>답을 받는 중이라면 원래 서버가 끝까지 보내는 편이 간단하다. 대화를 길게 이어 간다면 대화 내용을 텍스트로 새 서버에 보내 다시 계산하게 한다.</p>
+<p>기지국마다 서버가 있으면 핸드오버한 뒤에는 새 기지국의 서버가 더 가깝다. 그런데 대화의 KV 캐시는 원래 서버에 있다. 중국 과학기술대의 <a href="https://arxiv.org/pdf/2608.16477" target="_blank" rel="noopener">2026년 8월 논문</a>(preprint)에서는 Qwen3-32B 와 4,000토큰 길이의 대화를 새 서버로 옮길 때 답이 끊기는 시간을 비교했다. 기지국 사이의 전송 속도는 300 Mbps 다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">옮기는 방법</th><th scope="col">답이 끊기는 시간</th></tr></thead><tbody><tr><th scope="row">KV 캐시를 모두 보낸다</th><td>29초</td></tr><tr><th scope="row">텍스트만 보내고 새 서버가 다시 계산한다</th><td>2.1초</td></tr><tr><th scope="row">핸드오버를 예측해 미리 옮긴다</th><td>약 0.3초</td></tr></tbody></table></div>
+<p>마지막 값은 차량의 실제 주행 기록대로 핸드오버를 반복한 실험의 평균이라 조건이 조금 다르다. 광케이블로 연결된 기지국 사이라면 이보다 훨씬 빠르게 옮길 수 있다. 10 Gbps 라면 1 GB 를 1초 안에 보낸다.</p>
+<p>원래 서버가 계속 보내면 끊김은 짧지만 경로가 길어진다. 이 논문에서는 핸드오버가 반복되면서 토큰 간격이 평균 67 ms 에서 283 ms 로 늘었고, 저자들은 경로가 길어졌기 때문이라고 설명한다. 하지만 스트리밍만 한다면 경로가 길어져도 첫 토큰만 늦어야 한다. 간격까지 늘어난 과정은 논문에 나오지 않으므로 직접 시험할 때 확인해야 한다.</p>
+<p>5G 규격에는 단말의 경로를 가까운 서버로 바꾸는 절차가 있다. 하지만 대화 상태를 새 서버로 옮기는 일은 <a href="https://www.3gpp.org/ftp/Specs/archive/23_series/23.548/23548-j50.zip" target="_blank" rel="noopener">규격의 범위 밖</a>이고 애플리케이션이 처리해야 한다.</p>
+</section>
+<section id="choose" aria-labelledby="h-choose"><h2 id="h-choose">어떤 방법을 고를까?</h2>
+<p>해석 · 내 측정과 공개된 연구를 정리하면 아래와 같다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">상황</th><th scope="col">먼저 시도할 방법</th></tr></thead><tbody><tr><th scope="row">사람이 읽을 답이고 서버에 여유가 있다</th><td>서버 혼자 답을 쓰고 스트리밍한다</td></tr><tr><th scope="row">휴대폰의 작은 모델로 풀 수 있는 질문이 많다</th><td>질문별로 나눈다. 고르는 기준은 실제 질문으로 정한다</td></tr><tr><th scope="row">답 전체가 더 빨리 나와야 한다 (긴 글이나 코드가 완성돼야 다음 일을 시작한다)</th><td>서버가 작은 모델도 함께 실행해 draft 를 만든다</td></tr><tr><th scope="row">서버 용량이 부족하다</th><td>단말이 draft 를 만들고 서버가 검증한다. 휴대폰이면 답이 느려진다. 붐비는 시간의 요청량으로 시험한다</td></tr><tr><th scope="row">개인 정보라 밖으로 보낼 수 없다</th><td>휴대폰 혼자 답한다</td></tr></tbody></table></div>
+<p>나눠서 빨라졌다는 결과를 볼 때는 네 가지를 확인한다.</p>
+<ol><li><b>서버 혼자 할 때 답을 스트리밍했나?</b> 토큰마다 왕복 지연을 더해 계산했다면 비교 대상이 실제보다 느리다.</li><li><b>서버가 draft 까지 만드는 방식과도 비교했나?</b> draft 로 빨라진 것과 나눠서 빨라진 것을 구분해야 한다.</li><li><b>단말은 무엇이었나?</b> 데스크톱 GPU 로 얻은 결과는 휴대폰에 그대로 적용할 수 없다.</li><li><b>몇 명이 함께 쓰는 서버였나?</b> 한 명일 때의 이득은 붐비는 시간에 사라질 수 있다.</li></ol>
+<p>이 결론은 위에 적은 조건에서만 확인했다. 작은 모델을 큰 모델에 맞춰 따로 학습하면 draft 가 더 자주 맞을 수 있다. 객관식 문제에서 얻은 routing 결과는 긴 글을 쓰는 질문에 그대로 적용할 수 없다. 휴대폰의 전력도 측정하지 않았다. draft 를 만드는 동안 휴대폰의 GPU 는 계속 동작하므로 배터리 사용량을 따로 확인해야 한다.</p>
+<p>기지국 서버의 GPU 를 AI 에 얼마나 내줄 수 있는지는 <a href="/ko/ai-ran/gpu-sharing/">GPU 공유 글</a>에서, 단말의 질문을 어느 AI 로 보낼지 정하는 5G 기능은 <a href="/ko/ai-ran/ran-basics/">AI-RAN 기초 글</a>에서 다룬다.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">서버 혼자 할 때 왕복 지연은 몇 번 더해질까?</span><span class="a" id="ca0">한 번. 첫 토큰만 늦고 나머지는 서버가 만드는 속도로 도착한다.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">speculative decoding 에서 draft 가 틀리면?</span><span class="a" id="ca1">틀린 토큰부터 버리고 큰 모델의 토큰으로 바꾼다. 최종 답은 큰 모델의 답과 같다.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">휴대폰이 draft 를 만들면 어떤 이득이 있을까?</span><span class="a" id="ca2">서버 용량이 늘어난다. 네 토큰씩 만들면 답 1,000토큰에 드는 서버 시간이 25초에서 8초로 준다. 대신 답은 느려진다.</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">질문 1,000토큰의 KV 캐시를 보내지 않는 이유는?</span><span class="a" id="ca3">텍스트는 4 KB, KV 캐시는 147 MB 다. 50 Mbps 로 24초 걸린다.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">나눠서 빨라졌다는 결과에서 먼저 볼 것은?</span><span class="a" id="ca4">비교 대상인 서버가 답을 스트리밍했는지, draft 도 만들었는지.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>나눠서 실행한 연구: <a href="https://arxiv.org/pdf/2611.18963" target="_blank" rel="noopener">SpecRelay (2026-11, preprint)</a> · <a href="https://arxiv.org/pdf/2505.17052" target="_blank" rel="noopener">SpecEdge, NeurIPS 2025</a> · <a href="https://arxiv.org/pdf/2606.25091" target="_blank" rel="noopener">Speculation at a Distance, SEC 2026 워크숍</a> · <a href="https://arxiv.org/pdf/2603.19133" target="_blank" rel="noopener">PicoSpec (2026-03, preprint)</a></span><span>이동: <a href="https://arxiv.org/pdf/2608.16477" target="_blank" rel="noopener">Pallas (2026-08, preprint)</a> · <a href="https://www.3gpp.org/ftp/Specs/archive/23_series/23.548/23548-j50.zip" target="_blank" rel="noopener">3GPP TS 23.548 V19.5.0 §6.3.5</a></span><span>무선망의 속도와 지연: <a href="https://ahmadhassandebugs.github.io/assets/pdf/5Gmmwavelatency_pam23.pdf" target="_blank" rel="noopener">mmWave 5G 의 지연 측정, PAM 2023</a> · <a href="https://arxiv.org/pdf/2310.11000" target="_blank" rel="noopener">유럽⁠·미국 5G 의 속도 측정 (2023)</a> · <a href="https://arxiv.org/pdf/2602.23722" target="_blank" rel="noopener">AI-RAN 시험망의 응답 시간, INFOCOM Workshops 2026</a></span><span>모델과 휴대폰: <a href="https://huggingface.co/Qwen/Qwen3-8B" target="_blank" rel="noopener">Qwen3-8B</a> · <a href="https://github.com/hemingkx/Spec-Bench" target="_blank" rel="noopener">Spec-Bench 질문</a> · <a href="https://huggingface.co/datasets/allenai/ai2_arc" target="_blank" rel="noopener">ARC-Challenge 문제</a> · <a href="https://developers.google.com/edge/litert-lm/overview" target="_blank" rel="noopener">LiteRT-LM 의 휴대폰 속도</a> · <a href="https://blog.vllm.ai/2024/10/17/spec-decode.html" target="_blank" rel="noopener">vLLM 의 speculative decoding 측정 (2024-10)</a></span><span>제품과 읽는 속도: <a href="https://developer.android.com/ai/hybrid" target="_blank" rel="noopener">Android hybrid inference</a> · <a href="https://security.apple.com/blog/private-cloud-compute/" target="_blank" rel="noopener">Apple Private Cloud Compute</a> · <a href="https://www.gwern.net/doc/psychology/linguistics/2019-brysbaert.pdf" target="_blank" rel="noopener">읽는 속도의 메타 분석 (2019)</a></span><span>2026-12-23에 확인했다. draft 정확도와 정답률은 공개 모델로 직접 측정했고, 속도는 그 값으로 계산했다. 휴대폰과 무선망에서 측정한 값이 아니다. ‘해석’은 자료를 읽고 내린 내 판단이다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="split-inference-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "답 보기", "hide": "답 가리기", "value": "가려진 값", "figure": "그림의 값이 가려져 있다. Enter 를 누르면 모두 보인다."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>
+(function(){
+const LANG=true,D=["128:e53edddf790f7ff6fff77f676fdabdd7", "128:ffffed52be63aeff1b97bea0df3b9ffb", "128:fe6a3fb791db338ffb5fddf9fd7edd9e", "128:5ff67bb92e2fbf7bdf7ffffe7ffe7e9f", "43:67bdfefefde", "128:767fbe5dfffffffffffff4f3eefffdef", "128:ff76eff7effffe7fffffffffbfefffff", "128:7ffa6ff7fedfdf7ffcebbf7ffffff7ff", "128:bfbff279ff7ffffffffffffffbfff7f9", "128:ffef9fdf2ff779ef3fdffe1fb7c3fbef", "128:7df3d3f77dafdfff7fdcddbfbebefcff", "128:f6bdeffffffffaefdff9be7effdf9dff", "18:1fffc", "25:7fddf78", "10:eec", "16:7bf7", "36:fff7dfef7", "26:ddfff7c", "20:97ff7", "14:fffc", "40:fffff7ffff", "33:ffffffaf8", "23:b9d9fe", "23:fdfdd6", "128:fb6f1de7fdfe36fa1b58bfcfffbfe6fe", "128:7e7fffff68ffedf3f9fbefeedf8593ef", "128:fffff9dff6f77ffafdffabefbccff2f5", "128:7ff7ffa337dffefbfefbfffcbdfb92be", "128:ff2ffffdeffefffe9fefffffbff576df", "128:3ffdfbfffd6ffffdfffdfdffcfff7ffa", "128:9ecfc2ff3f7dfffff435ecfdff3ffffc", "128:ffff3e637ff6903fdf3ff5fbfeb7dfe6", "128:fff7fffbfecf7fdffb7faf7ed49e5f9f", "128:7fcfffd7fbfb57fbb595ef4fbf1f3bf3", "128:e2f7bc0feb7f913fbeef75b1c3fdd5f7", "128:fe4feeb77bdff7fbf5ffbf4d7355ceea", "69:fff7ebded9bbf72bc8", "128:d7ff3fe6dfe55b7db79e6dfd6fcd3b79", "128:7ffb99479fbe7cf77cdb774f366b3def", "128:e7f37ffbddff3f7ff7fd2dfdbf5b7f7c", "128:f7f15aff77ecef3f6e38a6df6dbdfbf5", "128:5f4bbf08db56ec11b97efefe696a555b", "113:fff7d65bb8fc7cbfe72c7b67b6dd8", "121:7ffec15f7db776ecff0bda5c6bf3df8", "128:bbffebab8f76ffab3bdbd6fbce89fffb", "106:eedeffeef79f7dc7edaca8ff738", "128:ff7ff973ff9f3eed5f3fd7dfbffe137b", "128:ffbfffdffdf776d7f3ff5ff99fdddbb5", "128:5bfdff7ffffbf3fffffffffeffff7fff", "128:dffeffffffffeffbfffffbffffffffff", "128:eefffffffe7eefffbffdf3ffd7d5efff", "128:ffdf6fdffff77ffffffffefeffffffff", "128:f7bfefebffdffffffffff7ffffffffdf", "128:67f6bbffffffffffffffffdffc6fffff", "128:7efe5d7fb7bfefffffffffffffffffff", "128:eb7ffffffff5ffff7effffffffffdbfb", "128:ddfffffdffbedfffbfbffffbbfdfffff", "128:cfffdbffef5ffffff3fefffffdffffff", "128:ffeffffffeff9b7ffff7fffffffffbff", "128:ddffeedfff7fb8fffffffffffffffdff", "128:df7d77dbdd7afffbfffdf5afffeffebf", "128:fffffb1e7f3affd3efe53df7cedef2f7", "28:f7fffff", "128:dfffebcacefaffe17fde7faf6d0dffaf", "128:fbffcfef9eb5ffbfeefbb57ff7fec9b7", "128:ffc7ffefaff9c7ff7fafffb67fe1ffff", "32:dfbfbe7c", "128:5fcaf5bfff9dfbefbb3cfbfdfffa51fb", "128:bff5ddb7effffff6f5ff78ffc3fdfcf8", "128:fff757bf77deffa7effffadfe5f7fd7b", "67:3ffbff7f1fff883fa", "128:bf9ff7e9fffffdfffffff37f7cf7ff9a", "128:ffffdd7bdff7fafdde0f17ffaa6effef", "128:fff7e43f8bc7372f75d6f0eff6ffc8dd", "128:f9b67bfe5bef7ffffbf0354aafadd2cb", "128:6dfffd2edafed1cf2fcf9fd3d7ff59ed", "128:dff92387efdf3bffcf7a7b77a35b03ff", "128:fbffd5dbdf9fffe723afffdf7fe7fb7f", "128:edffbf7f7ecddd9486c17ef3b5fdd1bc", "85:d5fefffb7fbbf17ddcbff8", "128:fff3f3ff6e39fdeefb77fff77d39fbfe", "128:fffebfaefdf9bffd71eefef7ffbbefdd", "89:fffff9ffd89bffdff2ffff8", "85:ffbfff7dfffffefff43f78", "128:77f3fbe5fffffbdffb7feedffbfd73fd", "128:deffffffffeffaefffbfffffffffefff", "128:7e7b3fcffff9f7febf7b97fdc6dbbf6e", "128:7fef7ffffffffffffff7dffffbffffff", "49:f7f0e094fbd50", "76:ffed705b6ffdc9a92d7", "128:fffebfefa63abdfff3b33fe2977efebf", "128:fdb3dddffffffeb51fb67fff7cdef6bf", "128:ffcffdbbb9677f3fbfffffffb57eddea", "128:fea1cfe7dfcf7f7eecf3ff9fefbb1bef", "128:e7ffedf7dd39ddff2cfbfffdaf3ffbf6", "128:bffedf17fffffff7ffbb53fffdffeff7", "128:7ebf77dbd9b7fffeb6fa8f61dfbffdfa", "128:ffdeffdfadf25fa9fd7c6f5c7ae780bd", "128:7ffdffbddbbffff7f7eedfffedfbf6fc", "128:ebffffa5fffffeb6586dff7fea6b666b", "128:fffeae349367ee7af8bde77fd6cbf1bc", "128:fbd1f1ef6dddffedf6bbff79f7c7fc77", "128:ff86dd55b9fc593bebfb8ad9e7ed354d", "128:7fb7e077dfcb7daf5ffdfffbffdfbbff", "128:f77f4f8f4fef7bbdfb6d5fefcad9fffe", "128:7f5edbb7fbf7fffbad7d91ef96fddbdf", "128:77ffff9a5fee9e3d577df0ffffffffff", "128:bf7babae3feff6fefbfdfffffffffffd", "128:fffefbf6efb6ff97eee9ef7ff9e77ce7", "128:ff7fefffef37bff77ee18b6af7677a1d", "128:ebb7eb3ff9dfc33ebb8b66bdfbdfffdf", "128:eb1fddefe6efeb87fdaa757cc86fbf9b", "109:67afde3d53dffaf7d77213aaa3f8", "97:ffffffb7bffefffb97ffff5f8", "128:bcc676f77daf1fcb6f7deed667cd8fe3", "128:ff6f6eb6f7b5e56ffa7e77dff6ebcdd7", "128:ffb891e3f2fd6ffdbeefeeb7d7b5f5cf", "128:ffe7f4f93ffec7b0afb1f72ddebfdf5b", "109:dbff3df134f9c16bb37f79794ff8", "104:df7fe9febf3ee6df8b57fffeef"];
+ const KS=[1,2,3,4,6,8,12],V=D.map(s=>{const [n,h]=s.split(':'),m=[];for(const c of h)for(let b=3;b>=0;b--)m.push(parseInt(c,16)>>b&1);return m.slice(0,+n)});
+ const acc=(m,j,k)=>{let a=0;while(a<k&&m[j+a])a++;return a};
+ function rounds(m,K){let j=1,o=[];while(j<m.length){const k=Math.min(K,m.length-1-j);j+=acc(m,j,k)+1;o.push(k)}return o}
+ function ahead(m,R,ts,td,K){
+  const n=m.length;let j=1,t=0,free=0,st=0;
+  while(j<n){let s=j,tb=t;
+   for(;;){const e=Math.min(s+K,n);tb+=(e-s)*td;const fin=Math.max(tb+R/2,free)+ts;free=fin;st++;
+    const a=acc(m,s,e-s);if(a<e-s){j=s+a+1;t=fin+R/2;break}
+    if(e===n)return [fin+R/2,st];
+    if(!m[e]){j=e+1;t=fin+R/2;break}
+    s=e}}
+  return [t,st]}
+ const one={server:(m,R,ts)=>[(m.length-1)*ts,m.length-1],layers:(m,R,ts)=>[(m.length-1)*(ts+R),m.length-1],
+  serverplus:(m,R,ts,td,K)=>{const r=rounds(m,K);return [r.reduce((a,k)=>a+k*ts/5+ts,0),r.length]},
+  split:(m,R,ts,td,K)=>{const r=rounds(m,K);return [r.reduce((a,k)=>a+k*td+ts+R,0),r.length]},ahead};
+ function run(way,R,ts,td){
+  const f=one[way],ks=way==='server'||way==='layers'?[1]:KS;let best=1,low=1/0;
+  for(const K of ks){let s=0;for(let i=0;i<V.length;i+=2)s+=f(V[i],R,ts,td,K)[0];if(s<low){low=s;best=K}}
+  let t=0,st=0,n=0;for(let i=1;i<V.length;i+=2){const r=f(V[i],R,ts,td,best);t+=r[0];st+=r[1];n+=V[i].length-1}
+  return {ms:t/n,steps:100*st/n,K:best}}
+ const ko=LANG,g=id=>document.getElementById(id),W=['server','serverplus','ahead','split','layers'];
+ function draw(){
+   const R=+g('rt').value,ts=+g('sv').value,td=+g('ph').value,o={};
+   for(const k of W)o[k]=run(k,R,ts,td);
+   const v=k=>1000/o[k].ms,top=Math.max(...W.map(v));
+   g('rv').textContent=R+' ms';g('sw').textContent=ts+' ms';g('pw').textContent=td+' ms';
+   for(const k of W){const w=Math.max(2,v(k)/top*280);g('b-'+k).setAttribute('width',w.toFixed(1));g('t-'+k).setAttribute('x',(w+12).toFixed(1));g('t-'+k).textContent=Math.round(v(k))}
+   const p=o.ahead.ms<=o.split.ms?'ahead':'split',a=Math.round((o.server.ms/o[p].ms-1)*100),b=Math.round((o.serverplus.ms/o[p].ms-1)*100),s=Math.round(o[p].steps);
+   const say=(n,who)=>ko?(n>0?who+'보다 '+n+'% 빠르다':n<0?who+'보다 '+-n+'% 느리다':who+'와 속도가 같다'):(n>0?n+'% faster than '+who:n<0?-n+'% slower than '+who:'as fast as '+who);
+   g('labres').textContent=ko?'휴대폰이 draft 를 만들면 서버 혼자 할 때'+say(a,'')+'. 서버가 draft 까지 만들 때'+say(b,'')+'. 서버가 모델을 실행하는 횟수는 100토큰에 '+s+'번이다.':'With phone drafts, the answer is '+say(a,'the server alone')+' and '+say(b,'the server drafting for itself')+'. The server runs its model '+s+' times per 100 tokens.';
+ }
+ for(const i of ['rt','sv','ph'])g(i).addEventListener('input',draw);draw();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 13 / 13</a> <a class="site-order-pn" href="/ko/ai-ran/gpu-sharing/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">기지국의 GPU 를 AI 와 나눠 쓸 수 있을까?</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-23 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
