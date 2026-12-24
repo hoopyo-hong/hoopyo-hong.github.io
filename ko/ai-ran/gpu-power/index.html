@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>기지국에 GPU를 넣으면 전기를 더 쓸까, 덜 쓸까?</title>
+<meta name="description" content="5G 상용망 두 곳의 공개 데이터로 기지국의 소비 전력을 계산하고, GPU 장비로 바꾸면 전력이 늘지 줄지 알아본다. 대체하는 장비, 주파수 효율, GPU 장비 한 대가 처리하는 기지국 수를 바꿔 보는 계산기도 있다."><meta property="og:title" content="기지국에 GPU를 넣으면 전기를 더 쓸까, 덜 쓸까?"><meta property="og:description" content="5G 상용망 두 곳의 공개 데이터로 기지국의 소비 전력을 계산하고, GPU 장비로 바꾸면 전력이 늘지 줄지 알아본다. 대체하는 장비, 주파수 효율, GPU 장비 한 대가 처리하는 기지국 수를 바꿔 보는 계산기도 있다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/ai-ran/gpu-power/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/ai-ran/gpu-power/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/ai-ran/gpu-power/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --sea:#14756e;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --sea:#6bcfc2; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+.wrap>*{min-width:0}
+.wrap{overflow-wrap:break-word}
+.qbox ol{margin:0;padding-left:1.45em;max-width:74ch}
+.qbox li+li{margin-top:8px}
+.wrap section>ol,.wrap section>ul{padding-left:1.45em;margin:0;max-width:70ch}
+.wrap section>ol>li+li,.wrap section>ul>li+li{margin-top:.6em}
+.wrap details{border:1px solid var(--rule);border-radius:9px;padding:11px 15px;background:var(--sheet);min-width:0}
+.wrap summary{cursor:pointer;color:var(--accent);font-weight:700}
+.wrap details>*+*{margin-top:10px}
+.wrap details p{font-size:14px}
+.wrap caption{padding:10px 12px;text-align:left;font-weight:700}
+.narrow .fig-scroll{width:100%;max-width:470px;margin:auto}
+.narrow figcaption{margin:0 auto;max-width:62ch}
+.narrow svg text{font-size:14px}
+.narrow svg .tb{font-size:14.5px}
+.narrow svg .sm{font-size:12.5px}
+@media(max-width:560px){.wrap{gap:32px}}
+
+@media(max-width:640px){.wrap .strip b{font-size:15px;white-space:nowrap}}
+.lab{display:grid;gap:10px}
+.lab .controls label{display:block;flex:1 1 100%;font-weight:700}
+.lab input,.lab select{display:block;width:100%;max-width:470px;margin-top:8px;accent-color:var(--accent);min-height:32px}
+.lab select{font:inherit;color:var(--ink);background:var(--sheet);border:1px solid var(--rule);border-radius:7px;padding:6px 10px}
+.lab .res{background:var(--accent-soft);border-radius:7px;padding:10px 13px;font-size:15px}
+
+.tbl-scroll{position:relative}
+.mz-text{font:inherit!important;color:inherit!important}
+.mz-text *{color:transparent!important;background:transparent!important}
+.mz-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media print{.js .card .a{visibility:visible!important}#memoBtn,#cardsAll,#cardsMix,.js .card .cbtn{display:none!important}.tbl-scroll,.fig-scroll{overflow:visible}.plate,.card,tr{break-inside:avoid}}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}.site-foot ul{margin:0;padding-left:18px}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/ai-ran/">AI-RAN</a><span class="sp"></span><a href="/en/ai-ran/gpu-power/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("gpu-power-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap"><header><div class="eyebrow">AI-RAN / 14 전력</div><h1>기지국에 GPU를 넣으면 전기를 더 쓸까, 덜 쓸까?</h1>
+<p class="lede">GPU 는 전기를 많이 쓰는 장비로 알려져 있다. 반면 AI 로 주파수 효율을 높이면, 즉 같은 주파수로 데이터를 더 많이 보내면 기지국 전체의 소비 전력은 오히려 줄어든다는 주장도 있다. 5G 상용망의 전력 데이터로 어느 쪽이 맞는지 계산해 봤다.</p>
+<p>답은 GPU 장비가 어떤 장비를 대체하느냐에 달려 있다. 지금 300 W 안팎을 쓰는 장비를 300 W GPU 장비로 바꾸면 소비 전력은 비슷하다. 전력을 절반만 쓰는 새 전용 장비와 비교하면 GPU 장비가 기지국마다 약 150 W 를 더 쓴다. 주파수 효율이 좋아져 줄어드는 전력은 이보다 작을 때가 많다. 지금은 5G 망의 부하가 낮기 때문이다.</p>
+<div class="qbox"><b>핵심 세 가지</b><ol><li><b>상용망의 부하는 낮다.</b> 5G 망 두 곳의 평균 부하는 6~8%였다. 신호 처리를 맡는 baseband 장비의 소비 전력은 부하가 늘어도 거의 일정했다.</li><li><b>어떤 장비를 대체하는지부터 확인한다.</b> GPU 장비가 대체하는 것은 baseband 장비다. 그래서 두 장비의 평균 소비 전력부터 비교해야 한다.</li><li><b>늘어난 전력을 주파수 효율만으로 상쇄하기는 어렵다.</b> 효율이 두 배가 되어도 셀이 3개인 기지국에서 줄어드는 전력은 50~120 W 다. GPU 장비 한 대로 기지국 여러 곳을 처리하면 결과가 달라진다.</li></ol></div>
+<p class="note"><span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">6~8%</b><span>5G 상용망 두 곳의 평균 부하</span></div><div><b class="k">17~26%</b><span>기지국 소비 전력 가운데 baseband 의 비율</span></div><div><b class="k">50~120 W</b><span>주파수 효율이 두 배일 때 3셀 기지국의 절감량</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#where">전력 구성</a></li><li><a href="#load">상용망 부하</a></li><li><a href="#gpu">GPU 장비</a></li><li><a href="#replace">대체하는 장비</a></li><li><a href="#gain">주파수 효율</a></li><li><a href="#calc">계산기</a></li><li><a href="#when">유리한 조건</a></li><li><a href="#check">업체 비교 읽는 법</a></li><li><a href="#cards">암기 카드</a></li><li><a href="#src">출처</a></li></ul></nav>
+<section id="where" aria-labelledby="h-where"><h2 id="h-where">기지국은 전기를 어디에 쓸까?</h2>
+<p>대부분 RU 가 쓴다. GPU 로 대체하는 baseband 장비의 비율은 17~26%다.</p>
+<p>5G 기지국의 장비는 크게 두 가지다. RU(radio unit)는 안테나로 전파를 송수신하고, baseband 장비는 그 신호를 디지털로 처리한다. AI-RAN 에서 GPU 로 옮기려는 것은 baseband 처리다. 이 글에서 말하는 전력은 안테나의 송신 전력이 아니라 장비의 소비 전력이다.</p>
+<p>통신사가 기지국의 소비 전력을 공개하는 일은 드물다. 연구용으로 공개된 상용망 데이터 두 가지를 찾아 직접 계산했다. 하나는 <a href="https://github.com/tsinghua-fib-lab/NetData" target="_blank" rel="noopener">중국 난창시의 5G 기지국</a> 5,165곳, 다른 하나는 <a href="https://www.nature.com/articles/s41597-026-07723-0" target="_blank" rel="noopener">슬로바키아 통신사의 3.5 GHz 5G 기지국</a> 97곳의 데이터다. 그중 셀이 3개인 기지국(3셀 기지국)만 골라 평균을 냈다.</p>
+<figure class="plate narrow"><div class="legend"><span><i style="background:var(--accent);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>baseband</span><span><i style="background:var(--muted);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>RU 3대</span></div><div class="fig-scroll"><svg viewBox="0 0 348 154" role="img" aria-label="3셀 기지국의 평균 소비 전력. 중국은 baseband 200 W 와 RU 945 W, 슬로바키아는 baseband 309 W 와 RU 886 W." style="min-width:0px"><text x="5" y="16" class="t tb sm keep" text-anchor="start">중국</text><rect x="5.0" y="24" width="52.8" height="30" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1"/><rect x="57.8" y="24" width="249.4" height="30" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1"/><text x="31.408613469898732" y="68" class="t sm" text-anchor="middle">200 W</text><text x="182.5082785848191" y="68" class="t sm" text-anchor="middle">945 W</text><text x="5" y="92" class="t tb sm keep" text-anchor="start">슬로바키아</text><rect x="5.0" y="100" width="81.5" height="30" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1"/><rect x="86.5" y="100" width="233.8" height="30" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1"/><text x="45.737424086064046" y="144" class="t sm" text-anchor="middle">309 W</text><text x="203.39703501449367" y="144" class="t sm" text-anchor="middle">886 W</text></svg></div><figcaption>3셀 기지국의 평균 소비 전력. 막대 길이는 전력에 비례한다.</figcaption></figure>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">3셀 기지국의 평균</th><th scope="col">중국</th><th scope="col">슬로바키아</th></tr></thead><tbody><tr><th scope="row">baseband</th><td>200 W</td><td>309 W</td></tr><tr><th scope="row">RU 3대</th><td>945 W</td><td>886 W</td></tr><tr><th scope="row">합계</th><td>1,145 W</td><td>1,194 W</td></tr><tr><th scope="row">baseband 비율</th><td>17%</td><td>26%</td></tr></tbody></table></div>
+<p>그래서 두 장비의 소비 전력을 따로 봐야 한다. GPU 로 바꾸면 baseband 쪽이 달라지고, AI 로 주파수 효율이 좋아지면 RU 쪽이 달라진다.</p>
+<details><summary>정확히 말하면 · 어떤 데이터일까?</summary>
+<p>중국 데이터는 평일 하루와 주말 하루를 30분 간격으로 기록한 것이다. 3셀 기지국은 1,762곳이고, 안테나가 많은 셀과 적은 셀이 섞여 있다. 슬로바키아 데이터는 2025년 9월부터 11월까지 84일을 15분 간격으로 기록한 것이다. 대역폭은 100 MHz 이고, RU 는 안테나가 많은 Massive MIMO 장비다. 3셀 기지국은 87곳이다. 이 데이터의 baseband 장비는 3.5 GHz 셀만 처리한다.</p>
+<p>원본에는 구간마다 소비한 에너지가 기록돼 있다. 슬로바키아 데이터는 논문에 Wh 라고 적혀 있어 4를 곱해 W 로 바꿨다. 중국 데이터는 열 이름에는 W, 설명에는 kWh 로 적혀 있어 서로 맞지 않는다. 30분 동안 소비한 Wh 로 보면 하루 합계가 약 167 MWh 다. <a href="https://conferences.sigcomm.org/co-next/2024/files/papers/p33.pdf" target="_blank" rel="noopener">논문</a>에 나온 2023년 값 160 MWh 와 비슷해 이 해석을 택했다. W 로 보면 합계가 절반이 되어 맞지 않는다.</p>
+<p>두 데이터 모두 장비 제조사는 밝히지 않았다. 냉방과 전원 변환에 드는 전력은 포함되지 않았다.</p>
+</details>
+</section>
+<section id="load" aria-labelledby="h-load"><h2 id="h-load">상용망의 부하는 얼마나 될까?</h2>
+<p>평균 부하는 6.3%와 7.5%였다. baseband 의 소비 전력은 부하가 늘어도 거의 변하지 않았다.</p>
+<p>여기서 부하는 PRB 사용률이다. 기지국이 쓸 수 있는 무선 자원(PRB) 가운데 실제로 쓴 비율을 말한다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">부하</th><th scope="col">중국</th><th scope="col">슬로바키아</th></tr></thead><tbody><tr><th scope="row">평균</th><td>6.3%</td><td>7.5%</td></tr><tr><th scope="row">가장 낮은 시각</th><td>0.3% (4시)</td><td>3.2% (5시)</td></tr><tr><th scope="row">가장 높은 시각</th><td>8.7% (20시)</td><td>11.2% (22시)</td></tr><tr><th scope="row">30%를 넘은 시간</th><td>0.9%</td><td>2.0%</td></tr><tr><th scope="row">50%를 넘은 시간</th><td>0.2%</td><td>0.4%</td></tr></tbody></table></div>
+<p class="note">중국은 30분, 슬로바키아는 15분 평균이다. 순간 부하는 이보다 높을 수 있다.</p>
+<figure class="plate narrow"><div class="fig-scroll"><svg viewBox="0 0 348 240" role="img" aria-label="슬로바키아 기지국의 부하별 소비 전력. baseband 는 부하 2~50%에서 304~310 W 로 일정하고, RU 3대는 800 W 에서 1,227 W 로 늘어난다." style="min-width:0px"><line x1="40" y1="196.0" x2="320" y2="196.0" stroke="var(--rule)"/><text x="35" y="200.0" class="tm sm keep" text-anchor="end">0</text><line x1="40" y1="146.0" x2="320" y2="146.0" stroke="var(--rule)"/><text x="35" y="150.0" class="tm sm keep" text-anchor="end">400</text><line x1="40" y1="96.0" x2="320" y2="96.0" stroke="var(--rule)"/><text x="35" y="100.0" class="tm sm keep" text-anchor="end">800</text><line x1="40" y1="46.0" x2="320" y2="46.0" stroke="var(--rule)"/><text x="35" y="50.0" class="tm sm keep" text-anchor="end">1,200</text><text x="40.0" y="214" class="tm sm keep" text-anchor="middle">0%</text><text x="110.0" y="214" class="tm sm keep" text-anchor="middle">10%</text><text x="180.0" y="214" class="tm sm keep" text-anchor="middle">20%</text><text x="250.0" y="214" class="tm sm keep" text-anchor="middle">30%</text><text x="320.0" y="214" class="tm sm keep" text-anchor="middle">40%</text><line x1="92.6" y1="34" x2="92.6" y2="196" stroke="var(--ink)" stroke-dasharray="3 3"/><text x="96.59423356639057" y="190" class="t sm keep" text-anchor="start">평균 7.5%</text><polyline points="64.5,96.1 89.7,82.7 134.5,70.3 205.9,56.0 282.2,42.6" fill="none" stroke="var(--muted)" stroke-width="2.5"/><circle cx="64.5" cy="96.1" r="4" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="89.7" cy="82.7" r="4" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="134.5" cy="70.3" r="4" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="205.9" cy="56.0" r="4" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="282.2" cy="42.6" r="4" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1.5"/><text x="208.0" y="39.98750000000001" class="t tb sm keep" text-anchor="middle">RU 3대</text><polyline points="64.5,157.2 89.7,157.3 134.5,157.9 205.9,158.0 282.2,157.8" fill="none" stroke="var(--accent)" stroke-width="2.5"/><circle cx="64.5" cy="157.2" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="89.7" cy="157.3" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="134.5" cy="157.9" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="205.9" cy="158.0" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1.5"/><circle cx="282.2" cy="157.8" r="4" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1.5"/><text x="208.0" y="148.0" class="t tb sm keep" text-anchor="middle">baseband</text><text x="5" y="16" class="tm sm keep" text-anchor="start">전력 (W)</text><text x="180" y="232" class="tm sm keep" text-anchor="middle">기지국의 부하</text></svg></div><figcaption>슬로바키아 기지국의 부하별 평균 소비 전력. 점은 부하 2~5%, 5~10%, 10~20%, 20~30%, 30~50% 구간의 평균이다.</figcaption></figure>
+<p>baseband 는 부하와 관계없이 304~310 W 를 썼다. 중국에서도 같은 기지국의 baseband 소비 전력은 하루 변동 폭이 2% 미만이었다(중앙값). RU 의 소비 전력은 부하가 늘면 커졌지만, 부하가 2~5%일 때도 800 W 였다.</p>
+<p>그래서 GPU 장비를 비교할 때는 최대 부하일 때의 전력보다 평균 부하일 때의 전력이 중요하다. 시험 조건도 확인해야 한다. 기지국의 소비 전력을 측정하는 유럽 표준 <a href="https://www.etsi.org/deliver/etsi_es/202700_202799/20270601/01.09.01_60/es_20270601v010901p.pdf" target="_blank" rel="noopener">ETSI ES 202 706-1</a>에서는 하루를 low load 6시간, medium load 10시간, busy hour load(최번시 부하) 8시간으로 나눈다. 부하는 medium load 가 30%, busy hour load 가 50%다. 앞의 두 망에서 부하가 30%를 넘은 시간은 1~2%뿐이었다.</p>
+<details><summary>정확히 말하면 · 부하별 소비 전력</summary>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">부하</th><th scope="col">baseband</th><th scope="col">RU 3대</th></tr></thead><tbody><tr><th scope="row">2~5%</th><td>310 W</td><td>800 W</td></tr><tr><th scope="row">5~10%</th><td>309 W</td><td>906 W</td></tr><tr><th scope="row">10~20%</th><td>305 W</td><td>1,006 W</td></tr><tr><th scope="row">20~30%</th><td>304 W</td><td>1,120 W</td></tr><tr><th scope="row">30~50%</th><td>306 W</td><td>1,227 W</td></tr></tbody></table></div>
+<p>슬로바키아 3셀 기지국의 15분 단위 기록을 부하 구간별로 평균했다. 부하가 높은 구간에는 평소 트래픽이 많은 기지국이 더 많이 포함되므로, 한 기지국의 변화만 나타낸 값은 아니다. 뒤에서 절감량을 계산할 때는 같은 셀 안의 변화만 사용했다.</p>
+</details>
+</section>
+<section id="gpu" aria-labelledby="h-gpu"><h2 id="h-gpu">GPU 장비는 몇 W 를 쓸까?</h2>
+<p>공개된 값은 대부분 업체 발표값이다. 상용망 기지국에서 하루 동안 측정한 값은 찾지 못했다.</p>
+<div class="tbl-scroll pin"><table style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">장비</th><th scope="col">소비 전력</th><th scope="col">조건</th></tr></thead><tbody><tr><th scope="row">NVIDIA ARC-Pro (기지국용)</th><td>약 300 W</td><td>업체가 밝힌 값. 처리한 셀 수는 나와 있지 않다</td></tr><tr><th scope="row">Nokia 의 GPU 카드</th><td>190 W 이내</td><td>출시 전. 전력 한도는 기존 카드와 같고, GPU 칩의 최대 전력은 100 W 이하라고 한다</td></tr><tr><th scope="row">SoftBank 의 GPU 서버 (GH200)</th><td>약 500 W</td><td>실험실에서 20셀을 처리할 때의 값. 셀당 25 W 로 기존 장비와 비슷하다고 한다</td></tr><tr><th scope="row">NVIDIA GB200 NVL2 서버</th><td>전용 장비보다 40% 적음</td><td>업체 주장. 처리량 1 Gbps 당 전력으로 비교했고, 비교 대상 장비의 이름과 전력은 밝히지 않았다</td></tr></tbody></table></div>
+<p class="note">표의 값은 <a href="https://www.lightreading.com/5g/nokia-and-nvidia-s-ai-ran-plan-hits-telco-resistance" target="_blank" rel="noopener">ARC-Pro 기사</a>, <a href="https://www.lightreading.com/6g/ericsson-nokia-and-samsung-clash-over-6g-s-need-for-nvidia" target="_blank" rel="noopener">Nokia CTO</a>와 <a href="https://www.lightreading.com/5g/orange-taking-nokia-plus-nvidia-very-seriously-for-ran-tender" target="_blank" rel="noopener">다른 임원의 발언</a>, <a href="https://www.softbank.jp/en/corp/set/data/technology/research/topics/126/img/pdf/SoftBank_AI_RAN_Whitepaper_December2024.pdf" target="_blank" rel="noopener">SoftBank 백서</a>, <a href="https://developer.nvidia.com/blog/ai-ran-goes-live-and-unlocks-a-new-ai-opportunity-for-telcos/" target="_blank" rel="noopener">NVIDIA 블로그</a>에서 가져왔다.</p>
+<p>네 값은 서로 비교할 수 없다. 특히 1 Gbps 당 전력은 부하가 높을수록 유리하게 나온다. 처리량이 높은 조건에서 유리했다고 해서 평균 부하가 6~8%인 망에서도 유리하다고 볼 수는 없다. NVIDIA 는 2026년 10월에도 와트당 성능이 전용 장비를 <a href="https://the-mobile-network.com/2026/10/nvidia-says-ai-ran-now-out-performs-traditional-ran-as-it-lines-up-2027-commercial-deployments/" target="_blank" rel="noopener">넘어섰다고 주장했지만</a>, 기사에 수치와 조건은 나와 있지 않다.</p>
+<p>한 번에 처리할 데이터가 적으면 GPU 가 불리하다는 실험 결과도 있다. <a href="https://dspace.networks.imdea.org/bitstream/handle/20.500.12761/1795/mobicom24-final428_authors_v.pdf?sequence=1" target="_blank" rel="noopener">CloudRIC 논문</a>에서는 transport block(한 번에 전송하는 데이터 단위)이 100 Kb 보다 작을 때, 복호에 GPU(V100)가 쓴 에너지가 CPU 코어의 약 5.7배였다. <a href="https://www.globallogic.com/wp-content/uploads/2025/10/GPU-Accelerated-5G-RAN.pdf" target="_blank" rel="noopener">GlobalLogic 의 시험</a>에서는 LDPC code block(오류 정정 부호를 적용하는 단위) 하나를 부호화할 때 GPU(L40S)가 4.1 mJ, CPU 가 1.9 mJ 를 썼다. code block 40개를 한꺼번에 처리할 때는 GPU 32 mJ, CPU 77 mJ 로 GPU 가 더 적게 썼다. 두 실험의 비교 대상이 전용 칩이 아니라 CPU 라는 점은 감안해야 한다.</p>
+</section>
+<section id="replace" aria-labelledby="h-replace"><h2 id="h-replace">GPU 장비는 어떤 장비를 대체할까?</h2>
+<p>300 W GPU 장비로 바꿨을 때 전력이 늘지 줄지는 비교하는 baseband 장비에 따라 달라진다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">비교하는 baseband</th><th scope="col">300 W GPU 장비로 바꾸면</th><th scope="col">연간 (kWh)</th></tr></thead><tbody><tr><th scope="row">슬로바키아 평균 309 W</th><td>−9 W</td><td>−79</td></tr><tr><th scope="row">중국 평균 200 W</th><td>+100 W</td><td>+876</td></tr><tr><th scope="row">전력을 절반만 쓰는 새 전용 장비 155 W (가정)</th><td>+145 W</td><td>+1,270</td></tr></tbody></table></div>
+<p>가장 중요한 비교는 마지막 행이다. 오래된 장비를 교체할 때는 GPU 장비 대신 새 전용 장비를 살 수도 있다. Ericsson 은 2023년에 나온 대용량 장비의 에너지 효율이 이전 세대의 <a href="https://wccftech.com/intel-4-process-node-powers-ericsson-new-ai-and-5g-advanced-ran-compute-chips/" target="_blank" rel="noopener">두 배라고 발표했다</a>. 그래서 GPU 장비는 지금 설치된 장비가 아니라 같은 시기에 살 수 있는 전용 장비와 비교해야 한다.</p>
+<p>반대로 GPU 가 유리한 경우도 있다. Nokia 의 설명대로 GPU 카드가 기존 카드와 같은 전력으로 같은 처리를 한다면 baseband 의 소비 전력은 변하지 않고, 주파수 효율로 줄어드는 RU 의 전력이 그대로 절감량이 된다. 아직 출시 전이라 측정값은 없다.</p>
+<p>145 W 는 어느 정도일까? 통신 그룹 10곳의 2021년 자료를 모은 <a href="https://prod-cms.gsmaintelligence.com/research-file-download?amp=&amp;assetId=18922&amp;reportId=52377" target="_blank" rel="noopener">GSMA 조사</a>에서 기지국 사이트 한 곳은 1년에 평균 26,420 kWh 를 썼다. 145 W 를 1년 동안 쓰면 1,270 kWh 로, 이 평균의 5%다.</p>
+</section>
+<section id="gain" aria-labelledby="h-gain"><h2 id="h-gain">늘어난 전력을 주파수 효율로 상쇄할 수 있을까?</h2>
+<p>일부만 상쇄할 수 있다. 주파수 효율이 두 배가 되어도 줄어드는 전력은 기지국마다 50~120 W 다.</p>
+<p>주파수 효율이 좋아지면 같은 데이터를 더 적은 무선 자원으로 보낼 수 있다. 그만큼 RU 의 송신이 줄어 소비 전력도 줄어든다. 두 망의 기록에서 부하에 따라 RU 의 소비 전력이 얼마나 달라지는지 구하고, 부하가 낮아졌을 때의 절감량을 계산했다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">주파수 효율</th><th scope="col">중국 (W)</th><th scope="col">슬로바키아 (W)</th><th scope="col">중국, 큰 RU 만 (W)</th></tr></thead><tbody><tr><th scope="row">1.2배</th><td>36~37</td><td>17~23</td><td>48~52</td></tr><tr><th scope="row">1.5배</th><td>73~76</td><td>33~49</td><td>97~108</td></tr><tr><th scope="row">2배</th><td>109~119</td><td>50~78</td><td>145~171</td></tr></tbody></table></div>
+<p class="note">3셀 기지국 한 곳의 절감량이다. ‘큰 RU 만’은 평균 소비 전력이 300 W 이상인 RU 만 골라 계산한 값이다.</p>
+<p>절감량이 작은 이유는 두 가지다. 평균 부하가 이미 6~8%라 전송을 더 줄일 여지가 작다. 그리고 RU 는 전송하지 않을 때도 전력을 많이 쓴다. 슬로바키아 망의 부하가 세 배로 늘어 평균 22%가 되면, 효율이 두 배일 때의 절감량은 128~147 W 로 커진다.</p>
+<p>효율 두 배는 달성한 값이 아니라 목표다. Nokia 에 따르면 GPU 로 얻는 주파수 효율 향상은 지금 <a href="https://rcrwireless.com/20261124/network-infrastructure/nokia-ai-ran" target="_blank" rel="noopener">20%를 조금 넘고</a>, 2028년 목표는 100%다. Ericsson 은 GPU 없이 기존 장비의 AI 소프트웨어로 <a href="https://www.lightreading.com/6g/nokia-weighs-nvidia-for-6g-radios-in-spectral-scrap-vs-ericsson" target="_blank" rel="noopener">최대 10%</a> 좋아진다고 한다. 둘 다 업체가 밝힌 값이다.</p>
+<p>이 계산에서는 트래픽이 그대로라고 가정했다. 망이 빨라져 사용자가 데이터를 더 쓰면 전력은 줄지 않고, 같은 전력으로 더 많은 데이터를 전송하게 된다.</p>
+<details><summary>정확히 말하면 · 절감량은 어떻게 계산했을까?</summary>
+<p>셀마다 평균 소비 전력이 다르므로, 같은 셀 안에서 부하에 따라 RU 의 소비 전력이 얼마나 달라지는지만 봤다. 부하와 전력의 관계는 두 가지 식으로 구했다. 하나는 직선이고, 다른 하나는 낮은 부하에서 더 빨리 늘어나는 곡선(부하의 제곱근을 더한 식)이다. 효율이 두 배면 부하가 절반이 된다고 보고, 전체 기록에 적용해 평균을 냈다. 표의 범위는 두 식의 결과다.</p>
+<p>중국 데이터에는 트래픽이 적을 때 동작하는 절전 기능의 효과가 섞여 있다. 절전 기능이 동작하지 않은 기록(89%)만 써도 효율이 두 배일 때의 절감량은 100~112 W 로 비슷했다. 낮 기록만으로 관계를 구하면 두 식의 차이가 커져 범위가 81~151 W 로 넓어진다.</p>
+<p>식을 쓰지 않고도 확인했다. 부하가 8~12%일 때와 4~6%일 때의 기록이 모두 있는 셀을 골라 RU 의 소비 전력을 직접 비교했다. 차이는 RU 한 대당 슬로바키아 27 W, 중국 67 W 였다. 두 식으로 계산한 값은 22~32 W 와 55~56 W 다. 중국에서 직접 비교한 값이 더 큰 이유 중 하나는 절전 기능이다. 이 기능이 동작하지 않은 기록만 비교하면 60 W 다. 부하가 낮아져 절전 기능이 더 자주 동작하면 절감량은 표보다 조금 더 커질 수 있다.</p>
+</details>
+</section>
+<section id="calc" aria-labelledby="h-calc"><h2 id="h-calc">직접 계산해 보자</h2>
+<p>초기 조건은 슬로바키아 망에서 300 W GPU 장비가 baseband 장비 한 대를 대체하고, 주파수 효율이 1.2배가 되는 경우다. baseband 를 155 W 로 낮추거나 기지국 수를 늘리면 결과가 어떻게 바뀌는지 볼 수 있다.</p>
+<div class="lab"><div class="controls"><label for="net">망<select id="net"><option value="s" selected>슬로바키아 3.5 GHz</option><option value="c">중국 난창</option><option value="b">중국 난창, 큰 RU 만</option></select></label><label for="bb">비교하는 baseband 의 소비 전력: <output id="bv" for="bb"></output><input id="bb" type="range" min="50" max="500" step="5" value="310"></label><label for="gp">GPU 장비 한 대의 평균 소비 전력: <output id="gv" for="gp"></output><input id="gp" type="range" min="50" max="1000" step="10" value="300"></label><label for="ns">GPU 장비 한 대가 처리하는 기지국 수: <output id="nv" for="ns"></output><input id="ns" type="range" min="1" max="10" step="1" value="1"></label><label for="ef">주파수 효율: <output id="ev" for="ef"></output><input id="ef" type="range" min="1" max="2" step="0.1" value="1.2"></label></div>
+<figure class="plate narrow" id="labfig"><div class="legend"><span><i style="background:var(--accent);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>baseband</span><span><i style="background:var(--link);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>GPU 장비</span><span><i style="background:var(--muted);-webkit-print-color-adjust:exact;print-color-adjust:exact"></i>RU 3대</span></div><div class="fig-scroll"><svg class="live" viewBox="0 0 348 120" role="img" aria-label="3셀 기지국 한 곳의 소비 전력. 지금과 GPU 장비로 바꾼 뒤를 비교하며, 값은 위의 조건에 따라 바뀐다." style="min-width:0px"><text x="5" y="16" class="t tb sm keep" text-anchor="start">지금</text><rect id="p1" x="5.0" y="24" width="20.0" height="28" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1"/><rect id="q1" x="25.0" y="24" width="200.0" height="28" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1"/><text id="s1" x="240" y="43" class="t tb sm keep"></text><text x="5" y="78" class="t tb sm keep" text-anchor="start">GPU 장비로 바꾼 뒤</text><rect id="p2" x="5.0" y="86" width="20.0" height="28" fill="var(--link)" stroke="var(--sheet)" stroke-width="1"/><rect id="q2" x="25.0" y="86" width="200.0" height="28" fill="var(--muted)" stroke="var(--sheet)" stroke-width="1"/><text id="s2" x="240" y="105" class="t tb sm keep"></text></svg></div><figcaption>3셀 기지국 한 곳의 평균 소비 전력. 기지국 여러 곳을 처리하는 GPU 장비의 전력은 기지국 수로 나눴다.</figcaption></figure>
+<p class="res" id="labres" role="status"></p></div>
+<p class="note">GPU 장비의 소비 전력은 부하와 관계없이 일정하다고 가정했다. GPU 장비가 모든 셀을 제때 처리할 수 있는지는 따지지 않았고, 프런트홀 장비의 소비 전력도 넣지 않았다.</p>
+</section>
+<section id="when" aria-labelledby="h-when"><h2 id="h-when">GPU 가 유리해지는 조건은?</h2>
+<p>GPU 장비 한 대가 기지국 여러 곳을 처리할 때 가장 유리하다. 기지국 한 곳만 처리하면 어떤 장비를 대체하느냐에 따라 결과가 달라지고, 전력이 줄더라도 폭이 크지 않다.</p>
+<ul><li><b>기지국 여러 곳을 한곳에서 처리한다.</b> 300 W 장비가 세 곳을 맡으면 한 곳당 100 W 다. 앞의 SoftBank 값도 셀 3개로 환산하면 75 W 다. 다만 셀당 최대 4 layer 로 시험한 값이라 안테나가 많은 기지국과 바로 비교할 수는 없다. SK텔레콤과 NTT 도코모는 baseband 처리를 한곳에 모으고(pooling) 남는 서버를 끄는 방식의 효과를 <a href="https://news-static.sktelecom.com/wp-content/uploads/2026/03/White-Paper-Key-Enabling-Features-for-the-Evolution-of-vRAN-and-the-Path-to-AI-RAN_SKT-and-DOCOMO_0324.pdf" target="_blank" rel="noopener">계산했다</a>. 5G DU(baseband) 서버의 소비 전력은 L1 만 pooling 하면 기존의 52%, L2 까지 pooling 하면 23%로 줄었다. 실제 트래픽 기록에 이상적인 조건을 가정해 얻은 값이고, GPU 없이도 쓸 수 있는 방법이다. 기지국과 서버 사이에 <a href="/ko/ai-ran/ran-fabric/">프런트홀 회선</a>도 필요하다.</li><li><b>망의 부하가 높고 RU 의 소비 전력이 크다.</b> 두 값이 클수록 주파수 효율로 줄일 수 있는 전력도 커진다.</li><li><b>GPU 의 idle 전력이 낮다.</b> 지금처럼 부하가 낮으면 하루 평균 전력은 idle 전력에 가까워진다. <a href="https://arxiv.org/pdf/2602.04652" target="_blank" rel="noopener">클렘슨대와 NVIDIA 의 시험</a>에서 DGX Spark 의 GPU 는 5G 신호를 복호할 때 약 30 W, idle 에 가까울 때 11~12 W 를 썼다. 데스크톱용 RTX 4090 은 시험 프로그램을 띄워 두기만 해도 약 62 W 를 썼다. <a href="https://arxiv.org/pdf/2612.38697" target="_blank" rel="noopener">상하이대와 칭화대의 시험</a>에서는 RTX 4090 의 idle 전력이 38 W 였고, 가벼운 LDPC 작업을 실행할 때 1.4 W 만 늘었다. 모두 GPU 의 전력이고, 서버 전체는 이보다 더 쓴다. idle 전력은 제품과 시험 조건에 따라 다르므로 따로 확인해야 한다.</li><li><b>남는 시간에 다른 AI 작업을 실행한다.</b> 기지국의 소비 전력은 늘지만, 다른 곳의 AI 서버가 할 작업을 대신 처리하면 전체로는 이득일 수 있다. GPU 를 실제로 얼마나 나눠 쓸 수 있는지는 <a href="/ko/ai-ran/gpu-sharing/">GPU 공유 글</a>에서 다룬다.</li></ul>
+<p>전력을 줄이는 것이 목적이라면 GPU 보다 절전 기능부터 검토하는 편이 낫다. China Mobile 이 5G 기지국에서 <a href="https://arxiv.org/pdf/2507.08403" target="_blank" rel="noopener">시험한 결과</a>를 보면, 트래픽이 적을 때 셀, carrier, 안테나, PA(전력 증폭기) 등을 끄는 기존 절전 기능만으로 소비 전력이 21.3% 줄었다. 비교 기준은 절전 기능을 쓰지 않을 때다. NMS(network management system)의 AI 로 트래픽을 예측해 끄는 시점을 조절하자 절감률이 26.6%로 높아졌다. 여기까지는 기지국에 GPU 가 필요 없다. 기지국 쪽에 AI 서버를 추가해 서비스 종류까지 구분하자 34.2%가 됐다. 이 서버의 소비 전력을 뺀 값인지는 논문에 나와 있지 않다.</p>
+</section>
+<section id="check" aria-labelledby="h-check"><h2 id="h-check">업체의 비교에서 무엇을 확인할까?</h2>
+<p>해석 · 다음 다섯 가지가 나와 있지 않으면 전력이 줄어든다는 주장을 검증할 수 없다.</p>
+<ol><li><b>무엇과 비교했나?</b> 지금 쓰는 오래된 장비가 아니라 같은 시기에 살 수 있는 전용 장비여야 한다.</li><li><b>부하는 얼마였나?</b> 하루 평균 6~8%인 망이라면 그 부하에서 측정한 값이 필요하다.</li><li><b>어디까지 측정했나?</b> GPU 만인지, CPU 와 NIC 를 포함한 서버 전체인지, 냉방도 포함했는지 확인한다.</li><li><b>한 대로 몇 셀을 처리했나?</b> 안테나 수와 대역폭도 같아야 한다. 송수신 채널이 4개인 4T4R 셀과 64개인 64T64R 셀은 계산량이 크게 다르다.</li><li><b>기지국 전체의 소비 전력이 줄었나?</b> baseband 에서 늘고 RU 에서 줄었다면 둘을 합산해야 한다. Orange 의 CTO 도 이득을 end-to-end 로 봐야 한다고 <a href="https://www.lightreading.com/5g/orange-taking-nokia-plus-nvidia-very-seriously-for-ran-tender" target="_blank" rel="noopener">말했다</a>.</li></ol>
+<p>가장 필요한 자료는 아직 찾지 못했다. 같은 기지국에서 GPU 장비와 새 전용 장비를 하루 이상 함께 측정해 비교한 결과다. ARC-Pro 와 Nokia GPU 카드의 부하별 실측 전력, 한국 통신사의 기지국 소비 전력도 찾지 못했다. 이 글에서는 두 나라의 망만 계산했고, 실측값이 공개되면 결과가 달라질 수 있다.</p>
+</section>
+<section id="cards" aria-labelledby="h-cards"><h2 id="h-cards">암기 카드</h2><p class="jsonly">질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.</p><div class="controls"><button id="cardsMix" type="button">섞기</button><button id="cardsAll" type="button">모두 보기 / 모두 가리기</button></div><div class="cards" id="cardGrid"><div class="card"><span class="q">기지국에서 전기를 가장 많이 쓰는 장비는?</span><span class="a" id="ca0">RU. 두 망에서 RU 가 74~83%, baseband 가 17~26%를 썼다.</span><button type="button" class="cbtn" aria-controls="ca0" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">5G 상용망 두 곳의 평균 부하는?</span><span class="a" id="ca1">6~8%. 30%를 넘은 시간은 1~2%뿐이었다.</span><button type="button" class="cbtn" aria-controls="ca1" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">부하가 늘면 baseband 의 소비 전력은?</span><span class="a" id="ca2">거의 변하지 않는다. 그래서 최대 부하보다 평균 부하일 때의 전력을 비교해야 한다.</span><button type="button" class="cbtn" aria-controls="ca2" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">주파수 효율이 두 배면 전력이 절반이 될까?</span><span class="a" id="ca3">아니다. 3셀 기지국에서 줄어드는 전력은 50~120 W 다. RU 는 전송하지 않을 때도 전력을 많이 쓴다.</span><button type="button" class="cbtn" aria-controls="ca3" aria-expanded="false">답 보기</button></div><div class="card"><span class="q">GPU 장비는 무엇과 비교해야 할까?</span><span class="a" id="ca4">같은 시기에 살 수 있는 전용 장비. 지금 설치된 오래된 장비와 비교하면 실제보다 유리해 보인다.</span><button type="button" class="cbtn" aria-controls="ca4" aria-expanded="false">답 보기</button></div></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>상용망 데이터: <a href="https://github.com/tsinghua-fib-lab/NetData" target="_blank" rel="noopener">NetData (중국 난창)</a> · <a href="https://conferences.sigcomm.org/co-next/2024/files/papers/p33.pdf" target="_blank" rel="noopener">NetData 논문, CoNEXT 2024</a> · <a href="https://www.nature.com/articles/s41597-026-07723-0" target="_blank" rel="noopener">슬로바키아 데이터 설명, Scientific Data 2026</a> · <a href="https://doi.org/10.5281/zenodo.17815388" target="_blank" rel="noopener">슬로바키아 데이터, Zenodo (CC BY 4.0)</a></span><span>GPU 장비: <a href="https://www.lightreading.com/5g/nokia-and-nvidia-s-ai-ran-plan-hits-telco-resistance" target="_blank" rel="noopener">ARC-Pro, Light Reading (2025-11)</a> · <a href="https://www.lightreading.com/6g/ericsson-nokia-and-samsung-clash-over-6g-s-need-for-nvidia" target="_blank" rel="noopener">Nokia GPU 카드, Light Reading (2026-08)</a> · <a href="https://www.lightreading.com/5g/orange-taking-nokia-plus-nvidia-very-seriously-for-ran-tender" target="_blank" rel="noopener">Nokia⁠·Orange 임원의 발언, Light Reading (2026-11)</a> · <a href="https://the-mobile-network.com/2026/10/nvidia-says-ai-ran-now-out-performs-traditional-ran-as-it-lines-up-2027-commercial-deployments/" target="_blank" rel="noopener">NVIDIA 의 와트당 성능, The Mobile Network (2026-10)</a> · <a href="https://www.softbank.jp/en/corp/set/data/technology/research/topics/126/img/pdf/SoftBank_AI_RAN_Whitepaper_December2024.pdf" target="_blank" rel="noopener">SoftBank AI-RAN 백서 (2024-12)</a> · <a href="https://developer.nvidia.com/blog/ai-ran-goes-live-and-unlocks-a-new-ai-opportunity-for-telcos/" target="_blank" rel="noopener">NVIDIA 의 40% 비교 (2024-11)</a></span><span>실험: <a href="https://dspace.networks.imdea.org/bitstream/handle/20.500.12761/1795/mobicom24-final428_authors_v.pdf?sequence=1" target="_blank" rel="noopener">CloudRIC, MobiCom 2024</a> · <a href="https://www.globallogic.com/wp-content/uploads/2025/10/GPU-Accelerated-5G-RAN.pdf" target="_blank" rel="noopener">GlobalLogic 의 GPU 5G RAN 시험 (2025-10)</a> · <a href="https://arxiv.org/pdf/2602.04652" target="_blank" rel="noopener">5G LDPC 복호 시험 (2026-02, preprint)</a> · <a href="https://arxiv.org/pdf/2612.38697" target="_blank" rel="noopener">QEF-Bench, HotMobile 2027 발표 예정 (2026-12)</a></span><span>전용 장비와 주파수 효율: <a href="https://wccftech.com/intel-4-process-node-powers-ericsson-new-ai-and-5g-advanced-ran-compute-chips/" target="_blank" rel="noopener">Ericsson 의 신형 장비, Wccftech (2023-11)</a> · <a href="https://rcrwireless.com/20261124/network-infrastructure/nokia-ai-ran" target="_blank" rel="noopener">Nokia 의 목표, RCR Wireless (2026-11)</a> · <a href="https://www.lightreading.com/6g/nokia-weighs-nvidia-for-6g-radios-in-spectral-scrap-vs-ericsson" target="_blank" rel="noopener">Ericsson 의 10%, Light Reading (2026-07)</a></span><span>망의 소비 전력과 절전: <a href="https://www.etsi.org/deliver/etsi_es/202700_202799/20270601/01.09.01_60/es_20270601v010901p.pdf" target="_blank" rel="noopener">ETSI ES 202 706-1 V1.9.1 (2026-10)</a> · <a href="https://prod-cms.gsmaintelligence.com/research-file-download?amp=&amp;assetId=18922&amp;reportId=52377" target="_blank" rel="noopener">GSMA Intelligence 의 망 에너지 조사</a> · <a href="https://news-static.sktelecom.com/wp-content/uploads/2026/03/White-Paper-Key-Enabling-Features-for-the-Evolution-of-vRAN-and-the-Path-to-AI-RAN_SKT-and-DOCOMO_0324.pdf" target="_blank" rel="noopener">SK텔레콤⁠·NTT 도코모 백서 (2026-03)</a> · <a href="https://arxiv.org/pdf/2507.08403" target="_blank" rel="noopener">China Mobile 의 현장 시험 (2025-07, preprint)</a></span><span>2026-12-24에 확인했다. 기지국의 평균 소비 전력, 부하, 절감량은 공개 데이터로 직접 계산했다. 장비를 직접 측정한 값은 없다. ‘해석’은 자료를 읽고 내린 내 판단이다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "cards": "암기 카드", "cardsHint": "질문을 보고 답을 말한 뒤 눌러 확인한다. 섞기로 순서를 바꾼다.", "mix": "섞기", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="gpu-power-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+  // number cards
+  var cards=[].slice.call(document.querySelectorAll('.card'));
+  function setCard(c,open){c.classList.toggle('open',open); var b=c.querySelector('.cbtn'); if(b) b.setAttribute('aria-expanded',open?'true':'false');}
+  cards.forEach(function(c){c.addEventListener('click',function(){setCard(c,!c.classList.contains('open'));});});
+  var all=document.getElementById('cardsAll'), mix=document.getElementById('cardsMix');
+  if(all) all.addEventListener('click',function(){
+    var anyClosed=cards.some(function(c){return !c.classList.contains('open');});
+    cards.forEach(function(c){setCard(c,anyClosed);});
+  });
+  if(mix) mix.addEventListener('click',function(){
+    var box=document.getElementById('cardGrid'), arr=cards.slice();
+    for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t;}
+    arr.forEach(function(c){setCard(c,false); box.appendChild(c);});
+  });
+})();
+</script>
+<script>
+(()=>{
+  const root=document.documentElement, T={"show": "답 보기", "hide": "답 가리기", "value": "가려진 값", "figure": "그림의 값이 가려져 있다. Enter 를 누르면 모두 보인다."};
+  const all=(q,e=document)=>[...e.querySelectorAll(q)];
+  const set=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v);};
+  function sync(){
+    const memo=root.classList.contains('memo');
+    for(const c of all('.card')){
+      const b=c.querySelector('.cbtn'), t=c.classList.contains('open')?T.hide:T.show;
+      if(b&&b.textContent!==t)b.textContent=t;
+    }
+    for(const e of all('figcaption,.tbl-scroll td,.note,.strip .k')){
+      const box=e.closest('figure.plate,.tbl-scroll,.note,.strip'), w=e.querySelector(':scope>.mz-text');
+      const hide=memo&&!e.classList.contains('shown')&&!(box&&box.classList.contains('shown-all'));
+      if(hide&&!w){
+        const text=document.createElement('span'), hint=document.createElement('span');
+        text.className='mz-text';text.setAttribute('aria-hidden','true');text.append(...e.childNodes);
+        hint.className='mz-hint';hint.textContent=T.value;
+        for(const a of all('a',text))a.tabIndex=-1;
+        e.replaceChildren(text,hint);
+      }else if(!hide&&w){
+        for(const a of all('a',w))a.removeAttribute('tabindex');
+        e.replaceChildren(...w.childNodes);
+      }
+    }
+    for(const g of all('figure.plate svg:not(.live)')){
+      const hide=memo&&!g.closest('.plate').classList.contains('shown-all')&&all('text:not(.keep):not(.shown)',g).length>0;
+      if(hide&&g.dataset.label===undefined){g.dataset.label=g.getAttribute('aria-label')||'';set(g,'aria-label',T.figure);}
+      else if(!hide&&g.dataset.label!==undefined){set(g,'aria-label',g.dataset.label);delete g.dataset.label;}
+    }
+    if(!memo)for(const b of all('.tbl-scroll')){
+      if(b.scrollWidth>b.clientWidth+1)set(b,'tabindex','0');else b.removeAttribute('tabindex');
+    }
+  }
+  // memorise mode: the first press on a hidden link shows the value, a shown link opens as usual
+  const guard=e=>{
+    const a=root.classList.contains('memo')&&e.target.closest?e.target.closest('figcaption a,.tbl-scroll td a,.note a'):null;
+    if(!a)return;
+    if(a.closest('.mz-text'))e.preventDefault();else e.stopPropagation();
+  };
+  document.addEventListener('click',guard,true);
+  document.addEventListener('auxclick',guard,true);
+  let folds=[], memo=false;
+  addEventListener('beforeprint',()=>{
+    folds=all('details:not([open])');for(const d of folds)d.open=true;
+    memo=root.classList.contains('memo');root.classList.remove('memo');sync();
+  });
+  addEventListener('afterprint',()=>{
+    for(const d of folds)d.open=false;folds=[];
+    if(memo)root.classList.add('memo');sync();
+  });
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  document.addEventListener('toggle',sync,true);addEventListener('resize',sync);
+  sync();
+})();
+</script>
+<script>
+(function(){
+const LANG=true,D={"s": {"bb": 308.61685, "ru": 885.77414, "b": -0.4414, "c": 37.29502, "line": 4.45718, "u": 7.51346, "root": 2.53013}, "c": {"bb": 200.06525, "ru": 944.62918, "b": 4.36765, "c": 36.84678, "line": 10.92473, "u": 6.67899, "root": 2.31045}, "b": {"bb": 241.66193, "ru": 1356.19056, "b": 1.96125, "c": 63.22972, "line": 12.06685, "u": 8.02563, "root": 2.64573}};
+ const ko=LANG,g=i=>document.getElementById(i),F=x=>Math.round(x).toLocaleString('en-US');
+ function draw(e){
+   const k=D[g('net').value];if(!e||e.target.id==='net')g('bb').value=Math.round(k.bb/5)*5;
+   const bb=+g('bb').value,W=+g('gp').value,n=+g('ns').value,z=+g('ef').value;
+   const a=3*k.line*k.u*(1-1/z),b=3*(k.b*k.u*(1-1/z)+k.c*k.root*(1-1/Math.sqrt(z))),lo=Math.min(a,b),hi=Math.max(a,b),ru=k.ru-(lo+hi)/2,s=W/n,now=bb+k.ru,aft=s+ru,m=250/Math.max(now,aft);
+   g('bv').textContent=bb+' W';g('gv').textContent=W+' W';g('nv').textContent=ko?n+'곳':n;g('ev').textContent=z.toFixed(1)+(ko?'배':'×');
+   for(const [i,p,q] of [[1,bb,k.ru],[2,s,ru]]){const w=Math.max(1,p*m);g('p'+i).setAttribute('width',w.toFixed(1));g('q'+i).setAttribute('x',(5+w).toFixed(1));g('q'+i).setAttribute('width',(q*m).toFixed(1));g('s'+i).setAttribute('x',(11+w+q*m).toFixed(1));g('s'+i).textContent=F(p+q)+' W'}
+   const x=Math.round(s-bb-hi),y=Math.round(s-bb-lo),r=(p,q)=>p===q?F(p):F(p)+'~'+F(q),R=(p,q)=>p===q?F(p):F(p)+'–'+F(q),Y=v=>Math.round(Math.abs(v)*8.76);
+   let t;
+   if(x>0)t=ko?`기지국마다 ${r(x,y)} W 를 더 쓴다. 연간 ${r(Y(x),Y(y))} kWh 다.`:`Each site uses ${R(x,y)} W more, or ${R(Y(x),Y(y))} kWh a year.`;
+   else if(y<0)t=ko?`기지국마다 ${r(-y,-x)} W 를 덜 쓴다. 연간 ${r(Y(y),Y(x))} kWh 다.`:`Each site uses ${R(-y,-x)} W less, or ${R(Y(y),Y(x))} kWh a year.`;
+   else if(x===y)t=ko?'지금과 같다.':'No change.';
+   else if(y===0)t=ko?`지금과 같거나 최대 ${-x} W 를 덜 쓴다.`:`The same as today, or up to ${-x} W less.`;
+   else if(x===0)t=ko?`지금과 같거나 최대 ${y} W 를 더 쓴다.`:`The same as today, or up to ${y} W more.`;
+   else t=ko?`지금과 비슷하다. 최대 ${-x} W 줄어들거나 최대 ${y} W 늘어난다.`:`About the same as today: up to ${-x} W less or up to ${y} W more.`;
+   g('labres').textContent=t+(ko?` GPU 장비 한 대가 평균 ${r(n*(bb+lo),n*(bb+hi))} W 를 쓰면 지금과 같아진다.`:` The break-even point is an average of ${R(n*(bb+lo),n*(bb+hi))} W per GPU system.`);
+ }
+ for(const i of ['net','bb','gp','ns','ef'])g(i).addEventListener('input',draw);draw();
+})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-ai-ran"><span class="site-order-u">읽는 순서</span> · AI-RAN · 14 / 14</a> <a class="site-order-pn" href="/ko/ai-ran/split-inference/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">휴대폰과 기지국 서버가 AI 계산을 나누면 답이 빨라질까?</span></a></div>
+<footer class="site-foot"><div>변경 이력</div><ul><li>2026-12-24 — 최초 게시</li></ul><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
