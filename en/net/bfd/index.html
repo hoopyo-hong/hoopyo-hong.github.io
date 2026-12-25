@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BFD: when the link is up but nothing gets through</title>
+<meta name="description" content="Faults that leave the port up while packets vanish, on a reference network: BGP alone against BGP with BFD, how the detection time comes about, a fault in one direction, the faults BFD misses, and intervals so short that they cut a healthy network. And where the newest AI data centres use BFD."><meta property="og:title" content="BFD: when the link is up but nothing gets through"><meta property="og:description" content="Faults that leave the port up while packets vanish, on a reference network: BGP alone against BGP with BFD, how the detection time comes about, a fault in one direction, the faults BFD misses, and intervals so short that they cut a healthy network. And where the newest AI data centres use BFD."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/bfd/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/bfd/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/bfd/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:2.6}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/bfd/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("bfd-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 8 · underlay</span>
+<h1>BFD: when the link is up but nothing gets through</h1>
+<p class="lede">Up to <a href="/en/net/ecmp/">the previous page</a> a failure was a cable that was cut, and the switch saw its own port go down at once. There is another kind: the port looks fine, but packets vanish. BGP does not notice until its hold time is over, and all that time every GPU waits. BFD brings this down to about a second. This page makes such a fault on the reference network, compares BGP with and without BFD, and looks at which interval to choose, when BFD cuts a healthy network, and where the newest AI data centres use it. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>With BFD two switches keep sending each other short packets, and when a set number in a row is missing, BGP is told. A cut cable is noticed by the port first; there BFD gains nothing.</li>
+<li>With the port still up, traffic stopped for 6 to 9 s with BGP 3/9 and for about 1 s with BFD at 300 ms × 3. Shorter intervals are risky: a short stall of the switch CPU is enough to cut a healthy link.</li>
+<li>In the large GPU networks published in 2026, fast recovery is the job of the NIC and the ASIC. BFD belongs where BGP runs the network: N-S, storage, overlays, and GPU networks on ordinary Ethernet.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">0.22 s</b><span>longest outage: cable cut, BGP alone</span></div><div><b class="k">8.57 s</b><span>port up, BGP 3/9 alone</span></div><div><b class="k">1.03 s</b><span>same fault, BFD 300 ms × 3</span></div><div><b class="k">0.33 s</b><span>same fault, BFD 50 ms × 3</span></div><div><b class="k">2.12 s</b><span>healthy network cut, because BFD of both spines stalled for 1.2 s</span></div><div><b class="k">0</b><span>alarms of BFD when only the data packets were lost</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Its job in an AI data centre</a></li><li><a href="#start">BGP alone</a></li><li><a href="#on">Turning it on</a></li><li><a href="#wire">Packets and intervals</a></li><li><a href="#fast">How much faster</a></li><li><a href="#half">One direction only</a></li><li><a href="#blind">What BFD misses</a></li><li><a href="#harm">Too fast</a></li><li><a href="#scale">Real size</a></li><li><a href="#use">The settings</a></li><li><a href="#faults">Failures and repairs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. What BFD does in an AI data centre</h2>
+<p>Think of two guards with radios. If one radio is switched off, the link lamp of the other goes out, and that guard knows at once. But if the lamp stays on and no voice comes through, the lamp is no help. So the two agree to say “all is well” at a fixed interval, and to treat three misses in a row as trouble.</p>
+<p>That agreement is BFD, Bidirectional Forwarding Detection. The lamp is the state of the port, and “all is well” is a BFD packet. The KEEPALIVE of BGP does the same, but at most once a second. A BFD packet is small and has a single purpose, so it can be sent several times a second.</p>
+<p>In AI training this time matters. When one GPU cannot communicate, all of them wait, and with its default settings NCCL gives up after about 30 seconds of retransmission. The job ends and has to start again from a checkpoint. Who notices first, though, depends on the kind of fault.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:45.0em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"><col style="--w:9.2em"></colgroup><thead><tr><th scope="col">Fault</th><th scope="col">Example</th><th scope="col">Who knows first</th><th scope="col">Tested in</th></tr></thead><tbody><tr><th scope="row">The link goes down</th><td data-l="Example">cable pulled, neighbor without power</td><td data-l="Who knows first">the port; BFD is not needed</td><td data-l="Tested in">sections 2 and 5</td></tr><tr><th scope="row">The port is up, but no packet gets through</th><td data-l="Example">the neighbor hangs with its power on, a device in between fails, one direction of the fibre is dead</td><td data-l="Who knows first">BFD; without it the hold time of BGP</td><td data-l="Tested in">sections 5 and 6</td></tr><tr><th scope="row">Some packets are lost, or only the data</th><td data-l="Example">dirty optical connector, forwarding error in the ASIC</td><td data-l="Who knows first">retransmission and path probes in the NIC, error counters of the port; not BFD</td><td data-l="Tested in">section 7</td></tr></tbody></table></div>
+<p>The newest designs therefore differ by network.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Design</th><th scope="col">How a fault is found</th><th scope="col">BFD</th></tr></thead><tbody><tr><th scope="row">OpenAI and Microsoft MRC (GPU network, 2026)</th><td data-l="How a fault is found">the NIC drops a path with losses and probes it again; agents in the servers probe every link each millisecond</td><td data-l="BFD">not mentioned</td></tr><tr><th scope="row">NVIDIA Spectrum-X multiplane (GPU network, 2026)</th><td data-l="How a fault is found">links of the switch itself: its ASIC avoids them within hundreds of nanoseconds; a plane that fails at the far server: RTT probes of the NIC</td><td data-l="BFD">not mentioned</td></tr><tr><th scope="row">NVIDIA Mission Control (N-S network of GB200 and GB300)</th><td data-l="How a fault is found">BGP + BFD</td><td data-l="BFD">underlay 300 ms × 3, overlay 1000 ms × 3</td></tr><tr><th scope="row">Juniper design for Ethernet GPU networks</th><td data-l="How a fault is found">BGP + BFD</td><td data-l="BFD">1000 ms × 3</td></tr><tr><th scope="row">SONiC SmartSwitch (DPUs inside the switch)</th><td data-l="How a fault is found">the switch ASIC runs a BFD session per DPU</td><td data-l="BFD">100 ms × 3</td></tr></tbody></table></div>
+<p>In the GPU network the NIC and the ASIC, which can change the path for every packet, react long before anything else. BFD is for places <b>where BGP decides the path</b>. Telling BGP early about a fault is all it does.</p>
+<p>The switches of the reference network, too, announce their subnets with BGP. Why BGP and not OSPF or IS-IS is the subject of section 1 of <a href="/en/net/bgp/">the BGP page</a>, with measurements: news of a fault stays near it, every switch can have its own policy, and one protocol serves everything up to EVPN. Speed is not the main reason. BGP does not notice quickly that something is wrong while the port is up, and that part is left to BFD.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: sections 2 and 5 of <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC</a>, section 4.4 of <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X</a>, <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">the example configurations of NVIDIA Mission Control</a>, <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-qpp-bgp-dpf/jvd-ai-dc-qpp-bgp-dpf.pdf" target="_blank" rel="noopener">the Juniper design for AI data centres</a>, <a href="https://github.com/sonic-net/SONiC/blob/master/doc/smart-switch/BFD/SmartSwitchDpuLivenessUsingBfd.md" target="_blank" rel="noopener">the SONiC design of DPU liveness</a> (which adds “might change”).</li><li>“Not mentioned” means that the word BFD is not in the paper; it does not prove that BFD is not used. MRC runs in production with dynamic routing turned off and static SRv6 paths, so the GPU network probably has no BGP session that BFD could inform. That is my reading.</li><li>Spectrum-X does use BGP too. When a link of another switch stays down, BGP announces the bandwidth that is left and the switches divide the traffic in that proportion (section 4.4.2). The paper keeps this apart from fast recovery.</li><li><a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta says of its Prometheus cluster</a> that link faults are found in hardware, and <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">the Ultra Ethernet specification 1.1</a> defines how a sender avoids a path with losses. BFD appears in neither.</li><li>The 30 seconds follow from the defaults in <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">the NCCL documentation</a>, NCCL_IB_TIMEOUT 20 and NCCL_IB_RETRY_CNT 7. <a href="/en/net/bgp/">The BGP page</a> has the calculation.</li></ul></details>
+</section>
+<section id="start" aria-labelledby="h-start"><h2 id="h-start">2. The starting point: BGP alone</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 334" role="img" aria-label="Two leaves and two spines; on the cable between leaf1 and spine1 the ports are up but packets vanish" style="min-width:780px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="250" y1="62" x2="250" y2="136" class="wire cutx"/><line x1="690" y1="62" x2="250" y2="136" class="wire"/><line x1="250" y1="62" x2="690" y2="136" class="wire"/><line x1="690" y1="62" x2="690" y2="136" class="wire"/><line x1="150" y1="206" x2="150" y2="268" class="wire r0"/><line x1="790" y1="206" x2="790" y2="268" class="wire r1"/><rect x="150.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="250.0" y="28.0" class="t tb keep" text-anchor="middle">spine1</text><text x="250.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="590.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="690.0" y="28.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="40.0" y="136.0" width="420.0" height="70.0" rx="6" class="bx node"/><text x="250.0" y="156.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="250.0" y="174.0" class="tm sm tn" text-anchor="middle">Ethernet0 → spine1,  Ethernet4 → spine2</text><rect x="480.0" y="136.0" width="420.0" height="70.0" rx="6" class="bx ctl"/><text x="690.0" y="156.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="690.0" y="174.0" class="tm sm tn" text-anchor="middle">Ethernet0 → spine1,  Ethernet4 → spine2</text><rect x="40.0" y="264.0" width="220.0" height="62.0" rx="6" class="bx inner"/><rect x="64.0" y="270.0" width="172.0" height="30.0" rx="6" class="bx node"/><text x="150.0" y="290.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0/31</text><text x="150.0" y="318.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="680.0" y="264.0" width="220.0" height="62.0" rx="6" class="bx inner"/><rect x="704.0" y="270.0" width="172.0" height="30.0" rx="6" class="bx ctl"/><text x="790.0" y="290.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.2/31</text><text x="790.0" y="318.0" class="t tb keep" text-anchor="middle">tray2</text><text x="238.0" y="94.0" class="t tb sm hl" text-anchor="end">port is up</text><text x="238.0" y="112.0" class="t tb sm hl" text-anchor="end">packets vanish</text><path d="M 262 285 L 676 285" class="ar dash big" marker-end="url(#ah-n)"/><text x="470.0" y="278.0" class="t tb sm hl" text-anchor="middle">100 pings per second</text></svg></div><figcaption>Figure 1. The part of the network used here. While tray1 keeps pinging from rail0 to rail1 of tray2, the uplink that leaf1 is using gets a fault. Addresses and AS numbers are those of the previous pages.</figcaption></figure>
+<p>This is the network after <code class="nb" translate="no">./bgp.sh sessions 3 9</code> and <code class="nb" translate="no">./bgp.sh advertise</code> of the BGP page. leaf1 has two paths to rail1 of tray2, and the pings take one of the two uplinks. First that cable was pulled, five times. The numbers are the time during which tray1 got no answer.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 cut</b>
+0.19 0.22 0.17 0.19 0.19 s</pre></div>
+<p>When the port goes down, leaf1 sends to the other spine at once. The result changes, though, when the answers of tray2 come back by the other spine from the start.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 cut other</b>
+0.00 0.00 0.00 0.05 0.05 s</pre></div>
+<p>The difference lies in <b>the way back</b>. A recording on four cable ends shows the order of events. <code class="nb" translate="no">leaf1:1</code> means the first port of leaf1, Ethernet0.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path same; p=$(./bgp.sh used); s=spine${p#*:}; o=$((3 - ${p#*:})); python3 bfdmsg.py 9 $p leaf1:$o $s:2 leaf2:${p#*:} leaf2:$o &gt; run/trace &amp;
+./gap.sh 8 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; date +%s.%N &gt; run/t0; ./lab.sh cut $p &gt; /dev/null; wait; ./lab.sh join $p &gt; /dev/null
+awk &#x27;$1 &gt; 0 &amp;&amp; $1 &lt; 0.5&#x27; run/trace | grep -E &#x27;data|spine.*UPDATE&#x27;</b>
+answers come back by the same spine
+lost 16 of 799, longest silence 0.18 s
+   0.021  leaf1:2   data stops
+   0.042  leaf1:1   data starts
+   0.054  spine2:2  data stops
+   0.136  spine2:2  BGP UPDATE (TCP sequence ..9652)
+   0.197  leaf2:2   data stops
+   0.208  leaf2:1   data starts</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 284" role="img" aria-label="How leaf1 and leaf2 move to the other spine after the cut" style="min-width:780px"><defs><marker id="ah-b" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="150.0" y="40.0" width="200.0" height="40.0" rx="6" class="bx task"/><text x="250.0" y="60.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="590.0" y="40.0" width="200.0" height="40.0" rx="6" class="bx task"/><text x="690.0" y="60.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="40.0" y="190.0" width="420.0" height="40.0" rx="6" class="bx node"/><text x="250.0" y="210.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="480.0" y="190.0" width="420.0" height="40.0" rx="6" class="bx ctl"/><text x="690.0" y="210.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="650" y1="80" x2="380" y2="190" class="wire cutx"/><line x1="730" y1="80" x2="770" y2="190" class="wire"/><line x1="210" y1="80" x2="170" y2="190" class="wire r0"/><line x1="290" y1="80" x2="560" y2="190" class="wire r1"/><text x="250.0" y="252.0" class="t sm" text-anchor="middle">① 0.02 s  port down</text><text x="250.0" y="272.0" class="t tb sm" text-anchor="middle">② 0.04 s  sends by way of spine1</text><text x="690.0" y="28.0" class="t tb sm" text-anchor="middle">③ 0.14 s  tells leaf2: “no route to leaf1”</text><text x="690.0" y="252.0" class="t sm" text-anchor="middle">all its own ports are fine</text><text x="690.0" y="272.0" class="t tb sm" text-anchor="middle">④ 0.21 s  answers by way of spine1</text></svg></div><figcaption>Figure 2. What follows when the cable between leaf1 and spine2 (dashed) is cut. leaf1 sees its own port and changes at once; leaf2 has to be told by the spine. The times were recorded on the cables.</figcaption></figure>
+<p>leaf1 got around the fault within 21 ms. leaf2 does not know about it, because all its own ports are fine, and only sends the answers the other way after the spine has told it by BGP that the route is gone. RDMA needs its ACKs back, too, so traffic flows again only when both directions have changed. All timed tests on this page therefore let the answers come back by the same spine.</p>
+<p>Next, the port stays up, but the same cable drops every packet in both directions.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 silent</b>
+7.53 6.43 8.56 8.57 8.05 s</pre></div>
+<p>Now it takes nearly the whole hold time of 9 seconds. A look at leaf1 four seconds after the fault shows why.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>p=$(./bgp.sh used); echo &quot;in use: $p&quot;; ./fault.sh silent $p; sleep 4
+./lab.sh sh leaf1 &#x27;show interfaces status Ethernet0,Ethernet4 | cut -c1-90; show ip bgp summary | grep Ethernet; ip route show 172.16.64.2/31&#x27;
+./fault.sh heal $p</b>
+in use: leaf1:1
+  Interface        Lanes    Speed    MTU    FEC         Alias    Vlan    Oper    Admin
+-----------  -----------  -------  -----  -----  ------------  ------  ------  -------  --
+  Ethernet0  25,26,27,28      40G   9100    N/A  fortyGigE0/0  routed      up       up
+  Ethernet4  29,30,31,32      40G   9100    N/A  fortyGigE0/4  routed      up       up
+Ethernet0      4  65020        268        386       157      0       0  00:00:48                4  spine1
+Ethernet4      4  65020        237        368       157      0       0  00:00:14                4  spine2
+172.16.64.2/31 nhid 289 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::20b6:8aff:fe3b:959 dev Ethernet0 weight 1
+	nexthop via inet6 fe80::2020:9aff:fe5e:f3ba dev Ethernet4 weight 1</pre></div>
+<p>The port is up/up, both BGP sessions are there, and so are both paths. <b>From the switch, everything looks fine.</b> Yet the traffic of tray1 has stopped.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>A cable in this lab is a rule on the PC that carries packets from one port to the other. <code class="nb" translate="no">fault.sh</code> puts a rule in front of it that drops them, so nothing changes at the ports of the switches.</li><li>The hold time counts from the last KEEPALIVE. One arrives every 3 seconds, so 6 to 9 seconds are left when the fault begins, plus the time to change the route.</li><li>Which spine the answers take is decided by ECMP in leaf2. <code class="nb" translate="no">fault.sh path</code> chooses it by resetting one BGP session, which changes the order inside the ECMP group. The moment of the fault is random within 3 seconds, the interval of the KEEPALIVEs.</li><li>The 0.02 s for a cut cable on <a href="/en/net/bgp/">the BGP page</a> is what you get when the answers come back by the other spine. The fault with the port up took longer there, 9 to 12 s, because only one direction was cut. Section 6 returns to that case.</li></ul></details>
+</section>
+<section id="on" aria-labelledby="h-on"><h2 id="h-on">3. Turning BFD on</h2>
+<p>In SONiC, BFD for BGP is done by <code class="nb" translate="no">bfdd</code>, a daemon of FRR. In this image it does not run by default. It starts once <code class="nb" translate="no">software_bfd</code> is enabled in CONFIG_DB and the bgp container restarts. These are the four files used on this page.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">bfd.sh</code>: turns BFD on and off, changes the interval</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-bfd-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-bfd-sh" translate="no"><code>cat &gt; bfd.sh &lt;&lt;&#x27;END_OF_BFD&#x27;
+#!/bin/bash
+# bfd.sh: BFD on the BGP sessions of the reference network.   (run as root, after bgp.sh advertise)
+#   daemon                    the setting that makes SONiC start FRR&#x27;s bfdd in the four switches (the bgp containers restart)
+#   on MULTIPLIER MS          BFD on every BGP session between two switches, with this interval in both directions
+#   timers SWITCH MULT MS     other values for one switch
+#   admin SWITCH down|up      stops and starts the BFD sessions of a switch without touching BGP
+#   off                       BGP without BFD
+#   show [SWITCH]             the sessions of a switch (default leaf1)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+all=&quot;leaf1 leaf2 spine1 spine2&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+asn() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
+established() { for s in $all; do until [ &quot;$(L $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; 2&gt; /dev/null | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do sleep 1; done; done; }
+up() { for s in $all; do until [ &quot;$(L $s &quot;vtysh -c &#x27;show bfd peers brief&#x27;&quot; | grep -c &#x27; up &#x27;)&quot; = 2 ]; do sleep 1; done; done; }
+profile() { L &quot;$1&quot; &quot;vtysh -c &#x27;configure terminal&#x27; -c &#x27;bfd&#x27; -c &#x27;profile lab&#x27; $2&quot;; }
+neighbors() { L &quot;$1&quot; &quot;vtysh -c &#x27;configure terminal&#x27; -c &#x27;router bgp $(asn &quot;$1&quot;)&#x27; -c &#x27;$2neighbor Ethernet0 bfd$3&#x27; -c &#x27;$2neighbor Ethernet4 bfd$3&#x27;&quot;; }
+case ${1:-} in
+daemon)
+  for s in $all; do L $s &quot;sonic-db-cli CONFIG_DB HSET &#x27;SYSTEM_DEFAULTS|software_bfd&#x27; status enabled &gt; /dev/null
+    sudo sysctl -qw net.ipv4.fib_multipath_hash_policy=0 net.ipv4.fib_multipath_hash_seed=0      # in case ecmp.sh changed them
+    sudo systemctl reset-failed bgp; sudo systemctl restart bgp&quot; &amp; done; wait; sleep 25; established
+  ./bgp.sh advertise; ./bgp.sh ready ;;
+on)
+  &quot;$0&quot; off                                                                 # new sessions, so that the values hold from the start
+  for s in $all; do profile $s &quot;-c &#x27;detect-multiplier $2&#x27; -c &#x27;receive-interval $3&#x27; -c &#x27;transmit-interval $3&#x27;&quot;; neighbors $s &quot;&quot; &quot; profile lab&quot; &amp; done; wait
+  up; sleep 3; &quot;$0&quot; show ;;
+timers) profile &quot;$2&quot; &quot;-c &#x27;detect-multiplier $3&#x27; -c &#x27;receive-interval $4&#x27; -c &#x27;transmit-interval $4&#x27;&quot;; sleep 3 ;;
+admin) profile &quot;$2&quot; &quot;-c &#x27;$([ &quot;$3&quot; = up ] &amp;&amp; echo no\ )shutdown&#x27;&quot; ;;
+off)
+  for s in $all; do profile $s &quot;-c &#x27;shutdown&#x27;&quot; &amp; done; wait; sleep 2        # first tell the neighbor that this is on purpose
+  for s in $all; do neighbors $s &quot;no &quot; &quot;&quot; &amp; done; wait
+  for s in $all; do profile $s &quot;-c &#x27;no shutdown&#x27;&quot; &amp; done; wait; established; ./bgp.sh ready &gt; /dev/null ;;
+show) L &quot;${2:-leaf1}&quot; &quot;vtysh -c &#x27;show bfd peers&#x27;&quot; | awk &#x27;/^\tpeer/ { p = $NF } /Status:/ { s = $2 } /Remote diagnostics:/ { r = substr($0, index($0, &quot;:&quot;) + 2) }
+    /^\t\tDiagnostics:/ { d = substr($0, index($0, &quot;:&quot;) + 2) } /Detection timeout:/ { print p &quot;: &quot; s &quot;, detection after &quot; $3 &quot;, own reason: &quot; d &quot;, reason sent by the neighbor: &quot; r }&#x27; | sort ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_BFD
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">fault.sh</code>: makes faults that leave the port up, and times them</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-fault-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-fault-sh" translate="no"><code>cat &gt; fault.sh &lt;&lt;&#x27;END_OF_FAULT&#x27;
+#!/bin/bash
+# fault.sh: faults that leave the link up.   (run as root, after bgp.sh advertise)
+#   silent A:P            nothing passes on the cable of port A:P, in either direction
+#   oneway A:P            only what port A:P sends is lost
+#   data A:P              only the IPv4 packets that port A:P sends to the servers are lost; BGP and BFD pass
+#   loss A:P N            one packet in N is lost, in each direction
+#   heal A:P              ends all of these
+#   stall MS SWITCH...    stops the BFD process of these switches for MS milliseconds; every link stays healthy
+#   path same|other       lets the answers of tray2 come back by the spine that the pings go out by, or by the other one
+#   time RUNS FAULT [other]   silent, oneway or cut on the cable in use: the longest time tray1 had no answer from tray2, run by run
+#   losses N...           the cable in use loses one packet in N for 60 s: lost pings, and how often BFD went down
+#   stalls MS...          three stalls of spine1 for every MS: how many of them cut its session with leaf1
+#   load busy|realtime    30 s of work on all CPUs of spine1: how often its session with leaf1 went down
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+far() { grep -w &quot;$1&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$1&quot;; }
+drop() { local d=${1/:/-p}; shift; tc filter add dev &quot;$d&quot; ingress pref 10 &quot;$@&quot;; }              # before the filter that is the cable
+ready() { sleep &quot;$1&quot;; ./bgp.sh ready &gt; /dev/null; sleep 5; ./bgp.sh ready &gt; /dev/null; }
+downs() { ./lab.sh sh leaf1 &quot;vtysh -c &#x27;show bfd peers counters&#x27;&quot; | awk &#x27;/peer/ { p = $NF } /down events/ &amp;&amp; p ~ /&#x27;&quot;${1:-Eth}&quot;&#x27;/ { n += $4 } END { print n + 0 }&#x27;; }
+back() { local x; x=$(./lab.sh sh leaf2 &quot;ip route get 172.16.0.0 from 172.16.64.2 iif Ethernet20&quot; | grep -o &#x27;dev Ethernet[04]&#x27;); echo &quot;leaf1:$((${x#dev Ethernet} / 4 + 1))&quot;; }
+PING=&quot;tray1 172.16.0.0 172.16.64.2&quot;
+case ${1:-} in
+silent) for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do drop &quot;$x&quot; matchall action drop; done ;;
+oneway) drop &quot;$2&quot; matchall action drop ;;
+data)   drop &quot;$2&quot; protocol ip u32 match ip dst 172.16.0.0/12 action drop ;;
+loss)   for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do drop &quot;$x&quot; matchall action gact continue random netrand drop &quot;$3&quot;; done ;;
+heal)   for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do tc filter del dev &quot;${x/:/-p}&quot; ingress pref 10 2&gt; /dev/null || true; done ;;
+stall)  s=$(printf %d.%03d $(($2 / 1000)) $(($2 % 1000))); shift 2
+        for x in &quot;$@&quot;; do ./lab.sh sh &quot;$x&quot; &quot;p=\$(pgrep -x bfdd); sudo kill -STOP \$p; sleep $s; sudo kill -CONT \$p&quot; &amp; done; wait ;;
+path)   for i in 1 2 3 4; do p=$(./bgp.sh used); now=other; [ &quot;$p&quot; != &quot;$(back)&quot; ] || now=same; [ $now != &quot;$2&quot; ] || break
+          # a new BGP session puts its next hop last in the ECMP group, and the hash picks the same position again
+          if [ &quot;$2&quot; = same ]; then ./lab.sh sh spine1 &quot;vtysh -c &#x27;clear bgp *&#x27;&quot;; else ./lab.sh sh leaf1 &quot;vtysh -c &#x27;clear bgp Ethernet$(((${p#*:} - 1) * 4))&#x27;&quot;; fi
+          ready 12; done; echo &quot;answers come back by the $now spine&quot; ;;
+time)   for i in $(seq &quot;$2&quot;); do &quot;$0&quot; path &quot;${4:-same}&quot; &gt; /dev/null; p=$(./bgp.sh used); w=$((RANDOM % 30))
+          (sleep $((2 + w / 10)).$((w % 10)); if [ &quot;$3&quot; = cut ]; then ./lab.sh cut &quot;$p&quot; &gt; /dev/null; else &quot;$0&quot; &quot;$3&quot; &quot;$p&quot;; fi) &amp; ./gap.sh 16 $PING; wait
+          if [ &quot;$3&quot; = cut ]; then ./lab.sh join &quot;$p&quot; &gt; /dev/null; else &quot;$0&quot; heal &quot;$p&quot;; fi; ready 2; done | awk &#x27;{ print $(NF-1) }&#x27; | paste -sd&#x27; &#x27; | sed &#x27;s/$/ s/&#x27; ;;
+losses) shift; for n in &quot;$@&quot;; do &quot;$0&quot; path same &gt; /dev/null; p=$(./bgp.sh used); a=$(downs); &quot;$0&quot; loss &quot;$p&quot; &quot;$n&quot;
+          l=$(timeout -s INT 60 ip netns exec tray1 ping -nq -i 0.01 -I ${PING#* } | grep -o &#x27;[0-9.]*% packet loss&#x27;); b=$(downs); &quot;$0&quot; heal &quot;$p&quot;
+          echo &quot;1 packet in $n: $l, BFD down $((b - a)) times&quot;; ready 5; done ;;
+stalls) shift; for ms in &quot;$@&quot;; do n=0; for i in 1 2 3; do a=$(downs Ethernet0); &quot;$0&quot; stall &quot;$ms&quot; spine1; sleep 3; b=$(downs Ethernet0); [ &quot;$a&quot; = &quot;$b&quot; ] || n=$((n + 1)); ready 3; done
+          echo &quot;spine1 stalls $ms ms: $n of 3 cut the session&quot;; done ;;
+load)   a=$(downs Ethernet0); case $2 in busy) run=&quot;timeout 30&quot; n=16 ;; realtime) run=&quot;sudo timeout 30 chrt -f 50&quot; n=4 ;; esac
+        ./lab.sh sh spine1 &quot;nproc; for i in \$(seq $n); do $run sh -c &#x27;while :; do :; done&#x27; &amp; done; wait&quot; | sed &quot;s/\$/ CPUs, $n $2 processes/&quot;
+        sleep 5; echo &quot;session with leaf1 down $(($(downs Ethernet0) - a)) times in 30 s&quot;; ready 5 ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_FAULT
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">gap.sh</code>: times how long there is no answer; replaces the file of the BGP page</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-gap-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-gap-sh" translate="no"><code>cat &gt; gap.sh &lt;&lt;&#x27;END_OF_GAP&#x27;
+#!/bin/bash
+# gap.sh SECONDS HOST FROM TO: sends about 100 pings a second and prints how many were lost and the longest time without an answer
+timeout -s INT &quot;$1&quot; ip netns exec &quot;$2&quot; ping -n -D -i 0.01 -I &quot;$3&quot; &quot;$4&quot; | awk -v last=&quot;$(date +%s.%N)&quot; -v sec=&quot;$1&quot; &#x27;
+  function silence(now) { if (now - last &gt; gap) gap = now - last; last = now }
+  BEGIN { end = last + sec }
+  / time=/ { silence(substr($1, 2, length($1) - 2)); seen++; split($0, a, &quot;icmp_seq=&quot;); top = a[2] + 0 }     # -D prints the time of every answer
+  / transmitted/ { sent = end - last &gt; 0.1 ? $1 : top }                                                    # the last ping may still be on its way
+  END { silence(end); printf &quot;lost %d of %d, longest silence %.2f s\n&quot;, sent - seen, sent, (seen &lt; sent ? gap : 0) }&#x27;
+# timeout ends it, not &quot;ping -w&quot;: with -w, ping stops for good at the first &quot;no route&quot; it hears, and the rest of the test would look like silence.
+# Time comes from the clock and not from the number of lost pings: while nothing answers, ping sends about 10 % fewer of them.
+END_OF_GAP
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">bfdmsg.py</code>: records the BFD and BGP packets on a cable in order of time</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-bfdmsg-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-bfdmsg-py" translate="no"><code>cat &gt; bfdmsg.py &lt;&lt;&#x27;END_OF_MESSAGES&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;bfdmsg.py [-a] SECONDS PORT...: what the switches at these cable ends (A:P) send: BFD packets that differ from the one before,
+BGP messages, and when data (ping) starts and stops. -a: every BFD packet. Times count from the moment written to run/t0.&quot;&quot;&quot;
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+STATE = [&quot;AdminDown&quot;, &quot;Down&quot;, &quot;Init&quot;, &quot;Up&quot;]
+DIAG = {0: &quot;none&quot;, 1: &quot;Control Detection Time Expired&quot;, 3: &quot;Neighbor Signaled Session Down&quot;, 7: &quot;Administratively Down&quot;}
+every = sys.argv[1] == &quot;-a&quot;
+sec, ports = float(sys.argv[1 + every]), sys.argv[2 + every:]
+end = time.time() + sec
+socks, last, data, rows = {}, {}, {}, []
+for p in ports:
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+    s.setsockopt(socket.SOL_SOCKET, 35, 1)                                   # SO_TIMESTAMPNS: the time when the kernel saw the packet
+    s.bind((p.replace(&quot;:&quot;, &quot;-p&quot;), 0))
+    socks[s] = p
+while time.time() &lt; end:
+    for s in select.select(list(socks), [], [], 0.2)[0]:
+        f, anc, _, a = s.recvmsg(2048, 64)
+        if a[2] == 4:                                                        # only what the switch behind this port sends
+            continue
+        t = [n + ns / 1e9 for _, _, d in anc for n, ns in [struct.unpack(&quot;qq&quot;, d[:16])]][0]
+        p, kind = socks[s], struct.unpack(&quot;!H&quot;, f[12:14])[0]
+        if kind == 0x86dd and f[20] == 17 and f[56:58] == b&quot;\x0e\xc8&quot;:       # UDP 3784
+            b = f[62:]
+            now = (f&quot;BFD {STATE[b[1] &gt;&gt; 6]}, reason: {DIAG.get(b[0] &amp; 31, b[0] &amp; 31)}, {struct.unpack(&#x27;!I&#x27;, b[12:16])[0] // 1000} ms x {b[2]}, &quot;
+                   f&quot;your discriminator {&#x27;0&#x27; if b[8:12] == bytes(4) else &#x27;set&#x27;}&quot; + &quot;, Poll&quot; * (b[1] &gt;&gt; 5 &amp; 1) + &quot;, Final&quot; * (b[1] &gt;&gt; 4 &amp; 1))
+            if every or last.get(p) != now:
+                rows.append((t, p, now))
+            last[p] = now
+        elif kind == 0x86dd and f[20] == 6 and 179 in struct.unpack(&quot;!HH&quot;, f[54:58]):
+            m, names = f[54 + (f[66] &gt;&gt; 4) * 4:], []
+            while len(m) &gt; 18 and m[:16] == b&quot;\xff&quot; * 16:                    # one segment may carry several messages
+                names.append({1: &quot;OPEN&quot;, 2: &quot;UPDATE&quot;, 4: &quot;KEEPALIVE&quot;}.get(m[18]) or f&quot;NOTIFICATION {m[19]}/{m[20]}&quot;)
+                m = m[struct.unpack(&quot;!H&quot;, m[16:18])[0]:]
+            if names:
+                rows.append((t, p, &quot;BGP &quot; + &quot; + &quot;.join(names) + f&quot; (TCP sequence ..{struct.unpack(&#x27;!I&#x27;, f[58:62])[0] % 10000:04})&quot;))
+        elif kind == 0x0800 and f[23] == 1:
+            if t - data.get(p, 0) &gt; 0.2:
+                rows.append((t, p, &quot;data starts&quot;))
+            data[p] = t
+rows += [(t, p, &quot;data stops&quot;) for p, t in data.items() if t &lt; end - 0.5]
+t0 = float(open(&quot;run/t0&quot;).read()) if os.path.exists(&quot;run/t0&quot;) else end - sec
+for t, p, what in sorted(rows):
+    print(f&quot;{t - t0:8.3f}  {p:9} {what}&quot;)
+END_OF_MESSAGES
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x bfd.sh fault.sh gap.sh bfdmsg.py
+</code></pre></div>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh daemon</b>
+leaf1 has 2 paths to 172.16.64.2
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HGETALL &quot;SYSTEM_DEFAULTS|software_bfd&quot;; pgrep -a bfdd&#x27;</b>
+{&#x27;status&#x27;: &#x27;enabled&#x27;}
+19793 /usr/lib/frr/bfdd -A 127.0.0.1 -d</pre></div>
+<p>Now BFD is turned on for every BGP neighbor of the four switches: one packet every 300 ms, and three in a row missing is a fault.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300</b>
+Ethernet0: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show running-config&quot; | grep -E &quot;^bfd|^ profile|neighbor .* bfd&quot;&#x27;</b>
+ neighbor Ethernet0 bfd
+ neighbor Ethernet0 bfd profile lab
+ neighbor Ethernet4 bfd
+ neighbor Ethernet4 bfd profile lab
+bfd
+ profile lab</pre></div>
+<p>The configuration has two parts: a <code class="nb" translate="no">profile</code> with the interval, and the BGP neighbor that uses it. The profile looks empty because 300 ms and 3 are the defaults of FRR. BGP creates the BFD session and supplies the address and port of the neighbor, so for unnumbered neighbors, too, the name of the port is enough.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bfd peers&quot; | sed -n 1,28p&#x27;</b>
+BFD Peers:
+	peer fe80::20b6:8aff:fe3b:959 local-address fe80::207e:fbff:fefd:7f74 vrf default interface Ethernet0
+		ID: 685767589
+		Remote ID: 1780439996
+		Active mode
+		Status: up
+		Uptime: 8 second(s)
+		Diagnostics: ok
+		Remote diagnostics: ok
+		Peer Type: dynamic
+		RTT min/avg/max: 0/0/0 usec
+		Profile: lab
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Transmission interval (actual with jitter): 264ms
+			Detection timeout: 900ms
+			Echo receive interval: 50ms
+			Echo transmission interval: disabled
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Echo receive interval: 50ms
+
+	peer fe80::2020:9aff:fe5e:f3ba local-address fe80::207e:fbff:fefd:7f74 vrf default interface Ethernet4
+		ID: 4232359896</pre></div>
+<p>The value that matters most is <code class="nb" translate="no">Detection timeout</code>, 900 ms. Look at the sessions in vtysh; the command of SONiC itself shows none.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show bfd summary&#x27;</b>
+Total number of BFD sessions: 0
+Peer Addr    Interface    Vrf    State    Type    Local Addr    TX Interval    RX Interval    Multiplier    Multihop    Local Discriminator
+-----------  -----------  -----  -------  ------  ------------  -------------  -------------  ------------  ----------  ---------------------</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 282" role="img" aria-label="bfdd tells bgpd, then zebra, fpmsyncd and orchagent take the next hop out of the ASIC" style="min-width:780px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="924.0" height="156.0" rx="6" class="bx inner"/><text x="20.0" y="28.0" class="t sm keep" text-anchor="start">CPU of leaf1: containers bgp, swss and syncd</text><rect x="23.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx node"/><text x="100.0" y="84.0" class="t tb keep" text-anchor="middle">bfdd</text><text x="100.0" y="106.0" class="t sm" text-anchor="middle">sends and counts packets</text><rect x="208.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="285.0" y="84.0" class="t tb keep" text-anchor="middle">bgpd</text><text x="285.0" y="106.0" class="t sm" text-anchor="middle">ends the session</text><rect x="393.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="470.0" y="84.0" class="t tb keep" text-anchor="middle">zebra</text><text x="470.0" y="106.0" class="t sm" text-anchor="middle">drops one next hop</text><rect x="578.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="655.0" y="84.0" class="t tb keep" text-anchor="middle">fpmsyncd</text><text x="655.0" y="106.0" class="t sm" text-anchor="middle">APPL_DB</text><rect x="763.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="840.0" y="84.0" class="t tb keep" text-anchor="middle">orchagent, syncd</text><text x="840.0" y="106.0" class="t sm" text-anchor="middle">ASIC_DB</text><line x1="179.0" y1="91.0" x2="205.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><line x1="364.0" y1="91.0" x2="390.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><line x1="549.0" y1="91.0" x2="575.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><line x1="734.0" y1="91.0" x2="760.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><text x="192.5" y="50.0" class="t tb sm" text-anchor="middle">“the peer on Ethernet0 is Down”</text><rect x="8.0" y="214.0" width="924.0" height="60.0" rx="6" class="bx task"/><text x="20.0" y="250.0" class="t tb keep" text-anchor="start">ASIC</text><path d="M 84 214 L 84 128" class="ar" marker-end="url(#ah-i)"/><path d="M 116 124 L 116 210" class="ar" marker-end="url(#ah-i)"/><text x="128.0" y="192.0" class="t sm" text-anchor="start">UDP 3784: the ASIC just hands it to the CPU</text><path d="M 840 124 L 840 210" class="ar" marker-end="url(#ah-i)"/><text x="828.0" y="192.0" class="t sm" text-anchor="end">one member out of the next hop group</text><text x="470.0" y="250.0" class="t sm" text-anchor="middle">data packets pass through here and never see the CPU</text></svg></div><figcaption>Figure 3. Where BFD runs when it serves BGP in SONiC 202611. The packets are made and checked by the CPU of the switch. So BFD proves that the CPU of the neighbor can be reached, not that its ASIC forwards data.</figcaption></figure>
+<details class="exact"><summary>To be exact</summary><ul><li>Why <code class="nb" translate="no">gap.sh</code> changed: the file of the BGP page uses <code class="nb" translate="no">ping -w</code>, and that ping ends at the first answer that says “no route”. The rest of the test would then count as silence. In the tests of the BGP page ping ran to the end, so the numbers there hold, but in section 8, where all routes disappear, the result would be wrong.</li><li><code class="nb" translate="no">show bfd summary</code> reads STATE_DB, which holds only sessions that orchagent has created in the ASIC, not those FRR handles on the CPU. Do not build an alarm on this command.</li><li>The table BGP_NEIGHBOR of SONiC 202611 has no field for BFD, so vtysh was used. What is typed there is gone when the bgp container restarts (section 11).</li><li><a href="https://github.com/sonic-net/SONiC/blob/master/doc/bfd/BFD%20HW%20Offload%20for%20BGP%20session%20HLD.md" target="_blank" rel="noopener">The design</a> that moves BFD for BGP into the ASIC was accepted in April 2026, but <a href="https://github.com/sonic-net/sonic-swss/pull/4676" target="_blank" rel="noopener">the code</a> had not been merged by 2026-12-24. So today, BFD for BGP in SONiC runs on the CPU.</li></ul></details>
+</section>
+<section id="wire" aria-labelledby="h-wire"><h2 id="h-wire">4. The packets and the interval</h2>
+<p>There is little inside a BFD packet. This is one from the cable; the BFD part has 24 bytes.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>timeout 5 tcpdump -c 1 -vvv -nn -i leaf1-p2 udp port 3784 and not port 49152 2&gt; /dev/null     # 49152: tcpdump would take it for another protocol</b>
+01:31:38.555525 IP6 (class 0xc0, flowlabel 0x8b32d, hlim 255, next-header UDP (17) payload length: 32) fe80::207e:fbff:fefd:7f74.49153 &gt; fe80::2020:9aff:fe5e:f3ba.3784: [udp sum ok] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0xfc44afd8, Your Discriminator: 0x6a1f5bbc
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms</pre></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.3em"><colgroup><col style="--w:8.7em"><col style="--w:9.1em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">hop limit</th><td data-l="Value">255</td><td data-l="Meaning">must arrive unchanged; one router on the way makes it 254, so forged packets from another network are caught</td></tr><tr><th scope="row">UDP port</th><td data-l="Value">3784</td><td data-l="Meaning">BFD control packets, separate from the TCP connection of BGP</td></tr><tr><th scope="row">State</th><td data-l="Value">Up</td><td data-l="Meaning">the state as the sender sees it: Down, Init, Up or AdminDown</td></tr><tr><th scope="row">Diagnostic</th><td data-l="Value">none</td><td data-l="Meaning">why the session last went down</td></tr><tr><th scope="row">Detection Timer Multiplier</th><td data-l="Value">3</td><td data-l="Meaning">how many misses in a row count as down</td></tr><tr><th scope="row">My / Your Discriminator</th><td data-l="Value">session numbers</td><td data-l="Meaning">my number and yours; sending your number back means “I hear you”</td></tr><tr><th scope="row">Desired min Tx / Required min Rx</th><td data-l="Value">300 ms</td><td data-l="Meaning">the interval I want to send at, and the shortest one I can receive</td></tr></tbody></table></div>
+<p>The BFD of spine1 was stopped and started again while the cable was recorded. Only changes are printed.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh admin spine1 down; sleep 3; python3 bfdmsg.py -a 8 leaf1:1 spine1:1 &gt; run/trace &amp; sleep 4.5
+date +%s.%N &gt; run/t0; ./bfd.sh admin spine1 up; wait; grep BFD run/trace | awk &#x27;$1 &gt; -1.1&#x27; | head -12</b>
+  -0.787  leaf1:1   BFD Down, reason: Neighbor Signaled Session Down, 1000 ms x 3, your discriminator 0
+  -0.037  leaf1:1   BFD Down, reason: Neighbor Signaled Session Down, 1000 ms x 3, your discriminator 0
+   0.815  spine1:1  BFD Down, reason: Administratively Down, 1000 ms x 3, your discriminator set
+   0.874  leaf1:1   BFD Init, reason: Neighbor Signaled Session Down, 1000 ms x 3, your discriminator set
+   0.875  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set, Poll
+   0.875  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set, Poll
+   0.875  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set, Final
+   0.876  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set, Final
+   1.123  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   1.128  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   1.402  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   1.411  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 360" role="img" aria-label="Sequence diagram: Down, Init, Up, then Poll and Final change the interval" style="min-width:780px"><defs><marker id="ah-s" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="300.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="300.0" y="38.0" class="tm keep" text-anchor="middle">BFD is on</text><line x1="300" y1="46" x2="300" y2="352" class="life"/><text x="720.0" y="20.0" class="t tb keep" text-anchor="middle">spine1</text><text x="720.0" y="38.0" class="tm keep" text-anchor="middle">BFD is turned on now</text><line x1="720" y1="46" x2="720" y2="352" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. Is anybody there? No faster than once a second</text><text x="14.0" y="113.0" class="t tn" text-anchor="start">0.815 s</text><line x1="716.0" y1="109.0" x2="304.0" y2="109.0" class="ar" marker-end="url(#ah-s)"/><rect x="448.2" y="91.0" width="123.6" height="14" class="bg"/><text x="510.0" y="102.0" class="t" text-anchor="middle">Down, my number is S</text><rect x="446.2" y="113.0" width="127.6" height="14" class="bg"/><text x="510.0" y="124.0" class="tm sm" text-anchor="middle">“I send every 1000 ms”</text><rect x="8" y="130" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="144.0" class="t tb sm keep" text-anchor="start">2. Each confirms that it hears the other</text><text x="14.0" y="181.0" class="t tn" text-anchor="start">0.874 s</text><line x1="304.0" y1="177.0" x2="716.0" y2="177.0" class="ar" marker-end="url(#ah-s)"/><rect x="414.9" y="159.0" width="190.1" height="14" class="bg"/><text x="510.0" y="170.0" class="t" text-anchor="middle">Init, my number is L, yours is S</text><text x="14.0" y="223.0" class="t tn" text-anchor="start">0.875 s</text><line x1="716.0" y1="219.0" x2="304.0" y2="219.0" class="ar" marker-end="url(#ah-s)"/><rect x="403.8" y="201.0" width="212.4" height="14" class="bg"/><text x="510.0" y="212.0" class="t" text-anchor="middle">Up, my number is S, yours is L. Poll</text><rect x="456.2" y="223.0" width="107.6" height="14" class="bg"/><text x="510.0" y="234.0" class="tm sm" text-anchor="middle">“let us use 300 ms”</text><text x="14.0" y="265.0" class="t tn" text-anchor="start">0.875 s</text><line x1="304.0" y1="261.0" x2="716.0" y2="261.0" class="ar" marker-end="url(#ah-s)"/><rect x="481.4" y="243.0" width="57.2" height="14" class="bg"/><text x="510.0" y="254.0" class="t" text-anchor="middle">Up. Poll</text><rect x="477.4" y="265.0" width="65.2" height="14" class="bg"/><text x="510.0" y="276.0" class="tm sm" text-anchor="middle">“so will I”</text><rect x="8" y="282" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="296.0" class="t tb sm keep" text-anchor="start">3. Once confirmed, the configured interval applies</text><text x="14.0" y="333.0" class="t tn" text-anchor="start">0.875 s</text><line x1="304.0" y1="329.0" x2="716.0" y2="329.0" class="ar" marker-end="url(#ah-s)"/><rect x="489.3" y="311.0" width="41.4" height="14" class="bg"/><text x="510.0" y="322.0" class="t" text-anchor="middle">Final</text><rect x="409.3" y="333.0" width="201.3" height="14" class="bg"/><text x="510.0" y="344.0" class="tm sm" text-anchor="middle">“agreed” (and the same the other way)</text></svg></div><figcaption>Figure 4. How a BFD session starts. The times were recorded on the cable. The numbers (discriminators) tell which session a packet belongs to.</figcaption></figure>
+<p>Until a session is Up nothing is sent faster than once a second, whatever the setting, so BFD on a port without a partner costs nothing. Once Up, the two sides change to 300 ms, confirmed with the flags Poll and Final.</p>
+<h3>The detection time comes from the other side</h3>
+<p>To see what happens when the two sides differ, only spine1 was changed, to 1000 ms × 5.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh timers spine1 5 1000; ./bfd.sh show leaf1; ./bfd.sh show spine1</b>
+Ethernet0: up, detection after 5000ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet0: up, detection after 3000ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 3000ms, own reason: ok, reason sent by the neighbor: ok</pre></div>
+<p>The detection time of leaf1, whose settings were not touched, went up to 5,000 ms. The rule: <b>the interval is the longer of what the sender wants and what the receiver allows, and the detection time is that interval times the multiplier of the other side.</b> For leaf1 that is 5 × 1000 ms, for spine1 3 × 1000 ms. The slower side wins, so changing one side only does not give the time you expect. Keep both sides equal.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The rule for the detection time is in section 6.8.4 of <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">RFC 5880</a>. To keep packets from bunching, every interval is shortened at random by 0 to 25 % (section 6.8.7). The UDP port and the hop limit of 255 are set in <a href="https://www.rfc-editor.org/rfc/rfc5881" target="_blank" rel="noopener">RFC 5881</a>.</li><li>Neighbors on the same cable, as here, use single hop BFD. Sessions across routers, such as BGP between loopbacks for an EVPN overlay, use multihop BFD on UDP port 4784.</li></ul></details>
+</section>
+<section id="fast" aria-labelledby="h-fast"><h2 id="h-fast">5. How much faster</h2>
+<p>The same fault as in section 2, five times for each interval. The multiplier is always 3.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 1000 &gt; /dev/null; ./fault.sh time 5 silent</b>
+2.68 2.84 3.13 2.89 2.51 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./fault.sh time 5 silent</b>
+0.80 0.93 1.01 0.87 1.03 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 100 &gt; /dev/null; ./fault.sh time 5 silent</b>
+0.45 0.48 0.46 0.42 0.47 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 50 &gt; /dev/null; ./fault.sh time 5 silent</b>
+0.33 0.33 0.33 0.31 0.32 s</pre></div>
+<p>And the cut cable once more, now with BFD.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./fault.sh time 5 cut</b>
+0.18 0.18 0.18 0.21 0.18 s</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 314" role="img" aria-label="Outage by fault and setting" style="min-width:780px"><line x1="330.0" y1="20" x2="330.0" y2="288" class="grid"/><text x="330.0" y="306.0" class="tm sm keep" text-anchor="middle">0.1 s</text><line x1="549.1" y1="20" x2="549.1" y2="288" class="grid"/><text x="549.1" y="306.0" class="tm sm keep" text-anchor="middle">1 s</text><line x1="768.1" y1="20" x2="768.1" y2="288" class="grid"/><text x="768.1" y="306.0" class="tm sm keep" text-anchor="middle">10 s</text><line x1="872.6" y1="20" x2="872.6" y2="288" class="gone"/><text x="866.6" y="30.0" class="t tb sm hl" text-anchor="end">NCCL error, about 30 s</text><text x="206.0" y="47.0" class="t sm keep" text-anchor="end">cable cut, BGP alone</text><circle cx="391.1" cy="33" r="4" class="dot ctl"/><circle cx="405.0" cy="38" r="4" class="dot ctl"/><circle cx="380.5" cy="43" r="4" class="dot ctl"/><circle cx="391.1" cy="48" r="4" class="dot ctl"/><circle cx="391.1" cy="53" r="4" class="dot ctl"/><text x="222.0" y="47.0" class="t tn sm" text-anchor="start">0.17–0.22 s</text><text x="206.0" y="77.0" class="t sm keep" text-anchor="end">cable cut, BFD 300 ms × 3</text><circle cx="385.9" cy="63" r="4" class="dot ctl"/><circle cx="385.9" cy="68" r="4" class="dot ctl"/><circle cx="385.9" cy="73" r="4" class="dot ctl"/><circle cx="400.6" cy="78" r="4" class="dot ctl"/><circle cx="385.9" cy="83" r="4" class="dot ctl"/><text x="222.0" y="77.0" class="t tn sm" text-anchor="start">0.18–0.21 s</text><text x="12.0" y="118.0" class="t tb sm keep" text-anchor="start">link up, packets vanish</text><text x="206.0" y="147.0" class="t sm keep" text-anchor="end">BGP 3/9 alone</text><circle cx="741.1" cy="133" r="4" class="dot node"/><circle cx="726.1" cy="138" r="4" class="dot node"/><circle cx="753.3" cy="143" r="4" class="dot node"/><circle cx="753.4" cy="148" r="4" class="dot node"/><circle cx="747.5" cy="153" r="4" class="dot node"/><text x="222.0" y="147.0" class="t tn sm" text-anchor="start">6.43–8.57 s</text><text x="206.0" y="177.0" class="t sm keep" text-anchor="end">BFD 1000 ms × 3</text><circle cx="642.8" cy="163" r="4" class="dot node"/><circle cx="648.4" cy="168" r="4" class="dot node"/><circle cx="657.6" cy="173" r="4" class="dot node"/><circle cx="650.0" cy="178" r="4" class="dot node"/><circle cx="636.6" cy="183" r="4" class="dot node"/><text x="222.0" y="177.0" class="t tn sm" text-anchor="start">2.51–3.13 s</text><text x="206.0" y="207.0" class="t sm keep" text-anchor="end">BFD 300 ms × 3</text><circle cx="527.8" cy="193" r="4" class="dot node"/><circle cx="542.2" cy="198" r="4" class="dot node"/><circle cx="550.0" cy="203" r="4" class="dot node"/><circle cx="535.8" cy="208" r="4" class="dot node"/><circle cx="551.9" cy="213" r="4" class="dot node"/><text x="222.0" y="207.0" class="t tn sm" text-anchor="start">0.80–1.03 s</text><text x="206.0" y="237.0" class="t sm keep" text-anchor="end">BFD 100 ms × 3</text><circle cx="473.1" cy="223" r="4" class="dot node"/><circle cx="479.2" cy="228" r="4" class="dot node"/><circle cx="475.2" cy="233" r="4" class="dot node"/><circle cx="466.5" cy="238" r="4" class="dot node"/><circle cx="477.2" cy="243" r="4" class="dot node"/><text x="222.0" y="237.0" class="t tn sm" text-anchor="start">0.42–0.48 s</text><text x="206.0" y="267.0" class="t sm keep" text-anchor="end">BFD 50 ms × 3</text><circle cx="443.6" cy="253" r="4" class="dot node"/><circle cx="443.6" cy="258" r="4" class="dot node"/><circle cx="443.6" cy="263" r="4" class="dot node"/><circle cx="437.6" cy="268" r="4" class="dot node"/><circle cx="440.7" cy="273" r="4" class="dot node"/><text x="222.0" y="267.0" class="t tn sm" text-anchor="start">0.31–0.33 s</text></svg></div><figcaption>Figure 5. How long the traffic stopped. One dot is one run; the five runs of a setting are drawn from top to bottom (log scale).</figcaption></figure>
+<p>With the port still up, the 6.4–8.6 s of BGP alone became 0.80–1.03 s at 300 ms × 3. When the cable is cut, BFD makes no difference: the port is first.</p>
+<p>Shorter intervals gain less and less. At 50 ms × 3 the detection time is 0.15 s, yet traffic stopped for 0.31–0.33 s. Half of that is the change of route after the detection, so going from 100 ms to 50 ms saved only 0.13 s on average.</p>
+<p>One fault was recorded to see what happens within that second. To keep it to one direction, the answers come back by the other spine here.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path other; p=$(./bgp.sh used); s=spine${p#*:}; python3 bfdmsg.py -a 9 $p $s:1 $([ $p = leaf1:1 ] &amp;&amp; echo leaf1:2 || echo leaf1:1) &gt; run/trace &amp;
+./gap.sh 9 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; date +%s.%N &gt; run/t0; ./fault.sh silent $p; wait; ./fault.sh heal $p
+awk &#x27;$1 &gt; -0.7 &amp;&amp; $1 &lt; 1.1&#x27; run/trace | grep -E &quot;$p|$s|data&quot;</b>
+answers come back by the other spine
+lost 84 of 891, longest silence 0.94 s
+  -0.651  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.551  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.388  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.272  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.120  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.026  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.126  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.272  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.397  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.543  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.644  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.781  spine1:1  BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.783  spine1:1  BGP NOTIFICATION 6/9 (TCP sequence ..7314)
+   0.795  spine1:1  BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.876  leaf1:1   BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.876  leaf1:1   BGP NOTIFICATION 6/9 (TCP sequence ..9460)
+   0.911  leaf1:1   BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.941  leaf1:1   data stops
+   0.952  leaf1:2   data starts
+   1.006  spine1:1  BGP NOTIFICATION 6/9 (TCP sequence ..7314)</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 264" role="img" aria-label="The fault is detected 900 ms after the last BFD packet, and traffic soon moves to the other spine" style="min-width:780px"><defs><marker id="ah-l" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="12.0" y="64.0" class="t tb keep" text-anchor="start">spine</text><text x="12.0" y="80.0" class="tm sm" text-anchor="start">sends</text><line x1="90" y1="64" x2="900" y2="64" class="life"/><text x="12.0" y="150.0" class="t tb keep" text-anchor="start">leaf1</text><text x="12.0" y="166.0" class="tm sm" text-anchor="start">receives</text><line x1="90" y1="150" x2="900" y2="150" class="life"/><rect x="373.7" y="24" width="435.7" height="158" class="bar nodefill"/><text x="379.7" y="40.0" class="t tb sm" text-anchor="start">traffic has stopped</text><line x1="121.6" y1="66.0" x2="121.6" y2="146.0" class="ar" marker-end="url(#ah-l)"/><line x1="249.3" y1="66.0" x2="249.3" y2="146.0" class="ar" marker-end="url(#ah-l)"/><line x1="361.8" y1="66.0" x2="361.8" y2="146.0" class="ar" marker-end="url(#ah-l)"/><line x1="498.2" y1="66.0" x2="498.2" y2="104.0" class="ar dash" marker-end="url(#ah-l)"/><text x="498.2" y="120.0" class="t tb" text-anchor="middle">×</text><line x1="622.2" y1="66.0" x2="622.2" y2="104.0" class="ar dash" marker-end="url(#ah-l)"/><text x="622.2" y="120.0" class="t tb" text-anchor="middle">×</text><line x1="361.8" y1="212" x2="774.6" y2="212" class="ln a"/><text x="568.2" y="206.0" class="t tb sm" text-anchor="middle">900 ms from the last packet</text><line x1="361.8305084745763" y1="154" x2="361.8305084745763" y2="220" class="wire"/><line x1="774.6101694915254" y1="154" x2="774.6101694915254" y2="220" class="wire"/><line x1="809.3898305084747" y1="154" x2="809.3898305084747" y2="220" class="wire r1"/><text x="769.6" y="234.0" class="t sm" text-anchor="end">detected 0.88 s</text><text x="815.4" y="200.0" class="t sm" text-anchor="start">other spine</text><text x="815.4" y="216.0" class="t sm tn" text-anchor="start">0.95 s</text><text x="144.9" y="256.0" class="tm sm keep" text-anchor="middle">-0.5 s</text><text x="373.7" y="256.0" class="tm sm keep" text-anchor="middle">0 s</text><text x="602.5" y="256.0" class="tm sm keep" text-anchor="middle">0.5 s</text><text x="831.4" y="256.0" class="tm sm keep" text-anchor="middle">1 s</text></svg></div><figcaption>Figure 6. One fault in slow motion (300 ms × 3, one recording). At 0 s the cable stops carrying packets. The arrows are BFD packets; the dashed ones never arrived.</figcaption></figure>
+<p>leaf1 declared the session down at 0.88 s, 900 ms after the last packet it had received. bfdd tells bgpd, and bgpd ends its session without waiting for the hold time. The first data packet left towards the other spine at 0.95 s, so the change of route took another 76 ms after the detection. When the answers come back by the same spine, the time for telling leaf2 is added, as in section 2. BFD speeds up the detection only, not the change of route.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The outage can be shorter than 900 ms because the detection time counts from the last packet received, not from the fault. In this recording the last packet came 26 ms before the fault.</li><li>BGP tells the other side why it ends the session. RFC 9384 defines the code 6/10, BFD Down, for this, but FRR 10.7.1 sent 6/9, Hard Reset: the <code class="nb" translate="no">NOTIFICATION 6/9</code> in the recording.</li><li>The change of route takes longer with more routes and links. <a href="https://github.com/sonic-net/sonic-swss/issues/5316" target="_blank" rel="noopener">A report for SONiC</a> describes how many BFD sessions going down at once are slow to clear, because the members of next hop groups are removed one at a time: about 2 s with 300 links down, about 21 s with 450. The fix has not been merged.</li></ul></details>
+</section>
+<section id="half" aria-labelledby="h-half"><h2 id="h-half">6. When only one direction is dead</h2>
+<p>A fibre link usually has a separate fibre for each direction, and one of them can fail alone. Here only what leaf1 sends is lost. leaf1 keeps receiving the BFD packets of the spine.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 oneway</b>
+1.68 0.90 1.07 0.90 0.99 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 1000 &gt; /dev/null; ./fault.sh time 5 oneway</b>
+2.86 3.17 5.47 5.08 2.89 s</pre></div>
+<p>Many runs are close to those with both directions dead, but some took up to 1.7 s at 300 ms × 3 and 5.5 s at 1000 ms × 3, almost twice the detection time. The packets of one slow case show why.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path other; p=$(./bgp.sh used); s=spine${p#*:}; python3 bfdmsg.py 14 $p $s:1 $([ $p = leaf1:1 ] &amp;&amp; echo leaf1:2 || echo leaf1:1) &gt; run/trace &amp;
+./gap.sh 14 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; date +%s.%N &gt; run/t0; ./fault.sh oneway $p; wait; ./fault.sh heal $p
+awk &#x27;$1 &gt; -3.1 &amp;&amp; $1 &lt; 6.5&#x27; run/trace | grep -E &quot;$p|$s|data&quot; | grep -v UPDATE
+./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bfd peers counters&quot; | grep -o &quot;interface.*\|RX fail.*&quot;&#x27;</b>
+answers come back by the other spine
+lost 433 of 1352, longest silence 4.82 s
+  -2.935  leaf1:1   data starts
+  -2.496  spine1:1  BFD Up, reason: none, 1000 ms x 3, your discriminator set
+  -2.301  leaf1:1   BFD Up, reason: none, 1000 ms x 3, your discriminator set
+  -1.124  spine1:1  BGP KEEPALIVE (TCP sequence ..2478)
+  -1.123  leaf1:1   BGP KEEPALIVE (TCP sequence ..8980)
+   1.876  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   1.877  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   2.081  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   2.082  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   2.288  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   2.290  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   2.462  spine1:1  BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   2.709  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   2.718  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   3.541  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   3.550  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   4.749  leaf1:1   BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   4.814  leaf1:1   data stops
+   4.825  leaf1:2   data starts
+   5.205  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   5.214  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   5.395  leaf1:1   BFD Init, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator set
+interface Ethernet0
+RX fail packet: 10
+interface Ethernet4
+RX fail packet: 49</pre></div>
+<ol class="steps">
+<li>The spine notices at 2.5 s that nothing comes from leaf1, and from then on its BFD packets say Down. By the standard, leaf1 has to take its session down as soon as it receives one.</li>
+<li>But FRR 10.7.1 discards it. The side that detects must reset the number of the other side to 0, and FRR, while its session is Up, does not accept packets with 0 in that field. They are counted under <code class="nb" translate="no">RX fail packet</code>.</li>
+<li>The NOTIFICATION of BGP can be late as well. If the spine sent a KEEPALIVE after the fault, its ACK is lost, TCP keeps sending it again at growing intervals, and the NOTIFICATION waits behind it. If the spine detects the fault before its next KEEPALIVE, the NOTIFICATION arrives at once. Those are the quick runs above.</li>
+<li>So leaf1 counts its own 3 s from the last packet it accepted, and takes the session down by itself only at 4.7 s.</li>
+</ol>
+<p>For a fault in one direction, plan for up to <b>twice</b> the configured detection time. At 300 ms × 3 even twice is below 2 s.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Section 6.8.1 of <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">RFC 5880</a>: after a detection time without packets the number of the other side is reset to 0. Section 6.8.6: a session that is Up and receives Down goes Down with reason 3, neighbor signaled session down. The code that discards the packet is in <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bfdd/bfd_packet.c" target="_blank" rel="noopener">bfd_recv_cb of bfd_packet.c</a>.</li><li><a href="https://github.com/FRRouting/frr/pull/23284" target="_blank" rel="noopener">FRR fixed this in September 2026</a>, but the fix is not in the 10.7 series yet. I have not tested a fixed version.</li></ul></details>
+</section>
+<section id="blind" aria-labelledby="h-blind"><h2 id="h-blind">7. The faults BFD misses</h2>
+<p>BFD checks one thing: whether BFD packets arrive. This time only the data packets towards the servers are dropped on the same cable, while BFD and BGP pass.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; p=$(./bgp.sh used); ./fault.sh data $p; ./gap.sh 20 tray1 172.16.0.0 172.16.64.2
+./bfd.sh show; ./lab.sh sh leaf1 &#x27;show ip bgp summary | grep Ethernet&#x27;; ./fault.sh heal $p</b>
+lost 1799 of 1799, longest silence 20.00 s
+Ethernet0: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet0      4  65020        907       1110       537      0       0  00:00:56                4  spine1
+Ethernet4      4  65020        777       1063       537      0       0  00:01:19                4  spine2</pre></div>
+<p>For the whole 20 seconds nothing got through, and both BFD and BGP were fine. As figure 3 shows, a BFD packet only goes to the CPU of the neighbor. <b>It says nothing about the ASIC that forwards the data.</b> This happens in practice. In a training job at OpenAI one switch stayed up but stopped forwarding, and about a quarter of the QPs were affected. The NICs dropped those paths and the job went on; a separate monitoring system found the switch and had it rebooted.</p>
+<p>It is much the same when only some packets vanish. Here packets are dropped at random, in both directions.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh losses 100 10 3</b>
+1 packet in 100: 1.83486% packet loss, BFD down 0 times
+1 packet in 10: 19.2046% packet loss, BFD down 0 times
+1 packet in 3: 21.8702% packet loss, BFD down 9 times</pre></div>
+<p>With one packet in a hundred lost, and even with one in ten, BFD did not go down once in 60 s. It takes three losses in a row, and at 1 % loss the chance of that is one in a million: once in three days on average at 300 ms. For RDMA such a loss is a serious problem. With one in three lost, BFD went down 9 times and came back each time, not because the link was better but because a few packets happened to arrive.</p>
+<p>So BFD needs three companions: the error counters of the ports (FEC, CRC), the retransmission counters of the NICs, and probes that take the same path as the data.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The case at OpenAI is in section 5 of <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">the MRC paper</a>. About 580,000 packets were dropped.</li><li>With one in three lost, a ping should fail 56 % of the time on its way there and back, yet the result is 22 %: once BFD is down, the traffic moves to the other spine. The three days are the mean number of packets until three in a row are lost, about 1.01 million, times the mean interval of 262 ms.</li><li>There is research on finding such links with the help of packet spraying. In a simulation of <a href="https://arxiv.org/abs/2605.03702" target="_blank" rel="noopener">SpraySense</a>, 3 % loss on one link made the p99 time of AllReduce 14.7 % longer.</li><li>Nor does BFD check the packet size. Its packets are small and pass a link with a wrong MTU. <a href="https://www.rfc-editor.org/rfc/rfc9764" target="_blank" rel="noopener">RFC 9764</a> defines larger BFD packets to catch this.</li></ul></details>
+</section>
+<section id="harm" aria-labelledby="h-harm"><h2 id="h-harm">8. Too fast cuts a healthy network</h2>
+<p>Then why not make the interval as short as possible? Because the CPU of the switch makes the packets. If it is held up for a moment, the neighbor takes the link for broken. With every cable healthy, only bfdd of spine1 was stopped for a moment.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh stalls 200 500 1000</b>
+spine1 stalls 200 ms: 0 of 3 cut the session
+spine1 stalls 500 ms: 0 of 3 cut the session
+spine1 stalls 1000 ms: 3 of 3 cut the session
+<span class="pr">pc# </span><b>./bfd.sh on 3 100 &gt; /dev/null; ./fault.sh stalls 200 500 1000</b>
+spine1 stalls 200 ms: 0 of 3 cut the session
+spine1 stalls 500 ms: 3 of 3 cut the session
+spine1 stalls 1000 ms: 3 of 3 cut the session
+<span class="pr">pc# </span><b>./bfd.sh on 3 50 &gt; /dev/null; ./fault.sh stalls 100 200 500</b>
+spine1 stalls 100 ms: 1 of 3 cut the session
+spine1 stalls 200 ms: 3 of 3 cut the session
+spine1 stalls 500 ms: 3 of 3 cut the session</pre></div>
+<p>A stall longer than the detection time cuts the session on a healthy link. At 50 ms × 3 a stall of 0.1 s did it 1 time out of 3, and 0.2 s every time. What about real load? First, still at 50 ms × 3, 16 processes that only compute ran on spine1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh load busy</b>
+4 CPUs, 16 busy processes
+session with leaf1 down 0 times in 30 s
+<span class="pr">pc# </span><b>./fault.sh load realtime</b>
+4 CPUs, 4 realtime processes
+session with leaf1 down 24 times in 30 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./fault.sh load realtime</b>
+4 CPUs, 4 realtime processes
+session with leaf1 down 8 times in 30 s</pre></div>
+<p>Ordinary load did no harm even at 50 ms, because the Linux scheduler quickly gives the CPU to a task like bfdd, which wakes often and runs briefly. When real-time processes, which have a higher priority, took all CPUs, the session went down 24 times in 30 s at 50 ms × 3, and 8 times even at 300 ms × 3.</p>
+<h3>The bigger danger: all paths at once</h3>
+<p>If bfdd of one spine stalls for 1.2 s, leaf1 uses the other spine and nothing is lost. What if both stall together? Switches run the same software and often do the same work at the same time, so it can happen.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>(sleep 3; ./fault.sh stall 1200 spine1) &amp; ./gap.sh 20 tray1 172.16.0.0 172.16.64.2; wait</b>
+lost 0 of 2000, longest silence 0.00 s
+<span class="pr">pc# </span><b>for i in 1 2 3; do (sleep 3; ./fault.sh stall 1200 spine1 spine2) &amp; ./gap.sh 12 tray1 172.16.0.0 172.16.64.2; wait; sleep 8; ./bgp.sh ready &gt; /dev/null; done</b>
+lost 190 of 1180, longest silence 2.12 s
+lost 194 of 1180, longest silence 2.06 s
+lost 187 of 1180, longest silence 2.09 s
+<span class="pr">pc# </span><b>./bfd.sh off; (sleep 3; ./fault.sh stall 1200 spine1 spine2) &amp; ./gap.sh 20 tray1 172.16.0.0 172.16.64.2; wait</b>
+lost 0 of 2001, longest silence 0.00 s</pre></div>
+<p>Every cable and every ASIC is healthy, and yet <b>traffic stopped for about 2 s, three times out of three</b> (2.06 to 2.12 s). Without BFD the same 1.2 s went by unnoticed. BFD declared both paths broken and removed them, and until the BGP sessions were up again and the routes learned again, leaf1 had nowhere to send. A network that forwarded data perfectly was cut because control packets were late.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 150" role="img" aria-label="The range of detection times and where each setting lies" style="min-width:780px"><rect x="40.0" y="34" width="236.8" height="56" class="bar nodefill"/><text x="159.4" y="67.0" class="t tb sm" text-anchor="middle">a brief CPU stall cuts good links</text><rect x="278.8" y="34" width="248.2" height="56" class="bar ctl"/><text x="403.9" y="67.0" class="t tb sm" text-anchor="middle">usable</text><rect x="529.0" y="34" width="379.0" height="56" class="bar nodefill"/><text x="719.5" y="67.0" class="t tb sm" text-anchor="middle">the job stalls for long, or dies</text><line x1="84.1" y1="82" x2="84.1" y2="104" class="wire"/><circle cx="84.1" cy="104" r="5" class="dot ctl"/><text x="84.1" y="124.0" class="t sm keep" text-anchor="middle">50 ms × 3</text><text x="84.1" y="140.0" class="tm sm tn" text-anchor="middle">0.15 s</text><line x1="159.4" y1="82" x2="159.4" y2="104" class="wire"/><circle cx="159.4" cy="104" r="5" class="dot ctl"/><text x="159.4" y="124.0" class="t sm keep" text-anchor="middle">100 ms × 3</text><text x="159.4" y="140.0" class="tm sm tn" text-anchor="middle">0.3 s</text><line x1="278.8" y1="82" x2="278.8" y2="104" class="wire"/><circle cx="278.8" cy="104" r="5" class="dot ctl"/><text x="278.8" y="124.0" class="t sm keep" text-anchor="middle">300 ms × 3</text><text x="278.8" y="140.0" class="tm sm tn" text-anchor="middle">0.9 s</text><line x1="409.6" y1="82" x2="409.6" y2="104" class="wire"/><circle cx="409.6" cy="104" r="5" class="dot ctl"/><text x="409.6" y="124.0" class="t sm keep" text-anchor="middle">1000 ms × 3</text><text x="409.6" y="140.0" class="tm sm tn" text-anchor="middle">3 s</text><line x1="529.0" y1="82" x2="529.0" y2="104" class="wire"/><circle cx="529.0" cy="104" r="5" class="dot node"/><text x="529.0" y="124.0" class="t sm keep" text-anchor="middle">BGP 3/9</text><text x="529.0" y="140.0" class="tm sm tn" text-anchor="middle">9 s</text><line x1="659.8" y1="82" x2="659.8" y2="104" class="gone"/><circle cx="659.8" cy="104" r="5" class="dot task"/><text x="659.8" y="124.0" class="t sm keep" text-anchor="middle">NCCL error</text><text x="659.8" y="140.0" class="tm sm tn" text-anchor="middle">30 s</text><line x1="854.5" y1="82" x2="854.5" y2="104" class="wire"/><circle cx="854.5" cy="104" r="5" class="dot node"/><text x="854.5" y="124.0" class="t sm keep" text-anchor="middle">BGP default</text><text x="854.5" y="140.0" class="tm sm tn" text-anchor="middle">180 s</text><text x="40.0" y="20.0" class="t sm keep" text-anchor="start">time until the fault is noticed (log scale)</text></svg></div><figcaption>Figure 7. Too slow is a problem, and so is too fast. For BFD on a CPU the right place is between one and a few seconds.</figcaption></figure>
+<p>For BFD on the CPU, 300 ms × 3 is as short as it should get. The documentation of NVIDIA&#x27;s Cumulus Linux sets the same minimum, 300 ms × 3, for BFD on the CPU; it allows 100 ms when the kernel does the work and 50 ms in hardware.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The minimum values are in <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Bidirectional-Forwarding-Detection-BFD/" target="_blank" rel="noopener">the documentation of Cumulus Linux 5.19</a> under Minimum Timer Values. The hardware mode exists only on Spectrum-6 switches and for single hop sessions.</li><li>bfdd was stopped with SIGSTOP. In real life long kernel work, a lack of memory or slow storage can have the same effect; I did not test these causes. The load tests are from a virtual switch with only two sessions. A real switch with many may lose them sooner.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">9. At real size</h2>
+<p>In NVIDIA&#x27;s reference design for 576 GPUs (eight GB300 NVL72), one plane has 16 leaves and 6 spines, with 6 links between each pair. With one BGP session per link a spine has 96 sessions. This is what BFD adds to its CPU.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.4em"><colgroup><col style="--w:6.9em"><col style="--w:5.9em"><col style="--w:11.3em"><col style="--w:8.3em"></colgroup><thead><tr><th scope="col">Interval</th><th scope="col" class="r">Detection time</th><th scope="col" class="r">Packets a spine sends</th><th scope="col" class="r">Stall the CPU can afford</th></tr></thead><tbody><tr><th scope="row">1000 ms × 3</th><td data-l="Detection time" class="r">3 s</td><td data-l="Packets a spine sends" class="r">110 per second</td><td data-l="Stall the CPU can afford" class="r">about 2 s</td></tr><tr><th scope="row">300 ms × 3</th><td data-l="Detection time" class="r">0.9 s</td><td data-l="Packets a spine sends" class="r">366 per second</td><td data-l="Stall the CPU can afford" class="r">about 0.6 s</td></tr><tr><th scope="row">100 ms × 3</th><td data-l="Detection time" class="r">0.3 s</td><td data-l="Packets a spine sends" class="r">1,097 per second</td><td data-l="Stall the CPU can afford" class="r">about 0.2 s</td></tr><tr><th scope="row">50 ms × 3</th><td data-l="Detection time" class="r">0.15 s</td><td data-l="Packets a spine sends" class="r">2,194 per second</td><td data-l="Stall the CPU can afford" class="r">about 0.1 s</td></tr></tbody></table></div>
+<p>It receives as many. The last column matters more than the packet rate. The CPU of the switch also computes routes and handles telemetry and logs, and if it misses this time for any of the 96 sessions, a healthy link is taken out.</p>
+<h3>Where to use it in an AI data centre</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:29.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:11.5em"></colgroup><thead><tr><th scope="col">Network</th><th scope="col">BFD</th><th scope="col">Reason</th></tr></thead><tbody><tr><th scope="row">GPU network, the NIC chooses paths (MRC, Spectrum-X multiplane)</th><td data-l="BFD">not needed for fast recovery</td><td data-l="Reason">NIC and ASIC act first; within 3 ms in the tests of Spectrum-X</td></tr><tr><th scope="row">GPU network on plain BGP and ECMP</th><td data-l="BFD">yes, between 300 ms × 3 and 1000 ms × 3</td><td data-l="Reason">otherwise all GPUs wait for the hold time</td></tr><tr><th scope="row">N-S and storage networks</th><td data-l="BFD">yes, 300 ms × 3</td><td data-l="Reason">as in NVIDIA&#x27;s example for GB200 and GB300</td></tr><tr><th scope="row">overlay (BGP EVPN between loopbacks)</th><td data-l="BFD">yes, 1000 ms × 3</td><td data-l="Reason">leaves time for the underlay to find another way first</td></tr><tr><th scope="row">between server and switch</th><td data-l="BFD">only if the server speaks BGP</td><td data-l="Reason">both sides have to support it</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>Leaves, spines and links are from <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">the reference architecture</a>. Every interval is shortened by 0 to 25 %, taken as 12.5 % on average: 96 ÷ (interval × 0.875). The last column is an estimate, two intervals for a multiplier of 3.</li><li>The reason for the slower overlay is my reading. <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">The example by NVIDIA</a> gives the values without a reason.</li><li>When the ASIC or the firmware of the switch handles BFD, the load of the CPU no longer matters. That is how a SONiC SmartSwitch can watch its DPUs at 100 ms × 3.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">10. The settings for an AI data centre</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:44.3em"><colgroup><col style="--w:8.7em"><col style="--w:12.4em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Setting</th><th scope="col">Suggested</th><th scope="col">Default in SONiC and FRR</th><th scope="col">Reason</th></tr></thead><tbody><tr><th scope="row">where to use BFD</th><td data-l="Suggested">links between switches where BGP decides the path</td><td data-l="Default in SONiC and FRR">off; bfdd does not even run</td><td data-l="Reason">gets around faults with the port up in about a second</td></tr><tr><th scope="row">interval × multiplier</th><td data-l="Suggested">300 ms × 3 or slower when the CPU does the work</td><td data-l="Default in SONiC and FRR">FRR: 300 ms × 3</td><td data-l="Reason">shorter ones let a brief stall of the CPU cut healthy links</td></tr><tr><th scope="row">values on both sides</th><td data-l="Suggested">the same</td><td data-l="Default in SONiC and FRR">—</td><td data-l="Reason">the slower interval and the multiplier of the other side decide</td></tr><tr><th scope="row">BGP keepalive / hold</th><td data-l="Suggested">keep 3 / 9 s</td><td data-l="Default in SONiC and FRR">60 / 180 s</td><td data-l="Reason">the second line of defence when BFD is gone</td></tr><tr><th scope="row">operation</th><td data-l="Suggested">no work on several spines at the same moment</td><td data-l="Default in SONiC and FRR">—</td><td data-l="Reason">if BFD goes down on all of them, no path is left</td></tr><tr><th scope="row">monitoring</th><td data-l="Suggested">watch BFD down events together with FEC and CRC errors of the ports</td><td data-l="Default in SONiC and FRR">—</td><td data-l="Reason">BFD down without errors points to the CPU, errors without BFD down to the link</td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">11. Failures and repairs</h2>
+<h3>The order of turning BFD off</h3>
+<p>Remove BFD on one side of a running network and BGP goes down with it: the side that removes it sends a last Down, and the other side takes that for a fault.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65011&quot; -c &quot;no neighbor Ethernet0 bfd&quot;; sleep 8; show ip bgp summary | grep Ethernet&#x27;</b>
+Ethernet0      4  65020         36         40        16      0       0  00:00:06                4  spine1
+Ethernet4      4  65020         24         32        16      0       0  00:00:46                4  spine2</pre></div>
+<p>Shut the <code class="nb" translate="no">profile</code> down first, and the state becomes AdminDown. It means “stopped on purpose”, and the neighbor leaves BGP alone. Then remove BFD on both sides. <code class="nb" translate="no">bfd.sh off</code> does it in this order.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; sleep 20; ./bfd.sh off; ./lab.sh sh leaf1 &#x27;show ip bgp summary | grep Ethernet&#x27;</b>
+Ethernet0      4  65020         51         55        16      0       0  00:00:52                4  spine1
+Ethernet4      4  65020         39         47        16      0       0  00:01:32                4  spine2</pre></div>
+<p>The uptime of the BGP sessions was not interrupted.</p>
+<h3>BFD that disappears quietly</h3>
+<p>Next, bfdd of spine1 was killed.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./lab.sh sh spine1 &#x27;docker exec bgp pkill -9 -x bfdd; sleep 20; pgrep -x bfdd || echo bfdd is not running; show ip bgp summary | grep Ethernet&#x27;
+./bfd.sh show leaf1</b>
+bfdd is not running
+Ethernet0      4  65011         75         70        25      0       0  00:00:18                3  leaf1
+Ethernet4      4  65012         66         62        25      0       0  00:00:18                3  leaf2
+Ethernet0: down, detection after 3000ms, own reason: control detection time expired, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok</pre></div>
+<p>BGP went down briefly and came back, but bfdd was not started again. Traffic looks normal, and there is no BFD. The next fault would take 9 seconds again. The same check after a restart of the bgp container:</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo systemctl reset-failed bgp; sudo systemctl restart bgp; sleep 45; pgrep -a bfdd; vtysh -c &quot;show running-config&quot; | grep -c &quot;bfd profile&quot;; show ip bgp summary | grep Ethernet&#x27;</b>
+52181 /usr/lib/frr/bfdd -A 127.0.0.1 -d
+0
+Ethernet0      4  65020         20         21         6      0       0  00:00:37                4  spine1
+Ethernet4      4  65020         20         22         6      0       0  00:00:37                4  spine2</pre></div>
+<p>bfdd runs, but what was typed in vtysh is gone, because SONiC writes the configuration of FRR anew from CONFIG_DB at every start.</p>
+<h3>graceful restart</h3>
+<p>On the BGP page leaf1 kept using a dead spine for 248 s when that spine had graceful restart on. The same test with BFD:</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./bgp.sh graceful spine1; ./bgp.sh graceful spine2; p=$(./bgp.sh used); s=spine${p#*:}
+./gap.sh 20 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; ./fault.sh silent $s:1; ./fault.sh silent $s:2; wait; ./fault.sh heal $s:1; ./fault.sh heal $s:2</b>
+leaf1 has 2 paths to 172.16.64.2
+leaf1 has 2 paths to 172.16.64.2
+lost 75 of 1993, longest silence 0.84 s</pre></div>
+<p>When BFD goes down, leaf1 removes the routes at once instead of keeping them. A network that uses graceful restart needs BFD next to it.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.9em"><colgroup><col style="--w:8.7em"><col style="--w:11.6em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Check and repair</th></tr></thead><tbody><tr><th scope="row">BFD is Down, BGP is fine</th><td data-l="Cause">the neighbor has no BFD configured, or no bfdd</td><td data-l="Check and repair">on the neighbor: pgrep bfdd, show bfd peers</td></tr><tr><th scope="row">BGP often ends with BFD down, no errors on the port</th><td data-l="Cause">interval too short, or a busy CPU on the other side</td><td data-l="Check and repair">did other sessions of that switch go down at the same moment? use 300 ms or more</td></tr><tr><th scope="row">detection takes about twice the configured time</th><td data-l="Cause">one direction is dead and FRR discards the Down of the neighbor</td><td data-l="Check and repair">look for a growing RX fail packet in the counters; update FRR to a fixed version</td></tr><tr><th scope="row">BFD and BGP are fine, but the job is slow or hangs</th><td data-l="Cause">a link that loses some packets, or a switch that does not forward</td><td data-l="Check and repair">look at FEC and CRC errors and retransmissions of the NICs; send probes along the data path</td></tr><tr><th scope="row">show bfd summary counts 0 sessions</th><td data-l="Cause">sessions of FRR are not in STATE_DB</td><td data-l="Check and repair">use show bfd peers in vtysh</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>In this image bfdd is started by bgpcfgd, not by supervisord, and bgpcfgd checks only once, at its own start. bfdmon writes to syslog but does not restart it. There is also <a href="https://github.com/sonic-net/sonic-buildimage/issues/31848" target="_blank" rel="noopener">a report</a> that a restart of bfdd resets BGP a second time.</li><li>The test above is a switch that is dead. When only the bgp container is restarted on purpose, BGP ends its session properly before BFD notices, and leaf1 kept the routes of graceful restart although BFD was on (in all four trial runs).</li><li>That the side receiving AdminDown keeps BGP follows sections 3.2 and 4.2 of RFC 5882.</li></ul></details>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">12. The commands</h2>
+<p>All 11 were run on leaf1.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">sonic-db-cli CONFIG_DB HSET &quot;SYSTEM_DEFAULTS|<wbr>software_bfd&quot; status enabled</td><td>lets SONiC run bfdd; takes effect when the bgp container restarts</td></tr><tr><td translate="no">pgrep -a bfdd</td><td>is bfdd running?</td></tr><tr><td translate="no">vtysh -c &quot;show bfd peers&quot;</td><td>state, intervals, detection time and reason of every session</td></tr><tr><td translate="no">vtysh -c &quot;show bfd peers brief&quot;</td><td>only the list of sessions and their state</td></tr><tr><td translate="no">vtysh -c &quot;show bfd peers counters&quot;</td><td>packets sent and received, bad packets, how often it went up and down</td></tr><tr><td translate="no">vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep -A4 &quot;BFD:&quot;</td><td>interval and state of BFD as BGP sees them</td></tr><tr><td translate="no">vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep &quot;Last reset&quot;</td><td>why the BGP session last ended; BFD down if BFD did it</td></tr><tr><td translate="no">show bfd summary</td><td>lists only BFD sessions in the ASIC, not those of FRR</td></tr><tr><td translate="no">vtysh -c &quot;configure terminal&quot; -c &quot;bfd&quot; -c &quot;profile lab&quot; -c &quot;shutdown&quot;</td><td>stops BFD for this profile and leaves BGP alone</td></tr><tr><td translate="no">vtysh -c &quot;configure terminal&quot; -c &quot;bfd&quot; -c &quot;profile lab&quot; -c &quot;no shutdown&quot;</td><td>starts it again</td></tr><tr><td translate="no">sudo timeout 3 tcpdump -nn -i Ethernet0 udp port 3784 2&gt; /dev/<wbr>null | tail -2</td><td>do BFD packets go both ways?</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">13. Not checked</h2>
+<ul><li>BFD in hardware. It needs an ASIC, and SONiC has no code for BGP yet. That 50 or 100 ms is safe in hardware is quoted from documents.</li><li>Fast recovery in the ASIC and the NIC. The numbers for MRC and Spectrum-X are from the papers.</li><li>A real one-way fault on fibre. The lab only drops packets. A real switch takes a port down when the light on its receiver is gone, and depending on the configuration also tells the other side.</li><li>CPU load with many sessions. A switch in the lab has two.</li><li>Multihop BFD, and BFD for static routes.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Designs of AI data centres: <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC (2026)</a> · <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X (2026)</a> · <a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta Prometheus (2026)</a> · <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 1.1</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">NVIDIA N-S network configurations</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-qpp-bgp-dpf/jvd-ai-dc-qpp-bgp-dpf.pdf" target="_blank" rel="noopener">Juniper AI GPU backend design</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA NVL72 AI Factory</a> · <a href="https://arxiv.org/abs/2605.03702" target="_blank" rel="noopener">SpraySense (2026)</a></span><span>Standards: <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">RFC 5880 (BFD)</a> · <a href="https://www.rfc-editor.org/rfc/rfc5881" target="_blank" rel="noopener">RFC 5881 (single hop)</a> · <a href="https://www.rfc-editor.org/rfc/rfc5882" target="_blank" rel="noopener">RFC 5882 (applications)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9764" target="_blank" rel="noopener">RFC 9764 (large packets)</a></span><span>SONiC, FRR, Cumulus, NCCL: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/bfd/BFD%20HW%20Offload%20for%20BGP%20session%20HLD.md" target="_blank" rel="noopener">BFD HW offload for BGP</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/4676" target="_blank" rel="noopener">sonic-swss #4676</a> · <a href="https://github.com/sonic-net/sonic-swss/issues/5316" target="_blank" rel="noopener">sonic-swss #5316</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31848" target="_blank" rel="noopener">sonic-buildimage #31848</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/smart-switch/BFD/SmartSwitchDpuLivenessUsingBfd.md" target="_blank" rel="noopener">DPU liveness using BFD</a> · <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bfdd/bfd_packet.c" target="_blank" rel="noopener">bfd_packet.c (FRR 10.7.1)</a> · <a href="https://github.com/FRRouting/frr/pull/23284" target="_blank" rel="noopener">FRR #23284</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Bidirectional-Forwarding-Detection-BFD/" target="_blank" rel="noopener">Cumulus Linux 5.19: BFD</a> · <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">NCCL environment variables</a></span><span>Related pages: <a href="/en/net/bgp/">BGP: how switches learn routes</a> · <a href="/en/net/ecmp/">ECMP: how traffic is spread over links</a> · <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/lacp/">LACP</a></span><span>My run: 2026-12-24, on the four E-W switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12). The commands with a prompt were run by a script, in the order of this page.</span><span>Documents and sources were downloaded and checked on December 23 and 24, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="bfd-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 8 of 8</a> <a class="site-order-pn" href="/en/net/ecmp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">ECMP: how traffic is spread over links</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

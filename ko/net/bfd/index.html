@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BFD: 링크는 살아 있는데 통신이 안 될 때</title>
+<meta name="description" content="포트는 정상인데 packet 만 사라지는 고장을 기준망에 만들어 BGP 만 쓸 때와 BFD 를 함께 쓸 때를 비교한다. 감지 시간이 정해지는 방식, 한 방향 고장, BFD 가 모르는 고장, 간격이 너무 짧아 정상인 망이 끊기는 경우를 측정하고, 최신 AI 데이터센터에서 BFD 를 어디에 쓰는지 정리한다."><meta property="og:title" content="BFD: 링크는 살아 있는데 통신이 안 될 때"><meta property="og:description" content="포트는 정상인데 packet 만 사라지는 고장을 기준망에 만들어 BGP 만 쓸 때와 BFD 를 함께 쓸 때를 비교한다. 감지 시간이 정해지는 방식, 한 방향 고장, BFD 가 모르는 고장, 간격이 너무 짧아 정상인 망이 끊기는 경우를 측정하고, 최신 AI 데이터센터에서 BFD 를 어디에 쓰는지 정리한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/bfd/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/bfd/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/bfd/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:2.6}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/bfd/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("bfd-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 8 · underlay</span>
+<h1>BFD: 링크는 살아 있는데 통신이 안 될 때</h1>
+<p class="lede"><a href="/ko/net/ecmp/">앞 글</a>까지의 장애는 케이블이 끊기는 것이었고, 스위치는 자기 포트가 down 된 것을 바로 알았다. 그런데 포트는 정상인데 packet 만 사라지는 고장도 있다. 이때 BGP 는 hold time 이 끝날 때까지 모르고, 그동안 모든 GPU 가 기다린다. BFD 는 이 시간을 1초 정도로 줄이는 프로토콜이다. 이 글에서는 기준망에 이런 고장을 만들어 BFD 를 켜기 전과 후를 비교하고, 간격을 얼마로 정해야 하는지, 언제 오히려 정상인 망을 끊는지, 최신 AI 데이터센터에서는 어디에 쓰는지를 확인한다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
+<div class="qbox"><span class="q">핵심 세 가지</span><ol class="keep3">
+<li>BFD 는 두 스위치가 짧은 packet 을 계속 주고받다가 정한 횟수만큼 연속으로 오지 않으면 BGP 에 알리는 프로토콜이다. 케이블이 끊긴 것은 포트가 먼저 알기 때문에 BFD 가 있어도 더 빨라지지 않는다.</li>
+<li>포트가 정상인 고장에서 통신이 멈춘 시간은 BGP 3/9 에서 6–9초, BFD 300 ms × 3 에서 약 1초였다. 더 짧은 간격은 위험하다. 스위치의 CPU 가 잠깐 멈추기만 해도 정상인 링크를 끊는다.</li>
+<li>2026년에 공개된 대형 GPU 망에서 빠른 복구는 NIC 와 ASIC 이 맡는다. BFD 는 BGP 로 운영하는 N-S 망, 스토리지망, overlay, 일반 Ethernet 으로 만든 GPU 망에 쓴다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">0.22초</b><span>가장 긴 통신 중단: 케이블이 끊김, BGP 만</span></div><div><b class="k">8.57초</b><span>포트는 up, BGP 3/9 만</span></div><div><b class="k">1.03초</b><span>같은 고장, BFD 300 ms × 3</span></div><div><b class="k">0.33초</b><span>같은 고장, BFD 50 ms × 3</span></div><div><b class="k">2.12초</b><span>정상인 망이 끊긴 시간: spine 두 대의 BFD 가 1.2초 멈췄을 때</span></div><div><b class="k">0번</b><span>데이터 packet 만 모두 사라질 때 BFD 가 알린 횟수</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#why">AI 데이터센터에서 하는 일</a></li><li><a href="#start">BGP 만으로는</a></li><li><a href="#on">BFD 켜기</a></li><li><a href="#wire">packet 과 간격</a></li><li><a href="#fast">얼마나 빨라지나</a></li><li><a href="#half">한 방향만 끊기면</a></li><li><a href="#blind">BFD 가 모르는 고장</a></li><li><a href="#harm">너무 빠르면</a></li><li><a href="#scale">실제 크기</a></li><li><a href="#use">설정 정리</a></li><li><a href="#faults">장애와 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. BFD 가 AI 데이터센터에서 하는 일</h2>
+<p>무전기를 든 경비원 두 명을 생각해 보자. 상대의 무전기가 꺼지면 내 무전기의 연결 표시등이 꺼지므로 바로 안다. 그런데 표시등은 켜져 있는데 말이 들리지 않는 고장이라면 표시등만 봐서는 알 수 없다. 그래서 두 사람은 일정한 간격으로 “이상 없음”을 말하고, 세 번 연속 들리지 않으면 문제가 생긴 것으로 보기로 한다.</p>
+<p>BFD(Bidirectional Forwarding Detection)가 하는 일이 바로 이 약속이다. 표시등은 포트의 상태이고, “이상 없음”은 BFD packet 이다. BGP 의 KEEPALIVE 도 같은 일을 하지만 가장 짧게 정해도 1초에 한 번이다. BFD packet 은 작고 용도가 하나뿐이라 1초에 몇 번씩 보낼 수 있다.</p>
+<p>AI 학습에서는 이 시간이 중요하다. GPU 하나의 통신이 멈추면 모든 GPU 가 기다리고, NCCL 은 기본 설정에서 약 30초 동안 재전송한 뒤 오류를 낸다. 그러면 job 이 끝나고 checkpoint 부터 다시 시작해야 한다. 다만 고장의 종류에 따라 먼저 아는 쪽이 다르다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.2em"><colgroup><col style="--w:8.7em"><col style="--w:12.5em"><col style="--w:10.6em"><col style="--w:5.3em"></colgroup><thead><tr><th scope="col">고장</th><th scope="col">예</th><th scope="col">먼저 아는 쪽</th><th scope="col">시험</th></tr></thead><tbody><tr><th scope="row">링크가 끊어진다</th><td data-l="예">케이블이 빠짐, 상대 장비의 전원이 꺼짐</td><td data-l="먼저 아는 쪽">포트. BFD 는 필요 없다</td><td data-l="시험">2절, 5절</td></tr><tr><th scope="row">포트는 up 인데 packet 이 전혀 가지 않는다</th><td data-l="예">상대 스위치가 켜진 채로 멈춤, 중간에 있는 장비의 고장, 광 신호가 한 방향만 끊김</td><td data-l="먼저 아는 쪽">BFD. 없으면 BGP 의 hold time</td><td data-l="시험">5절, 6절</td></tr><tr><th scope="row">일부만 사라지거나 데이터만 사라진다</th><td data-l="예">광 커넥터 오염, ASIC 의 forwarding 오류</td><td data-l="먼저 아는 쪽">NIC 의 재전송과 path probe, 포트의 오류 카운터. BFD 는 모른다</td><td data-l="시험">7절</td></tr></tbody></table></div>
+<p>그래서 최신 설계에서는 망에 따라 방법이 다르다.</p>
+<div class="tbl-scroll"><table class="stk" style="--tw:33.5em"><colgroup><col style="--w:10.2em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">설계</th><th scope="col">고장을 찾는 방법</th><th scope="col">BFD</th></tr></thead><tbody><tr><th scope="row">OpenAI⁠·Microsoft MRC (GPU 망, 2026)</th><td data-l="고장을 찾는 방법">NIC 가 손실이 생긴 경로를 빼고 다시 확인한다. 서버의 agent 가 모든 링크를 1 ms 마다 확인한다</td><td data-l="BFD">언급 없음</td></tr><tr><th scope="row">NVIDIA Spectrum-X multiplane (GPU 망, 2026)</th><td data-l="고장을 찾는 방법">스위치에 직접 연결된 링크는 ASIC 이 수백 ns 안에 피한다. 상대 서버 쪽 plane 의 고장은 NIC 가 RTT probe 로 찾는다</td><td data-l="BFD">언급 없음</td></tr><tr><th scope="row">NVIDIA Mission Control (GB200⁠·GB300 의 N-S 망)</th><td data-l="고장을 찾는 방법">BGP + BFD</td><td data-l="BFD">underlay 300 ms × 3, overlay 1000 ms × 3</td></tr><tr><th scope="row">Juniper 의 Ethernet GPU 망 설계</th><td data-l="고장을 찾는 방법">BGP + BFD</td><td data-l="BFD">1000 ms × 3</td></tr><tr><th scope="row">SONiC SmartSwitch (스위치 안의 DPU)</th><td data-l="고장을 찾는 방법">스위치 ASIC 이 DPU 마다 BFD 세션을 맡는다</td><td data-l="BFD">100 ms × 3</td></tr></tbody></table></div>
+<p>GPU 망에서는 packet 마다 경로를 바꿀 수 있는 NIC 와 ASIC 이 훨씬 먼저 반응한다. BFD 는 <b>경로를 BGP 가 정하는 곳</b>에서 쓴다. BGP 에 고장을 빨리 알리는 것이 BFD 가 하는 일의 전부다.</p>
+<p>기준망도 BGP 로 서로의 서브넷을 알린다. OSPF 나 IS-IS 가 아니라 BGP 를 쓰는 이유는 <a href="/ko/net/bgp/">BGP 글</a> 1절에 측정 결과와 함께 정리했다. 장애 정보가 퍼지는 범위가 작고, 스위치마다 정책을 정할 수 있고, EVPN 까지 프로토콜 하나로 운영할 수 있어서다. 속도가 첫째 이유는 아니다. 포트가 up 인 고장은 BGP 가 빨리 알아차리지 못하고, 그 부분을 BFD 가 맡는다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>표의 근거: <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC</a> 2절과 5절, <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X</a> 4.4절, <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">NVIDIA Mission Control 의 설정 예</a>, <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-qpp-bgp-dpf/jvd-ai-dc-qpp-bgp-dpf.pdf" target="_blank" rel="noopener">Juniper AI 데이터센터 설계 문서</a>, <a href="https://github.com/sonic-net/SONiC/blob/master/doc/smart-switch/BFD/SmartSwitchDpuLivenessUsingBfd.md" target="_blank" rel="noopener">SONiC 의 DPU liveness 설계 문서</a>(“바뀔 수 있음”이라고 적혀 있다).</li><li>“언급 없음”은 논문에 BFD 라는 말이 없다는 뜻이고, 쓰지 않는다는 증거는 아니다. MRC 의 운영 망은 dynamic routing 을 끄고 SRv6 의 고정 경로를 쓰므로, BFD 가 알려 줄 BGP 세션이 GPU 망에는 없다고 보는 것이 자연스럽다. 이것은 내 해석이다.</li><li>Spectrum-X 는 BGP 도 쓴다. 다른 스위치에 연결된 링크가 오래 고장 나 있으면 BGP 가 남은 대역폭을 알려 주고, 스위치는 그 비율에 맞춰 트래픽을 나눈다(4.4.2절). 논문은 이 일을 빠른 복구와 따로 설명한다.</li><li><a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta 의 Prometheus 클러스터</a>도 링크 고장을 하드웨어에서 찾는다고 설명하고, <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격 1.1</a>에는 송신 측이 손실이 생긴 경로를 피하는 방법이 정의되어 있다. 두 문서에도 BFD 는 나오지 않는다.</li><li>30초는 <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">NCCL 문서</a>의 기본값 NCCL_IB_TIMEOUT 20, NCCL_IB_RETRY_CNT 7 로 계산한 값이다. 자세한 계산은 <a href="/ko/net/bgp/">BGP 글</a>에 있다.</li></ul></details>
+</section>
+<section id="start" aria-labelledby="h-start"><h2 id="h-start">2. 출발점: BGP 만 있을 때</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 334" role="img" aria-label="leaf 두 대와 spine 두 대. leaf1 과 spine1 사이의 케이블에서 포트는 up 인데 packet 이 사라진다" style="min-width:780px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="250" y1="62" x2="250" y2="136" class="wire cutx"/><line x1="690" y1="62" x2="250" y2="136" class="wire"/><line x1="250" y1="62" x2="690" y2="136" class="wire"/><line x1="690" y1="62" x2="690" y2="136" class="wire"/><line x1="150" y1="206" x2="150" y2="268" class="wire r0"/><line x1="790" y1="206" x2="790" y2="268" class="wire r1"/><rect x="150.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="250.0" y="28.0" class="t tb keep" text-anchor="middle">spine1</text><text x="250.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="590.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="690.0" y="28.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="46.0" class="tm sm tn" text-anchor="middle">AS 65020</text><rect x="40.0" y="136.0" width="420.0" height="70.0" rx="6" class="bx node"/><text x="250.0" y="156.0" class="t tb keep" text-anchor="middle">leaf1 (rail 0)</text><text x="250.0" y="174.0" class="tm sm tn" text-anchor="middle">Ethernet0 → spine1,  Ethernet4 → spine2</text><rect x="480.0" y="136.0" width="420.0" height="70.0" rx="6" class="bx ctl"/><text x="690.0" y="156.0" class="t tb keep" text-anchor="middle">leaf2 (rail 1)</text><text x="690.0" y="174.0" class="tm sm tn" text-anchor="middle">Ethernet0 → spine1,  Ethernet4 → spine2</text><rect x="40.0" y="264.0" width="220.0" height="62.0" rx="6" class="bx inner"/><rect x="64.0" y="270.0" width="172.0" height="30.0" rx="6" class="bx node"/><text x="150.0" y="290.0" class="t sm tn" text-anchor="middle">rail0  172.16.0.0/31</text><text x="150.0" y="318.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="680.0" y="264.0" width="220.0" height="62.0" rx="6" class="bx inner"/><rect x="704.0" y="270.0" width="172.0" height="30.0" rx="6" class="bx ctl"/><text x="790.0" y="290.0" class="t sm tn" text-anchor="middle">rail1  172.16.64.2/31</text><text x="790.0" y="318.0" class="t tb keep" text-anchor="middle">tray2</text><text x="238.0" y="94.0" class="t tb sm hl" text-anchor="end">포트는 up</text><text x="238.0" y="112.0" class="t tb sm hl" text-anchor="end">packet 은 사라진다</text><path d="M 262 285 L 676 285" class="ar dash big" marker-end="url(#ah-n)"/><text x="470.0" y="278.0" class="t tb sm hl" text-anchor="middle">ping 초당 100번</text></svg></div><figcaption>그림 1. 이 글에서 쓰는 부분. tray1 의 rail0 에서 tray2 의 rail1 로 ping 을 계속 보내면서, leaf1 이 쓰고 있는 uplink 에 고장을 만든다. 주소와 AS 번호는 앞의 글과 같다.</figcaption></figure>
+<p>BGP 글의 <code class="nb" translate="no">./bgp.sh sessions 3 9</code> 와 <code class="nb" translate="no">./bgp.sh advertise</code> 까지 실행한 상태다. leaf1 에서 tray2 의 rail1 로 가는 경로는 두 개이고, ping 은 그중 한 uplink 로만 나간다. 먼저 이 uplink 의 케이블을 뽑는 시험을 다섯 번 했다. 숫자는 tray1 이 응답을 받지 못한 시간이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 cut</b>
+0.19 0.22 0.17 0.19 0.19 s</pre></div>
+<p>포트가 down 되면 leaf1 은 바로 다른 spine 으로 보낸다. 그런데 같은 시험에서 tray2 의 응답이 처음부터 다른 spine 으로 돌아오게 하면 결과가 달라진다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 cut other</b>
+0.00 0.00 0.00 0.05 0.05 s</pre></div>
+<p>차이는 <b>돌아오는 방향</b>에서 생긴다. 네 케이블의 packet 을 기록하면 순서가 보인다. <code class="nb" translate="no">leaf1:1</code> 은 leaf1 의 첫 번째 포트(Ethernet0)를 뜻한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path same; p=$(./bgp.sh used); s=spine${p#*:}; o=$((3 - ${p#*:})); python3 bfdmsg.py 9 $p leaf1:$o $s:2 leaf2:${p#*:} leaf2:$o &gt; run/trace &amp;
+./gap.sh 8 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; date +%s.%N &gt; run/t0; ./lab.sh cut $p &gt; /dev/null; wait; ./lab.sh join $p &gt; /dev/null
+awk &#x27;$1 &gt; 0 &amp;&amp; $1 &lt; 0.5&#x27; run/trace | grep -E &#x27;data|spine.*UPDATE&#x27;</b>
+answers come back by the same spine
+lost 16 of 799, longest silence 0.18 s
+   0.021  leaf1:2   data stops
+   0.042  leaf1:1   data starts
+   0.054  spine2:2  data stops
+   0.136  spine2:2  BGP UPDATE (TCP sequence ..9652)
+   0.197  leaf2:2   data stops
+   0.208  leaf2:1   data starts</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 284" role="img" aria-label="케이블이 끊긴 뒤 leaf1 과 leaf2 가 다른 spine 으로 옮겨 가는 순서" style="min-width:780px"><defs><marker id="ah-b" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="150.0" y="40.0" width="200.0" height="40.0" rx="6" class="bx task"/><text x="250.0" y="60.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="590.0" y="40.0" width="200.0" height="40.0" rx="6" class="bx task"/><text x="690.0" y="60.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="40.0" y="190.0" width="420.0" height="40.0" rx="6" class="bx node"/><text x="250.0" y="210.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="480.0" y="190.0" width="420.0" height="40.0" rx="6" class="bx ctl"/><text x="690.0" y="210.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="650" y1="80" x2="380" y2="190" class="wire cutx"/><line x1="730" y1="80" x2="770" y2="190" class="wire"/><line x1="210" y1="80" x2="170" y2="190" class="wire r0"/><line x1="290" y1="80" x2="560" y2="190" class="wire r1"/><text x="250.0" y="252.0" class="t sm" text-anchor="middle">① 0.02초  포트 down</text><text x="250.0" y="272.0" class="t tb sm" text-anchor="middle">② 0.04초  spine1 으로 보낸다</text><text x="690.0" y="28.0" class="t tb sm" text-anchor="middle">③ 0.14초  leaf2 에 “leaf1 로 가는 경로가 없다”</text><text x="690.0" y="252.0" class="t sm" text-anchor="middle">자기 포트는 모두 정상</text><text x="690.0" y="272.0" class="t tb sm" text-anchor="middle">④ 0.21초  응답을 spine1 으로 보낸다</text></svg></div><figcaption>그림 2. leaf1 과 spine2 사이의 케이블(점선)이 끊긴 뒤의 순서. leaf1 은 자기 포트를 보고 바로 바꾸지만, leaf2 는 spine 이 알려 주어야 바꾼다. 시간은 케이블에서 기록한 값이다.</figcaption></figure>
+<p>leaf1 은 고장을 21 ms 만에 피했다. leaf2 는 자기 포트가 모두 정상이라 고장을 모른다. spine 이 BGP 로 경로가 없어졌다고 알려 준 뒤에야 응답을 다른 spine 으로 보낸다. RDMA 도 ACK 가 돌아와야 하므로 두 방향이 모두 바뀌어야 통신이 다시 된다. 그래서 이 글에서 시간을 재는 시험은 모두 응답이 같은 spine 으로 돌아오게 맞추고 했다.</p>
+<p>다음은 포트는 up 인 채로 같은 케이블의 packet 을 양쪽 방향 모두 버리는 시험이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 silent</b>
+7.53 6.43 8.56 8.57 8.05 s</pre></div>
+<p>이번에는 BGP 의 hold time 9초가 거의 다 지나야 옮겨 간다. 고장이 난 지 4초 뒤에 leaf1 을 보면 이유를 알 수 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>p=$(./bgp.sh used); echo &quot;in use: $p&quot;; ./fault.sh silent $p; sleep 4
+./lab.sh sh leaf1 &#x27;show interfaces status Ethernet0,Ethernet4 | cut -c1-90; show ip bgp summary | grep Ethernet; ip route show 172.16.64.2/31&#x27;
+./fault.sh heal $p</b>
+in use: leaf1:1
+  Interface        Lanes    Speed    MTU    FEC         Alias    Vlan    Oper    Admin
+-----------  -----------  -------  -----  -----  ------------  ------  ------  -------  --
+  Ethernet0  25,26,27,28      40G   9100    N/A  fortyGigE0/0  routed      up       up
+  Ethernet4  29,30,31,32      40G   9100    N/A  fortyGigE0/4  routed      up       up
+Ethernet0      4  65020        268        386       157      0       0  00:00:48                4  spine1
+Ethernet4      4  65020        237        368       157      0       0  00:00:14                4  spine2
+172.16.64.2/31 nhid 289 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::20b6:8aff:fe3b:959 dev Ethernet0 weight 1
+	nexthop via inet6 fe80::2020:9aff:fe5e:f3ba dev Ethernet4 weight 1</pre></div>
+<p>포트는 up/up 이고, BGP 세션도 그대로이고, 경로도 여전히 두 개다. <b>스위치의 출력만 보면 아무 문제가 없다.</b> 그런데 tray1 의 통신은 멈춰 있다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>케이블은 실습 PC 에서 두 포트 사이에 packet 을 옮겨 주는 규칙이다. <code class="nb" translate="no">fault.sh</code> 는 이 규칙 앞에 “버린다”는 규칙을 넣는다. 그래서 스위치의 포트에는 아무 변화가 없다.</li><li>hold time 은 마지막으로 KEEPALIVE 를 받은 때부터 센다. 3초마다 오므로 고장이 난 때부터는 6–9초가 남고, 여기에 경로를 바꾸는 시간이 더해진다.</li><li>응답이 어느 spine 으로 돌아오는지는 leaf2 의 ECMP 가 정한다. <code class="nb" translate="no">fault.sh path</code> 는 BGP 세션 하나를 다시 맺어 ECMP group 안의 순서를 바꾸는 방법으로 이것을 고른다. 고장을 내는 시점은 KEEPALIVE 주기인 3초 안에서 무작위로 정했다.</li><li><a href="/ko/net/bgp/">BGP 글</a>에서 케이블을 뽑았을 때의 0.02초는 응답이 다른 spine 으로 돌아올 때 나오는 값이다. 포트가 up 인 고장은 거기서 한 방향만 끊었기 때문에 9–12초로 더 길었다. 그 경우는 6절에서 다룬다.</li></ul></details>
+</section>
+<section id="on" aria-labelledby="h-on"><h2 id="h-on">3. BFD 켜기</h2>
+<p>SONiC 에서 BGP 와 함께 쓰는 BFD 는 FRR 의 <code class="nb" translate="no">bfdd</code> 가 맡는다. 이 이미지에서는 기본으로 실행되지 않는다. CONFIG_DB 에 <code class="nb" translate="no">software_bfd</code> 를 켜고 bgp 컨테이너를 다시 시작하면 실행된다. 이 글에서 쓰는 파일 네 개는 여기에 있다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">bfd.sh</code>: BFD 를 켜고 끄고, 간격을 바꾼다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-bfd-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-bfd-sh" translate="no"><code>cat &gt; bfd.sh &lt;&lt;&#x27;END_OF_BFD&#x27;
+#!/bin/bash
+# bfd.sh: BFD on the BGP sessions of the reference network.   (run as root, after bgp.sh advertise)
+#   daemon                    the setting that makes SONiC start FRR&#x27;s bfdd in the four switches (the bgp containers restart)
+#   on MULTIPLIER MS          BFD on every BGP session between two switches, with this interval in both directions
+#   timers SWITCH MULT MS     other values for one switch
+#   admin SWITCH down|up      stops and starts the BFD sessions of a switch without touching BGP
+#   off                       BGP without BFD
+#   show [SWITCH]             the sessions of a switch (default leaf1)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+all=&quot;leaf1 leaf2 spine1 spine2&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+asn() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
+established() { for s in $all; do until [ &quot;$(L $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; 2&gt; /dev/null | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do sleep 1; done; done; }
+up() { for s in $all; do until [ &quot;$(L $s &quot;vtysh -c &#x27;show bfd peers brief&#x27;&quot; | grep -c &#x27; up &#x27;)&quot; = 2 ]; do sleep 1; done; done; }
+profile() { L &quot;$1&quot; &quot;vtysh -c &#x27;configure terminal&#x27; -c &#x27;bfd&#x27; -c &#x27;profile lab&#x27; $2&quot;; }
+neighbors() { L &quot;$1&quot; &quot;vtysh -c &#x27;configure terminal&#x27; -c &#x27;router bgp $(asn &quot;$1&quot;)&#x27; -c &#x27;$2neighbor Ethernet0 bfd$3&#x27; -c &#x27;$2neighbor Ethernet4 bfd$3&#x27;&quot;; }
+case ${1:-} in
+daemon)
+  for s in $all; do L $s &quot;sonic-db-cli CONFIG_DB HSET &#x27;SYSTEM_DEFAULTS|software_bfd&#x27; status enabled &gt; /dev/null
+    sudo sysctl -qw net.ipv4.fib_multipath_hash_policy=0 net.ipv4.fib_multipath_hash_seed=0      # in case ecmp.sh changed them
+    sudo systemctl reset-failed bgp; sudo systemctl restart bgp&quot; &amp; done; wait; sleep 25; established
+  ./bgp.sh advertise; ./bgp.sh ready ;;
+on)
+  &quot;$0&quot; off                                                                 # new sessions, so that the values hold from the start
+  for s in $all; do profile $s &quot;-c &#x27;detect-multiplier $2&#x27; -c &#x27;receive-interval $3&#x27; -c &#x27;transmit-interval $3&#x27;&quot;; neighbors $s &quot;&quot; &quot; profile lab&quot; &amp; done; wait
+  up; sleep 3; &quot;$0&quot; show ;;
+timers) profile &quot;$2&quot; &quot;-c &#x27;detect-multiplier $3&#x27; -c &#x27;receive-interval $4&#x27; -c &#x27;transmit-interval $4&#x27;&quot;; sleep 3 ;;
+admin) profile &quot;$2&quot; &quot;-c &#x27;$([ &quot;$3&quot; = up ] &amp;&amp; echo no\ )shutdown&#x27;&quot; ;;
+off)
+  for s in $all; do profile $s &quot;-c &#x27;shutdown&#x27;&quot; &amp; done; wait; sleep 2        # first tell the neighbor that this is on purpose
+  for s in $all; do neighbors $s &quot;no &quot; &quot;&quot; &amp; done; wait
+  for s in $all; do profile $s &quot;-c &#x27;no shutdown&#x27;&quot; &amp; done; wait; established; ./bgp.sh ready &gt; /dev/null ;;
+show) L &quot;${2:-leaf1}&quot; &quot;vtysh -c &#x27;show bfd peers&#x27;&quot; | awk &#x27;/^\tpeer/ { p = $NF } /Status:/ { s = $2 } /Remote diagnostics:/ { r = substr($0, index($0, &quot;:&quot;) + 2) }
+    /^\t\tDiagnostics:/ { d = substr($0, index($0, &quot;:&quot;) + 2) } /Detection timeout:/ { print p &quot;: &quot; s &quot;, detection after &quot; $3 &quot;, own reason: &quot; d &quot;, reason sent by the neighbor: &quot; r }&#x27; | sort ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_BFD
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">fault.sh</code>: 포트는 up 인 고장을 만들고 통신이 멈춘 시간을 잰다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-fault-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-fault-sh" translate="no"><code>cat &gt; fault.sh &lt;&lt;&#x27;END_OF_FAULT&#x27;
+#!/bin/bash
+# fault.sh: faults that leave the link up.   (run as root, after bgp.sh advertise)
+#   silent A:P            nothing passes on the cable of port A:P, in either direction
+#   oneway A:P            only what port A:P sends is lost
+#   data A:P              only the IPv4 packets that port A:P sends to the servers are lost; BGP and BFD pass
+#   loss A:P N            one packet in N is lost, in each direction
+#   heal A:P              ends all of these
+#   stall MS SWITCH...    stops the BFD process of these switches for MS milliseconds; every link stays healthy
+#   path same|other       lets the answers of tray2 come back by the spine that the pings go out by, or by the other one
+#   time RUNS FAULT [other]   silent, oneway or cut on the cable in use: the longest time tray1 had no answer from tray2, run by run
+#   losses N...           the cable in use loses one packet in N for 60 s: lost pings, and how often BFD went down
+#   stalls MS...          three stalls of spine1 for every MS: how many of them cut its session with leaf1
+#   load busy|realtime    30 s of work on all CPUs of spine1: how often its session with leaf1 went down
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+far() { grep -w &quot;$1&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$1&quot;; }
+drop() { local d=${1/:/-p}; shift; tc filter add dev &quot;$d&quot; ingress pref 10 &quot;$@&quot;; }              # before the filter that is the cable
+ready() { sleep &quot;$1&quot;; ./bgp.sh ready &gt; /dev/null; sleep 5; ./bgp.sh ready &gt; /dev/null; }
+downs() { ./lab.sh sh leaf1 &quot;vtysh -c &#x27;show bfd peers counters&#x27;&quot; | awk &#x27;/peer/ { p = $NF } /down events/ &amp;&amp; p ~ /&#x27;&quot;${1:-Eth}&quot;&#x27;/ { n += $4 } END { print n + 0 }&#x27;; }
+back() { local x; x=$(./lab.sh sh leaf2 &quot;ip route get 172.16.0.0 from 172.16.64.2 iif Ethernet20&quot; | grep -o &#x27;dev Ethernet[04]&#x27;); echo &quot;leaf1:$((${x#dev Ethernet} / 4 + 1))&quot;; }
+PING=&quot;tray1 172.16.0.0 172.16.64.2&quot;
+case ${1:-} in
+silent) for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do drop &quot;$x&quot; matchall action drop; done ;;
+oneway) drop &quot;$2&quot; matchall action drop ;;
+data)   drop &quot;$2&quot; protocol ip u32 match ip dst 172.16.0.0/12 action drop ;;
+loss)   for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do drop &quot;$x&quot; matchall action gact continue random netrand drop &quot;$3&quot;; done ;;
+heal)   for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do tc filter del dev &quot;${x/:/-p}&quot; ingress pref 10 2&gt; /dev/null || true; done ;;
+stall)  s=$(printf %d.%03d $(($2 / 1000)) $(($2 % 1000))); shift 2
+        for x in &quot;$@&quot;; do ./lab.sh sh &quot;$x&quot; &quot;p=\$(pgrep -x bfdd); sudo kill -STOP \$p; sleep $s; sudo kill -CONT \$p&quot; &amp; done; wait ;;
+path)   for i in 1 2 3 4; do p=$(./bgp.sh used); now=other; [ &quot;$p&quot; != &quot;$(back)&quot; ] || now=same; [ $now != &quot;$2&quot; ] || break
+          # a new BGP session puts its next hop last in the ECMP group, and the hash picks the same position again
+          if [ &quot;$2&quot; = same ]; then ./lab.sh sh spine1 &quot;vtysh -c &#x27;clear bgp *&#x27;&quot;; else ./lab.sh sh leaf1 &quot;vtysh -c &#x27;clear bgp Ethernet$(((${p#*:} - 1) * 4))&#x27;&quot;; fi
+          ready 12; done; echo &quot;answers come back by the $now spine&quot; ;;
+time)   for i in $(seq &quot;$2&quot;); do &quot;$0&quot; path &quot;${4:-same}&quot; &gt; /dev/null; p=$(./bgp.sh used); w=$((RANDOM % 30))
+          (sleep $((2 + w / 10)).$((w % 10)); if [ &quot;$3&quot; = cut ]; then ./lab.sh cut &quot;$p&quot; &gt; /dev/null; else &quot;$0&quot; &quot;$3&quot; &quot;$p&quot;; fi) &amp; ./gap.sh 16 $PING; wait
+          if [ &quot;$3&quot; = cut ]; then ./lab.sh join &quot;$p&quot; &gt; /dev/null; else &quot;$0&quot; heal &quot;$p&quot;; fi; ready 2; done | awk &#x27;{ print $(NF-1) }&#x27; | paste -sd&#x27; &#x27; | sed &#x27;s/$/ s/&#x27; ;;
+losses) shift; for n in &quot;$@&quot;; do &quot;$0&quot; path same &gt; /dev/null; p=$(./bgp.sh used); a=$(downs); &quot;$0&quot; loss &quot;$p&quot; &quot;$n&quot;
+          l=$(timeout -s INT 60 ip netns exec tray1 ping -nq -i 0.01 -I ${PING#* } | grep -o &#x27;[0-9.]*% packet loss&#x27;); b=$(downs); &quot;$0&quot; heal &quot;$p&quot;
+          echo &quot;1 packet in $n: $l, BFD down $((b - a)) times&quot;; ready 5; done ;;
+stalls) shift; for ms in &quot;$@&quot;; do n=0; for i in 1 2 3; do a=$(downs Ethernet0); &quot;$0&quot; stall &quot;$ms&quot; spine1; sleep 3; b=$(downs Ethernet0); [ &quot;$a&quot; = &quot;$b&quot; ] || n=$((n + 1)); ready 3; done
+          echo &quot;spine1 stalls $ms ms: $n of 3 cut the session&quot;; done ;;
+load)   a=$(downs Ethernet0); case $2 in busy) run=&quot;timeout 30&quot; n=16 ;; realtime) run=&quot;sudo timeout 30 chrt -f 50&quot; n=4 ;; esac
+        ./lab.sh sh spine1 &quot;nproc; for i in \$(seq $n); do $run sh -c &#x27;while :; do :; done&#x27; &amp; done; wait&quot; | sed &quot;s/\$/ CPUs, $n $2 processes/&quot;
+        sleep 5; echo &quot;session with leaf1 down $(($(downs Ethernet0) - a)) times in 30 s&quot;; ready 5 ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_FAULT
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">gap.sh</code>: 통신이 멈춘 시간을 잰다. BGP 글의 파일을 고친 것</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-gap-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-gap-sh" translate="no"><code>cat &gt; gap.sh &lt;&lt;&#x27;END_OF_GAP&#x27;
+#!/bin/bash
+# gap.sh SECONDS HOST FROM TO: sends about 100 pings a second and prints how many were lost and the longest time without an answer
+timeout -s INT &quot;$1&quot; ip netns exec &quot;$2&quot; ping -n -D -i 0.01 -I &quot;$3&quot; &quot;$4&quot; | awk -v last=&quot;$(date +%s.%N)&quot; -v sec=&quot;$1&quot; &#x27;
+  function silence(now) { if (now - last &gt; gap) gap = now - last; last = now }
+  BEGIN { end = last + sec }
+  / time=/ { silence(substr($1, 2, length($1) - 2)); seen++; split($0, a, &quot;icmp_seq=&quot;); top = a[2] + 0 }     # -D prints the time of every answer
+  / transmitted/ { sent = end - last &gt; 0.1 ? $1 : top }                                                    # the last ping may still be on its way
+  END { silence(end); printf &quot;lost %d of %d, longest silence %.2f s\n&quot;, sent - seen, sent, (seen &lt; sent ? gap : 0) }&#x27;
+# timeout ends it, not &quot;ping -w&quot;: with -w, ping stops for good at the first &quot;no route&quot; it hears, and the rest of the test would look like silence.
+# Time comes from the clock and not from the number of lost pings: while nothing answers, ping sends about 10 % fewer of them.
+END_OF_GAP
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">bfdmsg.py</code>: 케이블을 지나는 BFD 와 BGP packet 을 시간 순서로 기록한다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-bfdmsg-py" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-bfdmsg-py" translate="no"><code>cat &gt; bfdmsg.py &lt;&lt;&#x27;END_OF_MESSAGES&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;bfdmsg.py [-a] SECONDS PORT...: what the switches at these cable ends (A:P) send: BFD packets that differ from the one before,
+BGP messages, and when data (ping) starts and stops. -a: every BFD packet. Times count from the moment written to run/t0.&quot;&quot;&quot;
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+STATE = [&quot;AdminDown&quot;, &quot;Down&quot;, &quot;Init&quot;, &quot;Up&quot;]
+DIAG = {0: &quot;none&quot;, 1: &quot;Control Detection Time Expired&quot;, 3: &quot;Neighbor Signaled Session Down&quot;, 7: &quot;Administratively Down&quot;}
+every = sys.argv[1] == &quot;-a&quot;
+sec, ports = float(sys.argv[1 + every]), sys.argv[2 + every:]
+end = time.time() + sec
+socks, last, data, rows = {}, {}, {}, []
+for p in ports:
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+    s.setsockopt(socket.SOL_SOCKET, 35, 1)                                   # SO_TIMESTAMPNS: the time when the kernel saw the packet
+    s.bind((p.replace(&quot;:&quot;, &quot;-p&quot;), 0))
+    socks[s] = p
+while time.time() &lt; end:
+    for s in select.select(list(socks), [], [], 0.2)[0]:
+        f, anc, _, a = s.recvmsg(2048, 64)
+        if a[2] == 4:                                                        # only what the switch behind this port sends
+            continue
+        t = [n + ns / 1e9 for _, _, d in anc for n, ns in [struct.unpack(&quot;qq&quot;, d[:16])]][0]
+        p, kind = socks[s], struct.unpack(&quot;!H&quot;, f[12:14])[0]
+        if kind == 0x86dd and f[20] == 17 and f[56:58] == b&quot;\x0e\xc8&quot;:       # UDP 3784
+            b = f[62:]
+            now = (f&quot;BFD {STATE[b[1] &gt;&gt; 6]}, reason: {DIAG.get(b[0] &amp; 31, b[0] &amp; 31)}, {struct.unpack(&#x27;!I&#x27;, b[12:16])[0] // 1000} ms x {b[2]}, &quot;
+                   f&quot;your discriminator {&#x27;0&#x27; if b[8:12] == bytes(4) else &#x27;set&#x27;}&quot; + &quot;, Poll&quot; * (b[1] &gt;&gt; 5 &amp; 1) + &quot;, Final&quot; * (b[1] &gt;&gt; 4 &amp; 1))
+            if every or last.get(p) != now:
+                rows.append((t, p, now))
+            last[p] = now
+        elif kind == 0x86dd and f[20] == 6 and 179 in struct.unpack(&quot;!HH&quot;, f[54:58]):
+            m, names = f[54 + (f[66] &gt;&gt; 4) * 4:], []
+            while len(m) &gt; 18 and m[:16] == b&quot;\xff&quot; * 16:                    # one segment may carry several messages
+                names.append({1: &quot;OPEN&quot;, 2: &quot;UPDATE&quot;, 4: &quot;KEEPALIVE&quot;}.get(m[18]) or f&quot;NOTIFICATION {m[19]}/{m[20]}&quot;)
+                m = m[struct.unpack(&quot;!H&quot;, m[16:18])[0]:]
+            if names:
+                rows.append((t, p, &quot;BGP &quot; + &quot; + &quot;.join(names) + f&quot; (TCP sequence ..{struct.unpack(&#x27;!I&#x27;, f[58:62])[0] % 10000:04})&quot;))
+        elif kind == 0x0800 and f[23] == 1:
+            if t - data.get(p, 0) &gt; 0.2:
+                rows.append((t, p, &quot;data starts&quot;))
+            data[p] = t
+rows += [(t, p, &quot;data stops&quot;) for p, t in data.items() if t &lt; end - 0.5]
+t0 = float(open(&quot;run/t0&quot;).read()) if os.path.exists(&quot;run/t0&quot;) else end - sec
+for t, p, what in sorted(rows):
+    print(f&quot;{t - t0:8.3f}  {p:9} {what}&quot;)
+END_OF_MESSAGES
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x bfd.sh fault.sh gap.sh bfdmsg.py
+</code></pre></div>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh daemon</b>
+leaf1 has 2 paths to 172.16.64.2
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HGETALL &quot;SYSTEM_DEFAULTS|software_bfd&quot;; pgrep -a bfdd&#x27;</b>
+{&#x27;status&#x27;: &#x27;enabled&#x27;}
+19793 /usr/lib/frr/bfdd -A 127.0.0.1 -d</pre></div>
+<p>이제 스위치 네 대의 BGP neighbor 마다 BFD 를 켠다. 300 ms 마다 보내고, 세 번 연속으로 받지 못하면 고장으로 본다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300</b>
+Ethernet0: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show running-config&quot; | grep -E &quot;^bfd|^ profile|neighbor .* bfd&quot;&#x27;</b>
+ neighbor Ethernet0 bfd
+ neighbor Ethernet0 bfd profile lab
+ neighbor Ethernet4 bfd
+ neighbor Ethernet4 bfd profile lab
+bfd
+ profile lab</pre></div>
+<p>설정은 두 부분이다. <code class="nb" translate="no">profile</code> 에 간격을 정하고, BGP neighbor 에 그 profile 을 연결한다. 300 ms 와 3 은 FRR 의 기본값이라 profile 아래에 표시되지 않는다. BFD 세션은 BGP 가 만들고, 상대의 주소와 포트도 BGP 에서 받는다. 그래서 unnumbered neighbor 도 포트 이름만으로 동작한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bfd peers&quot; | sed -n 1,28p&#x27;</b>
+BFD Peers:
+	peer fe80::20b6:8aff:fe3b:959 local-address fe80::207e:fbff:fefd:7f74 vrf default interface Ethernet0
+		ID: 685767589
+		Remote ID: 1780439996
+		Active mode
+		Status: up
+		Uptime: 8 second(s)
+		Diagnostics: ok
+		Remote diagnostics: ok
+		Peer Type: dynamic
+		RTT min/avg/max: 0/0/0 usec
+		Profile: lab
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Transmission interval (actual with jitter): 264ms
+			Detection timeout: 900ms
+			Echo receive interval: 50ms
+			Echo transmission interval: disabled
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Echo receive interval: 50ms
+
+	peer fe80::2020:9aff:fe5e:f3ba local-address fe80::207e:fbff:fefd:7f74 vrf default interface Ethernet4
+		ID: 4232359896</pre></div>
+<p><code class="nb" translate="no">Detection timeout</code> 의 900 ms 가 가장 중요한 값이다. 세션의 상태는 vtysh 에서 확인해야 한다. SONiC 의 명령에는 세션이 하나도 나오지 않는다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show bfd summary&#x27;</b>
+Total number of BFD sessions: 0
+Peer Addr    Interface    Vrf    State    Type    Local Addr    TX Interval    RX Interval    Multiplier    Multihop    Local Discriminator
+-----------  -----------  -----  -------  ------  ------------  -------------  -------------  ------------  ----------  ---------------------</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 282" role="img" aria-label="bfdd 가 bgpd, zebra, fpmsyncd, orchagent 를 거쳐 ASIC 의 next hop 을 뺀다" style="min-width:780px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="924.0" height="156.0" rx="6" class="bx inner"/><text x="20.0" y="28.0" class="t sm keep" text-anchor="start">leaf1 의 CPU: bgp 컨테이너와 swss, syncd 컨테이너</text><rect x="23.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx node"/><text x="100.0" y="84.0" class="t tb keep" text-anchor="middle">bfdd</text><text x="100.0" y="106.0" class="t sm" text-anchor="middle">BFD packet 을 보내고 센다</text><rect x="208.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="285.0" y="84.0" class="t tb keep" text-anchor="middle">bgpd</text><text x="285.0" y="106.0" class="t sm" text-anchor="middle">세션을 끝낸다</text><rect x="393.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="470.0" y="84.0" class="t tb keep" text-anchor="middle">zebra</text><text x="470.0" y="106.0" class="t sm" text-anchor="middle">next hop 하나를 뺀다</text><rect x="578.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="655.0" y="84.0" class="t tb keep" text-anchor="middle">fpmsyncd</text><text x="655.0" y="106.0" class="t sm" text-anchor="middle">APPL_DB</text><rect x="763.0" y="58.0" width="154.0" height="66.0" rx="6" class="bx ctl"/><text x="840.0" y="84.0" class="t tb keep" text-anchor="middle">orchagent, syncd</text><text x="840.0" y="106.0" class="t sm" text-anchor="middle">ASIC_DB</text><line x1="179.0" y1="91.0" x2="205.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><line x1="364.0" y1="91.0" x2="390.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><line x1="549.0" y1="91.0" x2="575.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><line x1="734.0" y1="91.0" x2="760.0" y2="91.0" class="ar" marker-end="url(#ah-i)"/><text x="192.5" y="50.0" class="t tb sm" text-anchor="middle">“Ethernet0 의 상대가 Down”</text><rect x="8.0" y="214.0" width="924.0" height="60.0" rx="6" class="bx task"/><text x="20.0" y="250.0" class="t tb keep" text-anchor="start">ASIC</text><path d="M 84 214 L 84 128" class="ar" marker-end="url(#ah-i)"/><path d="M 116 124 L 116 210" class="ar" marker-end="url(#ah-i)"/><text x="128.0" y="192.0" class="t sm" text-anchor="start">UDP 3784: ASIC 은 그대로 CPU 로 올린다</text><path d="M 840 124 L 840 210" class="ar" marker-end="url(#ah-i)"/><text x="828.0" y="192.0" class="t sm" text-anchor="end">next hop group 에서 하나를 뺀다</text><text x="470.0" y="250.0" class="t sm" text-anchor="middle">데이터 packet 은 CPU 를 거치지 않고 지나간다</text></svg></div><figcaption>그림 3. SONiC 202611 에서 BGP 와 함께 쓰는 BFD 의 위치. BFD packet 은 스위치의 CPU 에서 만들고 검사한다. 그래서 BFD 가 확인하는 것은 상대 스위치의 CPU 까지의 통신이고, 데이터가 ASIC 에서 제대로 전달되는지는 아니다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><code class="nb" translate="no">gap.sh</code> 를 고친 이유: BGP 글의 파일은 <code class="nb" translate="no">ping -w</code> 를 쓴다. 이 ping 은 “경로가 없다”는 응답을 하나만 받아도 끝나고, 그 뒤로 시험이 끝날 때까지가 모두 통신이 멈춘 시간으로 계산된다. BGP 글의 시험에서는 ping 이 끝까지 실행되어 숫자에 영향이 없지만, 8절처럼 경로가 모두 없어지는 시험에서는 틀린 값이 나온다.</li><li><code class="nb" translate="no">show bfd summary</code> 는 STATE_DB 를 읽는다. 거기에는 orchagent 가 ASIC 에 만든 세션만 있고, FRR 이 CPU 에서 처리하는 세션은 없다. 경보를 만들 때 이 명령에 의존하면 안 된다.</li><li>SONiC 202611 의 BGP_NEIGHBOR 테이블에는 BFD 를 켜는 항목이 없어서 vtysh 로 설정했다. 이렇게 넣은 설정은 bgp 컨테이너를 다시 시작하면 사라진다(11절).</li><li>BGP 의 BFD 를 ASIC 으로 옮기는 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/bfd/BFD%20HW%20Offload%20for%20BGP%20session%20HLD.md" target="_blank" rel="noopener">설계</a>는 2026년 4월에 확정됐지만 <a href="https://github.com/sonic-net/sonic-swss/pull/4676" target="_blank" rel="noopener">구현</a>은 2026-12-24 현재 merge 되지 않았다. 그래서 지금 SONiC 에서 BGP 와 쓰는 BFD 는 CPU 에서 동작한다.</li></ul></details>
+</section>
+<section id="wire" aria-labelledby="h-wire"><h2 id="h-wire">4. packet 과 간격</h2>
+<p>케이블을 지나는 BFD packet 하나를 열어 보면 내용이 거의 없다. BFD 부분은 24 byte 다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>timeout 5 tcpdump -c 1 -vvv -nn -i leaf1-p2 udp port 3784 and not port 49152 2&gt; /dev/null     # 49152: tcpdump would take it for another protocol</b>
+01:31:38.555525 IP6 (class 0xc0, flowlabel 0x8b32d, hlim 255, next-header UDP (17) payload length: 32) fe80::207e:fbff:fefd:7f74.49153 &gt; fe80::2020:9aff:fe5e:f3ba.3784: [udp sum ok] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0xfc44afd8, Your Discriminator: 0x6a1f5bbc
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms</pre></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:27.7em"><colgroup><col style="--w:8.7em"><col style="--w:5.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">의미</th></tr></thead><tbody><tr><th scope="row">hop limit</th><td data-l="값">255</td><td data-l="의미">보낸 그대로 도착해야 한다. router 를 하나라도 지나면 254가 되므로 다른 네트워크에서 보낸 가짜 packet 을 걸러낸다</td></tr><tr><th scope="row">UDP port</th><td data-l="값">3784</td><td data-l="의미">BFD control packet. BGP 의 TCP 연결과는 별개다</td></tr><tr><th scope="row">State</th><td data-l="값">Up</td><td data-l="의미">송신 측이 보는 세션의 상태. Down, Init, Up, AdminDown 이 있다</td></tr><tr><th scope="row">Diagnostic</th><td data-l="값">없음</td><td data-l="의미">마지막으로 끊긴 이유</td></tr><tr><th scope="row">Detection Timer Multiplier</th><td data-l="값">3</td><td data-l="의미">몇 번 연속으로 받지 못하면 끊긴 것으로 볼지</td></tr><tr><th scope="row">My / Your Discriminator</th><td data-l="값">세션 번호</td><td data-l="의미">내가 정한 번호와 상대가 정한 번호. 상대의 번호를 돌려보내는 것이 “네 packet 을 받았다”는 뜻이다</td></tr><tr><th scope="row">Desired min Tx / Required min Rx</th><td data-l="값">300 ms</td><td data-l="의미">보내고 싶은 간격과 받을 수 있는 가장 짧은 간격</td></tr></tbody></table></div>
+<p>spine1 의 BFD 를 잠시 멈췄다가 다시 시작하면서 케이블의 packet 을 기록했다. 바뀐 것만 출력한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh admin spine1 down; sleep 3; python3 bfdmsg.py -a 8 leaf1:1 spine1:1 &gt; run/trace &amp; sleep 4.5
+date +%s.%N &gt; run/t0; ./bfd.sh admin spine1 up; wait; grep BFD run/trace | awk &#x27;$1 &gt; -1.1&#x27; | head -12</b>
+  -0.787  leaf1:1   BFD Down, reason: Neighbor Signaled Session Down, 1000 ms x 3, your discriminator 0
+  -0.037  leaf1:1   BFD Down, reason: Neighbor Signaled Session Down, 1000 ms x 3, your discriminator 0
+   0.815  spine1:1  BFD Down, reason: Administratively Down, 1000 ms x 3, your discriminator set
+   0.874  leaf1:1   BFD Init, reason: Neighbor Signaled Session Down, 1000 ms x 3, your discriminator set
+   0.875  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set, Poll
+   0.875  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set, Poll
+   0.875  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set, Final
+   0.876  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set, Final
+   1.123  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   1.128  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   1.402  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   1.411  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 360" role="img" aria-label="Down, Init, Up 을 거쳐 Poll 과 Final 로 간격을 바꾸는 sequence diagram" style="min-width:780px"><defs><marker id="ah-s" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="300.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="300.0" y="38.0" class="tm keep" text-anchor="middle">BFD 가 켜져 있다</text><line x1="300" y1="46" x2="300" y2="352" class="life"/><text x="720.0" y="20.0" class="t tb keep" text-anchor="middle">spine1</text><text x="720.0" y="38.0" class="tm keep" text-anchor="middle">BFD 를 지금 켠다</text><line x1="720" y1="46" x2="720" y2="352" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 서로 상대가 있는지 확인한다: 1초에 한 번보다 느리게</text><text x="14.0" y="113.0" class="t tn" text-anchor="start">0.815 s</text><line x1="716.0" y1="109.0" x2="304.0" y2="109.0" class="ar" marker-end="url(#ah-s)"/><rect x="464.9" y="91.0" width="90.2" height="14" class="bg"/><text x="510.0" y="102.0" class="t" text-anchor="middle">Down, 내 번호 S</text><rect x="452.0" y="113.0" width="116.0" height="14" class="bg"/><text x="510.0" y="124.0" class="tm sm" text-anchor="middle">“1000 ms 마다 보낸다”</text><rect x="8" y="130" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="144.0" class="t tb sm keep" text-anchor="start">2. 상대의 packet 을 받았다는 것을 서로 확인한다</text><text x="14.0" y="181.0" class="t tn" text-anchor="start">0.874 s</text><line x1="304.0" y1="177.0" x2="716.0" y2="177.0" class="ar" marker-end="url(#ah-s)"/><rect x="431.7" y="159.0" width="156.6" height="14" class="bg"/><text x="510.0" y="170.0" class="t" text-anchor="middle">Init, 내 번호 L, 상대 번호 S</text><text x="14.0" y="223.0" class="t tn" text-anchor="start">0.875 s</text><line x1="716.0" y1="219.0" x2="304.0" y2="219.0" class="ar" marker-end="url(#ah-s)"/><rect x="420.6" y="201.0" width="178.9" height="14" class="bg"/><text x="510.0" y="212.0" class="t" text-anchor="middle">Up, 내 번호 S, 상대 번호 L. Poll</text><rect x="460.6" y="223.0" width="98.8" height="14" class="bg"/><text x="510.0" y="234.0" class="tm sm" text-anchor="middle">“300 ms 로 바꾸자”</text><text x="14.0" y="265.0" class="t tn" text-anchor="start">0.875 s</text><line x1="304.0" y1="261.0" x2="716.0" y2="261.0" class="ar" marker-end="url(#ah-s)"/><rect x="481.4" y="243.0" width="57.2" height="14" class="bg"/><text x="510.0" y="254.0" class="t" text-anchor="middle">Up. Poll</text><rect x="443.8" y="265.0" width="132.3" height="14" class="bg"/><text x="510.0" y="276.0" class="tm sm" text-anchor="middle">“나도 300 ms 로 바꾸겠다”</text><rect x="8" y="282" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="296.0" class="t tb sm keep" text-anchor="start">3. 확인을 받으면 설정한 간격으로 바꾼다</text><text x="14.0" y="333.0" class="t tn" text-anchor="start">0.875 s</text><line x1="304.0" y1="329.0" x2="716.0" y2="329.0" class="ar" marker-end="url(#ah-s)"/><rect x="489.3" y="311.0" width="41.4" height="14" class="bg"/><text x="510.0" y="322.0" class="t" text-anchor="middle">Final</text><rect x="436.4" y="333.0" width="147.3" height="14" class="bg"/><text x="510.0" y="344.0" class="tm sm" text-anchor="middle">“확인했다” (반대 방향도 같다)</text></svg></div><figcaption>그림 4. BFD 세션이 시작되는 순서. 시간은 케이블에서 기록한 값이다. 번호(discriminator)로 어느 세션의 packet 인지 구분한다.</figcaption></figure>
+<p>세션이 Up 이 되기 전에는 설정한 값과 상관없이 1초에 한 번보다 빨리 보내지 않는다. 그래서 상대가 없는 포트에 BFD 를 켜 두어도 부담이 없다. Up 이 된 뒤에 Poll 과 Final 이라는 표시를 주고받으면서 300 ms 로 바꾼다.</p>
+<h3>감지 시간은 상대의 설정이 정한다</h3>
+<p>양쪽의 값이 다르면 어떻게 되는지 보려고 spine1 만 1000 ms × 5 로 바꾸었다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh timers spine1 5 1000; ./bfd.sh show leaf1; ./bfd.sh show spine1</b>
+Ethernet0: up, detection after 5000ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet0: up, detection after 3000ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 3000ms, own reason: ok, reason sent by the neighbor: ok</pre></div>
+<p>설정을 바꾸지 않은 leaf1 의 감지 시간이 5,000 ms 로 늘었다. 규칙은 이렇다. <b>간격은 송신 측이 원하는 값과 수신 측이 허용하는 값 가운데 더 긴 것이고, 감지 시간은 그 간격에 상대의 multiplier 를 곱한 값이다.</b> leaf1 은 5 × 1000 ms, spine1 은 3 × 1000 ms 다. 느린 쪽에 맞춰지므로, 한쪽만 바꾸면 기대한 시간에 감지하지 못한다. 양쪽을 같은 값으로 두는 것이 안전하다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>감지 시간의 규칙은 <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">RFC 5880</a> 6.8.4절에 있다. packet 이 동시에 몰리지 않도록 실제 간격은 매번 0–25 % 짧게 보낸다(6.8.7절). UDP port 와 hop limit 255 는 <a href="https://www.rfc-editor.org/rfc/rfc5881" target="_blank" rel="noopener">RFC 5881</a> 에 정해져 있다.</li><li>지금처럼 케이블로 바로 연결된 eBGP neighbor 는 single hop BFD 를 쓴다. loopback 사이의 BGP(예: EVPN 의 overlay)처럼 router 를 지나는 세션은 multihop BFD 를 쓰고 UDP port 는 4784 다.</li></ul></details>
+</section>
+<section id="fast" aria-labelledby="h-fast"><h2 id="h-fast">5. 얼마나 빨라지나</h2>
+<p>2절과 같은 고장을 간격을 바꾸어 가며 다섯 번씩 만들었다. multiplier 는 모두 3이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 1000 &gt; /dev/null; ./fault.sh time 5 silent</b>
+2.68 2.84 3.13 2.89 2.51 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./fault.sh time 5 silent</b>
+0.80 0.93 1.01 0.87 1.03 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 100 &gt; /dev/null; ./fault.sh time 5 silent</b>
+0.45 0.48 0.46 0.42 0.47 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 50 &gt; /dev/null; ./fault.sh time 5 silent</b>
+0.33 0.33 0.33 0.31 0.32 s</pre></div>
+<p>케이블을 뽑는 시험도 BFD 를 켠 채로 다시 했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./fault.sh time 5 cut</b>
+0.18 0.18 0.18 0.21 0.18 s</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 314" role="img" aria-label="고장과 설정별 통신 중단 시간" style="min-width:780px"><line x1="330.0" y1="20" x2="330.0" y2="288" class="grid"/><text x="330.0" y="306.0" class="tm sm keep" text-anchor="middle">0.1초</text><line x1="549.1" y1="20" x2="549.1" y2="288" class="grid"/><text x="549.1" y="306.0" class="tm sm keep" text-anchor="middle">1초</text><line x1="768.1" y1="20" x2="768.1" y2="288" class="grid"/><text x="768.1" y="306.0" class="tm sm keep" text-anchor="middle">10초</text><line x1="872.6" y1="20" x2="872.6" y2="288" class="gone"/><text x="866.6" y="30.0" class="t tb sm hl" text-anchor="end">NCCL 오류, 약 30초</text><text x="206.0" y="47.0" class="t sm keep" text-anchor="end">케이블을 뽑음, BGP 만</text><circle cx="391.1" cy="33" r="4" class="dot ctl"/><circle cx="405.0" cy="38" r="4" class="dot ctl"/><circle cx="380.5" cy="43" r="4" class="dot ctl"/><circle cx="391.1" cy="48" r="4" class="dot ctl"/><circle cx="391.1" cy="53" r="4" class="dot ctl"/><text x="222.0" y="47.0" class="t tn sm" text-anchor="start">0.17–0.22초</text><text x="206.0" y="77.0" class="t sm keep" text-anchor="end">케이블을 뽑음, BFD 300 ms × 3</text><circle cx="385.9" cy="63" r="4" class="dot ctl"/><circle cx="385.9" cy="68" r="4" class="dot ctl"/><circle cx="385.9" cy="73" r="4" class="dot ctl"/><circle cx="400.6" cy="78" r="4" class="dot ctl"/><circle cx="385.9" cy="83" r="4" class="dot ctl"/><text x="222.0" y="77.0" class="t tn sm" text-anchor="start">0.18–0.21초</text><text x="12.0" y="118.0" class="t tb sm keep" text-anchor="start">링크는 up, packet 은 사라짐</text><text x="206.0" y="147.0" class="t sm keep" text-anchor="end">BGP 3/9 만</text><circle cx="741.1" cy="133" r="4" class="dot node"/><circle cx="726.1" cy="138" r="4" class="dot node"/><circle cx="753.3" cy="143" r="4" class="dot node"/><circle cx="753.4" cy="148" r="4" class="dot node"/><circle cx="747.5" cy="153" r="4" class="dot node"/><text x="222.0" y="147.0" class="t tn sm" text-anchor="start">6.43–8.57초</text><text x="206.0" y="177.0" class="t sm keep" text-anchor="end">BFD 1000 ms × 3</text><circle cx="642.8" cy="163" r="4" class="dot node"/><circle cx="648.4" cy="168" r="4" class="dot node"/><circle cx="657.6" cy="173" r="4" class="dot node"/><circle cx="650.0" cy="178" r="4" class="dot node"/><circle cx="636.6" cy="183" r="4" class="dot node"/><text x="222.0" y="177.0" class="t tn sm" text-anchor="start">2.51–3.13초</text><text x="206.0" y="207.0" class="t sm keep" text-anchor="end">BFD 300 ms × 3</text><circle cx="527.8" cy="193" r="4" class="dot node"/><circle cx="542.2" cy="198" r="4" class="dot node"/><circle cx="550.0" cy="203" r="4" class="dot node"/><circle cx="535.8" cy="208" r="4" class="dot node"/><circle cx="551.9" cy="213" r="4" class="dot node"/><text x="222.0" y="207.0" class="t tn sm" text-anchor="start">0.80–1.03초</text><text x="206.0" y="237.0" class="t sm keep" text-anchor="end">BFD 100 ms × 3</text><circle cx="473.1" cy="223" r="4" class="dot node"/><circle cx="479.2" cy="228" r="4" class="dot node"/><circle cx="475.2" cy="233" r="4" class="dot node"/><circle cx="466.5" cy="238" r="4" class="dot node"/><circle cx="477.2" cy="243" r="4" class="dot node"/><text x="222.0" y="237.0" class="t tn sm" text-anchor="start">0.42–0.48초</text><text x="206.0" y="267.0" class="t sm keep" text-anchor="end">BFD 50 ms × 3</text><circle cx="443.6" cy="253" r="4" class="dot node"/><circle cx="443.6" cy="258" r="4" class="dot node"/><circle cx="443.6" cy="263" r="4" class="dot node"/><circle cx="437.6" cy="268" r="4" class="dot node"/><circle cx="440.7" cy="273" r="4" class="dot node"/><text x="222.0" y="267.0" class="t tn sm" text-anchor="start">0.31–0.33초</text></svg></div><figcaption>그림 5. 통신이 멈춘 시간. 점 하나가 한 번의 시험이고, 설정마다 다섯 번을 위에서 아래로 놓았다 (가로축은 log).</figcaption></figure>
+<p>포트가 up 인 고장에서는 BGP 만 쓸 때의 6.4–8.6초가 300 ms × 3 에서 0.80–1.03초가 되었다. 케이블을 뽑았을 때는 BFD 가 있으나 없으나 같다. 포트가 먼저 알기 때문이다.</p>
+<p>간격을 줄일수록 얻는 것은 작아진다. 50 ms × 3 의 감지 시간은 0.15초인데 통신은 0.31–0.33초 멈췄다. 절반은 감지한 뒤 경로를 바꾸는 시간이라, 100 ms 를 50 ms 로 줄여도 평균 0.13초만 빨라졌다.</p>
+<p>한 번의 고장을 기록해서 1초 안에 일어나는 일을 확인했다. 한 방향만 보기 쉽도록 이 기록에서는 응답이 다른 spine 으로 돌아오게 했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path other; p=$(./bgp.sh used); s=spine${p#*:}; python3 bfdmsg.py -a 9 $p $s:1 $([ $p = leaf1:1 ] &amp;&amp; echo leaf1:2 || echo leaf1:1) &gt; run/trace &amp;
+./gap.sh 9 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; date +%s.%N &gt; run/t0; ./fault.sh silent $p; wait; ./fault.sh heal $p
+awk &#x27;$1 &gt; -0.7 &amp;&amp; $1 &lt; 1.1&#x27; run/trace | grep -E &quot;$p|$s|data&quot;</b>
+answers come back by the other spine
+lost 84 of 891, longest silence 0.94 s
+  -0.651  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.551  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.388  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.272  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.120  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+  -0.026  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.126  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.272  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.397  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.543  spine1:1  BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.644  leaf1:1   BFD Up, reason: none, 300 ms x 3, your discriminator set
+   0.781  spine1:1  BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.783  spine1:1  BGP NOTIFICATION 6/9 (TCP sequence ..7314)
+   0.795  spine1:1  BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.876  leaf1:1   BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.876  leaf1:1   BGP NOTIFICATION 6/9 (TCP sequence ..9460)
+   0.911  leaf1:1   BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   0.941  leaf1:1   data stops
+   0.952  leaf1:2   data starts
+   1.006  spine1:1  BGP NOTIFICATION 6/9 (TCP sequence ..7314)</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 264" role="img" aria-label="마지막 BFD packet 이후 900 ms 에 고장을 감지하고 곧 다른 spine 으로 옮긴다" style="min-width:780px"><defs><marker id="ah-l" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="12.0" y="64.0" class="t tb keep" text-anchor="start">spine</text><text x="12.0" y="80.0" class="tm sm" text-anchor="start">보냄</text><line x1="90" y1="64" x2="900" y2="64" class="life"/><text x="12.0" y="150.0" class="t tb keep" text-anchor="start">leaf1</text><text x="12.0" y="166.0" class="tm sm" text-anchor="start">받음</text><line x1="90" y1="150" x2="900" y2="150" class="life"/><rect x="373.7" y="24" width="435.7" height="158" class="bar nodefill"/><text x="379.7" y="40.0" class="t tb sm" text-anchor="start">통신이 멈춘 시간</text><line x1="121.6" y1="66.0" x2="121.6" y2="146.0" class="ar" marker-end="url(#ah-l)"/><line x1="249.3" y1="66.0" x2="249.3" y2="146.0" class="ar" marker-end="url(#ah-l)"/><line x1="361.8" y1="66.0" x2="361.8" y2="146.0" class="ar" marker-end="url(#ah-l)"/><line x1="498.2" y1="66.0" x2="498.2" y2="104.0" class="ar dash" marker-end="url(#ah-l)"/><text x="498.2" y="120.0" class="t tb" text-anchor="middle">×</text><line x1="622.2" y1="66.0" x2="622.2" y2="104.0" class="ar dash" marker-end="url(#ah-l)"/><text x="622.2" y="120.0" class="t tb" text-anchor="middle">×</text><line x1="361.8" y1="212" x2="774.6" y2="212" class="ln a"/><text x="568.2" y="206.0" class="t tb sm" text-anchor="middle">마지막 packet 부터 900 ms</text><line x1="361.8305084745763" y1="154" x2="361.8305084745763" y2="220" class="wire"/><line x1="774.6101694915254" y1="154" x2="774.6101694915254" y2="220" class="wire"/><line x1="809.3898305084747" y1="154" x2="809.3898305084747" y2="220" class="wire r1"/><text x="769.6" y="234.0" class="t sm" text-anchor="end">감지 0.88초</text><text x="815.4" y="200.0" class="t sm" text-anchor="start">다른 spine 으로</text><text x="815.4" y="216.0" class="t sm tn" text-anchor="start">0.95초</text><text x="144.9" y="256.0" class="tm sm keep" text-anchor="middle">-0.5초</text><text x="373.7" y="256.0" class="tm sm keep" text-anchor="middle">0초</text><text x="602.5" y="256.0" class="tm sm keep" text-anchor="middle">0.5초</text><text x="831.4" y="256.0" class="tm sm keep" text-anchor="middle">1초</text></svg></div><figcaption>그림 6. 고장 하나를 시간 순서로 본 것 (300 ms × 3, 한 번의 기록). 0초에 케이블이 packet 을 전달하지 않게 되었다. 화살표는 BFD packet 이고, 점선은 도착하지 못한 것이다.</figcaption></figure>
+<p>leaf1 은 마지막 packet 을 받고 900 ms 가 지난 0.88초에 세션을 Down 으로 바꾸었다. bfdd 는 이것을 bgpd 에 알리고, bgpd 는 hold time 을 기다리지 않고 세션을 끝낸다. 첫 데이터가 다른 spine 으로 나간 것은 0.95초다. 감지한 뒤 경로를 바꾸는 데 76 ms 가 더 걸렸다는 뜻이다. 응답도 같은 spine 으로 돌아온다면 2절처럼 spine 이 leaf2 에 알리는 시간도 더해진다. BFD 는 감지만 빠르게 한다. 경로를 바꾸는 시간은 줄지 않는다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>통신이 멈춘 시간이 900 ms 보다 짧을 수 있는 이유는 감지 시간을 고장이 난 때가 아니라 마지막 packet 을 받은 때부터 세기 때문이다. 이 기록에서는 고장 26 ms 전에 마지막 packet 이 도착했다.</li><li>BGP 는 끝낸 이유를 상대에게 NOTIFICATION 으로 알린다. RFC 9384 에는 이때 쓰는 코드 6/10(BFD Down)이 정의되어 있지만 FRR 10.7.1 은 6/9(Hard Reset)를 보냈다. 기록의 <code class="nb" translate="no">NOTIFICATION 6/9</code> 가 그것이다.</li><li>경로를 바꾸는 시간은 경로와 링크가 많을수록 늘어난다. SONiC 에는 BFD 가 동시에 많은 세션을 내릴 때 next hop group 에서 하나씩 빼느라 늦어진다는 <a href="https://github.com/sonic-net/sonic-swss/issues/5316" target="_blank" rel="noopener">보고</a>가 있다. 링크 300개가 끊어졌을 때 약 2초, 450개일 때 약 21초였다. 수정 PR 은 아직 merge 되지 않았다.</li></ul></details>
+</section>
+<section id="half" aria-labelledby="h-half"><h2 id="h-half">6. 한 방향만 끊기면</h2>
+<p>광케이블은 보통 방향마다 광섬유가 따로 있어서 한쪽만 고장 날 수 있다. leaf1 이 보내는 것만 사라지게 했다. leaf1 은 spine 의 BFD packet 을 계속 잘 받는다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh time 5 oneway</b>
+1.68 0.90 1.07 0.90 0.99 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 1000 &gt; /dev/null; ./fault.sh time 5 oneway</b>
+2.86 3.17 5.47 5.08 2.89 s</pre></div>
+<p>양쪽 방향이 모두 끊긴 때와 비슷한 값이 많지만, 300 ms × 3 에서는 1.7초, 1000 ms × 3 에서는 5.5초까지 늘기도 했다. 감지 시간의 두 배에 가깝다. 이유를 찾으려고 늦은 경우를 하나 기록했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path other; p=$(./bgp.sh used); s=spine${p#*:}; python3 bfdmsg.py 14 $p $s:1 $([ $p = leaf1:1 ] &amp;&amp; echo leaf1:2 || echo leaf1:1) &gt; run/trace &amp;
+./gap.sh 14 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; date +%s.%N &gt; run/t0; ./fault.sh oneway $p; wait; ./fault.sh heal $p
+awk &#x27;$1 &gt; -3.1 &amp;&amp; $1 &lt; 6.5&#x27; run/trace | grep -E &quot;$p|$s|data&quot; | grep -v UPDATE
+./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bfd peers counters&quot; | grep -o &quot;interface.*\|RX fail.*&quot;&#x27;</b>
+answers come back by the other spine
+lost 433 of 1352, longest silence 4.82 s
+  -2.935  leaf1:1   data starts
+  -2.496  spine1:1  BFD Up, reason: none, 1000 ms x 3, your discriminator set
+  -2.301  leaf1:1   BFD Up, reason: none, 1000 ms x 3, your discriminator set
+  -1.124  spine1:1  BGP KEEPALIVE (TCP sequence ..2478)
+  -1.123  leaf1:1   BGP KEEPALIVE (TCP sequence ..8980)
+   1.876  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   1.877  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   2.081  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   2.082  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   2.288  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   2.290  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   2.462  spine1:1  BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   2.709  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   2.718  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   3.541  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   3.550  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   4.749  leaf1:1   BFD Down, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator 0
+   4.814  leaf1:1   data stops
+   4.825  leaf1:2   data starts
+   5.205  spine1:1  BGP KEEPALIVE (TCP sequence ..2497)
+   5.214  leaf1:1   BGP KEEPALIVE (TCP sequence ..8999)
+   5.395  leaf1:1   BFD Init, reason: Control Detection Time Expired, 1000 ms x 3, your discriminator set
+interface Ethernet0
+RX fail packet: 10
+interface Ethernet4
+RX fail packet: 49</pre></div>
+<ol class="steps">
+<li>spine 은 leaf1 의 packet 이 오지 않는 것을 2.5초에 알아차리고, BFD packet 의 상태를 Down 으로 바꾸어 보낸다. 규격대로라면 leaf1 은 이것을 받는 즉시 세션을 내려야 한다.</li>
+<li>그런데 FRR 10.7.1 은 이 packet 을 버린다. 감지한 쪽은 상대의 번호를 0 으로 지우고 보내야 하는데, FRR 은 세션이 Up 인 동안 상대 번호가 0 인 packet 을 받지 않는다. 버린 수가 <code class="nb" translate="no">RX fail packet</code> 에 나타난다.</li>
+<li>BGP 의 NOTIFICATION 도 늦을 수 있다. 고장이 난 뒤에 spine 이 KEEPALIVE 를 보냈다면 그 ACK 가 사라져서 TCP 가 재전송 간격을 늘려 가며 같은 것을 다시 보내고, NOTIFICATION 은 그 뒤에서 기다린다. KEEPALIVE 를 보내기 전에 감지하면 NOTIFICATION 이 바로 도착한다. 위의 시험에서 빨리 끝난 것이 이 경우다.</li>
+<li>결국 leaf1 은 받아들인 마지막 packet 부터 3초를 다시 세고, 4.7초에야 스스로 세션을 내린다.</li>
+</ol>
+<p>한 방향 고장의 감지 시간은 설정한 값의 <b>두 배까지</b> 생각해야 한다는 뜻이다. 300 ms × 3 이면 두 배가 되어도 2초 안이다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">RFC 5880</a> 6.8.1절: 감지 시간 안에 packet 을 받지 못하면 상대의 번호를 0 으로 되돌린다. 6.8.6절: Up 인 세션이 Down 을 받으면 이유를 3(Neighbor signaled session down)으로 하고 Down 으로 바꾼다. packet 을 버리는 코드는 <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bfdd/bfd_packet.c" target="_blank" rel="noopener">bfd_packet.c 의 bfd_recv_cb</a> 에 있다.</li><li>FRR 은 <a href="https://github.com/FRRouting/frr/pull/23284" target="_blank" rel="noopener">2026년 9월에 고쳤지만</a> 10.7 계열에는 아직 들어가지 않았다. 고친 버전에서는 시험하지 않았다.</li></ul></details>
+</section>
+<section id="blind" aria-labelledby="h-blind"><h2 id="h-blind">7. BFD 가 모르는 고장</h2>
+<p>BFD 는 BFD packet 이 도착하는지만 확인한다. 이번에는 같은 케이블에서 서버로 가는 데이터 packet 만 버리고 BFD 와 BGP 는 통과시켰다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; p=$(./bgp.sh used); ./fault.sh data $p; ./gap.sh 20 tray1 172.16.0.0 172.16.64.2
+./bfd.sh show; ./lab.sh sh leaf1 &#x27;show ip bgp summary | grep Ethernet&#x27;; ./fault.sh heal $p</b>
+lost 1799 of 1799, longest silence 20.00 s
+Ethernet0: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok
+Ethernet0      4  65020        907       1110       537      0       0  00:00:56                4  spine1
+Ethernet4      4  65020        777       1063       537      0       0  00:01:19                4  spine2</pre></div>
+<p>20초 내내 통신이 되지 않았는데 BFD 도 BGP 도 정상이다. 그림 3처럼 BFD packet 은 상대 스위치의 CPU 까지만 갔다 온다. <b>데이터가 지나는 ASIC 의 상태는 확인하지 않는다.</b> 실제로 생기는 고장이다. OpenAI 의 학습 job 에서는 스위치 한 대가 켜진 채로 packet 전달을 멈춰서 QP 의 약 4분의 1이 영향을 받았다. NIC 가 그 경로를 빼서 job 은 계속됐고, 고장 난 스위치는 별도의 감시 시스템이 찾아 재부팅했다.</p>
+<p>일부만 사라지는 경우도 비슷하다. 케이블 양쪽 방향에서 packet 을 무작위로 버렸다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh losses 100 10 3</b>
+1 packet in 100: 1.83486% packet loss, BFD down 0 times
+1 packet in 10: 19.2046% packet loss, BFD down 0 times
+1 packet in 3: 21.8702% packet loss, BFD down 9 times</pre></div>
+<p>100개 중 하나, 심지어 10개 중 하나가 사라지는 링크에서도 BFD 는 60초 동안 한 번도 Down 이 되지 않았다. 세 번 연속으로 잃어야 하는데, 1 % 손실에서 그 확률은 100만 분의 1이다. 300 ms 간격이면 평균 사흘에 한 번이다. RDMA 에서는 이 정도의 손실도 큰 문제다. 반대로 셋 중 하나가 사라지면 BFD 가 9번 Down 이 되었다가 다시 Up 이 되기를 반복한다. 세션이 다시 Up 이 되는 것은 링크가 나아져서가 아니라 packet 몇 개가 우연히 도착해서다.</p>
+<p>그래서 BFD 와 함께 세 가지를 봐야 한다. 포트의 오류 카운터(FEC, CRC), NIC 의 재전송 카운터, 그리고 데이터와 같은 경로로 보내는 probe 다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>OpenAI 의 사례는 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a> 5절에 있다. 약 58만 개의 packet 이 버려졌다.</li><li>셋 중 하나가 사라지면 ping 은 왕복에서 56 % 를 잃어야 하는데 결과는 22 % 다. BFD 가 Down 이 된 뒤에는 트래픽이 다른 spine 으로 옮겨 가기 때문이다. 사흘은 ‘세 번 연속’이 나올 때까지의 평균 packet 수 약 101만 개에 평균 간격 262 ms 를 곱한 값이다.</li><li>일부만 잃는 링크를 packet spraying 으로 찾는 연구도 있다. <a href="https://arxiv.org/abs/2605.03702" target="_blank" rel="noopener">SpraySense</a> 의 시뮬레이션에서는 링크 하나의 3 % 손실이 AllReduce 의 p99 시간을 14.7 % 늘렸다.</li><li>BFD 는 packet 의 크기도 확인하지 않는다. BFD packet 은 작아서 MTU 가 잘못된 링크도 통과한다. <a href="https://www.rfc-editor.org/rfc/rfc9764" target="_blank" rel="noopener">RFC 9764</a> 에는 BFD packet 을 크게 만들어 이 문제를 찾는 방법이 정의되어 있다.</li></ul></details>
+</section>
+<section id="harm" aria-labelledby="h-harm"><h2 id="h-harm">8. 너무 빠르면 정상인 망을 끊는다</h2>
+<p>그렇다면 간격을 최대한 줄이면 되지 않을까. BFD packet 은 스위치의 CPU 가 만든다. CPU 가 다른 일로 잠깐 늦으면 상대는 링크가 고장 난 것으로 본다. 케이블은 모두 정상인 상태에서 spine1 의 bfdd 만 잠깐 멈춰 보았다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh stalls 200 500 1000</b>
+spine1 stalls 200 ms: 0 of 3 cut the session
+spine1 stalls 500 ms: 0 of 3 cut the session
+spine1 stalls 1000 ms: 3 of 3 cut the session
+<span class="pr">pc# </span><b>./bfd.sh on 3 100 &gt; /dev/null; ./fault.sh stalls 200 500 1000</b>
+spine1 stalls 200 ms: 0 of 3 cut the session
+spine1 stalls 500 ms: 3 of 3 cut the session
+spine1 stalls 1000 ms: 3 of 3 cut the session
+<span class="pr">pc# </span><b>./bfd.sh on 3 50 &gt; /dev/null; ./fault.sh stalls 100 200 500</b>
+spine1 stalls 100 ms: 1 of 3 cut the session
+spine1 stalls 200 ms: 3 of 3 cut the session
+spine1 stalls 500 ms: 3 of 3 cut the session</pre></div>
+<p>멈춘 시간이 감지 시간을 넘으면 정상인 링크의 세션이 끊어진다. 50 ms × 3 에서는 0.1초만 멈춰도 세 번 중 1번, 0.2초면 세 번 모두 끊어졌다. 실제 부하에서는 어떤지도 확인했다. 먼저 50 ms × 3 그대로 spine1 에서 계산만 하는 프로세스 16개를 실행했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh load busy</b>
+4 CPUs, 16 busy processes
+session with leaf1 down 0 times in 30 s
+<span class="pr">pc# </span><b>./fault.sh load realtime</b>
+4 CPUs, 4 realtime processes
+session with leaf1 down 24 times in 30 s
+<span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./fault.sh load realtime</b>
+4 CPUs, 4 realtime processes
+session with leaf1 down 8 times in 30 s</pre></div>
+<p>일반적인 부하에서는 50 ms × 3 에서도 끊기지 않았다. Linux 의 scheduler 가 잠깐씩만 실행되는 bfdd 에 CPU 를 먼저 주기 때문이다. 우선순위가 더 높은 real-time 프로세스가 CPU 를 모두 차지하면 50 ms × 3 은 30초 동안 24번, 300 ms × 3 도 8번 끊어졌다.</p>
+<h3>더 큰 문제: 모든 경로가 한꺼번에 끊긴다</h3>
+<p>spine 한 대의 bfdd 가 1.2초 멈추면 leaf1 은 다른 spine 으로 보내므로 손실이 없다. 두 대가 동시에 멈추면 어떻게 될까. 보통 모든 스위치가 같은 소프트웨어를 쓰고 같은 시각에 같은 작업을 하기도 하므로, 실제로 일어날 수 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>(sleep 3; ./fault.sh stall 1200 spine1) &amp; ./gap.sh 20 tray1 172.16.0.0 172.16.64.2; wait</b>
+lost 0 of 2000, longest silence 0.00 s
+<span class="pr">pc# </span><b>for i in 1 2 3; do (sleep 3; ./fault.sh stall 1200 spine1 spine2) &amp; ./gap.sh 12 tray1 172.16.0.0 172.16.64.2; wait; sleep 8; ./bgp.sh ready &gt; /dev/null; done</b>
+lost 190 of 1180, longest silence 2.12 s
+lost 194 of 1180, longest silence 2.06 s
+lost 187 of 1180, longest silence 2.09 s
+<span class="pr">pc# </span><b>./bfd.sh off; (sleep 3; ./fault.sh stall 1200 spine1 spine2) &amp; ./gap.sh 20 tray1 172.16.0.0 172.16.64.2; wait</b>
+lost 0 of 2001, longest silence 0.00 s</pre></div>
+<p>케이블도 ASIC 도 모두 정상인데 <b>세 번 모두 약 2초 동안 통신이 끊겼다</b>(2.06–2.12초). BFD 가 없으면 같은 1.2초 동안 아무 일도 없었다. BFD 는 두 경로를 모두 고장으로 판단해 지웠고, BGP 세션을 다시 맺고 경로를 다시 배울 때까지 leaf1 에는 보낼 곳이 없었다. 데이터를 문제없이 전달하던 망을 제어용 packet 이 늦었다는 이유로 끊은 것이다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 150" role="img" aria-label="감지 시간의 범위와 각 설정의 위치" style="min-width:780px"><rect x="40.0" y="34" width="236.8" height="56" class="bar nodefill"/><text x="159.4" y="67.0" class="t tb sm" text-anchor="middle">CPU 가 잠깐 멈춰도 정상 링크를 끊는다</text><rect x="278.8" y="34" width="248.2" height="56" class="bar ctl"/><text x="403.9" y="67.0" class="t tb sm" text-anchor="middle">적당한 범위</text><rect x="529.0" y="34" width="379.0" height="56" class="bar nodefill"/><text x="719.5" y="67.0" class="t tb sm" text-anchor="middle">job 이 오래 멈추거나 끝난다</text><line x1="84.1" y1="82" x2="84.1" y2="104" class="wire"/><circle cx="84.1" cy="104" r="5" class="dot ctl"/><text x="84.1" y="124.0" class="t sm keep" text-anchor="middle">50 ms × 3</text><text x="84.1" y="140.0" class="tm sm tn" text-anchor="middle">0.15초</text><line x1="159.4" y1="82" x2="159.4" y2="104" class="wire"/><circle cx="159.4" cy="104" r="5" class="dot ctl"/><text x="159.4" y="124.0" class="t sm keep" text-anchor="middle">100 ms × 3</text><text x="159.4" y="140.0" class="tm sm tn" text-anchor="middle">0.3초</text><line x1="278.8" y1="82" x2="278.8" y2="104" class="wire"/><circle cx="278.8" cy="104" r="5" class="dot ctl"/><text x="278.8" y="124.0" class="t sm keep" text-anchor="middle">300 ms × 3</text><text x="278.8" y="140.0" class="tm sm tn" text-anchor="middle">0.9초</text><line x1="409.6" y1="82" x2="409.6" y2="104" class="wire"/><circle cx="409.6" cy="104" r="5" class="dot ctl"/><text x="409.6" y="124.0" class="t sm keep" text-anchor="middle">1000 ms × 3</text><text x="409.6" y="140.0" class="tm sm tn" text-anchor="middle">3초</text><line x1="529.0" y1="82" x2="529.0" y2="104" class="wire"/><circle cx="529.0" cy="104" r="5" class="dot node"/><text x="529.0" y="124.0" class="t sm keep" text-anchor="middle">BGP 3/9</text><text x="529.0" y="140.0" class="tm sm tn" text-anchor="middle">9초</text><line x1="659.8" y1="82" x2="659.8" y2="104" class="gone"/><circle cx="659.8" cy="104" r="5" class="dot task"/><text x="659.8" y="124.0" class="t sm keep" text-anchor="middle">NCCL 오류</text><text x="659.8" y="140.0" class="tm sm tn" text-anchor="middle">30초</text><line x1="854.5" y1="82" x2="854.5" y2="104" class="wire"/><circle cx="854.5" cy="104" r="5" class="dot node"/><text x="854.5" y="124.0" class="t sm keep" text-anchor="middle">BGP 기본값</text><text x="854.5" y="140.0" class="tm sm tn" text-anchor="middle">180초</text><text x="40.0" y="20.0" class="t sm keep" text-anchor="start">고장을 알아차리는 데 걸리는 시간 (log)</text></svg></div><figcaption>그림 7. 너무 느려도, 너무 빨라도 문제가 된다. CPU 에서 처리하는 BFD 에는 1초에서 몇 초 사이가 알맞다.</figcaption></figure>
+<p>CPU 에서 처리하는 BFD 라면 300 ms × 3 이 가장 짧은 값이다. NVIDIA 의 Cumulus Linux 문서도 CPU 에서 처리하는 BFD 의 최솟값을 300 ms × 3 으로 정하고 있다. kernel 에서 처리하면 100 ms, 하드웨어에서 처리하면 50 ms 다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>최솟값은 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Bidirectional-Forwarding-Detection-BFD/" target="_blank" rel="noopener">Cumulus Linux 5.19 문서</a>의 Minimum Timer Values 에 있다. 하드웨어 방식은 Spectrum-6 스위치의 single hop 세션에서만 쓸 수 있다.</li><li>bfdd 를 멈춘 것은 SIGSTOP 이다. 실제로는 CPU 를 오래 점유하는 kernel 작업, 메모리 부족, 저장 장치의 지연 등이 같은 결과를 만들 수 있다. 이 원인들은 시험하지 않았다. 부하 시험은 세션이 두 개뿐인 가상 스위치의 결과이므로, 세션이 많은 실제 스위치에서는 더 빨리 끊어질 수 있다.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">9. 실제 크기에서는</h2>
+<p>GPU 576개(GB300 NVL72 8대)를 연결하는 NVIDIA 참조 설계에서 한 plane 은 leaf 16대와 spine 6대로 되어 있고, leaf 와 spine 사이에는 링크가 6개씩 있다. 링크마다 BGP 세션을 두면 spine 한 대의 세션은 96개다. BFD 를 켜면 CPU 가 처리할 packet 은 다음과 같다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">간격</th><th scope="col" class="r">감지 시간</th><th scope="col" class="r">spine 한 대가 보내는 packet</th><th scope="col" class="r">CPU 가 멈춰도 되는 시간</th></tr></thead><tbody><tr><th scope="row">1000 ms × 3</th><td data-l="감지 시간" class="r">3초</td><td data-l="spine 한 대가 보내는 packet" class="r">초당 110개</td><td data-l="CPU 가 멈춰도 되는 시간" class="r">약 2초</td></tr><tr><th scope="row">300 ms × 3</th><td data-l="감지 시간" class="r">0.9초</td><td data-l="spine 한 대가 보내는 packet" class="r">초당 366개</td><td data-l="CPU 가 멈춰도 되는 시간" class="r">약 0.6초</td></tr><tr><th scope="row">100 ms × 3</th><td data-l="감지 시간" class="r">0.3초</td><td data-l="spine 한 대가 보내는 packet" class="r">초당 1,097개</td><td data-l="CPU 가 멈춰도 되는 시간" class="r">약 0.2초</td></tr><tr><th scope="row">50 ms × 3</th><td data-l="감지 시간" class="r">0.15초</td><td data-l="spine 한 대가 보내는 packet" class="r">초당 2,194개</td><td data-l="CPU 가 멈춰도 되는 시간" class="r">약 0.1초</td></tr></tbody></table></div>
+<p>받는 packet 도 같은 수다. packet 수보다 마지막 열이 더 중요하다. 스위치의 CPU 는 경로 계산, telemetry, 로그까지 맡는데, 세션 96개 가운데 하나라도 이 시간을 넘기면 정상인 링크가 빠진다.</p>
+<h3>AI 데이터센터의 어디에 쓰나</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:29.7em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:11.2em"></colgroup><thead><tr><th scope="col">망</th><th scope="col">BFD</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">GPU 망, NIC 가 경로를 고름 (MRC, Spectrum-X multiplane)</th><td data-l="BFD">빠른 복구에는 필요 없다</td><td data-l="이유">NIC 와 ASIC 이 먼저 피한다. Spectrum-X 의 시험에서는 3 ms 안이다</td></tr><tr><th scope="row">GPU 망, BGP 와 ECMP 만 사용</th><td data-l="BFD">쓴다. 300 ms × 3 에서 1000 ms × 3 사이</td><td data-l="이유">다른 방법이 없으면 hold time 만큼 모든 GPU 가 기다린다</td></tr><tr><th scope="row">N-S 망, 스토리지망</th><td data-l="BFD">쓴다. 300 ms × 3</td><td data-l="이유">NVIDIA 의 GB200⁠·GB300 용 설정 예와 같다</td></tr><tr><th scope="row">overlay (loopback 사이의 BGP EVPN)</th><td data-l="BFD">쓴다. 1000 ms × 3</td><td data-l="이유">underlay 가 먼저 우회할 시간을 준다</td></tr><tr><th scope="row">서버와 스위치 사이</th><td data-l="BFD">서버가 BGP 를 쓸 때만</td><td data-l="이유">BFD 는 양쪽이 모두 지원해야 한다</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>leaf, spine, 링크의 수는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">참조 설계 문서</a>의 값이다. 간격은 매번 0–25 % 줄어드므로 평균 12.5 % 로 계산했다: 96 ÷ (간격 × 0.875). 마지막 열은 multiplier 3 에서 두 간격만큼으로 어림한 값이다.</li><li>overlay 를 더 느리게 두는 이유는 내 해석이다. <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">NVIDIA 의 설정 예</a>에는 값만 있고 이유는 없다.</li><li>BFD 를 스위치의 ASIC 이나 firmware 가 맡으면 CPU 의 부하와 상관이 없어진다. SONiC SmartSwitch 가 DPU 를 100 ms × 3 으로 확인할 수 있는 이유다.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">10. AI 데이터센터에서의 설정 정리</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:40.6em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:12.5em"></colgroup><thead><tr><th scope="col">설정</th><th scope="col">권하는 값</th><th scope="col">SONiC⁠·FRR 의 기본값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">BFD 를 켤 곳</th><td data-l="권하는 값">BGP 가 경로를 정하는 스위치 사이의 링크</td><td data-l="SONiC·FRR 의 기본값">꺼짐. bfdd 도 실행되지 않는다</td><td data-l="이유">포트가 up 인 고장을 약 1초 만에 피한다</td></tr><tr><th scope="row">간격 × multiplier</th><td data-l="권하는 값">CPU 에서 처리하면 300 ms × 3 이상</td><td data-l="SONiC·FRR 의 기본값">FRR: 300 ms × 3</td><td data-l="이유">더 짧으면 CPU 의 짧은 멈춤이 정상 링크를 끊는다</td></tr><tr><th scope="row">양쪽의 값</th><td data-l="권하는 값">같게</td><td data-l="SONiC·FRR 의 기본값">—</td><td data-l="이유">느린 쪽의 간격과 상대의 multiplier 로 정해진다</td></tr><tr><th scope="row">BGP keepalive / hold</th><td data-l="권하는 값">3 / 9초를 그대로 둔다</td><td data-l="SONiC·FRR 의 기본값">60 / 180 s</td><td data-l="이유">BFD 가 없어지거나 멈춰도 남는 두 번째 방어선</td></tr><tr><th scope="row">운영</th><td data-l="권하는 값">spine 여러 대에 같은 작업을 동시에 하지 않는다</td><td data-l="SONiC·FRR 의 기본값">—</td><td data-l="이유">BFD 가 한꺼번에 끊기면 경로가 하나도 남지 않는다</td></tr><tr><th scope="row">감시</th><td data-l="권하는 값">BFD 의 down 횟수와 포트의 FEC⁠·CRC 오류를 함께 본다</td><td data-l="SONiC·FRR 의 기본값">—</td><td data-l="이유">오류 없이 BFD 만 끊기면 CPU 를, BFD 는 정상인데 오류가 늘면 링크를 의심한다</td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">11. 장애와 조치</h2>
+<h3>BFD 를 끄는 순서</h3>
+<p>운영 중인 망에서 한쪽만 BFD 를 지우면 BGP 까지 끊긴다. 지우는 쪽이 마지막으로 Down 을 보내고, 상대는 그것을 고장으로 받아들이기 때문이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65011&quot; -c &quot;no neighbor Ethernet0 bfd&quot;; sleep 8; show ip bgp summary | grep Ethernet&#x27;</b>
+Ethernet0      4  65020         36         40        16      0       0  00:00:06                4  spine1
+Ethernet4      4  65020         24         32        16      0       0  00:00:46                4  spine2</pre></div>
+<p>먼저 profile 을 <code class="nb" translate="no">shutdown</code> 하면 상태가 AdminDown 으로 바뀐다. “일부러 멈췄다”는 뜻이라 상대는 BGP 를 그대로 둔다. 그 뒤에 양쪽에서 지우면 된다. <code class="nb" translate="no">bfd.sh off</code> 가 이 순서로 한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; sleep 20; ./bfd.sh off; ./lab.sh sh leaf1 &#x27;show ip bgp summary | grep Ethernet&#x27;</b>
+Ethernet0      4  65020         51         55        16      0       0  00:00:52                4  spine1
+Ethernet4      4  65020         39         47        16      0       0  00:01:32                4  spine2</pre></div>
+<p>BGP 세션의 uptime 이 그대로 이어졌다.</p>
+<h3>BFD 가 알림 없이 없어지는 경우</h3>
+<p>spine1 의 bfdd 를 강제로 종료했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./lab.sh sh spine1 &#x27;docker exec bgp pkill -9 -x bfdd; sleep 20; pgrep -x bfdd || echo bfdd is not running; show ip bgp summary | grep Ethernet&#x27;
+./bfd.sh show leaf1</b>
+bfdd is not running
+Ethernet0      4  65011         75         70        25      0       0  00:00:18                3  leaf1
+Ethernet4      4  65012         66         62        25      0       0  00:00:18                3  leaf2
+Ethernet0: down, detection after 3000ms, own reason: control detection time expired, reason sent by the neighbor: ok
+Ethernet4: up, detection after 900ms, own reason: ok, reason sent by the neighbor: ok</pre></div>
+<p>BGP 는 잠깐 끊겼다가 다시 연결되었지만 bfdd 는 다시 시작되지 않았다. 통신은 정상으로 보이는데 BFD 는 없는 상태다. 이때 고장이 나면 다시 9초가 걸린다. bgp 컨테이너를 다시 시작하는 경우도 확인했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo systemctl reset-failed bgp; sudo systemctl restart bgp; sleep 45; pgrep -a bfdd; vtysh -c &quot;show running-config&quot; | grep -c &quot;bfd profile&quot;; show ip bgp summary | grep Ethernet&#x27;</b>
+52181 /usr/lib/frr/bfdd -A 127.0.0.1 -d
+0
+Ethernet0      4  65020         20         21         6      0       0  00:00:37                4  spine1
+Ethernet4      4  65020         20         22         6      0       0  00:00:37                4  spine2</pre></div>
+<p>bfdd 는 실행되지만 vtysh 로 넣은 설정이 없어졌다. SONiC 이 시작할 때마다 CONFIG_DB 에서 FRR 의 설정을 새로 만들기 때문이다.</p>
+<h3>graceful restart</h3>
+<p>BGP 글에서 graceful restart 를 켠 spine 이 멈추면 leaf1 은 248초 동안 그 경로를 계속 썼다. BFD 를 함께 켜고 같은 시험을 했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bfd.sh on 3 300 &gt; /dev/null; ./bgp.sh graceful spine1; ./bgp.sh graceful spine2; p=$(./bgp.sh used); s=spine${p#*:}
+./gap.sh 20 tray1 172.16.0.0 172.16.64.2 &amp; sleep 3; ./fault.sh silent $s:1; ./fault.sh silent $s:2; wait; ./fault.sh heal $s:1; ./fault.sh heal $s:2</b>
+leaf1 has 2 paths to 172.16.64.2
+leaf1 has 2 paths to 172.16.64.2
+lost 75 of 1993, longest silence 0.84 s</pre></div>
+<p>BFD 가 Down 이 되면 leaf1 은 경로를 남겨 두지 않고 바로 지운다. graceful restart 를 쓰는 망이라면 BFD 를 함께 켜야 하는 이유다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.4em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:12.9em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">확인과 조치</th></tr></thead><tbody><tr><th scope="row">BFD 는 Down 인데 BGP 는 정상이다</th><td data-l="원인">상대에 BFD 가 켜져 있지 않거나 bfdd 가 없다</td><td data-l="확인과 조치">상대 스위치에서 pgrep bfdd, show bfd peers</td></tr><tr><th scope="row">포트에 오류가 없는데 BGP 가 BFD down 으로 자주 끊긴다</th><td data-l="원인">간격이 너무 짧거나 상대의 CPU 가 바쁘다</td><td data-l="확인과 조치">같은 시각에 그 스위치의 다른 세션도 끊겼는지 본다. 간격을 300 ms 이상으로 늘린다</td></tr><tr><th scope="row">감지가 설정한 시간의 두 배쯤 걸린다</th><td data-l="원인">한 방향만 끊겼고 FRR 이 상대의 Down 을 버린다</td><td data-l="확인과 조치">counters 의 RX fail packet 이 늘었는지 확인하고 FRR 을 고친 버전으로 바꾼다</td></tr><tr><th scope="row">BFD 와 BGP 는 정상인데 job 이 느리거나 멈춘다</th><td data-l="원인">일부만 잃는 링크, 또는 데이터를 전달하지 않는 스위치</td><td data-l="확인과 조치">FEC⁠·CRC 오류와 NIC 의 재전송 카운터를 보고, 데이터 경로로 probe 를 보낸다</td></tr><tr><th scope="row">show bfd summary 의 세션이 0이다</th><td data-l="원인">FRR 의 세션은 STATE_DB 에 없다</td><td data-l="확인과 조치">vtysh 의 show bfd peers 로 확인한다</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>이 이미지에서 bfdd 를 실행하는 것은 supervisord 가 아니라 bgpcfgd 이고, bgpcfgd 는 시작할 때 한 번만 확인한다. bfdmon 은 문제를 syslog 에 남길 뿐 다시 시작하지 않는다. bfdd 가 다시 시작될 때 BGP 가 한 번 더 끊긴다는 <a href="https://github.com/sonic-net/sonic-buildimage/issues/31848" target="_blank" rel="noopener">보고</a>도 있다.</li><li>위의 시험은 스위치가 멈춘 경우다. bgp 컨테이너만 계획대로 다시 시작하는 경우에는 BGP 세션이 BFD 보다 먼저 정상적으로 끝나므로, BFD 를 켜도 leaf1 은 graceful restart 의 경로를 유지했다(미리 해 본 네 번 모두).</li><li>AdminDown 을 받은 쪽이 BGP 를 유지하는 것은 RFC 5882 3.2절과 4.2절의 설명과 같다.</li></ul></details>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">12. 주요 명령어</h2>
+<p>11개 모두 leaf1 에서 실행해 확인했다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">하는 일</th></tr></thead><tbody><tr><td translate="no">sonic-db-cli CONFIG_DB HSET &quot;SYSTEM_DEFAULTS|<wbr>software_bfd&quot; status enabled</td><td>bfdd 를 쓰도록 설정한다. bgp 컨테이너를 다시 시작하면 적용된다</td></tr><tr><td translate="no">pgrep -a bfdd</td><td>bfdd 가 실행 중인지 확인</td></tr><tr><td translate="no">vtysh -c &quot;show bfd peers&quot;</td><td>세션마다 상태, 간격, 감지 시간, 끊긴 이유</td></tr><tr><td translate="no">vtysh -c &quot;show bfd peers brief&quot;</td><td>세션 목록과 상태만</td></tr><tr><td translate="no">vtysh -c &quot;show bfd peers counters&quot;</td><td>보내고 받은 packet 수, 잘못된 packet 수, up 과 down 의 횟수</td></tr><tr><td translate="no">vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep -A4 &quot;BFD:&quot;</td><td>BGP neighbor 에 적용된 BFD 간격과 상태</td></tr><tr><td translate="no">vtysh -c &quot;show bgp neighbors Ethernet0&quot; | grep &quot;Last reset&quot;</td><td>BGP 세션이 마지막으로 끊긴 이유. BFD 때문이면 BFD down 이 나온다</td></tr><tr><td translate="no">show bfd summary</td><td>ASIC 이 맡은 BFD 세션만 나온다. FRR 의 세션은 나오지 않는다</td></tr><tr><td translate="no">vtysh -c &quot;configure terminal&quot; -c &quot;bfd&quot; -c &quot;profile lab&quot; -c &quot;shutdown&quot;</td><td>BGP 는 그대로 두고 이 profile 의 BFD 를 멈춘다</td></tr><tr><td translate="no">vtysh -c &quot;configure terminal&quot; -c &quot;bfd&quot; -c &quot;profile lab&quot; -c &quot;no shutdown&quot;</td><td>다시 시작한다</td></tr><tr><td translate="no">sudo timeout 3 tcpdump -nn -i Ethernet0 udp port 3784 2&gt; /dev/<wbr>null | tail -2</td><td>BFD packet 이 오가는지 확인한다</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">13. 확인하지 못한 것</h2>
+<ul><li>하드웨어 BFD. ASIC 이 필요하고, BGP 용 코드는 SONiC 에 아직 없다. 50 ms 나 100 ms 가 하드웨어에서 안전하다는 것은 문서의 값이다.</li><li>ASIC 과 NIC 의 빠른 복구. MRC 와 Spectrum-X 의 숫자는 논문에서 인용했다.</li><li>실제 광 링크의 한 방향 고장. 실습에서는 packet 만 버렸다. 실제 스위치는 수신 측의 광 신호가 없어지면 그 포트를 down 으로 바꾸고, 설정에 따라 상대에게도 알린다.</li><li>세션이 많을 때의 CPU 부하. 실습의 스위치에는 세션이 두 개뿐이다.</li><li>multihop BFD, 그리고 static route 와 함께 쓰는 BFD.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>AI 데이터센터의 설계: <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC (2026)</a> · <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X (2026)</a> · <a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta Prometheus (2026)</a> · <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 1.1</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">NVIDIA N-S network configurations</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-qpp-bgp-dpf/jvd-ai-dc-qpp-bgp-dpf.pdf" target="_blank" rel="noopener">Juniper AI GPU backend design</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA NVL72 AI Factory</a> · <a href="https://arxiv.org/abs/2605.03702" target="_blank" rel="noopener">SpraySense (2026)</a></span><span>표준: <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">RFC 5880 (BFD)</a> · <a href="https://www.rfc-editor.org/rfc/rfc5881" target="_blank" rel="noopener">RFC 5881 (single hop)</a> · <a href="https://www.rfc-editor.org/rfc/rfc5882" target="_blank" rel="noopener">RFC 5882 (applications)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9764" target="_blank" rel="noopener">RFC 9764 (large packets)</a></span><span>SONiC, FRR, Cumulus, NCCL: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/bfd/BFD%20HW%20Offload%20for%20BGP%20session%20HLD.md" target="_blank" rel="noopener">BFD HW offload for BGP</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/4676" target="_blank" rel="noopener">sonic-swss #4676</a> · <a href="https://github.com/sonic-net/sonic-swss/issues/5316" target="_blank" rel="noopener">sonic-swss #5316</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31848" target="_blank" rel="noopener">sonic-buildimage #31848</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/smart-switch/BFD/SmartSwitchDpuLivenessUsingBfd.md" target="_blank" rel="noopener">DPU liveness using BFD</a> · <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bfdd/bfd_packet.c" target="_blank" rel="noopener">bfd_packet.c (FRR 10.7.1)</a> · <a href="https://github.com/FRRouting/frr/pull/23284" target="_blank" rel="noopener">FRR #23284</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Bidirectional-Forwarding-Detection-BFD/" target="_blank" rel="noopener">Cumulus Linux 5.19: BFD</a> · <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">NCCL environment variables</a></span><span>관련 글: <a href="/ko/net/bgp/">BGP: 스위치가 경로를 배우는 방법</a> · <a href="/ko/net/ecmp/">ECMP: 여러 링크에 트래픽을 나누는 방법</a> · <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> · <a href="/ko/net/lacp/">LACP</a></span><span>내 실행: 2026-12-24, 기준망에서 E-W 의 스위치 네 대(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 프롬프트가 붙은 명령과 출력은 스크립트로 이 글의 순서대로 실행해 기록했다.</span><span>문서와 소스는 2026년 12월 23일과 24일에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="bfd-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 8 / 8</a> <a class="site-order-pn" href="/ko/net/ecmp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">ECMP: 여러 링크에 트래픽을 나누는 방법</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
