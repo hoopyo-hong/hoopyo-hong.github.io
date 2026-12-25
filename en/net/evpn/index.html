@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VXLAN and EVPN: one subnet across many racks</title>
+<meta name="description" content="Where AI data centres use VXLAN and EVPN and why, and how two servers in one subnet but on different ToRs get connected on a reference network. The 50 bytes of header, MTU, ECN and the UDP source port seen in packets; a ping that works although the ASIC has no tunnel; outages when a server moves; duplicate addresses."><meta property="og:title" content="VXLAN and EVPN: one subnet across many racks"><meta property="og:description" content="Where AI data centres use VXLAN and EVPN and why, and how two servers in one subnet but on different ToRs get connected on a reference network. The 50 bytes of header, MTU, ECN and the UDP source port seen in packets; a ping that works although the ASIC has no tunnel; outages when a server moves; duplicate addresses."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/evpn/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/evpn/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/evpn/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/evpn/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("evpn-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 9 · overlay</span>
+<h1>VXLAN and EVPN: one subnet across many racks</h1>
+<p class="lede"><a href="/en/net/ip-plan/">The page on the reference network</a> left one problem open. The management addresses of tray1 and tray2 are in the same subnet, but the two are connected to different ToRs and cannot talk to each other. In NVIDIA&#x27;s design one such subnet is shared by 144 servers in eight racks. This page first explains why AI data centres use VXLAN and EVPN, where they do and where they do not. Then it adds the configuration to the reference network, connects the two servers, and looks at the packets, MTU, ECN and failures. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<div class="qbox"><span class="q">Three things to keep</span><ol class="keep3">
+<li>VXLAN puts the whole Ethernet frame of a server into an IP packet and sends it to the other ToR. EVPN uses BGP to advertise which server is behind which ToR. No new IP address is needed; the loopbacks of the ToRs do the job.</li>
+<li>NVIDIA uses it in the N-S network, for management and storage. The GPU network needs it only with several tenants, and then the routed form (type-5) rather than stretched subnets. The GPU network of a single-tenant training cluster does without.</li>
+<li>A working ping is not the end. If the MTU is short by the 50 bytes of header, only large packets are dropped; and if things were configured in the wrong order, the MAC table of SONiC can show the other side while the ASIC has nothing. Check both.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">50 bytes</b><span>header that VXLAN adds to every packet</span></div><div><b class="k">none</b><span>new IP addresses to plan</span></div><div><b class="k">0 bytes</b><span>arrived of 1 MB over TCP with the MTU too small, although it connected</span></div><div><b class="k">3.3 s</b><span>storage traffic stopped when EVPN was turned on over a BGP session in use</span></div><div><b class="k">0.3 s</b><span>outage when the cable of a server moved to the other ToR</span></div><div><b class="k">172 s</b><span>until the table drops the other server when the link is up but dead</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Why it is needed</a></li><li><a href="#start">The addresses</a></li><li><a href="#on">The settings to add</a></li><li><a href="#state">What changed</a></li><li><a href="#wire">Packets, MTU, ECN</a></li><li><a href="#order">How it starts</a></li><li><a href="#harm">Failures</a></li><li><a href="#move">Moves and duplicates</a></li><li><a href="#scale">Real size</a></li><li><a href="#use">The settings</a></li><li><a href="#faults">Failures and repairs</a></li><li><a href="#cmds">Commands</a></li><li><a href="#open">Not checked</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why an AI data centre needs it</h2>
+<p>Imagine one office spread over two buildings. Its people exchange papers in envelopes with nothing but a name on them. Inside a building that works, but the post office cannot deliver a bare name to the other building. So a clerk in each building puts the envelope into a larger one and writes the address of the other building on it. For that the clerks need a list of who sits where, and they keep each other&#x27;s lists up to date.</p>
+<p>The name is the MAC address of a server, the building is the ToR, and the post office is the core switch, which forwards by IP only. The large envelope is <b>VXLAN</b> (Virtual eXtensible LAN), and exchanging the lists is <b>EVPN</b> (Ethernet VPN). The point where frames go in and come out is a VTEP (VXLAN tunnel endpoint); here the ToR is one. The servers notice nothing of all this.</p>
+<h3>The two problems it solves in an AI data centre</h3>
+<p><b>First, one subnet spans several racks.</b> In the GPU network every cable is a /31 subnet of its own, so plain routing works no matter which ToR a server is connected to. The management network (in-band) is different. In NVIDIA&#x27;s Mission Control design the 144 servers of eight GB300 racks share one /24. Racks have their own ToRs, so the subnet is split over several of them. Servers in the same subnet do not go through a router; they look for each other with ARP, and ARP is a broadcast that does not get past the ToR.</p>
+<p><b>Second, several networks share one switch.</b> The newest designs connect management and storage to the same switches, and a cloud adds tenants on top. These networks must not mix, and two tenants may even use the same IP addresses. Inside a ToR a VRF keeps them apart, but between the ToRs they share the same cables. The VXLAN header carries a 24-bit number (VNI) that says which network a packet belongs to, so the switches in the middle can carry thousands of networks without any configuration for them.</p>
+<p>This page is about the first problem. The second comes on the next page (tenant VRFs), on the same network.</p>
+<h3>The alternatives</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.2em"><colgroup><col style="--w:8.7em"><col style="--w:10.0em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Method</th><th scope="col">What it takes</th><th scope="col">Drawback</th></tr></thead><tbody><tr><th scope="row">Stretch the VLAN through the core</th><td data-l="What it takes">the same VLAN on every switch</td><td data-l="Drawback">broadcasts go everywhere, the core has to learn the MAC of every server, and some links stay idle to avoid loops (STP)</td></tr><tr><th scope="row">A link or subinterface per network (VRF-lite)</th><td data-l="What it takes">interfaces and BGP sessions: networks × links</td><td data-l="Drawback">separates networks but does not extend a subnet to another rack; every new network means changes on every switch</td></tr><tr><th scope="row">VXLAN alone</th><td data-l="What it takes">IP multicast in the core</td><td data-l="Drawback">no control plane tells where a MAC is; an unknown MAC is flooded to all VTEPs and learned from what comes back (flood and learn)</td></tr><tr><th scope="row">VXLAN + EVPN</th><td data-l="What it takes">one more address family on the existing BGP sessions</td><td data-l="Drawback">50 bytes per packet; MTU and the order of configuration matter (sections 5 and 7)</td></tr></tbody></table></div>
+<p>The third row is the reason for EVPN. When MAC addresses are only learned from passing data, more unknown addresses mean more flooding. EVPN advertises them in advance over BGP, and updates them when something fails or a server moves.</p>
+<h3>Where the newest AI data centres use it</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:41.6em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Design</th><th scope="col">Network</th><th scope="col">VTEP</th><th scope="col">How</th></tr></thead><tbody><tr><th scope="row">NVIDIA Mission Control (GB200, GB300)</th><td data-l="Network">N-S: management, storage</td><td data-l="VTEP">ToR</td><td data-l="How">EVPN-VXLAN; management subnets span racks; servers on two ToRs (EVPN multihoming)</td></tr><tr><th scope="row">NVIDIA DGX SuperPOD (Vera Rubin NVL72)</th><td data-l="Network">N-S: management and storage on the same switches</td><td data-l="VTEP">leaf</td><td data-l="How">a VNI for each of the two networks</td></tr><tr><th scope="row">OCP AI training fabric (SONiC, 2026)</th><td data-l="Network">all, including the GPU network; many tenants</td><td data-l="VTEP">leaf</td><td data-l="How">a VRF per tenant; on Tomahawk 5 switches only routed VNIs (L3VNI)</td></tr><tr><th scope="row">Juniper multi-tenant GPU network (2025)</th><td data-l="Network">GPU network, many tenants</td><td data-l="VTEP">leaf</td><td data-l="How">recommends type-5, without stretched subnets</td></tr><tr><th scope="row">CoreWeave, NVIDIA Infra Controller</th><td data-l="Network">networks of rented servers</td><td data-l="VTEP">DPU in the server</td><td data-l="How">the ToR only forwards IP; its configuration does not change with the tenants</td></tr><tr><th scope="row">Alibaba NetPila (2026)</th><td data-l="Network">container network</td><td data-l="VTEP">none</td><td data-l="How">beyond 100,000 containers VXLAN was removed; the information went into the IPv6 address</td></tr></tbody></table></div>
+<p>In short:</p>
+<ul>
+<li>In the <b>N-S network</b>, EVPN-VXLAN with the ToR as VTEP is NVIDIA&#x27;s reference design. That is what this page builds.</li>
+<li>In the <b>GPU network</b> it is used only when there are several tenants, and then for routing, not for stretching subnets. A single-tenant training cluster has nothing to separate and no reason to add 50 bytes to every packet.</li>
+<li><b>Clouds that rent out whole servers</b> move the VTEP from the switch to the DPU in the server, and at the largest scale some remove the encapsulation altogether.</li>
+</ul>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">the N-S design of Mission Control</a> (dgxnet: a /24 per eight GB300 racks, a /25 per four GB200 racks) and <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">its example configurations</a>, the Tenant Access Network in <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">the DGX SuperPOD reference architecture</a>, section 7.1 of <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">the OCP reference architecture</a>, table 7 of <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_for_multitenancy_implementation_options.html" target="_blank" rel="noopener">the Juniper multitenancy design</a>, <a href="https://docs.coreweave.com/products/networking/nimbus" target="_blank" rel="noopener">CoreWeave Nimbus</a>, <a href="https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/network-isolation" target="_blank" rel="noopener">NVIDIA Infra Controller</a>. Of <a href="https://conferences.sigcomm.org/sigcomm/2026/program/papers/" target="_blank" rel="noopener">Alibaba NetPila</a> (SIGCOMM 2026) I have read only the abstract.</li><li>The documents do not say why the management network keeps a large subnet instead of /31s. My reading: DHCP, used while the operating system is installed, starts with a broadcast; the two ports of a server are bonded to two ToRs; and operations are easier when a server keeps its address in another rack.</li><li>That a single tenant does not need it is also my judgement, and it is about the GPU network only; for management and storage NVIDIA uses EVPN with a single tenant, too. The MRC paper of OpenAI and Microsoft and Microsoft's Fairwater article do not mention VXLAN in the GPU network, but they do not rule it out either.</li><li>The trouble with the first and third method is described in sections 3 and 4.2 of <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348</a>, the advantages of EVPN in section 4 of <a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365</a>. VXLAN can also do without multicast, with a fixed list of peers, but it still learns from data where a server is. A VLAN number has 12 bits (up to 4,094 networks), a VNI 24 bits (about 16.8 million).</li></ul></details>
+</section>
+<section id="start" aria-labelledby="h-start"><h2 id="h-start">2. The starting point: which port has which IP address</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 344" role="img" aria-label="One core switch and two ToRs; tray1 and tray2 share a subnet but are connected to different ToRs" style="min-width:780px"><line x1="470" y1="62" x2="250" y2="122" class="wire"/><line x1="470" y1="62" x2="690" y2="122" class="wire"/><line x1="150" y1="194" x2="150" y2="262" class="wire r0"/><line x1="580" y1="194" x2="580" y2="262" class="wire r0"/><line x1="820" y1="194" x2="820" y2="262" class="wire r1"/><rect x="370.0" y="8.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="470.0" y="28.0" class="t tb keep" text-anchor="middle">core1  (AS 65040)</text><text x="470.0" y="46.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.41/32</text><rect x="40.0" y="122.0" width="420.0" height="72.0" rx="6" class="bx ctl"/><text x="250.0" y="142.0" class="t tb keep" text-anchor="middle">tor1  (AS 65031)</text><text x="250.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.31/32</text><rect x="480.0" y="122.0" width="420.0" height="72.0" rx="6" class="bx ctl"/><text x="690.0" y="142.0" class="t tb keep" text-anchor="middle">tor2  (AS 65032)</text><text x="690.0" y="160.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.32/32</text><text x="150.0" y="182.0" class="t sm tn hl" text-anchor="middle">Vlan101  192.168.1.2/24</text><text x="580.0" y="182.0" class="t sm tn hl" text-anchor="middle">Vlan101  192.168.1.3/24</text><text x="820.0" y="182.0" class="t sm tn hl" text-anchor="middle">100.127.2.1/31</text><rect x="60.0" y="262.0" width="180.0" height="74.0" rx="6" class="bx inner"/><rect x="72.0" y="268.0" width="156.0" height="42.0" rx="6" class="bx node"/><text x="150.0" y="285.0" class="t sm" text-anchor="middle">in-band</text><text x="150.0" y="302.0" class="t sm tn" text-anchor="middle">192.168.1.11/24</text><text x="150.0" y="327.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="490.0" y="262.0" width="180.0" height="74.0" rx="6" class="bx inner"/><rect x="502.0" y="268.0" width="156.0" height="42.0" rx="6" class="bx node"/><text x="580.0" y="285.0" class="t sm" text-anchor="middle">in-band</text><text x="580.0" y="302.0" class="t sm tn" text-anchor="middle">192.168.1.12/24</text><text x="580.0" y="327.0" class="t tb keep" text-anchor="middle">tray2</text><rect x="740.0" y="262.0" width="160.0" height="74.0" rx="6" class="bx inner"/><rect x="752.0" y="268.0" width="136.0" height="42.0" rx="6" class="bx bx"/><text x="820.0" y="285.0" class="t sm" text-anchor="middle">storage</text><text x="820.0" y="302.0" class="t sm tn" text-anchor="middle">100.127.2.0/31</text><text x="820.0" y="327.0" class="t tb keep" text-anchor="middle">stor1</text><line x1="244" y1="291" x2="340" y2="291" class="wire cutx"/><line x1="390" y1="291" x2="486" y2="291" class="wire cutx"/><text x="365.0" y="296.0" class="t tb hl" text-anchor="middle">✕</text><text x="365.0" y="272.0" class="t tb sm hl" text-anchor="middle">one subnet</text><text x="365.0" y="322.0" class="t sm hl" text-anchor="middle">broadcasts do not pass</text></svg></div><figcaption>Figure 1. The N-S network as used here. The in-band addresses of tray1 and tray2 are in the same /24, but on different ToRs. The storage ports of the two trays are left out.</figcaption></figure>
+<p>Before any configuration, the addresses. All of them come from the plan of the reference network; this page adds none.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.4em"><colgroup><col style="--w:8.7em"><col style="--w:10.3em"><col style="--w:13.4em"></colgroup><thead><tr><th scope="col">Device and port</th><th scope="col">Address</th><th scope="col">Role</th></tr></thead><tbody><tr><th scope="row">in-band ports of tray1 and tray2</th><td data-l="Address">192.168.1.11/24, 192.168.1.12/24</td><td data-l="Role">the two servers; by the /24 mask each takes the other to be on its own subnet</td></tr><tr><th scope="row">Vlan101 of tor1 and tor2</th><td data-l="Address">192.168.1.2/24, 192.168.1.3/24</td><td data-l="Role">the ToR inside that subnet, the gateway of its server</td></tr><tr><th scope="row">loopbacks of tor1 and tor2</th><td data-l="Address">10.0.0.31/32, 10.0.0.32/32</td><td data-l="Role">the address of the VTEP, used in the outer header of VXLAN packets</td></tr><tr><th scope="row">loopback of core1</th><td data-l="Address">10.0.0.41/32</td><td data-l="Role">no part in VXLAN; core1 has neither server addresses nor VLAN 101</td></tr><tr><th scope="row">ports between ToR and core</th><td data-l="Address">none (unnumbered)</td><td data-l="Role">BGP sessions and forwarding</td></tr><tr><th scope="row">storage port of stor1</th><td data-l="Address">100.127.2.0/31</td><td data-l="Role">used to test traffic from outside the subnet</td></tr></tbody></table></div>
+<p>The starting point is the network after <code class="nb" translate="no">./refnet.sh ns</code> of that page. It has no BGP yet, so <code class="nb" translate="no">./evpn.sh underlay</code> turns it on between the ToRs and the core, configured as on the BGP page. The files are in section 3.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./reach.sh | tail -3</b>
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.127.1.1 Destination Net Unreachable
+<span class="pr">pc# </span><b>./evpn.sh underlay; ./reach.sh | tail -3</b>
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
+tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
+tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    yes, through 3 switches</pre></div>
+<p>Storage has a subnet per cable, so BGP was all it needed. In-band still fails. tray1 sends an ARP request for 192.168.1.12, and the request never leaves tor1. Routing cannot help here: <b>tray1 does not even send the packet to its gateway.</b></p>
+<p>Traffic from outside the subnet fails in part, too. Here are the routes on core1, and pings from stor1 to both trays.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;vtysh -c &quot;show ip bgp 192.168.1.0/24&quot; | grep -E &quot;available|from|localpref&quot;&#x27;
+for t in 192.168.1.11 192.168.1.12; do echo &quot;stor1 -&gt; $t: $(ip netns exec stor1 ping -c 4 -i 0.3 -W 1 -q $t | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done</b>
+Paths: (2 available, best #1, table default)
+    fe80::20b3:59ff:fe39:a150 from Ethernet4 (10.0.0.32)
+    fe80::2096:38ff:fed9:3d0a from Ethernet0 (10.0.0.31)
+stor1 -&gt; 192.168.1.11: 100% packet loss
+stor1 -&gt; 192.168.1.12: 0% packet loss</pre></div>
+<p>Both ToRs advertise 192.168.1.0/24, so core1 has two paths, but every server is on one side only. stor1 is connected to tor2, and tor2 looks for tray1 only in its own part of VLAN 101 and does not find it. <b>Advertise a split subnet with BGP, and only half of the servers can be reached.</b></p>
+</section>
+<section id="on" aria-labelledby="h-on"><h2 id="h-on">3. The settings to add</h2>
+<p>These are the three files used on this page.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">evpn.sh</code>: configures the switches and reproduces the faults</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-evpn-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-evpn-sh" translate="no"><code>cat &gt; evpn.sh &lt;&lt;&#x27;END_OF_EVPN&#x27;
+#!/bin/bash
+# evpn.sh: one subnet across two ToRs with VXLAN and EVPN.   (run as root, after refnet.sh ns)
+#   underlay            a BGP neighbor on both cables between ToR and core; every switch announces its loopback, the ToRs also their storage subnets
+#   vtep SWITCH         the VXLAN endpoint on the loopback, and VLAN 101 = VNI 101
+#   overlay             EVPN on the same BGP sessions
+#   ready               waits until each ToR knows the other as a VXLAN endpoint
+#   mtu BYTES           the MTU of the VXLAN device in the kernel of both ToRs
+#   asic SWITCH         what SONiC handed to the switch chip: tunnels to other VTEPs, MAC addresses behind them
+#   keep                from now on FRR keeps a configuration file of its own; saves everything
+#   reload SWITCH       config save and config reload
+#   move tor1|tor2 [cable|quiet]   tray2 appears on the other ToR; without a third word it announces itself; cable: it does not, but its old port goes down; quiet: neither
+#   copy ip|mac|off     a second server, on tor1, with the address of tray2; mac: with its MAC address too
+#   mute|unmute A:P     nothing passes on the cable of port A:P, but the link stays up
+#   mark on|off         VXLAN packets from tor1 are marked &quot;congestion experienced&quot; on their way to core1
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+VLAN=101 VNI=101
+L() { ./lab.sh sh &quot;$@&quot;; }
+asn() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
+lo() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $4 }&#x27; plan.txt; }
+far() { grep -w &quot;$1&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$1&quot;; }
+norpf() { L &quot;$1&quot; &quot;sudo sh -c &#x27;for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 &gt; \$f; done&#x27;&quot;; }          # a switch chip does not check source addresses
+vt() { local s=$1 a=&quot;&quot;; shift; for c in &quot;$@&quot;; do a+=&quot; -c &#x27;$c&#x27;&quot;; done; L &quot;$s&quot; &quot;vtysh$a&quot;; }
+neighbor() { L &quot;$1&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$2&#x27; asn $(asn &quot;$3&quot;) name $3 admin_status up &gt; /dev/null&quot;; }
+case ${1:-} in
+underlay)
+  neighbor tor1 Ethernet0 core1; neighbor tor2 Ethernet0 core1; neighbor core1 Ethernet0 tor1; neighbor core1 Ethernet4 tor2
+  for s in tor1 tor2 core1; do norpf $s; done
+  until [ &quot;$(vt core1 &#x27;show bgp ipv4 unicast summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do sleep 1; done
+  for s in tor1 tor2; do vt $s &#x27;configure terminal&#x27; &#x27;ip prefix-list STORAGE permit 100.127.0.0/16 ge 31 le 31&#x27; &#x27;route-map STORAGE permit 10&#x27; \
+    &#x27;match ip address prefix-list STORAGE&#x27; &#x27;exit&#x27; &quot;router bgp $(asn $s)&quot; &#x27;address-family ipv4 unicast&#x27; &#x27;redistribute connected route-map STORAGE&#x27; &gt; /dev/null; done
+  until [ &quot;$(L tor1 &#x27;ip route show 100.127.2.0/31 | wc -l&#x27;)&quot; = 1 ]; do sleep 1; done ;;
+vtep)
+  L &quot;$2&quot; &quot;sudo config vxlan add vtep $(lo &quot;$2&quot;) &amp;&amp; sudo config vxlan evpn_nvo add nvo vtep &amp;&amp; sudo config vxlan map add vtep $VLAN $VNI&quot; ;;
+overlay)
+  vt core1 &#x27;configure terminal&#x27; &quot;router bgp $(asn core1)&quot; &#x27;address-family l2vpn evpn&#x27; &#x27;neighbor Ethernet0 activate&#x27; &#x27;neighbor Ethernet4 activate&#x27; &gt; /dev/null
+  for s in tor1 tor2; do vt $s &#x27;configure terminal&#x27; &quot;router bgp $(asn $s)&quot; &#x27;address-family l2vpn evpn&#x27; &#x27;neighbor Ethernet0 activate&#x27; &#x27;advertise-all-vni&#x27; &gt; /dev/null; done ;;
+ready)
+  for s in tor1 tor2; do until vt $s &quot;show evpn vni $VNI&quot; | grep -q &#x27;flood: HER&#x27;; do sleep 1; done; done; sleep 3 ;;
+mtu)
+  for s in tor1 tor2; do L $s &quot;sudo ip link set vtep-$VLAN mtu $2&quot;; done ;;
+asic)
+  L &quot;$2&quot; &#x27;n=0; for k in $(sonic-db-cli ASIC_DB KEYS &quot;ASIC_STATE:SAI_OBJECT_TYPE_TUNNEL:*&quot;); do ip=$(sonic-db-cli ASIC_DB HGET &quot;$k&quot; SAI_TUNNEL_ATTR_ENCAP_DST_IP); [ -n &quot;$ip&quot; ] &amp;&amp; { n=$((n+1)); d=&quot;$d $ip&quot;; }; done; echo &quot;tunnels to other VTEPs: $n$d&quot;
+    n=0; for k in $(sonic-db-cli ASIC_DB KEYS &quot;ASIC_STATE:SAI_OBJECT_TYPE_FDB_ENTRY:*&quot;); do ip=$(sonic-db-cli ASIC_DB HGET &quot;$k&quot; SAI_FDB_ENTRY_ATTR_ENDPOINT_IP); [ -n &quot;$ip&quot; ] &amp;&amp; [ &quot;$ip&quot; != &quot;::&quot; ] &amp;&amp; { n=$((n+1)); m=&quot;$m $(echo &quot;$k&quot; | grep -oiE &quot;([0-9a-f]{2}:){5}[0-9a-f]{2}&quot;) behind $ip&quot;; }; done; echo &quot;remote MAC addresses:   $n$m&quot;&#x27; ;;
+keep)
+  for s in tor1 tor2 core1; do L $s &quot;sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; docker_routing_config_mode split &gt; /dev/null; vtysh -c &#x27;write memory&#x27; &gt; /dev/null; sudo config save -y &gt; /dev/null&quot;; done ;;
+reload)
+  L &quot;$2&quot; &quot;sudo config save -y &gt; /dev/null; rm -f reload.done; nohup sh -c &#x27;sudo config reload -y -f; touch reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;
+  sleep 5; until timeout 10 ./lab.sh sh &quot;$2&quot; test -e reload.done 2&gt; /dev/null; do sleep 2; done; sleep 30; norpf &quot;$2&quot; ;;
+move)
+  to=$2; from=$([ &quot;$to&quot; = tor1 ] &amp;&amp; echo tor2:3 || echo tor1:5); new=$([ &quot;$to&quot; = tor1 ] &amp;&amp; echo tor1:5 || echo tor2:3)
+  L tor1 &quot;show vlan brief | grep -q Ethernet16 || sudo config vlan member add -u $VLAN Ethernet16&quot;
+  [ &quot;${3:-}&quot; != cable ] || ./lab.sh cut $from one &gt; /dev/null
+  tc filter del dev ${from/:/-p} ingress; ./lab.sh wire tray2:3 $new &gt; /dev/null; [ -n &quot;${3:-}&quot; ] || ./server.py announce tray2
+  [ &quot;${3:-}&quot; != cable ] || { sleep 20; ./lab.sh join $from one &gt; /dev/null; } ;;
+copy)
+  ip netns del copy 2&gt; /dev/null || true; ip link del copy-p1 2&gt; /dev/null || true; tc filter del dev tor1-p5 ingress 2&gt; /dev/null || true; [ &quot;$2&quot; != off ] || exit 0
+  L tor1 &quot;show vlan brief | grep -q Ethernet16 || sudo config vlan member add -u $VLAN Ethernet16&quot;
+  ip netns add copy; ip link add copy-p1 mtu 9216 type veth peer name inband netns copy; ip link set copy-p1 up
+  [ &quot;$2&quot; = ip ] || ip -n copy link set inband address &quot;$(ip netns exec tray2 cat /sys/class/net/inband/address)&quot;
+  ip -n copy link set inband mtu 9000 up; ip -n copy addr add 192.168.1.12/24 dev inband; ./lab.sh wire copy:1 tor1:5 &gt; /dev/null ;;
+mute)
+  for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do tc filter add dev &quot;${x/:/-p}&quot; ingress pref 10 matchall action drop; done ;;
+unmute)
+  for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do tc filter del dev &quot;${x/:/-p}&quot; ingress pref 10; done ;;
+mark)
+  if [ &quot;$2&quot; = off ]; then tc filter del dev tor1-p1 ingress pref 10; exit; fi
+  tc filter add dev tor1-p1 ingress pref 10 protocol ip flower ip_proto udp dst_port 4789 action pedit ex munge ip tos set 3 retain 3 pipe action csum ip pipe \
+    action mirred egress redirect dev core1-p1 ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_EVPN
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">server.py</code>: sends packets from the servers and times outages</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-server-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-server-py" translate="no"><code>cat &gt; server.py &lt;&lt;&#x27;END_OF_SERVER&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;server.py: small programs on the servers of the lab.   (run as root)
+  gap SECONDS HOST FROM TO   a ping every 10 ms; how many are lost and the longest time without an answer
+  tcp BYTES                  sends BYTES from tray1 to tray2 over one TCP connection, for at most 8 s
+  flows N                    N UDP flows from tray1 to tray2, one packet each
+  ecn TOS                    one UDP packet from tray1 to tray2 with this TOS byte
+  announce HOST              HOST tells its subnet where its address is now (gratuitous ARP)&quot;&quot;&quot;
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+A, B = &quot;192.168.1.11&quot;, &quot;192.168.1.12&quot;                                        # tray1 and tray2 on the in-band network
+
+
+def enter(host):
+    &quot;&quot;&quot;From here on this process is on HOST.&quot;&quot;&quot;
+    os.setns(os.open(f&quot;/run/netns/{host}&quot;, os.O_RDONLY))
+
+
+def udp(port, tos=0):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, tos)
+    s.bind((A, port))
+    s.connect((B, 4791))
+    return s
+
+
+cmd, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) &gt; 2 else (&quot;&quot;, [])
+if cmd == &quot;gap&quot;:
+    begin = time.time()
+    p = subprocess.run([&quot;ip&quot;, &quot;netns&quot;, &quot;exec&quot;, a[1], &quot;timeout&quot;, &quot;-s&quot;, &quot;INT&quot;, a[0], &quot;ping&quot;, &quot;-n&quot;, &quot;-D&quot;, &quot;-i&quot;, &quot;0.01&quot;, &quot;-I&quot;, a[2], a[3]], capture_output=True, text=True).stdout
+    t = [float(x) for x in re.findall(r&quot;^\[([0-9.]+)\].* time=&quot;, p, re.M)]
+    sent, t = int(re.search(r&quot;(\d+) packets transmitted&quot;, p)[1]), [begin] + t + [time.time()]
+    gap = max(y - x for x, y in zip(t, t[1:]))
+    lost = sent + 2 - len(t) if gap &gt; 0.1 or sent + 2 - len(t) &gt; 1 else 0     # the last ping may still be on its way
+    print(f&quot;lost {lost} of {sent}, longest silence {gap if lost else 0:.2f} s&quot;)
+elif cmd == &quot;tcp&quot;:
+    size = int(a[0])
+    ear, mouth = os.pipe()
+    if os.fork() == 0:
+        enter(&quot;tray2&quot;)
+        s = socket.create_server((B, 5001))
+        os.write(mouth, b&quot;.&quot;)
+        s.settimeout(8)
+        c, got, end = s.accept()[0], 0, time.time() + 8
+        while got &lt; size and time.time() &lt; end:
+            c.settimeout(max(end - time.time(), 0.01))
+            try:
+                got += len(c.recv(1 &lt;&lt; 20))
+            except TimeoutError:
+                break
+        print(f&quot;{got} of {size} bytes arrived within {time.time() - end + 8:.1f} s&quot;, flush=True)
+        os._exit(0)
+    os.read(ear, 1)
+    enter(&quot;tray1&quot;)
+    s = socket.create_connection((B, 5001), 5)
+    print(&quot;connected&quot;, flush=True)
+    s.setblocking(False)
+    data, end = b&quot;x&quot; * size, time.time() + 9
+    while data and time.time() &lt; end:
+        try:
+            data = data[s.send(data):]
+        except BlockingIOError:
+            time.sleep(0.01)
+    os.wait()
+elif cmd == &quot;flows&quot;:
+    enter(&quot;tray1&quot;)
+    for i in range(int(a[0])):
+        udp(40001 + i).send(b&quot;x&quot; * 64)
+elif cmd == &quot;ecn&quot;:
+    enter(&quot;tray1&quot;)
+    udp(40000, int(a[0], 0)).send(b&quot;x&quot; * 64)
+elif cmd == &quot;announce&quot;:
+    ip = subprocess.run([&quot;ip&quot;, &quot;-n&quot;, a[0], &quot;-br&quot;, &quot;addr&quot;, &quot;show&quot;, &quot;inband&quot;], capture_output=True, text=True).stdout.split()[2].split(&quot;/&quot;)[0]
+    mac = bytes.fromhex(re.search(r&quot;link/ether (\S+)&quot;, subprocess.run([&quot;ip&quot;, &quot;-n&quot;, a[0], &quot;link&quot;, &quot;show&quot;, &quot;inband&quot;], capture_output=True, text=True).stdout)[1].replace(&quot;:&quot;, &quot;&quot;))
+    enter(a[0])
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+    s.bind((&quot;inband&quot;, 0))
+    s.send(b&quot;\xff&quot; * 6 + mac + bytes.fromhex(&quot;08060001080006040001&quot;) + mac + socket.inet_aton(ip) + bytes(6) + socket.inet_aton(ip))
+else:
+    print(__doc__)
+END_OF_SERVER
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">evpnmsg.py</code>: captures BGP messages and VXLAN packets and decodes them</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-evpnmsg-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-evpnmsg-py" translate="no"><code>cat &gt; evpnmsg.py &lt;&lt;&#x27;END_OF_EVPNMSG&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;evpnmsg.py: what the devices at these cable ends (A:P) send.   (run as root)
+  evpnmsg.py bgp SECONDS PORT...    the BGP messages with their EVPN routes, and when the first and the last ping answer passes
+  evpnmsg.py data SECONDS PORT...   ARP and ping packets of the servers; if they are inside VXLAN, the outer header comes first
+  evpnmsg.py udp SECONDS PORT...    the same for their UDP packets
+Times count from the moment written to run/t0, or else from the first packet.&quot;&quot;&quot;
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+mode, sec, ports = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
+begin, rows, streams, pings = time.time(), [], {}, {}
+mac = lambda b: &quot;:&quot;.join(f&quot;{x:02x}&quot; for x in b)
+ip = socket.inet_ntoa
+be = lambda b: int.from_bytes(b, &quot;big&quot;)
+
+
+def inner(f, size):
+    &quot;&quot;&quot;One line about an Ethernet frame of a server.&quot;&quot;&quot;
+    kind = be(f[12:14])
+    if kind == 0x0806:
+        who = f&quot;who has {ip(f[38:42])}? tell {ip(f[28:32])}&quot; if f[21] == 1 else f&quot;{ip(f[28:32])} is at {mac(f[22:28])}&quot;
+        return f&quot;ARP {who}&quot;, f&quot;to {&#x27;everyone&#x27; if f[:6] == bytes([255] * 6) else mac(f[:6])}, {size} bytes&quot;
+    if kind != 0x0800:
+        return None
+    a, b, tos, p = ip(f[26:30]), ip(f[30:34]), f[15], f[14 + (f[14] &amp; 15) * 4:]
+    if f[23] == 1 and p[0] in (0, 8):
+        return f&quot;ping {&#x27;request&#x27; if p[0] == 8 else &#x27;answer&#x27;} {a} -&gt; {b}&quot;, f&quot;{size} bytes&quot;
+    if f[23] == 17 and be(p[2:4]) == 4791:
+        return f&quot;UDP {a}:{be(p[:2])} -&gt; {b}:4791&quot;, f&quot;TOS {tos:#04x}, {size} bytes&quot;
+    return None
+
+
+def data(f):
+    if be(f[12:14]) == 0x0800 and f[23] == 17 and be(f[36:38]) == 4789:      # Ethernet 14 + IP 20 + UDP 8 + VXLAN 8 = 50 bytes in front
+        x = inner(f[50:], len(f) - 50)
+        return x and f&quot;[{ip(f[26:30])}:{be(f[34:36])} -&gt; {ip(f[30:34])}, TOS {f[15]:#04x}, VNI {be(f[46:49])}, {len(f)} bytes] {x[0]}, {x[1]}&quot;
+    x = inner(f, len(f))
+    return x and &quot;, &quot;.join(x)
+
+
+def routes(b):
+    &quot;&quot;&quot;The EVPN routes of an UPDATE.&quot;&quot;&quot;
+    while b:
+        t, n, v, b = b[0], b[1], b[2:2 + b[1]], b[2 + b[1]:]
+        if t == 2:
+            ln = v[29] // 8
+            if ln != 16:                                                     # the IPv6 link-local addresses of the servers are left out
+                yield f&quot;type-2 {mac(v[23:29])} {ip(v[30:34]) if ln else &#x27;(MAC only)&#x27;}, VNI {be(v[30 + ln:33 + ln])}&quot;
+        elif t == 3:
+            yield f&quot;type-3 VTEP {ip(v[13:17])}&quot;
+        else:
+            yield f&quot;type-{t}&quot;
+
+
+def update(m):
+    w = be(m[:2])
+    a, out, path, far, rt, reach, gone = m[4 + w:4 + w + be(m[2 + w:4 + w])], [], &quot;&quot;, &quot;&quot;, &quot;&quot;, b&quot;&quot;, b&quot;&quot;
+    while a:
+        ln, s = (be(a[2:4]), 4) if a[0] &amp; 16 else (a[2], 3)
+        t, v, a = a[1], a[s:s + ln], a[s + ln:]
+        if t == 14 and v[:3] == b&quot;\x00\x19\x46&quot;:                             # AFI 25, SAFI 70: EVPN
+            far, reach = ip(v[4:8]), v[5 + v[3]:]
+        elif t == 15 and v[:3] == b&quot;\x00\x19\x46&quot;:
+            gone = v[3:] or b&quot;\x00&quot;
+        elif t == 2 and v:
+            path = &quot; &quot;.join(str(be(v[i:i + 4])) for i in range(2, len(v), 4))
+        elif t == 16:
+            rt = &quot; &quot;.join([f&quot;{be(v[i + 2:i + 4])}:{be(v[i + 4:i + 8])}&quot; for i in range(0, len(v), 8) if v[i:i + 2] == b&quot;\x00\x02&quot;] +
+                          [f&quot;sequence {be(v[i + 4:i + 8])}&quot; for i in range(0, len(v), 8) if v[i:i + 2] == b&quot;\x06\x00&quot;])
+    out += [f&quot;{r}, next hop {far}, RT {rt}, AS path {path}&quot; for r in routes(reach)]
+    return out + ([&quot;end of the EVPN routes&quot;] if gone == b&quot;\x00&quot; else [f&quot;withdraws {r}&quot; for r in routes(gone)])
+
+
+def bgp(t, p, f):
+    size = be(f[18:20])
+    tcp = f[54:54 + size]
+    body, seq, key = tcp[(tcp[12] &gt;&gt; 4) * 4:], be(tcp[4:8]), (p, tcp[:4])
+    if 179 not in (be(tcp[:2]), be(tcp[2:4])) or not body:
+        return
+    buf, nxt = streams.get(key, (b&quot;&quot;, seq))
+    if seq != nxt:                                                           # sent again
+        return
+    buf += body
+    while len(buf) &gt; 18 and len(buf) &gt;= be(buf[16:18]):
+        n, kind, m = be(buf[16:18]), buf[18], buf[19:be(buf[16:18])]
+        buf = buf[n:]
+        if kind == 1:
+            rows.append((t, p, &quot;OPEN, &quot; + (&quot;with&quot; if bytes.fromhex(&quot;010400190046&quot;) in m else &quot;without&quot;) + &quot; EVPN&quot;))
+        elif kind == 3:
+            rows.append((t, p, f&quot;NOTIFICATION {m[0]}/{m[1]}&quot;))
+        elif kind == 2:
+            rows.extend((t, p, &quot;UPDATE &quot; + x) for x in update(m))
+    streams[key] = (buf, (seq + len(body)) &amp; 0xffffffff)
+
+
+socks = {}
+for p in ports:
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+    s.setsockopt(socket.SOL_SOCKET, 35, 1)                                   # SO_TIMESTAMPNS: the time when the kernel saw the packet
+    s.bind((p.replace(&quot;:&quot;, &quot;-p&quot;), 0))
+    socks[s] = p
+while time.time() &lt; begin + sec:
+    for s in select.select(list(socks), [], [], 0.2)[0]:
+        f, anc, _, a = s.recvmsg(65535, 64)
+        if a[2] == 4:                                                        # only what the device behind this port sends
+            continue
+        t = [n + ns / 1e9 for _, _, d in anc for n, ns in [struct.unpack(&quot;qq&quot;, d[:16])]][0]
+        if mode in (&quot;data&quot;, &quot;udp&quot;):
+            x = data(f)
+            if x and (&quot;UDP&quot; in x) == (mode == &quot;udp&quot;):
+                rows.append((t, socks[s], x))
+        elif be(f[12:14]) == 0x86dd and f[20] == 6:
+            bgp(t, socks[s], f)
+        elif (data(f) or &quot;&quot;).find(&quot;ping answer&quot;) &gt;= 0:
+            was = pings.get(socks[s], 0)
+            if t - was &gt; 0.2:
+                rows += [(was, socks[s], &quot;ping answers stop&quot;)] * (was &gt; 0) + [(t, socks[s], &quot;ping answers start&quot;)]
+            pings[socks[s]] = t
+rows += [(t, p, &quot;ping answers stop&quot;) for p, t in pings.items() if t &lt; begin + sec - 0.5]
+rows.sort()
+t0 = float(open(&quot;run/t0&quot;).read()) if os.path.exists(&quot;run/t0&quot;) and os.path.getmtime(&quot;run/t0&quot;) &gt; begin else rows[0][0] if rows else 0
+for t, p, what in rows:
+    print(f&quot;{t - t0:7.3f}  {p:8} {what}&quot;)
+END_OF_EVPNMSG
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x evpn.sh server.py evpnmsg.py
+</code></pre></div>
+<p>The ToR gets three things. The VTEP is the source address it uses when it encapsulates. The map ties VLAN 101 to VNI 101. The NVO lets this VTEP find its peers by EVPN. Using the same number for VLAN and VNI follows NVIDIA&#x27;s example.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;sudo config vxlan add vtep 10.0.0.31; sudo config vxlan evpn_nvo add nvo vtep; sudo config vxlan map add vtep 101 101&#x27;
+./lab.sh sh tor1 &#x27;show vxlan interface; show vxlan vlanvnimap&#x27;</b>
+VTEP Information:
+
+	VTEP Name : vtep, SIP  : 10.0.0.31
+	NVO Name  : nvo,  VTEP : vtep
+	Source interface  : Loopback0
++---------+-------+
+| VLAN    |   VNI |
++=========+=======+
+| Vlan101 |   101 |
++---------+-------+
+Total count : 1
+<span class="pr">pc# </span><b>./evpn.sh vtep tor2; ./reach.sh | grep inband</b>
+tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request</pre></div>
+<p>Both ToRs are configured, and still nothing gets through, because the two VTEPs do not know of each other. The last step turns on EVPN over the BGP sessions that are already there.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh overlay; ./evpn.sh ready; ip netns exec tray1 ping -c 3 192.168.1.12</b>
+PING 192.168.1.12 (192.168.1.12) 56(84) bytes of data.
+64 bytes from 192.168.1.12: icmp_seq=1 ttl=64 time=10.4 ms
+64 bytes from 192.168.1.12: icmp_seq=2 ttl=64 time=2.84 ms
+64 bytes from 192.168.1.12: icmp_seq=3 ttl=64 time=2.15 ms
+
+--- 192.168.1.12 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+rtt min/avg/max/mdev = 2.145/5.124/10.392/3.735 ms
+<span class="pr">pc# </span><b>for s in tor1 core1; do echo &quot;== $s&quot;; ./lab.sh sh $s &#x27;vtysh -c &quot;show running-config&quot; | grep -A5 &quot;family l2vpn&quot;&#x27;; done</b>
+== tor1
+ address-family l2vpn evpn
+  neighbor Ethernet0 activate
+  advertise-all-vni
+ exit-address-family
+exit
+!
+== core1
+ address-family l2vpn evpn
+  neighbor Ethernet0 activate
+  neighbor Ethernet4 activate
+ exit-address-family
+exit
+!</pre></div>
+<p>Now it works. On the ToR the configuration is two lines: <code class="nb" translate="no">activate</code> exchanges EVPN routes with this neighbor, and <code class="nb" translate="no">advertise-all-vni</code> advertises every VNI configured on the switch. <b>core1 has neither the VLAN nor the VNI.</b> It only passes the EVPN routes on to the other ToR.</p>
+<p>Note the ttl of 64 in the ping: no router has lowered it. The packet went through three switches, but to the servers it looks like a single cable. Traffic from outside the subnet is right now, too.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for t in 192.168.1.11 192.168.1.12; do echo &quot;stor1 -&gt; $t: $(ip netns exec stor1 ping -c 4 -i 0.3 -W 1 -q $t | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done</b>
+stor1 -&gt; 192.168.1.11: 0% packet loss
+stor1 -&gt; 192.168.1.12: 0% packet loss</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>NVIDIA's configuration uses separate BGP sessions between loopbacks for EVPN. They are separate from the sessions between neighboring switches (the underlay), so a change to one does not interrupt the other. Here one session does both, which is simpler; section 6 shows what that costs.</li><li><code class="nb" translate="no">evpn.sh</code> turns off <code class="nb" translate="no">rp_filter</code> on the switches. The lab needs this because the Linux kernel forwards the packets; it is a check of the kernel and does not apply to packets that an ASIC forwards.</li><li>The VTEP and the map of SONiC are stored in CONFIG_DB. The EVPN part of BGP was typed in vtysh and is not in CONFIG_DB, so a restart loses it (section 7).</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">4. What has changed</h2>
+<p>The state of VNI 101 on tor1. It now has one remote VTEP.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn vni 101&quot;&#x27;</b>
+VNI: 101
+ Type: L2
+ Vlan: 101
+ Bridge: Bridge
+ Tenant VRF: default
+ VxLAN interface: vtep-101
+ VxLAN ifIndex: 49
+ SVI interface: Vlan101
+ SVI ifIndex: 48
+ Local VTEP IP: 10.0.0.31
+ Mcast group: 0.0.0.0
+ Remote VTEPs for this VNI:
+  10.0.0.32 flood: HER
+ Number of MACs (local and remote) known for this VNI: 2
+ Number of ARPs (IPv4 and IPv6, local and remote) known for this VNI: 4
+ Advertise-gw-macip: No
+ Advertise-svi-macip: No</pre></div>
+<p>Under <code class="nb" translate="no">Remote VTEPs</code>, 10.0.0.32 is tor2, learned by EVPN. HER, head-end replication, means that broadcasts are copied to this peer. These are the routes tor1 has received from tor2.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn&quot; | awk &quot;/Distinguisher: 10.0.0.32/,0&quot;&#x27;</b>
+Route Distinguisher: 10.0.0.32:2
+ *&gt;  [2]:[0]:[48]:[76:60:d5:bf:1b:5b]
+                    10.0.0.32                              0 65040 65032 i
+                    RT:65032:101 ET:8
+ *&gt;  [2]:[0]:[48]:[76:60:d5:bf:1b:5b]:[32]:[192.168.1.12]
+                    10.0.0.32                              0 65040 65032 i
+                    RT:65032:101 ET:8
+ *&gt;  [2]:[0]:[48]:[76:60:d5:bf:1b:5b]:[128]:[fe80::7460:d5ff:febf:1b5b]
+                    10.0.0.32                              0 65040 65032 i
+                    RT:65032:101 ET:8
+ *&gt;  [3]:[0]:[32]:[10.0.0.32]
+                    10.0.0.32                              0 65040 65032 i
+                    RT:65032:101 ET:8
+
+Displayed 8 out of 8 total prefixes</pre></div>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Route</th><th scope="col">What it says</th><th scope="col">Use</th></tr></thead><tbody><tr><th scope="row">type-3</th><td data-l="What it says">“send broadcasts of VNI 101 to 10.0.0.32 as well”</td><td data-l="Use">broadcast packets such as ARP and DHCP</td></tr><tr><th scope="row">type-2</th><td data-l="What it says">“this MAC is at 10.0.0.32”, some with an IP address</td><td data-l="Use">unicast packets; also fills the ARP table of the ToR</td></tr><tr><th scope="row">type-5</th><td data-l="What it says">“route this subnet to 10.0.0.32”</td><td data-l="Use">not here; it belongs to the page on tenant VRFs</td></tr></tbody></table></div>
+<p>Each route carries a <b>route target</b> (RT). The receiving switch uses it to decide into which VNI it imports the route. <code class="nb" translate="no">65032:101</code> stands for “VNI 101 of AS 65032”. tor1 sends <code class="nb" translate="no">65031:101</code>, which is not the same, and yet it works: with automatic route targets FRR ignores the AS number on import and compares only the VNI.</p>
+<p>The MAC table now holds a local and a remote server side by side in the same VLAN. core1 has no MAC or ARP entry for any server.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot;&#x27;</b>
+Number of MACs (local and remote) known for this VNI: 2
+Flags: N=sync-neighs, I=local-inactive, P=peer-active, X=peer-proxy
+MAC               Type   Flags Intf/Remote ES/VTEP                     VLAN  Seq #&#x27;s
+76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/0
+26:07:84:c8:0c:12 local        Ethernet8                               101   0/0
+<span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;show mac | tail -1; ip -br neigh | grep -c 192.168.1; ip route show 10.0.0.31; ip route show 10.0.0.32&#x27;</b>
+Total number of entries 0
+0
+10.0.0.31 nhid 109 via inet6 fe80::2096:38ff:fed9:3d0a dev Ethernet0 proto bgp src 10.0.0.41 metric 20
+10.0.0.32 nhid 111 via inet6 fe80::20b3:59ff:fe39:a150 dev Ethernet4 proto bgp src 10.0.0.41 metric 20</pre></div>
+<p>The output of core1 is, in turn, the number of MAC entries, the number of neighbors in 192.168.1.x, and the routes to the two ToR loopbacks. <b>However many servers are added, the core needs only one /32 per ToR.</b> That is the greatest difference from stretching the VLAN through the core.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>That FRR ignores the AS number matches the wildcard route targets (*:VNI) in <a href="https://docs.frrouting.org/en/latest/evpn.html" target="_blank" rel="noopener">the FRR documentation</a>. This is a feature of FRR, not part of the standard, so in a network of mixed vendors the route targets may have to be set by hand. Those must then match exactly (section 7).</li><li>Of the 4 routes, 3 are type-2: one with the MAC only, one with the IPv4 address and one with the IPv6 link-local address.</li><li><code class="nb" translate="no">ET:8</code> in the output says that the encapsulation is VXLAN.</li></ul></details>
+</section>
+<section id="wire" aria-labelledby="h-wire"><h2 id="h-wire">5. Packets, MTU and ECN</h2>
+<p>With the ARP tables of both servers empty, one ping was sent while the packets leaving both servers and both ToRs were captured. The outer header added by the ToR is in square brackets. <code class="nb" translate="no">tor1:1</code> means the first port of tor1, Ethernet0.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for h in tray1 tray2; do ip -n $h neigh flush dev inband; done; python3 evpnmsg.py data 4 tray1:3 tor1:1 tray2:3 tor2:1 &amp;
+sleep 1; ip netns exec tray1 ping -c 1 192.168.1.12 &gt; /dev/null; wait</b>
+  0.000  tray1:3  ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
+  0.001  tor1:1   [10.0.0.31:36449 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 92 bytes] ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
+  0.001  tray2:3  ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
+  0.002  tor2:1   [10.0.0.32:38819 -&gt; 10.0.0.31, TOS 0x00, VNI 101, 92 bytes] ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
+  0.003  tray1:3  ping request 192.168.1.11 -&gt; 192.168.1.12, 98 bytes
+  0.003  tor1:1   [10.0.0.31:36993 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 148 bytes] ping request 192.168.1.11 -&gt; 192.168.1.12, 98 bytes
+  0.004  tray2:3  ping answer 192.168.1.12 -&gt; 192.168.1.11, 98 bytes
+  0.004  tor2:1   [10.0.0.32:46248 -&gt; 10.0.0.31, TOS 0x00, VNI 101, 148 bytes] ping answer 192.168.1.12 -&gt; 192.168.1.11, 98 bytes</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 258" role="img" aria-label="tor1 puts 50 bytes of Ethernet, IP, UDP and VXLAN headers in front of the frame and tor2 takes them off" style="min-width:780px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="122.0" y1="30.0" x2="216.0" y2="30.0" class="ar" marker-end="url(#ah-w)"/><line x1="322.0" y1="30.0" x2="416.0" y2="30.0" class="ar big" marker-end="url(#ah-w)"/><line x1="522.0" y1="30.0" x2="616.0" y2="30.0" class="ar big" marker-end="url(#ah-w)"/><line x1="722.0" y1="30.0" x2="816.0" y2="30.0" class="ar" marker-end="url(#ah-w)"/><rect x="20.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx node"/><text x="70.0" y="35.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="220.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx ctl"/><text x="270.0" y="35.0" class="t tb keep" text-anchor="middle">tor1</text><rect x="420.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx task"/><text x="470.0" y="35.0" class="t tb keep" text-anchor="middle">core1</text><rect x="620.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx ctl"/><text x="670.0" y="35.0" class="t tb keep" text-anchor="middle">tor2</text><rect x="820.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx node"/><text x="870.0" y="35.0" class="t tb keep" text-anchor="middle">tray2</text><rect x="142.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="170.0" y="100.0" class="tm sm tn" text-anchor="middle">98 bytes</text><rect x="326.0" y="62" width="30" height="20" rx="3" class="cell c"/><rect x="358.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="370.0" y="100.0" class="tm sm tn" text-anchor="middle">148 bytes</text><rect x="526.0" y="62" width="30" height="20" rx="3" class="cell c"/><rect x="558.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="570.0" y="100.0" class="tm sm tn" text-anchor="middle">148 bytes</text><rect x="742.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="770.0" y="100.0" class="tm sm tn" text-anchor="middle">98 bytes</text><text x="270.0" y="122.0" class="t sm" text-anchor="middle">encapsulates</text><text x="670.0" y="122.0" class="t sm" text-anchor="middle">decapsulates</text><text x="470.0" y="122.0" class="t sm" text-anchor="middle">reads only the outer IP</text><rect x="27.0" y="172" width="130" height="76" rx="4" class="cell c"/><text x="92.0" y="191.0" class="t tb sm keep" text-anchor="middle">Ethernet  14</text><text x="92.0" y="213.0" class="t sm tn" text-anchor="middle">to the next switch</text><rect x="161.0" y="172" width="130" height="76" rx="4" class="cell c"/><text x="226.0" y="191.0" class="t tb sm keep" text-anchor="middle">IP  20</text><text x="226.0" y="213.0" class="t sm tn" text-anchor="middle">10.0.0.31</text><text x="226.0" y="232.0" class="t sm tn" text-anchor="middle">→ 10.0.0.32</text><rect x="295.0" y="172" width="136" height="76" rx="4" class="cell c"/><text x="363.0" y="191.0" class="t tb sm keep" text-anchor="middle">UDP  8</text><text x="363.0" y="213.0" class="t sm tn" text-anchor="middle">source: per flow</text><text x="363.0" y="232.0" class="t sm tn" text-anchor="middle">→ 4789</text><rect x="435.0" y="172" width="96" height="76" rx="4" class="cell c"/><text x="483.0" y="191.0" class="t tb sm keep" text-anchor="middle">VXLAN  8</text><text x="483.0" y="213.0" class="t sm tn" text-anchor="middle">VNI 101</text><rect x="543.0" y="172" width="130" height="76" rx="4" class="cell b"/><text x="608.0" y="191.0" class="t tb sm keep" text-anchor="middle">Ethernet  14</text><text x="608.0" y="213.0" class="t sm tn" text-anchor="middle">tray1 MAC</text><text x="608.0" y="232.0" class="t sm tn" text-anchor="middle">→ tray2 MAC</text><rect x="677.0" y="172" width="136" height="76" rx="4" class="cell b"/><text x="745.0" y="191.0" class="t tb sm keep" text-anchor="middle">IP  20</text><text x="745.0" y="213.0" class="t sm tn" text-anchor="middle">192.168.1.11</text><text x="745.0" y="232.0" class="t sm tn" text-anchor="middle">→ 192.168.1.12</text><rect x="817.0" y="172" width="96" height="76" rx="4" class="cell b"/><text x="865.0" y="191.0" class="t tb sm keep" text-anchor="middle">ping  64</text><text x="865.0" y="213.0" class="t sm tn" text-anchor="middle">data</text><path d="M 27.0 164 L 27.0 158 L 531.0 158 L 531.0 164" class="ar"/><text x="279.0" y="150.0" class="t tb sm" text-anchor="middle">50 bytes of outer headers added by tor1</text><path d="M 543.0 164 L 543.0 158 L 913.0 158 L 913.0 164" class="ar"/><text x="728.0" y="150.0" class="t tb sm" text-anchor="middle">exactly what tray1 sent</text></svg></div><figcaption>Figure 2. One ping packet on its way. The ToR puts the whole Ethernet frame of the server inside an IP packet. core1 does not look at the inner packet. The numbers are bytes.</figcaption></figure>
+<p>The ARP of 42 bytes left as 92, the ping of 98 bytes as 148. Every packet grows by <b>50 bytes</b>. And the broadcast ARP became an ordinary unicast packet to 10.0.0.32. With ten VTEPs tor1 would send nine copies of it. The core never has to deal with a broadcast.</p>
+<h3>ECMP: the UDP source port tells flows apart</h3>
+<p>The outer addresses seen by the core are always the loopbacks of tor1 and tor2. Hashed on addresses alone, all traffic would end up on one link. So the VTEP puts a hash of the inner headers into the outer UDP source port. Here are six flows of the server.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 evpnmsg.py udp 3 tor1:1 &amp; sleep 1; ./server.py flows 6; wait</b>
+  0.000  tor1:1   [10.0.0.31:40519 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40001 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:44855 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40002 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:45471 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40003 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:45777 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40004 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:35509 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40005 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:42784 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40006 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes</pre></div>
+<p>Every flow has its own source port. ECMP works only if the switches include this port in their hash. It does not matter for methods without a hash, such as packet spraying.</p>
+<h3>MTU: ping works, TCP connects, and no data arrives</h3>
+<p>The servers use an MTU of 9000. Here are packets of several sizes, then 100 bytes and 1 MB over TCP.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1504 1505 4028 9000; do echo &quot;IP packet of $n bytes: $(ip netns exec tray1 ping -M do -c 3 -i 0.3 -W 1 -q -s $((n - 28)) 192.168.1.12 | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done</b>
+IP packet of 1504 bytes: 0% packet loss
+IP packet of 1505 bytes: 100% packet loss
+IP packet of 4028 bytes: 100% packet loss
+IP packet of 9000 bytes: 100% packet loss
+<span class="pr">pc# </span><b>./server.py tcp 100; ./server.py tcp 1000000</b>
+connected
+100 of 100 bytes arrived within 0.0 s
+connected
+0 of 1000000 bytes arrived within 8.0 s
+<span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;ip link show vtep-101 | grep -o &quot;vtep.*mtu [0-9]*&quot;; show interfaces status Ethernet0 | awk &quot;NR != 2 { print \$1, \$4 }&quot;&#x27;</b>
+vtep-101: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500
+Interface MTU
+Ethernet0 9100</pre></div>
+<p>Nothing larger than 1504 bytes gets through. TCP connects and 100 bytes arrive, but of the 1 MB <b>not one byte</b> arrived in 8 seconds. The cause is <code class="nb" translate="no">vtep-101</code>, the VXLAN device in the kernel of tor1, with an MTU of 1500. A VTEP does not fragment packets, and it does not tell the server either: to the server this is traffic within its subnet, with no router on the way that could report an MTU. With 9050 everything passes.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh mtu 9050
+for n in 1504 1505 4028 9000; do echo &quot;IP packet of $n bytes: $(ip netns exec tray1 ping -M do -c 3 -i 0.3 -W 1 -q -s $((n - 28)) 192.168.1.12 | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done
+./server.py tcp 1000000</b>
+IP packet of 1504 bytes: 0% packet loss
+IP packet of 1505 bytes: 0% packet loss
+IP packet of 4028 bytes: 0% packet loss
+IP packet of 9000 bytes: 0% packet loss
+connected
+1000000 of 1000000 bytes arrived within 1.2 s</pre></div>
+<p>On a real switch the same happens at the MTU of the physical ports. SONiC&#x27;s default of 9100 less 50 leaves 9050 for the servers. Their 9000 fits, but <b>raise the servers to 9100, and only the large packets are dropped.</b> When a new subnet goes live, also test it with pings of 9000 bytes.</p>
+<h3>ECN: does a CE mark in the outer header reach the server?</h3>
+<p>RDMA for storage and GPUs controls its rate with ECN. A congested switch marks packets, but on an encapsulated packet it can only mark the outer header. If the mark does not reach the server, the sender never slows down. To test this, CE was set in the outer header as if by core1. The last two bits of <code class="nb" translate="no">TOS</code> are ECN: 0x02 means that ECN is supported (ECT), 0x03 that congestion was experienced (CE).</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for m in off on; do [ $m = off ] || ./evpn.sh mark on; for tos in 0x02 0x00; do echo &quot;mark $m, server sends TOS $tos&quot;
+  python3 evpnmsg.py udp 3 tor1:1 core1:2 tor2:3 &amp; sleep 1; ./server.py ecn $tos; wait; done; done; ./evpn.sh mark off</b>
+mark off, server sends TOS 0x02
+  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
+  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
+  0.002  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
+mark off, server sends TOS 0x00
+  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.001  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+mark on, server sends TOS 0x02
+  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
+  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x03, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
+  0.001  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x03, 106 bytes
+mark on, server sends TOS 0x00
+  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x03, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes</pre></div>
+<p>The first two are without a mark, the last two with one. In the third, the 0x02 of the inner header had become 0x03 when it reached tray2: tor2 copied the CE of the outer header to the inner one while decapsulating. The fourth did not arrive. If a packet does not support ECN, there is no way to pass the mark on, and the standard says to drop it.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The 50 bytes are Ethernet 14, IPv4 20, UDP 8 and VXLAN 8; with an IPv6 underlay it is 70. An MTU does not count the Ethernet header, so an inner IP packet of 9000 bytes becomes an outer one of 9050 (inner Ethernet 14, VXLAN 8, UDP 8, IP 20).</li><li>Why 1504 and not 1500: probably the kernel allows 4 bytes for a VLAN tag. I have not checked this.</li><li>No fragmentation and a source port taken from the inner headers: sections 4.3 and 5 of <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348</a>. ECN: section 4.2 of <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">RFC 6040</a>. The RFC recommends source ports 49152 to 65535, while the Linux kernel picks from its own range. <a href="https://github.com/sonic-net/sonic-buildimage/issues/28143" target="_blank" rel="noopener">sonic-buildimage #28143</a> reports a Broadcom switch that sent all VXLAN packets to one ECMP port although the source ports differed.</li><li>All results in this section were forwarded by the Linux kernel. In a real switch the ASIC does this work, so source ports and ECN have to be checked again there. In the lab DSCP was not copied to the outer header; where switches choose the QoS queue by the outer header, check that as well.</li></ul></details>
+</section>
+<section id="order" aria-labelledby="h-order"><h2 id="h-order">6. How EVPN starts, and what happens inside SONiC</h2>
+<p>EVPN was turned off and then on again over a BGP session in use. Meanwhile the BGP messages between tor1 and core1 were captured, and the storage traffic between tray1 and stor1, which takes the same cable, was checked every 10 ms. Storage does not use EVPN.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65031&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;no neighbor Ethernet0 activate&quot;&#x27;; sleep 15
+python3 evpnmsg.py bgp 14 tor1:1 core1:1 &gt; run/start &amp; ./server.py gap 13 tray1 100.127.1.0 100.127.2.0 &amp;
+sleep 3; date +%s.%N &gt; run/t0; ./lab.sh sh tor1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65031&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;neighbor Ethernet0 activate&quot;&#x27;; wait; grep -vE &quot;path (65040 65031|65031 65040)&quot; run/start     # without the routes that go back to where they came from</b>
+lost 297 of 1270, longest silence 3.28 s
+ -2.925  core1:1  ping answers start
+  0.746  tor1:1   NOTIFICATION 6/6
+  0.746  tor1:1   NOTIFICATION 6/6
+  0.815  core1:1  ping answers stop
+  2.759  core1:1  OPEN, with EVPN
+  2.760  tor1:1   OPEN, with EVPN
+  2.761  tor1:1   OPEN, with EVPN
+  2.761  tor1:1   NOTIFICATION 6/7
+  2.762  core1:1  OPEN, with EVPN
+  2.762  core1:1  NOTIFICATION 6/7
+  3.913  tor1:1   UPDATE end of the EVPN routes
+  3.913  tor1:1   UPDATE type-2 26:07:84:c8:0c:12 (MAC only), VNI 101, next hop 10.0.0.31, RT 65031:101, AS path 65031
+  3.913  tor1:1   UPDATE type-2 26:07:84:c8:0c:12 192.168.1.11, VNI 101, next hop 10.0.0.31, RT 65031:101, AS path 65031
+  3.913  tor1:1   UPDATE type-3 VTEP 10.0.0.31, next hop 10.0.0.31, RT 65031:101, AS path 65031
+  3.964  core1:1  UPDATE end of the EVPN routes
+  3.964  core1:1  UPDATE type-2 76:60:d5:bf:1b:5b (MAC only), VNI 101, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
+  3.964  core1:1  UPDATE type-2 76:60:d5:bf:1b:5b 192.168.1.12, VNI 101, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
+  3.964  core1:1  UPDATE type-3 VTEP 10.0.0.32, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
+  4.099  core1:1  ping answers start
+ 10.025  core1:1  ping answers stop</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 426" role="img" aria-label="The session ends with a NOTIFICATION, EVPN is negotiated in the OPEN, then type-3 and type-2 routes are exchanged" style="min-width:780px"><defs><marker id="ah-s" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="250.0" y="20.0" class="t tb keep" text-anchor="middle">tor1</text><text x="250.0" y="38.0" class="tm keep" text-anchor="middle">AS 65031</text><line x1="250" y1="46" x2="250" y2="418" class="life"/><text x="570.0" y="20.0" class="t tb keep" text-anchor="middle">core1</text><text x="570.0" y="38.0" class="tm keep" text-anchor="middle">AS 65040</text><line x1="570" y1="46" x2="570" y2="418" class="life"/><text x="838.0" y="20.0" class="t tb keep" text-anchor="middle">storage traffic</text><text x="838.0" y="38.0" class="tm keep" text-anchor="middle">tray1 ↔ stor1</text><line x1="838" y1="46" x2="838" y2="418" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. The session ends: address families are negotiated when it opens</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0.75 s</text><line x1="254.0" y1="111.0" x2="566.0" y2="111.0" class="ar" marker-end="url(#ah-s)"/><rect x="347.2" y="93.0" width="125.5" height="14" class="bg"/><text x="410.0" y="104.0" class="t" text-anchor="middle">NOTIFICATION 6/6</text><rect x="330.8" y="115.0" width="158.4" height="14" class="bg"/><text x="410.0" y="126.0" class="tm sm" text-anchor="middle">Other Configuration Change</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">0.81 s</text><rect x="752.0" y="137.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="838.0" y="153.0" class="t" text-anchor="middle">stops</text><text x="838.0" y="169.0" class="tm sm" text-anchor="middle">its routes are gone, too</text><rect x="8" y="180" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="194.0" class="t tb sm keep" text-anchor="start">2. A new session</text><text x="14.0" y="233.0" class="t tn" text-anchor="start">2.76 s</text><line x1="254.0" y1="229.0" x2="566.0" y2="229.0" class="ar" marker-end="url(#ah-s)"/><rect x="343.1" y="211.0" width="133.8" height="14" class="bg"/><text x="410.0" y="222.0" class="t" text-anchor="middle">OPEN: IPv4 and EVPN</text><rect x="351.5" y="233.0" width="117.0" height="14" class="bg"/><text x="410.0" y="244.0" class="tm sm" text-anchor="middle">core1 sends the same</text><rect x="8" y="252" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="266.0" class="t tb sm keep" text-anchor="start">3. The EVPN routes</text><text x="14.0" y="305.0" class="t tn" text-anchor="start">3.91 s</text><line x1="254.0" y1="301.0" x2="566.0" y2="301.0" class="ar" marker-end="url(#ah-s)"/><rect x="332.8" y="283.0" width="154.5" height="14" class="bg"/><text x="410.0" y="294.0" class="t" text-anchor="middle">type-3 and type-2 of tor1</text><rect x="355.1" y="305.0" width="109.8" height="14" class="bg"/><text x="410.0" y="316.0" class="tm sm" text-anchor="middle">next hop 10.0.0.31</text><text x="14.0" y="351.0" class="t tn" text-anchor="start">3.96 s</text><line x1="566.0" y1="347.0" x2="254.0" y2="347.0" class="ar" marker-end="url(#ah-s)"/><rect x="332.8" y="329.0" width="154.5" height="14" class="bg"/><text x="410.0" y="340.0" class="t" text-anchor="middle">type-3 and type-2 of tor2</text><rect x="339.1" y="351.0" width="141.9" height="14" class="bg"/><text x="410.0" y="362.0" class="tm sm" text-anchor="middle">next hop still 10.0.0.32</text><text x="14.0" y="397.0" class="t tn" text-anchor="start">4.10 s</text><rect x="752.0" y="373.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="838.0" y="397.0" class="t" text-anchor="middle">back</text></svg></div><figcaption>Figure 3. Turning EVPN on over a BGP session that is in use. Captured on the link; times count from the command.</figcaption></figure>
+<p>Storage was cut for 3.3 s. BGP negotiates the address families in the OPEN messages at the start of a session. So when one is added, the session ends and a new one opens, and in between the IPv4 routes are gone, too. <b>Adding EVPN to a running network is work for a maintenance window.</b> Turn it on from the start, or give EVPN its own sessions between loopbacks, and the problem does not arise.</p>
+<p>Look at the next hop in these messages, too. When core1 passes the routes of tor2 on to tor1, it adds 65040 to the AS path but leaves the next hop at 10.0.0.32. For ordinary eBGP routes a router changes the next hop to its own address. For EVPN it must not (section 7).</p>
+<h3>From the route to the ASIC</h3>
+<p>The output of SONiC&#x27;s commands, and the values in APPL_DB and ASIC_DB.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;show vxlan remotevtep; show vxlan remotemac all&#x27;</b>
++-----------+-----------+-------------------+--------------+
+| SIP       | DIP       | Creation Source   | OperStatus   |
++===========+===========+===================+==============+
+| 10.0.0.31 | 10.0.0.32 | EVPN              | oper_down    |
++-----------+-----------+-------------------+--------------+
+Total count : 1
+
++---------+-------------------+--------------+-------+---------+
+| VLAN    | MAC               | RemoteVTEP   |   VNI | Type    |
++=========+===================+==============+=======+=========+
+| Vlan101 | 76:60:d5:bf:1b:5b | 10.0.0.32    |   101 | dynamic |
++---------+-------------------+--------------+-------+---------+
+Total count : 1
+<span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;for k in $(sonic-db-cli APPL_DB KEYS &quot;VXLAN_[RF]*&quot;); do echo $k; sonic-db-cli APPL_DB HGETALL $k; done&#x27;
+./evpn.sh asic tor1</b>
+VXLAN_FDB_TABLE:Vlan101:76:60:d5:bf:1b:5b
+{&#x27;remote_vtep&#x27;: &#x27;10.0.0.32&#x27;, &#x27;type&#x27;: &#x27;dynamic&#x27;, &#x27;vni&#x27;: &#x27;101&#x27;}
+VXLAN_REMOTE_VNI_TABLE:Vlan101:10.0.0.32
+{&#x27;vni&#x27;: &#x27;101&#x27;}
+tunnels to other VTEPs: 1 10.0.0.32
+remote MAC addresses:   1 76:60:D5:BF:1B:5B behind 10.0.0.32</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 292" role="img" aria-label="By way of bgpd, zebra, the kernel, fdbsyncd and orchagent the tunnel and the remote MAC reach the ASIC" style="min-width:780px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="924.0" height="178.0" rx="6" class="bx inner"/><text x="20.0" y="28.0" class="t sm keep" text-anchor="start">CPU of tor1</text><rect x="22.0" y="52.0" width="140.0" height="60.0" rx="6" class="bx ctl"/><text x="92.0" y="77.0" class="t tb keep" text-anchor="middle">bgpd</text><text x="92.0" y="98.0" class="t sm tn" text-anchor="middle">type-2, type-3</text><rect x="192.0" y="52.0" width="140.0" height="60.0" rx="6" class="bx ctl"/><text x="262.0" y="77.0" class="t tb keep" text-anchor="middle">zebra</text><text x="262.0" y="98.0" class="t sm tn" text-anchor="middle">those of VNI 101</text><rect x="362.0" y="52.0" width="140.0" height="60.0" rx="6" class="bx node"/><text x="432.0" y="77.0" class="t tb keep" text-anchor="middle">Linux kernel</text><text x="432.0" y="98.0" class="t sm tn" text-anchor="middle">vtep-101</text><rect x="541.0" y="52.0" width="150.0" height="60.0" rx="6" class="bx ctl"/><text x="616.0" y="77.0" class="t tb keep" text-anchor="middle">fdbsyncd</text><text x="616.0" y="98.0" class="t sm tn" text-anchor="middle">APPL_DB</text><rect x="730.0" y="52.0" width="176.0" height="60.0" rx="6" class="bx ctl"/><text x="818.0" y="77.0" class="t tb keep" text-anchor="middle">orchagent, syncd</text><text x="818.0" y="98.0" class="t sm tn" text-anchor="middle">ASIC_DB</text><line x1="164.0" y1="82.0" x2="189.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><line x1="334.0" y1="82.0" x2="359.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><line x1="504.0" y1="82.0" x2="538.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><line x1="693.0" y1="82.0" x2="727.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><rect x="376.0" y="136.0" width="364.0" height="40.0" rx="6" class="bx none2"/><text x="558.0" y="161.0" class="t sm" text-anchor="middle">without the NVO nothing gets past this point (section 7)</text><path d="M 710 136 L 710 88" class="ar dash" marker-end="url(#ah-i)"/><rect x="8.0" y="232.0" width="924.0" height="52.0" rx="6" class="bx task"/><text x="20.0" y="263.0" class="t tb keep" text-anchor="start">ASIC</text><path d="M 818 112 L 818 228" class="ar" marker-end="url(#ah-i)"/><text x="806.0" y="214.0" class="t sm" text-anchor="end">tunnel 10.0.0.32, remote MAC</text><text x="470.0" y="263.0" class="t sm" text-anchor="middle">in a real switch the ASIC forwards the packets; in the lab the kernel does</text></svg></div><figcaption>Figure 4. How a route received by EVPN gets into the ASIC. The MAC addresses of servers connected to this switch go the other way and become type-2 routes.</figcaption></figure>
+<p>The two entries in APPL_DB correspond to the type-3 and the type-2 route. orchagent reads them and creates one tunnel and one remote MAC in the ASIC. <code class="nb" translate="no">evpn.sh asic</code> counts them in ASIC_DB, which holds what was handed to the ASIC. <b>vtysh and <code class="nb" translate="no">show vxlan</code> show the steps in between; only ASIC_DB tells whether it got to the ASIC.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li><code class="nb" translate="no">oper_down</code> in <code class="nb" translate="no">show vxlan remotevtep</code> is a limit of the virtual switch. It has no ASIC that reports the state of a tunnel, so the initial value stays. Traffic is fine.</li><li>The steps in figure 4 were checked against <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">the EVPN design of SONiC</a> and the sources of this image. In November 2026 a second way was added, which hands MAC addresses over through fpmsyncd instead of the kernel; the default in this image is still the kernel.</li><li><code class="nb" translate="no">(MAC only)</code> marks a type-2 route without an IP address. The type-2 routes for IPv6 link-local addresses, and those core1 sends back to where they came from, are not shown. There is more than one OPEN because both sides opened a TCP connection at the same time; the duplicate is closed by NOTIFICATION 6/7 (connection collision). 6/6 really is sent twice; I have not checked why. The last line is the end of the test, when the pings stop.</li></ul></details>
+</section>
+<section id="harm" aria-labelledby="h-harm"><h2 id="h-harm">7. Failures that a ping or a single show command does not reveal</h2>
+<h3>Order of configuration: the MAC is listed, but not in the ASIC</h3>
+<p>On tor2 the VXLAN configuration was removed and entered again, this time with the NVO last. The result is exactly the configuration of section 3; only the order differs.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo config vxlan map del vtep 101 101; sudo config vxlan evpn_nvo del nvo; sudo config vxlan del vtep; sleep 3&#x27;
+./lab.sh sh tor2 &#x27;sudo config vxlan add vtep 10.0.0.32; sudo config vxlan map add vtep 101 101; sleep 5; sudo config vxlan evpn_nvo add nvo vtep&#x27;
+sleep 15; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./evpn.sh asic tor2; ./lab.sh sh tor2 &#x27;show vxlan remotevtep; show vxlan remotemac all&#x27;</b>
+0% packet loss
+tunnels to other VTEPs: 0
+remote MAC addresses:   0
++-------+-------+-------------------+--------------+
+| SIP   | DIP   | Creation Source   | OperStatus   |
++=======+=======+===================+==============+
++-------+-------+-------------------+--------------+
+Total count : 0
+
++---------+-------------------+--------------+-------+---------+
+| VLAN    | MAC               | RemoteVTEP   |   VNI | Type    |
++=========+===================+==============+=======+=========+
+| Vlan101 | 26:07:84:c8:0c:12 | 10.0.0.31    |   101 | dynamic |
++---------+-------------------+--------------+-------+---------+
+Total count : 1</pre></div>
+<p>The ping works without loss, but no tunnel and no MAC has been handed to the ASIC. It works only because in the lab the kernel forwards the packets. <b>On a real switch, where the ASIC forwards, this state should mean no traffic at all.</b> Compare two commands to find it: <code class="nb" translate="no">remotemac</code> lists the other side, <code class="nb" translate="no">remotevtep</code> is empty.</p>
+<p>Fetching the EVPN routes again repairs it.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;vtysh -c &quot;clear bgp l2vpn evpn *&quot;&#x27;; sleep 15; ./evpn.sh asic tor2</b>
+tunnels to other VTEPs: 1 10.0.0.31
+remote MAC addresses:   1 26:07:84:C8:0C:12 behind 10.0.0.31</pre></div>
+<h3>config reload: what was typed in vtysh is gone</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh reload tor2; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor2 &#x27;show vxlan vlanvnimap | grep Vlan; vtysh -c &quot;show running-config&quot; | grep -c &quot;family l2vpn&quot;&#x27;</b>
+100% packet loss
+| Vlan101 |   101 |
+0</pre></div>
+<p>The map, which is in CONFIG_DB, is still there. The EVPN configuration, which existed only in FRR, is down to 0 lines, because SONiC writes the configuration of FRR anew from CONFIG_DB when it starts. Let FRR keep its own file (split mode) and save it, and it survives a reload.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh underlay; ./evpn.sh overlay; ./evpn.sh ready; ./evpn.sh keep
+./evpn.sh reload tor2; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./evpn.sh asic tor2; ./lab.sh sh tor2 &#x27;ip link show vtep-101 | grep -o &quot;mtu [0-9]*&quot;&#x27;</b>
+0% packet loss
+tunnels to other VTEPs: 1 10.0.0.31
+remote MAC addresses:   1 26:07:84:C8:0C:12 behind 10.0.0.31
+mtu 1500</pre></div>
+<p>Traffic is back, but the MTU of <code class="nb" translate="no">vtep-101</code> has returned to 1500; in this lab <code class="nb" translate="no">./evpn.sh mtu 9050</code> has to be run again. It is one more reason to test with a small and a large ping after every restart.</p>
+<h3>The core changes the next hop</h3>
+<p>core1 was given <code class="nb" translate="no">next-hop-self</code>, a common setting in ordinary BGP.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65040&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;neighbor Ethernet4 next-hop-self force&quot; -c &quot;neighbor Ethernet0 next-hop-self force&quot;&#x27;; sleep 5
+ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet0&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot; | grep 10.0.0&#x27;</b>
+100% packet loss
+Ethernet0       4      65040        81        84       42    0    0 00:03:19            3        7 core1
+76:60:d5:bf:1b:5b remote       10.0.0.41                                     0/0
+<span class="pr">pc# </span><b>for h in tray1 tray2; do ip -n $h neigh flush dev inband; done; python3 evpnmsg.py data 1.8 tray1:3 tor1:1 tray2:3 tor2:1 core1:1 &amp;
+sleep 1; ip netns exec tray1 ping -c 1 -W 1 192.168.1.12 &gt; /dev/null; wait</b>
+  0.000  tray1:3  ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
+  0.001  tor1:1   [10.0.0.31:36449 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 92 bytes] ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
+  0.003  tray2:3  ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
+  0.003  tor2:1   [10.0.0.32:38819 -&gt; 10.0.0.41, TOS 0x00, VNI 101, 92 bytes] ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
+  1.003  tray1:3  ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 290" role="img" aria-label="The ARP request reaches tray2, but the reply is dropped at core1" style="min-width:780px"><defs><marker id="ah-h" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="370.0" y="40.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="470.0" y="60.0" class="t tb keep" text-anchor="middle">core1</text><text x="470.0" y="78.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.41</text><rect x="40.0" y="150.0" width="260.0" height="54.0" rx="6" class="bx ctl"/><text x="170.0" y="170.0" class="t tb keep" text-anchor="middle">tor1</text><text x="170.0" y="188.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.31</text><rect x="640.0" y="150.0" width="260.0" height="54.0" rx="6" class="bx ctl"/><text x="770.0" y="170.0" class="t tb keep" text-anchor="middle">tor2</text><text x="770.0" y="188.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.32</text><rect x="90.0" y="246.0" width="160.0" height="34.0" rx="6" class="bx node"/><text x="170.0" y="268.0" class="t sm tn" text-anchor="middle">tray1  192.168.1.11</text><rect x="690.0" y="246.0" width="160.0" height="34.0" rx="6" class="bx node"/><text x="770.0" y="268.0" class="t sm tn" text-anchor="middle">tray2  192.168.1.12</text><path d="M 130 246 L 130 208" class="ar" marker-end="url(#ah-h)"/><path d="M 200 150 L 366 74" class="ar big" marker-end="url(#ah-h)"/><path d="M 574 58 L 720 146" class="ar big" marker-end="url(#ah-h)"/><path d="M 730 204 L 730 242" class="ar" marker-end="url(#ah-h)"/><path d="M 810 246 L 810 208" class="ar dash" marker-end="url(#ah-h)"/><path d="M 672 150 L 560 98" class="ar dash big" marker-end="url(#ah-h)"/><text x="520.0" y="116.0" class="t tb hl" text-anchor="middle">✕</text><text x="24.0" y="92.0" class="t tb sm" text-anchor="start">① ARP request (.12)</text><text x="24.0" y="110.0" class="t sm" text-anchor="start">to every VTEP that tor1 knows</text><text x="916.0" y="92.0" class="t tb sm" text-anchor="end">② arrives at tray2</text><text x="470.0" y="136.0" class="t tb sm hl" text-anchor="middle">③ the reply goes to 10.0.0.41 and is dropped</text></svg></div><figcaption>Figure 5. When core1 puts itself in as the next hop. tor2 has learned that the MAC of tray1 is behind 10.0.0.41 and encapsulates the ARP reply for core1, which is not a VTEP.</figcaption></figure>
+<p>BGP is up and delivers the EVPN routes, but nothing gets through. The MAC of tray2 is listed behind <b>10.0.0.41</b> instead of 10.0.0.32. If the VTEP in the MAC table is the loopback of a core or spine switch, this is the fault.</p>
+<h3>Route target or VNI does not match</h3>
+<p>Only tor2 got a route target set by hand: 65032:101, the very value it had automatically.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65032&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;vni 101&quot; -c &quot;route-target import 65032:101&quot; -c &quot;route-target export 65032:101&quot;&#x27;; sleep 6
+ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; for s in tor1 tor2; do echo &quot;== $s&quot;; ./lab.sh sh $s &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet0; vtysh -c &quot;show evpn mac vni 101&quot; | grep 10.0.0 || echo &quot;no remote MAC&quot;&#x27;; done</b>
+100% packet loss
+== tor1
+Ethernet0       4      65040        85        86       45    0    0 00:03:38            3        7 core1
+76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/0
+== tor2
+Ethernet0       4      65040        23        24       12    0    0 00:00:53            4        7 core1
+no remote MAC
+<span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65032&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;vni 101&quot; -c &quot;no route-target import 65032:101&quot; -c &quot;no route-target export 65032:101&quot; -c &quot;exit&quot; -c &quot;no vni 101&quot;&#x27;; sleep 6; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;</b>
+0% packet loss</pre></div>
+<p>The value is the same, and traffic stops, because setting it by hand changes how it is compared. tor2 now imports only routes with exactly 65032:101, so those of tor1 with 65031:101 are left out. Its BGP table has 4 routes, but tray1 is not in its MAC table. Seen from tor1 everything looks right. <b>Leave all route targets automatic, or set the same value on every ToR.</b> A wrong VNI number is similar.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo config vxlan map del vtep 101 101; sudo config vxlan map add vtep 101 102&#x27;; sleep 8
+ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor2 &#x27;vtysh -c &quot;show evpn vni&quot;&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn&quot; | awk &quot;/Distinguisher: 10.0.0.32/,0&quot; | grep RT | sort | uniq -c&#x27;</b>
+100% packet loss
+VNI        Type VxLAN IF              # MACs   # ARPs   # Remote VTEPs  Tenant VRF      VLAN       BRIDGE
+102        L2   vtep-101              1        1        0               default         101        Bridge
+      3                     RT:65032:102 ET:8</pre></div>
+<p>tor1 has received the routes, but with <code class="nb" translate="no">65032:102</code> it has no VNI to import them into. When the VNI is wrong, the last number of the RT gives it away.</p>
+<h3>The link is up, but no packet gets through</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh mute tor2:1; SECONDS=0; sleep 60; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet0&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot; | grep 10.0.0&#x27;
+while ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot; | grep -q 10.0.0&#x27;; do sleep 1; done; echo &quot;tor1 gives up tray2 after $SECONDS s&quot;; ./evpn.sh unmute tor2:1</b>
+100% packet loss
+Ethernet0       4      65040        93        94       57    0    0 00:05:13            3        7 core1
+76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/0
+tor1 gives up tray2 after 172 s</pre></div>
+<p>One minute into the fault the BGP session is still up and the MAC table still lists tray2. It took 172 s until the entry was gone, because BGP runs here with the default hold time of 180 s. BFD is what shortens this.</p>
+<p>Put the settings of <a href="/en/net/bfd/">the BFD page</a> (BGP 3/9, BFD 300 ms × 3) on the sessions between ToR and core. There the same kind of fault was detected in about a second.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The problem with the order is reported, with loss of traffic, in <a href="https://github.com/sonic-net/sonic-buildimage/issues/14949" target="_blank" rel="noopener">sonic-buildimage #14949</a> (open since 2023); <a href="https://github.com/sonic-net/sonic-swss/pull/5063" target="_blank" rel="noopener">the fix</a> had not been merged by 2026-12-25. I could not confirm the loss of traffic on a real switch.</li><li>That the next hop must be the address of the VTEP is in section 5.1.3 of <a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365</a>. FRR 10.7.1 leaves the next hop of EVPN routes alone by default. The ARP request did reach tray2, because broadcasts go to the address inside the type-3 route, not to the next hop.</li><li>The 172 s are a single measurement. The 180 s count from the last KEEPALIVE, so with the default interval of 60 s the result lies between 120 and 180 s.</li><li>After every test the configuration was put back. <code class="nb" translate="no">next-hop-self</code> is removed by the same command with <code class="nb" translate="no">no</code> in front. The map goes back with <code translate="no">config vxlan map del vtep 101 102</code> and <code translate="no">config vxlan map add vtep 101 101</code>; as <code class="nb" translate="no">vtep-101</code> is created anew, <code class="nb" translate="no">./evpn.sh mtu 9050</code> has to be run again, too.</li></ul></details>
+</section>
+<section id="move" aria-labelledby="h-move"><h2 id="h-move">8. Servers that move, addresses that exist twice</h2>
+<p>A server can move to another rack and keep its address; that is the advantage of this design. With a ping every 10 ms, tray2 was moved to tor1 and back.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>(sleep 3; ./evpn.sh move tor1 cable) &amp; ./server.py gap 15 tray1 192.168.1.11 192.168.1.12
+./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot;&#x27; | grep &quot;$(ip netns exec tray2 cat /sys/class/net/inband/address)&quot;; wait</b>
+lost 30 of 1411, longest silence 0.34 s
+76:60:d5:bf:1b:5b local        Ethernet16                              101   0/0
+<span class="pr">pc# </span><b>(sleep 3; ./evpn.sh move tor2) &amp; ./server.py gap 15 tray1 192.168.1.11 192.168.1.12
+./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot;&#x27; | grep &quot;$(ip netns exec tray2 cat /sys/class/net/inband/address)&quot;</b>
+lost 24 of 1462, longest silence 0.28 s
+76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/1</pre></div>
+<p>The first is a cable pulled and plugged in elsewhere. The server sent no gratuitous ARP (an ARP that announces its own IP and MAC). When its old port went down, tor2 withdrew the type-2 routes of tray2, and tor1, no longer knowing the destination MAC, flooded the packets to all ports of VLAN 101. tray2, now on one of them, answered the ping, and with that its MAC was learned.</p>
+<p>In the second the old port stays up. Instead the server sent one gratuitous ARP after the move. From this the new ToR learns the MAC and announces a type-2 route, and as the old ToR still has an entry, it raises the sequence number by one. The higher number is the newer one, so the old ToR drops its entry. The last column of the MAC table shows the numbers (local/remote).</p>
+<p>And with neither? Six moves with the old port up and no gratuitous ARP.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for t in tor1 tor2 tor1 tor2 tor1 tor2; do (sleep 3; ./evpn.sh move $t quiet) &amp; ./server.py gap 30 tray1 192.168.1.11 192.168.1.12; wait; sleep 20; done</b>
+lost 128 of 2787, longest silence 1.42 s
+lost 122 of 2954, longest silence 1.34 s
+lost 95 of 2773, longest silence 1.05 s
+lost 122 of 2957, longest silence 1.35 s
+lost 128 of 2788, longest silence 1.42 s
+lost 144 of 2951, longest silence 1.60 s</pre></div>
+<p>Here it took 1.1 to 1.6 s, but an hour before, with the same script, 1.5 to 11.3 s. There is no fixed time. A switch learns where a server is only from packets the server sends, so it keeps sending to the old ToR <b>until the server sends a packet</b>. In a trial run the packets were captured: all six times traffic came back after tray2 had sent an ARP packet, either a request to refresh its ARP table or a reply to tray1. A procedure for moving servers needs a step that sends a gratuitous ARP afterwards.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Old port</th><th scope="col">Gratuitous ARP</th><th scope="col" class="r">Outage</th></tr></thead><tbody><tr><th scope="row">down</th><td>none</td><td class="r">0.3 s</td></tr><tr><th scope="row">up</th><td>sent</td><td class="r">0.3 s</td></tr><tr><th scope="row">up</th><td>none</td><td class="r">1.1–11.3 s</td></tr></tbody></table></div>
+<h3>When an IP or MAC address is duplicated</h3>
+<p>A second server was connected to tor1 with the IP address of tray2 but a MAC address of its own. Then it got the MAC address of tray2 as well.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh copy ip; for i in 1 2 3; do ./server.py announce copy; ./server.py announce tray2; sleep 1; done; ip -n tray1 neigh flush dev inband; ip netns exec tray1 ping -c 2 -W 1 -q 192.168.1.12 &gt; /dev/null
+for h in tray2 copy; do echo &quot;$h $(ip netns exec $h cat /sys/class/net/inband/address)&quot;; done; ip -n tray1 neigh show 192.168.1.12; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101 duplicate&quot;&#x27;</b>
+tray2 76:60:d5:bf:1b:5b
+copy 3a:cc:83:4f:4a:3b
+192.168.1.12 dev inband lladdr 3a:cc:83:4f:4a:3b REACHABLE
+<span class="pr">pc# </span><b>./evpn.sh copy mac; for i in 1 2 3 4; do ./server.py announce copy; sleep 1; ./server.py announce tray2; sleep 1; done; sleep 3
+./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101 duplicate&quot;&#x27;; ./lab.sh sh tor1 &#x27;sudo grep -h &quot;detected as duplicate&quot; /var/log/frr/zebra.log | tail -1 | grep -o &quot;VNI.*&quot;&#x27;</b>
+Number of MACs (local and remote) known for this VNI: 1
+MAC               Type   Flags Intf/Remote ES/VTEP                     VLAN
+76:60:d5:bf:1b:5b remote       10.0.0.32                                     14/15
+VNI 101: MAC 76:60:d5:bf:1b:5b IP fe80::7460:d5ff:febf:1b5b detected as duplicate during local update, inherit duplicate from MAC</pre></div>
+<p>With only the IP address duplicated, tray1 learned the MAC address of the server on its own ToR and talked to that one instead of tray2. <b>EVPN did not report the duplicate IP.</b> With the same MAC, too, the MAC seems to keep moving between the ToRs, and five moves within 180 s make it a duplicate. By default this is only logged, not blocked. So duplicates have to be prevented in the system that assigns the addresses.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The sequence number and the limits for a duplicate (180 s, 5 moves) are in sections 7.7 and 15 of <a href="https://www.rfc-editor.org/rfc/rfc7432" target="_blank" rel="noopener">RFC 7432</a>. The RFC says to stop advertising such a MAC; FRR does so only with <code translate="no">dup-addr-detection freeze</code>.</li><li>The six moves without a gratuitous ARP began 160 s after the test before them, because five moves within 180 s would count as a duplicate. The last test ends with <code class="nb" translate="no">./evpn.sh copy off</code>; then clear the verdict on both ToRs with <code translate="no">clear evpn dup-addr vni all</code>.</li><li>Which MAC tray1 learns depends on the order in which the ARP replies arrive. Here the server on the same ToR was first.</li><li>In a real GB300 rack the two ports of a server go to two ToRs, so a failed ToR or cable does not change where the server is. That is the subject of the page on EVPN multihoming.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">9. At real size</h2>
+<p>Eight GB300 NVL72 racks (576 GPUs) have 144 servers, all in one /24 of the management network. With 3 type-2 routes per server that makes 432, plus one type-3 per ToR, very little for BGP. The core still needs only the loopbacks of the ToRs.</p>
+<p>What grows is the number of copies. For each broadcast a ToR sends one copy to every other VTEP with the same VNI. With the number of leaves in NVIDIA&#x27;s next design (Vera Rubin NVL72 SuperPOD) this gives:</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">GPU</th><th scope="col" class="r">VTEPs (leaves)</th><th scope="col" class="r">Copies</th></tr></thead><tbody><tr><th scope="row">1,008</th><td class="r">12</td><td class="r">11</td></tr><tr><th scope="row">3,024</th><td class="r">30</td><td class="r">29</td></tr><tr><th scope="row">6,048</th><td class="r">56</td><td class="r">55</td></tr></tbody></table></div>
+<p>For ARP and DHCP alone this is harmless, but a broken server that keeps sending broadcasts is multiplied by this number. Two things help together: <b>stretch a subnet only as far as it is needed</b> (NVIDIA: one per eight racks), and limit broadcasts on the server ports (storm control). NVIDIA&#x27;s configuration also lets the ToR answer ARP itself for addresses it knows (ARP suppression).</p>
+<h3>The overhead for RDMA</h3>
+<p>When RDMA for storage goes through VXLAN, every packet grows by 50 bytes. On a link of the same speed, that much less data gets through.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">RDMA MTU</th><th scope="col" class="r">Size on the wire</th><th scope="col" class="r">Loss</th></tr></thead><tbody><tr><th scope="row">4,096 bytes</th><td class="r">4,178 → 4,228 bytes</td><td class="r">1.2 %</td></tr><tr><th scope="row">1,024 bytes</th><td class="r">1,106 → 1,156 bytes</td><td class="r">4.3 %</td></tr></tbody></table></div>
+<p>With an RDMA MTU of 4096 it is about 1 %. ECN and the source port of section 5 matter more than this bandwidth. If the ASIC does not handle them properly, congestion control and ECMP do not work.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>One /24 per eight racks is from <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">the Mission Control design</a>, the number of leaves from table 4 of <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">the SuperPOD reference architecture</a>: compute, storage and management leaves added up, assuming that the management VNI is on every leaf. This is an <b>upper limit</b>; with a subnet that spans only eight racks the number is smaller.</li><li><a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">The SONiC design</a> aims at 512 remote VTEPs and 4,000 L2 VNIs and adds that the real limits depend on the platform.</li><li>SONiC 202611 has no command to turn on ARP suppression (<a href="https://github.com/sonic-net/sonic-swss/issues/2181" target="_blank" rel="noopener">sonic-swss #2181</a>), although the design describes it.</li><li>The size on the wire includes the Ethernet header, FCS, preamble and inter-frame gap (38 bytes together), IP 20, UDP 8, the RDMA header 12 and the ICRC 4. With an IPv6 underlay, 70 bytes are added instead of 50.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">10. The settings for an AI data centre</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.3em"><colgroup><col style="--w:8.7em"><col style="--w:12.3em"><col style="--w:11.3em"></colgroup><thead><tr><th scope="col">Setting</th><th scope="col">Suggested</th><th scope="col">Reason</th></tr></thead><tbody><tr><th scope="row">address of the VTEP</th><td data-l="Suggested">the /32 loopback of the ToR; no new address</td><td data-l="Reason">can be reached even when one uplink is down</td></tr><tr><th scope="row">VNI numbers</th><td data-l="Suggested">L2 VNI: the VLAN number; L3VNI: another range</td><td data-l="Reason">as in NVIDIA&#x27;s example; output is easy to read during a fault</td></tr><tr><th scope="row">MTU</th><td data-l="Suggested">servers 9000, switch ports 9100 or more</td><td data-l="Reason">room for 50 bytes of header; check with a ping of 9000 bytes</td></tr><tr><th scope="row">BGP sessions for EVPN</th><td data-l="Suggested">on from the first day; in large networks separate, between loopbacks</td><td data-l="Reason">added later it interrupts IPv4 for seconds</td></tr><tr><th scope="row">next hop</th><td data-l="Suggested">unchanged by core and spine</td><td data-l="Reason">otherwise ToRs send to a switch without a VTEP</td></tr><tr><th scope="row">route target</th><td data-l="Suggested">all automatic; in a mix of vendors the same value everywhere</td><td data-l="Reason">set on some only, one direction breaks</td></tr><tr><th scope="row">order</th><td data-l="Suggested">VTEP → NVO → map → BGP EVPN</td><td data-l="Reason">with a late NVO the ASIC may never get its tunnels</td></tr><tr><th scope="row">fault detection</th><td data-l="Suggested">BGP 3/9 s and BFD 300 ms × 3</td><td data-l="Reason">the defaults take up to 3 minutes</td></tr><tr><th scope="row">reach of a subnet</th><td data-l="Suggested">only the racks that need it</td><td data-l="Reason">fewer copies of broadcasts, and a fault affects less</td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">11. Failures and repairs</h2>
+<p>When servers of one subnet fail to reach each other only across ToRs, suspect VXLAN. Check the underlay first, then the overlay.</p>
+<ol class="steps">
+<li><b>Do the loopbacks reach each other by ping?</b> If not, the underlay is at fault, not VXLAN.</li>
+<li><b>Does <code class="nb" translate="no">show evpn vni 101</code> list the other VTEP?</b> If not, no type-3 route arrived; look at the EVPN session, the RT and the VNI number.</li>
+<li><b>Does <code class="nb" translate="no">show evpn mac vni 101</code> have the other MAC, behind the address of a ToR?</b> If it is the address of the core, the next hop was changed.</li>
+<li><b>Is the peer in <code class="nb" translate="no">show vxlan remotevtep</code> as well?</b> If that is empty, the ASIC has no tunnel.</li>
+<li><b>Does a ping of 9000 bytes get through?</b> If only small ones do, it is the MTU.</li>
+</ol>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.1em"><colgroup><col style="--w:8.7em"><col style="--w:10.5em"><col style="--w:12.9em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Check and repair</th></tr></thead><tbody><tr><th scope="row">ping and SSH work, copying a file hangs</th><td data-l="Cause">the MTU leaves less than 50 bytes of room</td><td data-l="Check and repair">ping with 9000 bytes; raise the MTU on every switch port on the way</td></tr><tr><th scope="row">from outside only some servers of the subnet can be reached</th><td data-l="Cause">several ToRs advertise the subnet, but there is no EVPN</td><td data-l="Check and repair">several routes for the same /24 in show ip bgp? turn EVPN on</td></tr><tr><th scope="row">only one ToR has the MAC of the other side</th><td data-l="Cause">route target set by hand on one side</td><td data-l="Check and repair">show bgp l2vpn evpn import-rt; make both sides equal</td></tr><tr><th scope="row">listed in remotemac, but remotevtep is empty</th><td data-l="Cause">the NVO was configured after the remote VNI had arrived</td><td data-l="Check and repair">clear bgp l2vpn evpn *; IPv4 on the same session stops for a moment, too</td></tr><tr><th scope="row">no EVPN routes after a restart</th><td data-l="Cause">what was typed in vtysh was not saved</td><td data-l="Check and repair">split mode, write memory, config save</td></tr><tr><th scope="row">a moved server cannot be reached for some seconds</th><td data-l="Cause">the server has not sent anything yet</td><td data-l="Check and repair">send a gratuitous ARP from the moved server</td></tr><tr><th scope="row">one IP address leads to different servers</th><td data-l="Cause">a duplicate IP address, not reported by EVPN</td><td data-l="Check and repair">compare the MAC in the ARP table of the server with the address records</td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">12. The commands</h2>
+<p>All 17 were run on tor1.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td translate="no">show vxlan interface</td><td>address of the VTEP, and whether the NVO is there</td></tr><tr><td translate="no">show vxlan vlanvnimap</td><td>which VLAN has which VNI</td></tr><tr><td translate="no">show vxlan remotevtep</td><td>VTEPs SONiC has made a tunnel to; if empty, the ASIC has none either</td></tr><tr><td translate="no">show vxlan remotemac all</td><td>MAC addresses behind remote VTEPs</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn summary&quot;</td><td>BGP sessions that carry EVPN, and how many routes came in</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn route type multicast&quot;</td><td>type-3 routes: the VTEPs that have this VNI</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn route type macip&quot;</td><td>type-2 routes: MAC, IP, next hop, RT</td></tr><tr><td translate="no">vtysh -c &quot;show evpn vni 101&quot;</td><td>state of one VNI; Remote VTEPs lists who gets a copy of a broadcast</td></tr><tr><td translate="no">vtysh -c &quot;show evpn mac vni 101&quot;</td><td>for every MAC: local or remote, and which port or VTEP</td></tr><tr><td translate="no">vtysh -c &quot;show evpn arp-cache vni 101&quot;</td><td>pairs of IP and MAC</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn import-rt&quot;</td><td>which route target is imported into which VNI</td></tr><tr><td translate="no">vtysh -c &quot;show evpn mac vni 101 duplicate&quot;</td><td>MAC addresses found to be duplicates</td></tr><tr><td translate="no">vtysh -c &quot;clear evpn dup-addr vni 101&quot;</td><td>clears that verdict</td></tr><tr><td translate="no">sonic-db-cli APPL_DB KEYS &quot;VXLAN_*&quot;</td><td>what SONiC has received from FRR and the configuration</td></tr><tr><td translate="no">ip -br link show vtep-101</td><td>the VXLAN device of the kernel; ip link show also prints its MTU</td></tr><tr><td translate="no">sudo timeout 3 tcpdump -nn -c 2 -i Ethernet0 udp port 4789 2&gt; /dev/<wbr>null | cat</td><td>do VXLAN packets go out and come in?</td></tr><tr><td translate="no">vtysh -c &quot;clear bgp l2vpn evpn *&quot;</td><td>fetches the EVPN routes from the start; IPv4 routes on the same session are lost for a moment too</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">13. Not checked</h2>
+<ul><li>The ASIC. In the lab the Linux kernel handles VXLAN. The results for MTU, ECN and source ports are the kernel&#x27;s; of the ASIC I could check only what SONiC hands to it (ASIC_DB).</li><li>ASICs also differ in what they support. <a href="https://github.com/sonic-net/sonic-buildimage/issues/31028" target="_blank" rel="noopener">A report of November 2026</a> says that L2 VXLAN could not be created on Tomahawk 5 with community SONiC, and the OCP document uses only L3VNIs on that ASIC.</li><li>Real throughput and latency of RDMA. The percentages in section 9 are calculated from header sizes.</li><li>Servers on two ToRs (EVPN multihoming), one gateway address shared by both ToRs (anycast gateway) and DHCP. Each has its own page to come.</li><li>Behaviour with many VTEPs. The lab has two.</li><li>VXLAN over an IPv6 underlay, and separate BGP sessions between loopbacks for EVPN.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Designs of AI data centres: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">NVIDIA Mission Control: N-S network plan</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">N-S network configurations</a> · <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">DGX SuperPOD, Vera Rubin NVL72</a> · <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP AI training fabric</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_for_multitenancy_implementation_options.html" target="_blank" rel="noopener">Juniper: multitenant GPU fabric</a> · <a href="https://docs.coreweave.com/products/networking/nimbus" target="_blank" rel="noopener">CoreWeave Nimbus</a> · <a href="https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/network-isolation" target="_blank" rel="noopener">NVIDIA Infra Controller</a> · <a href="https://conferences.sigcomm.org/sigcomm/2026/program/papers/" target="_blank" rel="noopener">SIGCOMM 2026: NetPila</a></span><span>Standards: <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348 (VXLAN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc7432" target="_blank" rel="noopener">RFC 7432 (EVPN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365 (EVPN with VXLAN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">RFC 6040 (ECN in tunnels)</a></span><span>SONiC, FRR: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">SONiC EVPN VXLAN design</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/14949" target="_blank" rel="noopener">sonic-buildimage #14949</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/5063" target="_blank" rel="noopener">sonic-swss #5063</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31028" target="_blank" rel="noopener">sonic-buildimage #31028</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/28143" target="_blank" rel="noopener">sonic-buildimage #28143</a> · <a href="https://github.com/sonic-net/sonic-swss/issues/2181" target="_blank" rel="noopener">sonic-swss #2181</a> · <a href="https://docs.frrouting.org/en/latest/evpn.html" target="_blank" rel="noopener">FRR: EVPN</a></span><span>Related pages: <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/bgp/">BGP: how switches learn routes</a> · <a href="/en/net/ecmp/">ECMP: how traffic is spread over links</a> · <a href="/en/net/bfd/">BFD: when the link is up but nothing gets through</a></span><span>Test setup: 2026-12-25, on the three N-S switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12). Starting from new switches, the commands with a prompt were run by a script, in the order of this page.</span><span>Documents and sources were downloaded and checked on December 25, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="evpn-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 9 of 9</a> <a class="site-order-pn" href="/en/net/bfd/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">BFD: when the link is up but nothing gets through</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
