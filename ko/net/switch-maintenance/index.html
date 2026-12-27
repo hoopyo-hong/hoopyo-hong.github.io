@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>스위치 유지보수: drain, cold reboot, warm reboot</title>
+<meta name="description" content="AI 클러스터에서 학습을 중단하지 않고 스위치를 재부팅하는 방법을 비교한다. 기준망의 spine 과 leaf 를 재부팅하면서 packet 손실과 용량이 감소한 시간을 측정한다. neighbor 스위치에서 drain 완료를 판정하는 방법, warm reboot 의 조건과 실패를 감지하는 방법, 실제 규모의 유지보수 단위와 소요 시간도 다룬다."><meta property="og:title" content="스위치 유지보수: drain, cold reboot, warm reboot"><meta property="og:description" content="AI 클러스터에서 학습을 중단하지 않고 스위치를 재부팅하는 방법을 비교한다. 기준망의 spine 과 leaf 를 재부팅하면서 packet 손실과 용량이 감소한 시간을 측정한다. neighbor 스위치에서 drain 완료를 판정하는 방법, warm reboot 의 조건과 실패를 감지하는 방법, 실제 규모의 유지보수 단위와 소요 시간도 다룬다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/switch-maintenance/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/switch-maintenance/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/switch-maintenance/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center} .legend i.dotnode{background:none;border:0;border-top:3px dotted var(--node);height:0;align-self:center} .legend i.solidctl{background:var(--ctl);border-color:var(--ctl);opacity:.9}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.lk{fill:none;stroke:var(--ctl);stroke-width:2} .onfill2{fill:var(--sheet)!important} .flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c0{stroke:var(--ctl)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/switch-maintenance/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("switch-maintenance-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 23 · 운영</span>
+<h1>스위치 유지보수: drain, cold reboot, warm reboot</h1><p class="lede">AI 클러스터의 스위치도 NOS 업그레이드, 보안 패치, 장애 복구를 위해 재부팅해야 한다. 이때 학습 job 을 중단하지 않으려면 스위치를 경로에서 먼저 제외하거나(<b>drain</b>), 재부팅하는 동안에도 ASIC 이 forwarding 을 계속해야 한다(<b>warm reboot</b>). 이 글에서는 기준망의 spine 과 leaf 를 여러 방법으로 재부팅하면서 packet 손실과 용량이 감소한 시간을 측정한다. 대체 경로가 있는 spine 에서는 drain 을 완료한 뒤의 cold reboot 만으로 손실이 없었다. warm reboot 은 용량이 감소하는 시간을 106초에서 42초로 줄였지만, ASIC 의 지원이 필요하고, 실패한 경우에도 포트와 BGP 는 정상으로 표시됐다.</p>
+<div class="keep"><h2>핵심 세 가지</h2><ol class="keep3">
+<li><b>대체 경로가 있으면 drain 한 뒤 cold reboot 한다.</b> ASIC 의 기능에 의존하지 않으며, 업그레이드와 장애 복구에 같은 절차를 쓸 수 있다.</li>
+<li><b>drain 완료는 이웃 스위치의 경로와 포트 카운터로 판정한다.</b> <code class="nb" translate="no">TSA</code> 명령이 끝난 직후에 재부팅하면 drain 하지 않은 것과 같은 규모로 손실이 발생했다(packet 13,620개와 10,005개).</li>
+<li><b>warm reboot 의 성공은 <code class="nb" translate="no">reconciled</code> 상태로 판정한다.</b> 실패한 스위치에서도 포트와 BGP 세션은 up 으로 표시됐다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">0 / 640,000</b><span>drain 을 완료한 뒤 spine 을 재부팅했을 때의 packet 손실</span></div><div><b class="k">10,005</b><span>drain 없이 재부팅했을 때의 packet 손실. 가장 긴 중단은 6.7초</span></div><div><b class="k">87초</b><span>leaf 를 재부팅하는 동안 그 rail 의 통신이 중단된 시간</span></div><div><b class="k">106초, 42초</b><span>leaf1 이 spine 하나만 사용한 시간. cold reboot 과 warm reboot 의 비교</span></div><div><b class="k">70%</b><span>Alibaba 의 ToR 업그레이드 가운데 ISSU 의 조건을 충족하지 못한 비율 (3년간)</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#why">방법의 선택</a></li><li><a href="#plan">시험망과 IP plan</a></li><li><a href="#cold">drain 없는 재부팅</a></li><li><a href="#drain">설정: drain 과 복귀</a></li><li><a href="#leaf">leaf 재부팅</a></li><li><a href="#warm">warm reboot</a></li><li><a href="#refuse">사전 점검</a></li><li><a href="#part">컨테이너 재시작</a></li><li><a href="#failed">warm reboot 실패</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">증상과 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 drain 과 cold reboot 을 쓰는 이유</h2>
+<p>재부팅은 계획된 업그레이드에만 필요한 것이 아니다. OpenAI 의 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a>에는 control plane 과 링크가 up 인 상태에서 packet forwarding 만 중단된 스위치의 사례가 나오고, 조치는 재부팅이다. 유지보수 방법을 설계할 때 결정할 항목은 두 가지다. <b>재부팅하는 동안 트래픽이 지나갈 경로와, 그 시간 동안 감소하는 용량의 허용 여부다.</b></p>
+<h3>망의 이중화에 의존하는 방법과 스위치의 상태 보존에 의존하는 방법</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">방법</th><th scope="col">동작</th><th scope="col">필요한 조건</th></tr></thead><tbody><tr><th scope="row">drain 후 cold reboot</th><td data-l="동작"><span>BGP 광고를 withdraw 해 트래픽을 다른 스위치로 옮긴 뒤, ASIC 을 포함한 전체를 초기화한다</span></td><td data-l="필요한 조건"><span>대체 경로와 그 경로의 여유 용량</span></td></tr><tr><th scope="row">warm reboot</th><td data-l="동작"><span>ASIC 의 forwarding 을 유지한 채 kernel 과 control plane 만 재시작한다. 이 방식의 업그레이드를 ISSU(In-Service Software Upgrade)라고 한다</span></td><td data-l="필요한 조건"><span>ASIC 과 SDK 의 지원, 이전 버전과 새 버전의 상태 호환성</span></td></tr></tbody></table></div>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>서비스 중인 스위치</span><span><i class="node"></i>재부팅하는 스위치</span><span><i class="task"></i>서버</span></div><div class="fig-scroll"><svg viewBox="0 0 940 302" role="img" aria-label="spine 은 다른 spine 이, leaf 는 다른 plane 의 leaf 가 대체 경로이고, 서버가 하나의 링크로 연결된 ToR 에는 대체 경로가 없다" style="min-width:820px"><rect x="12" y="8" width="296" height="286" rx="10" class="bx opt"/><text x="26.0" y="30.0" class="t tb" text-anchor="start">E-W spine</text><rect x="322" y="8" width="296" height="286" rx="10" class="bx opt"/><text x="336.0" y="30.0" class="t tb" text-anchor="start">E-W leaf</text><rect x="632" y="8" width="296" height="286" rx="10" class="bx opt"/><text x="646.0" y="30.0" class="t tb" text-anchor="start">N-S ToR</text><line x1="110.0" y1="72.0" x2="110.0" y2="126.0" class="wire cutx"/><line x1="210.0" y1="72.0" x2="110.0" y2="126.0" class="wire r1"/><line x1="110.0" y1="72.0" x2="210.0" y2="126.0" class="wire cutx"/><line x1="210.0" y1="72.0" x2="210.0" y2="126.0" class="wire r1"/><rect x="68.0" y="42.0" width="84.0" height="30.0" rx="6" class="bx node opt"/><text x="110.0" y="62.0" class="t sm tb keep" text-anchor="middle">spine</text><rect x="168.0" y="42.0" width="84.0" height="30.0" rx="6" class="bx ctl"/><text x="210.0" y="62.0" class="t sm tb keep" text-anchor="middle">spine</text><rect x="68.0" y="126.0" width="84.0" height="30.0" rx="6" class="bx ctl"/><text x="110.0" y="146.0" class="t sm tb keep" text-anchor="middle">leaf</text><rect x="168.0" y="126.0" width="84.0" height="30.0" rx="6" class="bx ctl"/><text x="210.0" y="146.0" class="t sm tb keep" text-anchor="middle">leaf</text><path d="M104.0,82.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><line x1="420.0" y1="88.0" x2="455.0" y2="126.0" class="wire cutx"/><line x1="520.0" y1="88.0" x2="485.0" y2="126.0" class="wire r1"/><rect x="372.0" y="58.0" width="96.0" height="30.0" rx="6" class="bx node opt"/><text x="420.0" y="78.0" class="t sm tb keep" text-anchor="middle">leaf, plane 1</text><rect x="476.0" y="58.0" width="96.0" height="30.0" rx="6" class="bx ctl"/><text x="524.0" y="78.0" class="t sm tb keep" text-anchor="middle">leaf, plane 2</text><rect x="422.0" y="126.0" width="96.0" height="30.0" rx="6" class="bx task"/><text x="470.0" y="146.0" class="t sm tb keep" text-anchor="middle">GPU, NIC</text><path d="M432.0,101.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><line x1="780.0" y1="88.0" x2="780.0" y2="126.0" class="wire cutx"/><rect x="738.0" y="58.0" width="84.0" height="30.0" rx="6" class="bx node opt"/><text x="780.0" y="78.0" class="t sm tb keep" text-anchor="middle">ToR</text><rect x="738.0" y="126.0" width="84.0" height="30.0" rx="6" class="bx task"/><text x="780.0" y="146.0" class="t sm tb keep" text-anchor="middle">서버</text><path d="M774.0,101.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><text x="26.0" y="184.0" class="tm sm" text-anchor="start">대체 경로</text><text x="26.0" y="201.0" class="t sm tb" text-anchor="start">다른 spine</text><text x="336.0" y="184.0" class="tm sm" text-anchor="start">대체 경로</text><text x="336.0" y="201.0" class="t sm tb" text-anchor="start">다른 plane 의 leaf</text><text x="646.0" y="184.0" class="tm sm" text-anchor="start">대체 경로</text><text x="646.0" y="201.0" class="t sm tb" text-anchor="start">없음</text><text x="26.0" y="222.0" class="tm sm" text-anchor="start">방법</text><text x="26.0" y="239.0" class="t sm tb" text-anchor="start">drain 후 cold reboot</text><text x="336.0" y="222.0" class="tm sm" text-anchor="start">방법</text><text x="336.0" y="239.0" class="t sm tb" text-anchor="start">plane 단위로 cold reboot</text><text x="646.0" y="222.0" class="tm sm" text-anchor="start">방법</text><text x="646.0" y="239.0" class="t sm tb" text-anchor="start">이중화, 불가능하면 warm reboot</text><text x="26.0" y="260.0" class="tm sm" text-anchor="start">재부팅 중</text><text x="26.0" y="277.0" class="t sm tb" text-anchor="start">plane 용량의 일부 감소</text><text x="336.0" y="260.0" class="tm sm" text-anchor="start">재부팅 중</text><text x="336.0" y="277.0" class="t sm tb" text-anchor="start">연결된 GPU 대역폭의 절반 감소</text><text x="646.0" y="260.0" class="tm sm" text-anchor="start">재부팅 중</text><text x="646.0" y="277.0" class="t sm tb" text-anchor="start">서버 통신 중단</text></svg></div><figcaption>그림 1. 스위치의 위치에 따른 유지보수 방법. 주황색 점선이 재부팅하는 스위치다. 이 스위치를 거치지 않는 경로가 남아 있는지가 방법을 결정한다.</figcaption></figure>
+<h3>공개된 사례</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">출처</th><th scope="col">방법</th><th scope="col">내용</th></tr></thead><tbody><tr><th scope="row">OpenAI (2026)</th><td data-l="방법"><span>job 과 조율하지 않고 재부팅</span></td><td data-l="내용"><span>GPU 75,000개로 pretraining 하는 동안 T1 스위치를 네 번 재부팅했다. NIC 가 여러 경로로 packet 을 분산하고 응답이 없는 경로를 제외하므로, 재부팅 시점에는 job 의 throughput 에 영향이 없었다</span></td></tr><tr><th scope="row">OCP 참조 설계 (2026)</th><td data-l="방법"><span>plane 단위의 순차 업그레이드</span></td><td data-l="내용"><span>plane A 를 업그레이드하고 확인한 뒤 plane B 를 업그레이드한다. 그동안 대역폭은 약 50% 이므로 테넌트에게 통지해야 한다</span></td></tr><tr><th scope="row">Alibaba HPN (2024)</th><td data-l="방법"><span>서버를 ToR 두 대에 연결</span></td><td data-l="내용"><span>ISSU 는 두 버전의 차이가 충분히 작을 때만 가능하다. 3년간의 ToR 업그레이드 가운데 70% 가 이 조건을 충족하지 못했다</span></td></tr><tr><th scope="row">Meta (2024)</th><td data-l="방법"><span>소규모 단위의 순차 유지보수</span></td><td data-l="내용"><span>서버를 maintenance domain 단위로 제외해 필요한 업그레이드를 모두 적용한다. 장애에 대비한 여유가 소진되면 자동으로 중지한다</span></td></tr></tbody></table></div>
+<h3>warm reboot 의 지원 범위</h3>
+<p>warm reboot 의 지원 여부는 SONiC 버전이 아니라 ASIC 과 플랫폼에 따라 다르다. 아래는 공개된 이슈와 문서에서 확인한 것이다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">플랫폼</th><th scope="col">warm reboot</th><th scope="col">출처</th></tr></thead><tbody><tr><th scope="row">Broadcom Tomahawk 5, 6</th><td data-l="warm reboot"><span>미지원 (Arista 7060X6 두 모델, 7060XE7 한 모델)</span></td><td data-l="출처"><span>sonic-mgmt 28787</span></td></tr><tr><th scope="row">Micas M2-W6940-64X1-FR4 (CPO)</th><td data-l="warm reboot"><span>미지원</span></td><td data-l="출처"><span>sonic-mgmt 29716</span></td></tr><tr><th scope="row">NVIDIA Spectrum, SONiC</th><td data-l="warm reboot"><span>ISSU 가 활성화된 경우에만 지원</span></td><td data-l="출처"><span>sonic-mgmt 29313, warm-reboot 스크립트</span></td></tr><tr><th scope="row">NVIDIA Spectrum, Cumulus Linux 5.19</th><td data-l="warm reboot"><span>지원하지만 forwarding table 의 용량을 절반으로 줄여야 한다. LACP bond 는 지원하지 않는다</span></td><td data-l="출처"><span>Cumulus Linux 5.19</span></td></tr><tr><th scope="row">NVIDIA SN6600-LD, Cumulus Linux 5.19</th><td data-l="warm reboot"><span>ISSU 미지원</span></td><td data-l="출처"><span>Cumulus Linux 5.19</span></td></tr></tbody></table></div>
+<p><b>내 판단은 다음과 같다.</b> E-W 의 spine 은 drain 한 뒤 cold reboot 한다. leaf 는 plane 하나의 용량 감소를 허용하고 cold reboot 한다. 서버가 스위치 한 대에만 연결된 ToR 은 이중화가 먼저이고, 이중화할 수 없을 때 warm reboot 을 검토한다. cold reboot 은 이전 상태를 남기지 않으므로 업그레이드와 장애 복구의 절차가 같고, 자동화할 분기가 적다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>OpenAI 의 내용은 <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">MRC 소개 글</a>과 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">논문</a>의 그림 8 에서 인용했다. 그 사례에서 packet 이 손실된 시점은 재부팅이 아니라 forwarding 이 중단된 장애 시점이다. QP 의 약 1/4 이 영향을 받아 약 58만 packet 이 손실됐고, 스위치는 재부팅하고 약 2분 뒤에 forwarding 을 재개했다. NIC 가 연결된 T0 스위치(leaf)는 영향이 측정되므로 더 신중하게 다룬다는 설명도 같은 논문에 있다.</li><li><a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP 참조 설계</a>의 기반은 SONiC 이다. plane 이 하나인 fabric 에서도 multihoming 된 장비의 연결을 유지하면서 스위치를 순서대로 업그레이드할 수 있다고 되어 있다. <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">Alibaba HPN 논문</a>의 70% 는 4.1절의 값이다. <a href="https://engineering.fb.com/2024/06/12/production-engineering/maintaining-large-scale-ai-capacity-meta/" target="_blank" rel="noopener">Meta 의 글</a>에서 다루는 대상은 스위치가 아니라 서버다. 유지보수 단위의 크기와 자동 중지 조건은 스위치에도 같은 방식으로 적용할 수 있다고 판단해 인용했다.</li><li>반대 의견도 있다. SONiC 스위치 벤더 Asterfusion 은 <a href="https://cloudswit.ch/whitepapers/warm-reboot-for-ai-data-center-switches/" target="_blank" rel="noopener">백서</a>에서 AI 학습망에도 warm reboot 을 권하며, forwarding 중단 시간을 cold reboot 180초 이상, warm reboot 1초 미만에서 수 초로 제시한다. 벤더의 자료이며, 대체 경로로 drain 한 경우와의 비교는 없다.</li><li>지원 범위의 출처: <a href="https://github.com/sonic-net/sonic-mgmt/issues/28787" target="_blank" rel="noopener">sonic-mgmt 28787</a>, <a href="https://github.com/sonic-net/sonic-mgmt/pull/29716" target="_blank" rel="noopener">29716</a>, <a href="https://github.com/sonic-net/sonic-mgmt/pull/29313" target="_blank" rel="noopener">29313</a>, Cumulus Linux 의 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/System-Power-and-Switch-Reboot/" target="_blank" rel="noopener">재부팅 문서</a>와 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Installation-Management/Upgrading-Cumulus-Linux/" target="_blank" rel="noopener">업그레이드 문서</a>. 시험 저장소의 이슈이므로, 표에 없는 플랫폼이 warm reboot 을 지원한다는 뜻은 아니다. 도입할 장비는 벤더의 release note 로 확인한다.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. 시험망과 IP plan: 스위치마다 영향받는 주소</h2>
+<p>시험망은 <a href="/ko/net/ip-plan/">기준망</a>의 E-W 부분이며 새로 할당하는 IP 는 없다. 유지보수 계획에서 먼저 확인할 것은 <b>그 스위치를 거쳐야만 도달할 수 있는 주소</b>다.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>서비스 중인 스위치</span><span><i class="node"></i>재부팅하는 스위치</span><span><i class="task"></i>GPU 서버</span></div><div class="fig-scroll"><svg viewBox="0 0 940 310" role="img" aria-label="tray1 과 tray2 의 rail 0 은 leaf1 에, rail 1 은 leaf2 에 연결되고, 두 leaf 는 spine1 과 spine2 에 연결된다" style="min-width:820px"><line x1="300.0" y1="66.0" x2="300.0" y2="134.0" class="wire cutx"/><line x1="300.0" y1="66.0" x2="640.0" y2="134.0" class="wire cutx"/><line x1="640.0" y1="66.0" x2="300.0" y2="134.0" class="wire r1"/><line x1="640.0" y1="66.0" x2="640.0" y2="134.0" class="wire r1"/><line x1="176.0" y1="268.0" x2="262.0" y2="186.0" class="wire"/><line x1="228.0" y1="268.0" x2="600.0" y2="186.0" class="wire"/><line x1="712.0" y1="268.0" x2="338.0" y2="186.0" class="wire"/><line x1="764.0" y1="268.0" x2="680.0" y2="186.0" class="wire"/><rect x="224.0" y="14.0" width="152.0" height="52.0" rx="6" class="bx node opt"/><text x="300.0" y="36.0" class="t tb keep" text-anchor="middle">spine1</text><text x="300.0" y="54.0" class="t sm tn" text-anchor="middle">lo 10.0.0.21</text><rect x="564.0" y="14.0" width="152.0" height="52.0" rx="6" class="bx ctl"/><text x="640.0" y="36.0" class="t tb keep" text-anchor="middle">spine2</text><text x="640.0" y="54.0" class="t sm tn" text-anchor="middle">lo 10.0.0.22</text><rect x="224.0" y="134.0" width="152.0" height="52.0" rx="6" class="bx ctl"/><text x="300.0" y="156.0" class="t tb keep" text-anchor="middle">leaf1, rail 0</text><text x="300.0" y="174.0" class="t sm tn" text-anchor="middle">lo 10.0.0.11</text><rect x="564.0" y="134.0" width="152.0" height="52.0" rx="6" class="bx ctl"/><text x="640.0" y="156.0" class="t tb keep" text-anchor="middle">leaf2, rail 1</text><text x="640.0" y="174.0" class="t sm tn" text-anchor="middle">lo 10.0.0.12</text><rect x="124.0" y="268.0" width="152.0" height="34.0" rx="6" class="bx task"/><text x="200.0" y="290.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="664.0" y="268.0" width="152.0" height="34.0" rx="6" class="bx task"/><text x="740.0" y="290.0" class="t tb keep" text-anchor="middle">tray2</text><text x="166.0" y="236.0" class="t sm tn hl" text-anchor="end">172.16.0.0/31</text><text x="270.0" y="262.0" class="t sm tn hl" text-anchor="start">172.16.64.0/31</text><text x="672.0" y="262.0" class="t sm tn hl" text-anchor="end">172.16.0.2/31</text><text x="776.0" y="236.0" class="t sm tn hl" text-anchor="start">172.16.64.2/31</text><text x="470.0" y="40.0" class="t sm" text-anchor="middle">BGP AS 65020</text><text x="470.0" y="104.0" class="t sm tn hl" text-anchor="middle">IPv6 link-local</text></svg></div><figcaption>그림 2. 기준망의 E-W 부분. 점선은 spine1 을 재부팅할 때 쓸 수 없는 링크다. GPU 서버의 주소는 모두 leaf 에 연결되어 있으므로 spine1 을 제외해도 도달할 수 없는 주소는 없다.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">스위치</th><th scope="col">이 스위치에만 연결된 주소</th><th scope="col">재부팅의 영향</th></tr></thead><tbody><tr><th scope="row">spine1</th><td data-l="이 스위치에만 연결된 주소"><span>10.0.0.21 (loopback)</span></td><td data-l="재부팅의 영향"><span>서버 주소는 모두 spine2 로 도달할 수 있다. 다른 rail 로 가는 용량이 절반으로 감소한다</span></td></tr><tr><th scope="row">leaf1</th><td data-l="이 스위치에만 연결된 주소"><span>172.16.0.0/31, 172.16.0.2/31, 10.0.0.11</span></td><td data-l="재부팅의 영향"><span>rail 0 의 주소에 도달할 수 없다</span></td></tr><tr><th scope="row">leaf2</th><td data-l="이 스위치에만 연결된 주소"><span>172.16.64.0/31, 172.16.64.2/31, 10.0.0.12</span></td><td data-l="재부팅의 영향"><span>rail 1 의 주소에 도달할 수 없다</span></td></tr></tbody></table></div>
+<p>spine 과 leaf 사이는 unnumbered 링크이므로 spine 에는 서버 서브넷이 하나도 없다. 따라서 spine 의 유지보수에서는 IP 설정을 변경할 필요가 없고 BGP 광고만 제어하면 된다. 손실은 tray1 의 rail 0(172.16.0.0)에서 tray2 의 rail 1(172.16.64.2)로 보내는 UDP flow 32개로 측정한다. flow 마다 초당 100 packet 을 보내므로 packet 하나가 10 ms 에 해당한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 5 tray1/172.16.0.0 tray2/172.16.64.2; ./maint.sh watch 2; ./maint.sh check spine1</b>
+lost 0 of 16000, 0 of 32 flows, longest silence 0.00 s
+07:49:39.8 leaf1 uses: Ethernet0 Ethernet4
+07:49:44.4 spine2: Normal, sessions: 2 of 2</pre>
+<p>32개 flow 가 모두 수신되고, leaf1 은 Ethernet0(spine1)과 Ethernet4(spine2)를 모두 사용한다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: 기준망의 장비, 포트, 주소</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">maint.sh</code>: check, drain, reboot, verify, undrain</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-maint" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-maint" translate="no"><code>#!/bin/bash
+# maint.sh: takes a spine out of service and back.   (run as root on the PC, after bgp.sh)
+#   prep                on every switch: ECMP by flow, no source address check, kept over reboots; saves the configuration
+#   watch SECONDS       prints the ports leaf1 uses toward 172.16.64.2, and every change with its time
+#   check SW            may SW leave? The other spine must be in normal mode with every session Established
+#   drain SW            check, TSA, config save, then waits until leaf1 no longer uses SW and data no longer leaves it
+#   reboot SW [warm]    reboots SW, waits for its containers and its BGP sessions
+#   verify SW           compares ports, sessions, routes and services of SW with the state before &quot;drain&quot;
+#   undrain SW          verify, TSB, config save, then waits until leaf1 uses SW again
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+on() { timeout 60 ./lab.sh sh &quot;$@&quot;; }
+say() { echo &quot;$(date +%T.%1N) $*&quot;; }
+stop() { say &quot;STOP: $*&quot;; exit 1; }
+used() { on leaf1 &quot;ip route show 172.16.64.2/31 | grep -oE &#x27;Ethernet[0-9]+&#x27; | sort | xargs&quot; 2&gt; /dev/null || true; }
+port() { awk -v s=&quot;$1:&quot; &#x27;{ for (i = 1; i &lt;= 2; i++) if ($i ~ &quot;^leaf1:&quot; &amp;&amp; $(3 - i) ~ &quot;^&quot; s) { split($i, a, &quot;:&quot;); print &quot;Ethernet&quot; (a[2] - 1) * 4 } }&#x27; run/wires; }
+state() { on &quot;$1&quot; &quot;echo ports up: \$(show interfaces status | awk &#x27;\$1 ~ /^Ethernet/ &amp;&amp; / up +up /&#x27; | wc -l)
+  vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27; | python3 -c \&quot;import json,sys; p=json.load(sys.stdin)[&#x27;peers&#x27;]; print(&#x27;sessions:&#x27;, sum(x[&#x27;state&#x27;]==&#x27;Established&#x27; for x in p.values()), &#x27;of&#x27;, len(p)); print(&#x27;routes received:&#x27;, sum(x[&#x27;pfxRcd&#x27;] for x in p.values()))\&quot;
+  echo failed services: \$(systemctl list-units --failed --plain --no-legend &#x27;swss*&#x27; &#x27;syncd*&#x27; &#x27;bgp*&#x27; &#x27;teamd*&#x27; | wc -l)&quot;; }
+mode() { on &quot;$1&quot; &quot;sudo TSC no-stats&quot; | sed -n &#x27;s/^System Mode: //p&#x27;; }
+case ${1:-} in
+prep) for s in leaf1 leaf2 spine1 spine2; do on $s &quot;printf &#x27;net.ipv4.conf.%s.rp_filter = 0\n&#x27; all default &#x27;*&#x27; | sudo tee /etc/sysctl.d/99-asic.conf &gt; /dev/null
+  echo net.ipv4.fib_multipath_hash_policy = 1 | sudo tee -a /etc/sysctl.d/99-asic.conf &gt; /dev/null; sudo sysctl -qp /etc/sysctl.d/99-asic.conf; sudo config save -y &gt; /dev/null&quot;; done; echo &quot;4 switches prepared&quot; ;;
+watch) p=-; end=$((SECONDS + $2)); while [ $SECONDS -lt $end ]; do n=$(used); [ &quot;$n&quot; = &quot;$p&quot; ] || { say &quot;leaf1 uses: ${n:-nothing}&quot;; p=$n; }; sleep 0.2; done ;;
+check) other=spine$((3 - ${2#spine})); m=$(mode $other); s=$(state $other); say &quot;$other: $m, $(grep sessions &lt;&lt;&lt; &quot;$s&quot;)&quot;
+  [ &quot;$m&quot; = Normal ] &amp;&amp; grep -q &quot;sessions: 2 of 2&quot; &lt;&lt;&lt; &quot;$s&quot; || stop &quot;no path would be left without $2&quot; ;;
+drain) $0 check &quot;$2&quot;; state &quot;$2&quot; &gt; &quot;run/$2.before&quot;; say &quot;TSA on $2&quot;; on &quot;$2&quot; &quot;sudo TSA &gt; /dev/null; sudo config save -y &gt; /dev/null&quot;
+  while [[ &quot; $(used) &quot; == *&quot; $(port &quot;$2&quot;) &quot;* ]]; do sleep 0.3; done; say &quot;leaf1 no longer uses $2&quot;
+  while :; do n=$(on &quot;$2&quot; &quot;a=\$(cat /sys/class/net/Ethernet[04]/statistics/tx_packets | awk &#x27;{ s += \$1 } END { print s }&#x27;); sleep 1; echo \$((\$(cat /sys/class/net/Ethernet[04]/statistics/tx_packets | awk &#x27;{ s += \$1 } END { print s }&#x27;) - a))&quot;); [ &quot;${n:-x}&quot; -lt 20 ] &amp;&amp; break; done
+  say &quot;$2 sends $n packets a second: drained&quot; ;;
+reboot) say &quot;${3:-cold} reboot of $2&quot;
+  on &quot;$2&quot; &quot;nohup sudo ${3:+$3-}reboot &gt; /tmp/reboot.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot; || true
+  sleep 40; until on &quot;$2&quot; &quot;[ \$(cut -d. -f1 /proc/uptime) -lt 300 ] &amp;&amp; docker ps --format &#x27;{{.Names}}&#x27; | grep -q bgp&quot; 2&gt; /dev/null; do sleep 2; done; say &quot;bgp container runs&quot;
+  until state &quot;$2&quot; 2&gt; /dev/null | grep -qE &quot;sessions: ([0-9]+) of \1$&quot;; do sleep 1; done; say &quot;all sessions Established&quot; ;;
+verify) s=$(state &quot;$2&quot;); paste -d&#x27;|&#x27; &quot;run/$2.before&quot; - &lt;&lt;&lt; &quot;$s&quot; | awk -F&#x27;|&#x27; &#x27;{ print ($1 == $2 ? &quot;ok   &quot; : &quot;DIFF &quot;) $2 ($1 == $2 ? &quot;&quot; : &quot;   (before &quot; $1 &quot;)&quot;) }&#x27;
+  [ &quot;$s&quot; = &quot;$(cat &quot;run/$2.before&quot;)&quot; ] || stop &quot;$2 is not as before, it stays out of service&quot; ;;
+undrain) $0 verify &quot;$2&quot;; say &quot;TSB on $2&quot;; on &quot;$2&quot; &quot;sudo TSB &gt; /dev/null; sudo config save -y &gt; /dev/null&quot;
+  until [[ &quot; $(used) &quot; == *&quot; $(port &quot;$2&quot;) &quot;* ]]; do sleep 0.3; done; say &quot;leaf1 uses $2 again&quot; ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">flows.py</code>: flow 32개의 손실과 중단 시간 측정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-flows" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-flows" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;flows.py SECONDS FROM TO [FLOWS]: sends FLOWS (32) UDP flows, 100 packets a second each, and prints when flows stop and come back.
+FROM and TO: NAMESPACE/ADDRESS.   (run as root on the PC)&quot;&quot;&quot;
+import os
+import select
+import socket
+import struct
+import sys
+import time
+seconds, src, dst, n = float(sys.argv[1]), sys.argv[2].split(&quot;/&quot;), sys.argv[3].split(&quot;/&quot;), int((sys.argv[4:] or [32])[0])
+
+
+def sockets(where, make):
+    os.setns(os.open(&quot;/run/netns/&quot; + where, os.O_RDONLY), os.CLONE_NEWNET)
+    return make()
+
+
+def udp(address, port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind((address, port))
+    return s
+
+
+if os.fork() == 0:                                                                     # the sender
+    out = sockets(src[0], lambda: [udp(src[1], 20000 + i) for i in range(n)])
+    start = time.time()
+    for k in range(int(seconds * 100)):
+        time.sleep(max(0, start + 0.3 + k / 100 - time.time()))
+        for s in out:
+            try:
+                s.sendto(struct.pack(&quot;!I&quot;, k), (dst[1], 4791))
+            except OSError:                                                            # no route: this packet counts as lost
+                pass
+    os._exit(0)
+into = sockets(dst[0], lambda: udp(dst[1], 4791))
+into.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 24)                                       # 33: SO_RCVBUFFORCE
+start = time.time()
+last, got, longest, silent = [start + 0.3] * n, [0] * n, [0.0] * n, 0
+while (now := time.time()) &lt; start + seconds + 0.6:
+    if select.select([into], [], [], 0.05)[0]:
+        data, (_, port) = into.recvfrom(100)
+        i, now = port - 20000, time.time()
+        longest[i], last[i], got[i] = max(longest[i], now - last[i]), now, got[i] + 1
+    if now &lt; start + seconds + 0.2:
+        quiet = sum(now - t &gt; 0.2 for t in last)
+        if quiet != silent and (quiet in (0, n) or silent in (0, n) or abs(quiet - silent) &gt; 3):
+            print(f&quot;{time.strftime(&#x27;%T&#x27;)} {now - start:5.1f} s  {quiet} of {n} flows get nothing&quot;, flush=True)
+            silent = quiet
+end = start + 0.3 + seconds
+longest = [max(a, end - b if end - b &gt; 0.2 else 0) for a, b in zip(longest, last)]
+sent = int(seconds * 100) * n
+hit = [x for x, g in zip(longest, got) if g &lt; int(seconds * 100)]
+print(f&quot;lost {sent - sum(got)} of {sent}, {len(hit)} of {n} flows, longest silence {max(hit, default=0):.2f} s&quot;)
+os.wait()
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">fewer.py</code>: CONFIG_DB 의 포트를 가상 NIC 수에 맞추기 (6절)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-fewer" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-fewer" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;fewer.py N: keeps the first N ports in config_db.json. The virtual switch has a NIC for these only, and a warm start fails on a port without a NIC.   (runs on a switch)&quot;&quot;&quot;
+import json
+import re
+import sys
+name = &quot;/etc/sonic/config_db.json&quot;
+db = json.load(open(name))
+ports = sorted(db[&quot;PORT&quot;], key=lambda p: int(p[8:]))
+gone = set(ports[int(sys.argv[1]):])
+hit = lambda text: gone &amp; set(re.findall(r&quot;Ethernet\d+&quot;, text))
+for table, rows in list(db.items()):
+    for key, value in list(rows.items()) if isinstance(rows, dict) else []:
+        if hit(key):
+            del rows[key]
+        elif isinstance(value, dict):
+            for field, x in list(value.items()):
+                if isinstance(x, list):
+                    value[field] = [y for y in x if not hit(str(y))]
+json.dump(db, open(name, &quot;w&quot;), indent=4, sort_keys=True)
+print(f&quot;{len(ports) - len(gone)} ports left&quot;)
+</code></pre></div></details>
+<details class="exact fold"><summary>직접 실행할 때: 절 사이에 필요한 명령</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning (after refnet.sh ew)
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./bgp.sh ready
+./maint.sh prep
+
+# section 4, after the reboot right after TSA: spine1 back in service
+./lab.sh sh spine1 &#x27;sudo TSB &gt; /dev/null; sudo config save -y &gt; /dev/null&#x27;
+sleep 8
+./bgp.sh ready
+
+# section 4, after both spines: spine2 back in service
+./maint.sh undrain spine2
+./bgp.sh ready
+
+# section 6, before the warm reboot: keep only the ports that have a NIC
+./bgp.sh ready; cat fewer.py | ./lab.sh sh spine1 &#x27;cat &gt; fewer.py; cp /etc/sonic/config_db.json all.json; sudo python3 fewer.py 4&#x27;
+./maint.sh reboot spine1
+sleep 20
+./bgp.sh ready
+
+# section 6, before the state is read: wait for the finalizer
+sleep 60
+./lab.sh sh spine1 &#x27;while [ $(systemctl is-active warmboot-finalizer) = activating ]; do sleep 2; done&#x27;
+
+# section 9, before the warm reboot: all ports again
+./bgp.sh ready
+./lab.sh sh spine1 &#x27;sudo cp all.json /etc/sonic/config_db.json&#x27;
+./maint.sh reboot spine1
+sleep 20
+./bgp.sh ready
+
+# section 9, at the end: a cold reboot repairs spine1
+./maint.sh reboot spine1
+./bgp.sh ready
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>스위치는 <a href="/ko/net/sonic-lab/">SONiC 시험망</a>의 가상 스위치다. BGP 와 ECMP 설정은 <a href="/ko/net/bgp/">BGP 글</a>의 <code translate="no">bgp.sh</code> 와 같고 keepalive 는 3초, hold time 은 9초다.</li><li>가상 스위치에서는 ASIC 이 아니라 Linux kernel 이 packet 을 forwarding 한다. 그래서 warm reboot 중에 ASIC 이 forwarding 을 유지하는지는 이 시험망에서 확인할 수 없다. 확인할 수 있는 것은 BGP 경로의 전환, 각 단계의 순서와 시각, 상태 복원의 성공 여부다.</li></ul></details>
+</section>
+<section id="cold" aria-labelledby="h-cold"><h2 id="h-cold">3. drain 없는 재부팅: 이웃이 감지할 때까지 손실된다</h2>
+<p>spine1 을 준비 없이 재부팅한다. <code class="nb" translate="no">maint.sh watch</code> 는 leaf1 의 경로가 바뀔 때마다 시각을 출력한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 130 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 128 &amp; sleep 5; ./maint.sh reboot spine1; wait</b>
+07:49:44.8 leaf1 uses: Ethernet0 Ethernet4
+07:49:49.4 cold reboot of spine1
+07:49:52   8.2 s  1 of 32 flows get nothing
+07:49:52   8.2 s  15 of 32 flows get nothing
+07:49:59  14.7 s  11 of 32 flows get nothing
+07:49:59  14.7 s  7 of 32 flows get nothing
+07:49:59  14.7 s  3 of 32 flows get nothing
+07:49:59  14.7 s  0 of 32 flows get nothing
+07:49:59.6 leaf1 uses: Ethernet4
+07:51:11.1 bgp container runs
+07:51:24.8 all sessions Established
+07:51:26.2 leaf1 uses: Ethernet0 Ethernet4
+lost 10005 of 416000, 15 of 32 flows, longest silence 6.68 s</pre>
+<p>spine1 을 지나던 15개 flow 가 중단됐고 packet 10,005개가 손실됐다. <b>가장 긴 중단은 6.7초다.</b> leaf1 은 BGP hold time 9초가 만료된 뒤에야 spine1 을 경로에서 제외했다. 나머지 17개 flow 는 처음부터 spine2 를 사용했으므로 영향이 없었다. 재부팅 명령을 실행하고 97초 뒤에 leaf1 은 다시 두 spine 을 모두 사용했다.</p>
+<p>실제 스위치에서는 ASIC 이 초기화될 때 링크가 down 되므로 이웃이 더 빨리 감지할 수 있다. 다만 1절의 사례처럼 <b>링크는 up 인데 forwarding 만 중단되는 구간</b>이 있으면 이 시험과 같은 상황이 된다. 감지 시간은 hold time 이나 BFD 가 결정한다.</p>
+<p>재부팅이 끝나면 원인을 먼저 확인한다. 계획하지 않은 재부팅이면 Kernel Panic 이나, 플랫폼이 보고하는 watchdog 같은 하드웨어 원인이 표시된다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;show reboot-cause&#x27;</b>
+User issued &#x27;reboot&#x27; command [User: admin, Time: Sun Dec 27 07:49:50 AM UTC 2026]</pre>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>가상 스위치 사이의 링크는 한쪽이 재부팅해도 down 되지 않는다. leaf1 의 BGP 기록에도 세션 종료 원인이 Hold Timer Expired 로 남아 있었다. <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/reboot" target="_blank" rel="noopener">reboot 스크립트</a>는 재부팅하기 전에 syncd 를 cold 방식으로 종료한다. cold reboot 에서 ASIC 이 reset 되고 링크가 down 된다는 설명은 1절의 Asterfusion 백서에 있다. 실제 스위치에서 링크가 언제 down 되는지는 확인하지 못했다.</li><li>중단 시간이 학습 job 에 미치는 영향은 <a href="/ko/net/bgp/">BGP 글</a>에 정리했다. NCCL 의 기본값에서는 약 30초 동안 재전송한 뒤 오류를 반환한다. BFD 로 감지 시간을 줄이는 방법은 <a href="/ko/net/bfd/">BFD 글</a>에 있다.</li></ul></details>
+</section>
+<section id="drain" aria-labelledby="h-drain"><h2 id="h-drain">4. 설정: drain, 재부팅, 검증, 복귀</h2>
+<p>SONiC 의 <code class="nb" translate="no">TSA</code>(Traffic Shift Away)는 <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/TS" target="_blank" rel="noopener">BGP 정책을 변경해</a> 자신의 loopback 을 제외한 모든 경로를 withdraw 한다. BGP 세션은 유지된다. <code class="nb" translate="no">TSB</code>(Traffic Shift Back)는 원래 정책으로 되돌리고, <code class="nb" translate="no">TSC</code> 는 현재 상태를 표시한다. 이 세 명령을 다음 절차로 묶었다.</p>
+<ol class="steps"><li><b>check</b> — 다른 spine 이 Normal 이고 BGP 세션이 모두 Established 인지 확인한다. 아니면 중지한다.</li><li><b>drain</b> — 포트 수, 세션 수, 수신 경로 수를 기록하고 <code class="nb" translate="no">TSA</code> 와 <code class="nb" translate="no">config save</code> 를 실행한다. leaf 의 경로에서 이 스위치가 제외되고 송신 packet 이 0 에 가까워질 때까지 기다린다.</li><li><b>reboot</b> — cold reboot 하고 BGP 세션이 모두 Established 가 될 때까지 기다린다.</li><li><b>verify</b> — 2단계에서 기록한 값과 비교한다. 다르면 복귀하지 않는다.</li><li><b>undrain</b> — <code class="nb" translate="no">TSB</code> 와 <code class="nb" translate="no">config save</code> 를 실행하고 leaf 가 이 스위치를 다시 사용하는지 확인한다.</li></ol>
+<p>먼저 재부팅 없이 drain 과 복귀만 실행한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh ready; ./maint.sh drain spine1; ./lab.sh sh spine1 &#x27;sudo TSC no-stats; vtysh -c &quot;show bgp ipv4 unicast summary&quot; | grep ^Ethernet&#x27;; ./lab.sh sh leaf1 &#x27;ip route show 172.16.64.2/31&#x27;; ./maint.sh undrain spine1</b>
+leaf1 has 2 paths to 172.16.64.2
+07:52:00.3 spine2: Normal, sessions: 2 of 2
+07:52:01.7 TSA on spine1
+07:52:08.8 leaf1 no longer uses spine1
+07:52:10.2 spine1 sends 2 packets a second: drained
+System Mode: Maintenance
+Ethernet0       4      65011        28        27        7    0    0 00:00:48            3        1 leaf1
+Ethernet4       4      65012        28        27        7    0    0 00:00:48            3        1 leaf2
+172.16.64.2/31 nhid 121 via inet6 fe80::2045:9ff:fe07:adf2 dev Ethernet4 proto bgp src 10.0.0.11 metric 20
+ok   ports up: 4
+ok   sessions: 2 of 2
+ok   routes received: 6
+ok   failed services: 0
+07:52:14.4 TSB on spine1
+07:52:21.7 leaf1 uses spine1 again</pre>
+<p><code class="nb" translate="no">TSA</code> 를 실행하고 7.1초 뒤에 leaf1 이 spine1 을 경로에서 제외했다. spine1 은 leaf 마다 경로 3개를 계속 수신하지만 광고하는 것은 loopback 하나뿐이다. 남은 송신은 초당 2 packet 이다. 재부팅 여부와 관계없이 이 상태에서 케이블이나 광 모듈을 교체할 수 있다.</p>
+<p>다음은 트래픽을 전송하면서 전체 절차를 실행한 기록이다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 200 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 198 &amp; sleep 5; ./maint.sh drain spine1 &amp;&amp; ./maint.sh reboot spine1 &amp;&amp; ./maint.sh undrain spine1; wait</b>
+07:52:22.3 leaf1 uses: Ethernet0 Ethernet4
+07:52:30.3 spine2: Normal, sessions: 2 of 2
+07:52:32.1 TSA on spine1
+07:52:39.0 leaf1 no longer uses spine1
+07:52:39.1 leaf1 uses: Ethernet4
+07:52:40.5 spine1 sends 2 packets a second: drained
+07:52:40.5 cold reboot of spine1
+07:54:00.5 bgp container runs
+07:54:16.3 all sessions Established
+ok   ports up: 4
+ok   sessions: 2 of 2
+ok   routes received: 6
+ok   failed services: 0
+07:54:17.6 TSB on spine1
+07:54:24.8 leaf1 uses: Ethernet0 Ethernet4
+07:54:24.8 leaf1 uses spine1 again
+lost 0 of 640000, 0 of 32 flows, longest silence 0.00 s</pre>
+<p><b>packet 640,000개 중 손실은 0 이다.</b> leaf1 이 spine2 만 사용한 시간은 106초이고, 대부분은 재부팅에서 BGP 세션 수립까지의 96초다. 용량이 감소하는 시간을 줄이려면 부팅 시간을 줄여야 한다.</p>
+<h3>TSA 직후에 재부팅한 경우</h3>
+<p><code class="nb" translate="no">TSA</code> 와 <code class="nb" translate="no">config save</code> 가 끝나자마자 재부팅한다. 이웃의 경로를 확인하지 않는 절차다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 140 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 138 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo TSA &gt; /dev/null; sudo config save -y &gt; /dev/null&#x27;; ./maint.sh reboot spine1; wait</b>
+07:55:42.9 leaf1 uses: Ethernet0 Ethernet4
+07:55:50.7 cold reboot of spine1
+07:55:53  10.9 s  2 of 32 flows get nothing
+07:55:53  10.9 s  6 of 32 flows get nothing
+07:55:53  10.9 s  10 of 32 flows get nothing
+07:55:53  10.9 s  15 of 32 flows get nothing
+07:56:02  19.8 s  11 of 32 flows get nothing
+07:56:02  19.8 s  7 of 32 flows get nothing
+07:56:02  19.8 s  3 of 32 flows get nothing
+07:56:02  19.8 s  0 of 32 flows get nothing
+07:56:02.9 leaf1 uses: Ethernet4
+07:57:08.9 bgp container runs
+07:57:26.7 all sessions Established
+lost 13620 of 448000, 15 of 32 flows, longest silence 9.09 s</pre>
+<p>packet 13,620개가 손실됐고 가장 긴 중단은 9.1초다. <b>drain 하지 않은 3절의 결과와 차이가 없다.</b> <code class="nb" translate="no">TSA</code> 는 route-map 을 변경하는 명령이고, FRR 은 변경된 route-map 을 5초 뒤에 적용한다. withdraw 를 송신하기 전에 재부팅이 시작된 것이다. 정해진 시간을 기다리는 방법도 안전하지 않다. 세션과 경로가 많으면 더 오래 걸릴 수 있으므로 이웃의 경로로 판정한다.</p>
+<p>기록의 끝에서 leaf1 은 여전히 spine2 만 사용한다. <code class="nb" translate="no">config save</code> 로 저장한 Maintenance 상태가 재부팅 뒤에도 유지되기 때문이다. 이 동작 덕분에 검증하기 전에는 트래픽이 돌아오지 않는다. 반대로 복귀할 때 <code class="nb" translate="no">TSB</code> 뒤의 <code class="nb" translate="no">config save</code> 를 빠뜨리면 다음 재부팅에서 다시 Maintenance 상태가 된다.</p>
+<h3>두 spine 을 동시에 제외한 경우</h3>
+<p>spine2 를 drain 한 상태에서 spine1 의 drain 을 시도한 다음, 점검을 거치지 않고 <code class="nb" translate="no">TSA</code> 를 직접 실행한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./maint.sh drain spine2 &gt; /dev/null; ./maint.sh drain spine1; echo rc=$?; ./flows.py 35 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 33 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo TSA &gt; /dev/null&#x27;; sleep 12; ./lab.sh sh spine1 &#x27;sudo TSB &gt; /dev/null&#x27;; wait</b>
+07:58:30.6 spine2: Maintenance, sessions: 2 of 2
+07:58:30.6 STOP: no path would be left without spine1
+rc=1
+07:58:30.9 leaf1 uses: Ethernet0
+07:58:43  12.4 s  32 of 32 flows get nothing
+07:58:43.1 leaf1 uses: nothing
+07:58:56  26.0 s  31 of 32 flows get nothing
+07:58:56  26.0 s  27 of 32 flows get nothing
+07:58:56  26.0 s  23 of 32 flows get nothing
+07:58:56  26.0 s  19 of 32 flows get nothing
+07:58:56  26.0 s  15 of 32 flows get nothing
+07:58:56  26.0 s  11 of 32 flows get nothing
+07:58:56  26.0 s  7 of 32 flows get nothing
+07:58:56  26.0 s  3 of 32 flows get nothing
+07:58:56  26.0 s  0 of 32 flows get nothing
+07:58:56.8 leaf1 uses: Ethernet0
+lost 44288 of 112000, 32 of 32 flows, longest silence 13.85 s</pre>
+<p><code class="nb" translate="no">check</code> 는 대체 경로가 없다고 판단해 중지했다. 직접 실행한 <code class="nb" translate="no">TSA</code> 는 그대로 적용되어 <b>32개 flow 가 모두 13.8초 동안 중단됐다.</b> <code class="nb" translate="no">TSA</code> 자체는 다른 스위치의 상태를 확인하지 않는다. 여러 작업자나 자동화 job 이 동시에 유지보수할 수 있는 환경에서는 같은 plane 의 동시 작업을 제한하는 lock 이 필요하다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>5초는 FRR 의 <a href="https://github.com/FRRouting/frr/blob/stable/10.7/bgpd/bgpd.h" target="_blank" rel="noopener">bgpd.h</a> 에 있는 RMAP_DEFAULT_UPDATE_TIMER 의 값이다. <code translate="no">bgp route-map delay-timer</code> 로 변경할 수 있다.</li><li>경로를 withdraw 하지 않고 우선순위만 낮추는 방법도 있다. <a href="https://www.rfc-editor.org/rfc/rfc8326" target="_blank" rel="noopener">RFC 8326</a> 의 graceful shutdown 은 경로에 community 를 붙여 수신 측이 local preference 를 낮추게 한다. 유지보수 중에 다른 경로가 모두 중단되면 이 경로를 계속 쓸 수 있다는 장점이 있다. Cumulus Linux 의 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Maintenance-Mode/" target="_blank" rel="noopener">maintenance mode</a>가 이 방식이고, <a href="/ko/net/gateway/">게이트웨이 글</a>에서 ToR 에 적용했다. 이웃 장비를 직접 제어할 수 없는 경우의 순서는 <a href="https://www.rfc-editor.org/rfc/rfc8327" target="_blank" rel="noopener">RFC 8327</a> 에 정리되어 있다.</li><li>NIC 가 경로를 직접 지정하는 망(<a href="/ko/net/srv6/">SRv6 source routing</a>)에서는 BGP 광고를 withdraw 해도 트래픽이 이동하지 않는다. 이때는 NIC 나 controller 에서 그 스위치를 지나는 경로를 제외해야 한다. 1절의 MRC 가 이 방식이다.</li><li>hardware BFD 를 쓰는 플랫폼에서 TSA 상태의 <code translate="no">BGP_DEVICE_GLOBAL|STATE</code> 를 삭제하면 BFD 세션이 복구되지 않는 <a href="https://github.com/sonic-net/sonic-buildimage/issues/31582" target="_blank" rel="noopener">이슈</a>가 등록되어 있다. 설정 도구로 CONFIG_DB 를 교체하는 환경에서는 <code translate="no">TSB</code> 로 해제한 뒤에 교체한다.</li></ul></details>
+</section>
+<section id="leaf" aria-labelledby="h-leaf"><h2 id="h-leaf">5. leaf 재부팅: 스위치 계층에 대체 경로가 없다</h2>
+<p>leaf1 을 재부팅하면서 rail 0 과 rail 1 의 통신을 함께 측정한다. rail 0 은 leaf1 에, rail 1 은 leaf2 에 연결되어 있다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 140 tray1/172.16.0.0 tray2/172.16.0.2 | sed &quot;s/^/rail0  /&quot; &amp; ./flows.py 140 tray1/172.16.64.0 tray2/172.16.64.2 | sed &quot;s/^/rail1  /&quot; &amp; sleep 5; ./maint.sh reboot leaf1; wait</b>
+07:59:20.6 cold reboot of leaf1
+08:00:41.7 bgp container runs
+08:00:57.6 all sessions Established
+rail1  lost 0 of 448000, 0 of 32 flows, longest silence 0.00 s
+rail0  07:59:23   7.7 s  32 of 32 flows get nothing
+rail0  08:00:50  94.7 s  31 of 32 flows get nothing
+rail0  08:00:50  94.7 s  27 of 32 flows get nothing
+rail0  08:00:50  94.7 s  23 of 32 flows get nothing
+rail0  08:00:50  94.7 s  19 of 32 flows get nothing
+rail0  08:00:50  94.7 s  15 of 32 flows get nothing
+rail0  08:00:50  94.7 s  11 of 32 flows get nothing
+rail0  08:00:50  94.7 s  7 of 32 flows get nothing
+rail0  08:00:50  94.7 s  3 of 32 flows get nothing
+rail0  08:00:50  94.7 s  0 of 32 flows get nothing
+rail0  lost 278944 of 448000, 32 of 32 flows, longest silence 87.18 s</pre>
+<p>rail 1 은 손실이 없지만 <b>rail 0 은 87초 동안 완전히 중단됐다.</b> 서버의 NIC 는 leaf1 의 /31 주소를 게이트웨이로 쓰고 BGP 에 참여하지 않으므로, leaf1 에서 <code class="nb" translate="no">TSA</code> 를 실행해도 서버는 계속 leaf1 로 송신한다. 이 시간은 NCCL 의 기본 재전송 시간 약 30초보다 길다. 대응 방법은 세 가지다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:30.3em"><colgroup><col style="--w:8.7em"><col style="--w:11.8em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">방법</th><th scope="col">조건</th><th scope="col">재부팅 중의 영향</th></tr></thead><tbody><tr><th scope="row">다른 plane 으로 우회</th><td data-l="조건"><span>NIC 포트가 plane 마다 있고, transport 가 plane 하나의 장애를 처리한다</span></td><td data-l="재부팅 중의 영향"><span>연결된 GPU 의 대역폭이 절반으로 감소한다</span></td></tr><tr><th scope="row">서버를 두 leaf 에 multihoming</th><td data-l="조건"><span>서버의 bonding 이나 EVPN multihoming</span></td><td data-l="재부팅 중의 영향"><span>링크 하나의 용량이 감소한다</span></td></tr><tr><th scope="row">job 과 일정을 조율</th><td data-l="조건"><span>checkpoint 를 저장하고 해당 노드를 scheduler 에서 제외한다</span></td><td data-l="재부팅 중의 영향"><span>그 노드의 job 이 중단된다</span></td></tr></tbody></table></div>
+<p>기준망의 근거인 GB300 NVL72 참조 설계는 plane 이 두 개이므로 첫째 방법을 쓸 수 있다. 다만 plane 이 두 개라는 것만으로 충분하지 않다. <b>NIC 와 collective library 가 포트 하나의 down 을 오류로 처리하지 않고 나머지 포트로 계속 전송하는지 확인해야 한다.</b> 이 시험망에는 plane 이 하나뿐이어서 확인하지 못했다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>MRC 논문에 따르면 NIC 포트가 down 되면 원격 QP 에도 포트 상태를 알려 그 plane 을 피하게 하며, 전환에는 보통 수 초가 걸린다. plane 네 개와 여덟 개 구성을 운영하고, plane 이 많을수록 포트 하나의 영향이 작다. GB300 의 plane 두 개는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">NVIDIA 참조 설계</a>의 구성이다.</li><li>서버를 스위치 두 대에 연결하는 구성은 <a href="/ko/net/lacp/">LACP 글</a>(dual-ToR)과 <a href="/ko/net/multihoming/">EVPN multihoming 글</a>에서 다룬다.</li></ul></details>
+</section>
+<section id="warm" aria-labelledby="h-warm"><h2 id="h-warm">6. warm reboot: 초기화 sequence 와 측정</h2>
+<p>warm reboot 은 control plane 의 상태를 저장하고 kexec 로 kernel 을 교체한 뒤, 저장한 상태와 새로 계산한 상태를 비교해 차이만 ASIC 에 적용한다. ASIC 은 이 과정에서 reset 되지 않으므로, 지원하는 플랫폼에서는 기존 forwarding table 로 계속 forwarding 한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 100 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 98 &amp; sleep 5; timeout 80 ./lab.sh sh spine1 &#x27;sudo warm-reboot -v&#x27; 2&gt; /dev/null | awk &#x27;/Starting|Pausing|Stopping (bgp|swss|syncd)|Pre-shut|Backing|Rebooting/ { print $4, substr($0, 33); fflush() }&#x27;; wait</b>
+08:03:37.6 leaf1 uses: Ethernet0 Ethernet4
+08:03:42 Starting warm-reboot
+08:03:48 Pausing orchagent ...
+08:03:48 Starting lag_keepalive to send LACPDUs ...
+08:03:55 Stopping bgp ...
+08:03:56.8 leaf1 uses: Ethernet4
+08:04:00 Stopping swss ...
+08:04:00 Pre-shutdown succeeded, state: pre-shutdown-succeeded ...
+08:04:01 Stopping syncd ...
+08:04:03 Backing up database ...
+08:04:09 Rebooting with /sbin/kexec -e to SONiC-OS-202611.1316228-8b9081dd1 ...
+08:04:39.3 leaf1 uses: Ethernet0 Ethernet4
+lost 0 of 320000, 0 of 32 flows, longest silence 0.00 s</pre>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 610" role="img" aria-label="orchagent 정지, bgp 종료, SAI 상태와 Redis 저장, kexec, 복원, APPLY_VIEW 순서로 진행된다" style="min-width:820px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="152.0" y="20.0" class="t tb keep" text-anchor="middle">warm-reboot</text><text x="152.0" y="38.0" class="tm keep" text-anchor="middle">spine1</text><line x1="152" y1="46" x2="152" y2="602" class="life"/><text x="330.0" y="20.0" class="t tb keep" text-anchor="middle">swss</text><text x="330.0" y="38.0" class="tm keep" text-anchor="middle">orchagent</text><line x1="330" y1="46" x2="330" y2="602" class="life"/><text x="505.0" y="20.0" class="t tb keep" text-anchor="middle">syncd</text><text x="505.0" y="38.0" class="tm keep" text-anchor="middle">SAI, ASIC</text><line x1="505" y1="46" x2="505" y2="602" class="life"/><text x="680.0" y="20.0" class="t tb keep" text-anchor="middle">/host</text><text x="680.0" y="38.0" class="tm keep" text-anchor="middle">저장 장치</text><line x1="680" y1="46" x2="680" y2="602" class="life"/><text x="846.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="846.0" y="38.0" class="tm keep" text-anchor="middle">이웃 스위치</text><line x1="846" y1="46" x2="846" y2="602" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">종료: control plane 의 상태를 저장한다</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">+6 s</text><line x1="156.0" y1="111.0" x2="326.0" y2="111.0" class="ar" marker-end="url(#ah-w)"/><text x="241.0" y="104.0" class="t" text-anchor="middle">orchagent 정지</text><text x="241.0" y="126.0" class="tm sm" text-anchor="middle">새 변경 거부</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">+13 s</text><line x1="156.0" y1="157.0" x2="842.0" y2="157.0" class="ar" marker-end="url(#ah-w)"/><rect x="408.0" y="139.0" width="182.0" height="14" class="bg"/><text x="499.0" y="150.0" class="t" text-anchor="middle">bgp 컨테이너 종료: BGP 세션 종료</text><text x="14.0" y="207.0" class="t tn" text-anchor="start">+15 s</text><rect x="760.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="846.0" y="199.0" class="t" text-anchor="middle">spine1 제외</text><text x="846.0" y="215.0" class="tm sm" text-anchor="middle">spine2 만 사용</text><text x="14.0" y="253.0" class="t tn" text-anchor="start">+18 s</text><line x1="156.0" y1="249.0" x2="501.0" y2="249.0" class="ar" marker-end="url(#ah-w)"/><rect x="286.9" y="231.0" width="83.1" height="14" class="bg"/><text x="328.5" y="242.0" class="t" text-anchor="middle">pre-shutdown</text><rect x="268.6" y="253.0" width="119.9" height="14" class="bg"/><text x="328.5" y="264.0" class="tm sm" text-anchor="middle">SAI 상태를 파일로 저장</text><text x="14.0" y="299.0" class="t tn" text-anchor="start">+21 s</text><line x1="156.0" y1="295.0" x2="676.0" y2="295.0" class="ar" marker-end="url(#ah-w)"/><rect x="331.1" y="277.0" width="169.8" height="14" class="bg"/><text x="416.0" y="288.0" class="t" text-anchor="middle">Redis 전체를 dump.rdb 로 저장</text><rect x="8" y="318" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="332.0" class="t tb sm keep" text-anchor="start">kexec: 새 kernel 로 전환한다. ASIC 은 reset 하지 않는다</text><text x="14.0" y="371.0" class="t tn" text-anchor="start">+27 s</text><rect x="66.0" y="347.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="152.0" y="363.0" class="t" text-anchor="middle">kexec</text><text x="152.0" y="379.0" class="tm sm" text-anchor="middle">SONIC_BOOT_TYPE=warm</text><rect x="8" y="390" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="404.0" class="t tb sm keep" text-anchor="start">복원: 저장한 상태를 읽고 새 설정과의 차이만 ASIC 에 적용한다</text><text x="14.0" y="443.0" class="t tn" text-anchor="start"></text><line x1="676.0" y1="439.0" x2="509.0" y2="439.0" class="ar" marker-end="url(#ah-w)"/><text x="592.5" y="432.0" class="t" text-anchor="middle">상태 복원</text><text x="14.0" y="489.0" class="t tn" text-anchor="start">+49 s</text><line x1="334.0" y1="485.0" x2="501.0" y2="485.0" class="ar" marker-end="url(#ah-w)"/><text x="417.5" y="478.0" class="t" text-anchor="middle">APPLY_VIEW</text><text x="417.5" y="500.0" class="tm sm" text-anchor="middle">차이 23건 적용</text><text x="14.0" y="535.0" class="t tn" text-anchor="start">+57 s</text><rect x="760.0" y="511.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="846.0" y="527.0" class="t" text-anchor="middle">spine1 다시 사용</text><text x="846.0" y="543.0" class="tm sm" text-anchor="middle">BGP 세션 재수립</text><text x="14.0" y="581.0" class="t tn" text-anchor="start">+169 s</text><rect x="66.0" y="557.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="152.0" y="573.0" class="t" text-anchor="middle">finalizer</text><text x="152.0" y="589.0" class="tm sm" text-anchor="middle">reconciled 확인</text></svg></div><figcaption>그림 3. warm reboot 의 순서와 시각(측정, 명령 실행 후 경과 시간). leaf1 은 bgp 컨테이너가 종료될 때 이미 spine1 을 경로에서 제외했다.</figcaption></figure>
+<p>packet 320,000개 중 손실은 없었고 leaf1 이 spine2 만 사용한 시간은 42초다. <b>그러나 손실이 없었던 이유는 ASIC 의 forwarding 유지가 아니라 ECMP 다.</b> bgp 컨테이너가 종료되자 leaf1 은 약 2초 뒤에 spine1 을 경로에서 제외했고, kexec 는 그 12초 뒤에 실행됐다. 즉 대체 경로가 있는 spine 에서 warm reboot 은 drain 을 포함한 절차가 되고, cold reboot 과의 차이는 용량이 감소한 시간뿐이다.</p>
+<figure class="plate"><div class="legend"><span><i class="node"></i>packet 손실</span><span><i class="ctl"></i>spine2 만 사용</span><span><i class="task"></i>TSA</span></div><div class="fig-scroll"><svg viewBox="0 0 940 242" role="img" aria-label="drain 없는 재부팅과 TSA 직후의 재부팅에서만 손실이 발생하고, 용량이 감소한 시간은 warm reboot 이 가장 짧다" style="min-width:820px"><line x1="292.7" y1="22" x2="292.7" y2="214" class="gone" stroke-width="2"/><text x="292.7" y="232.0" class="t sm tn" text-anchor="middle">0</text><line x1="406.0" y1="22" x2="406.0" y2="214" class="life"/><text x="406.0" y="232.0" class="t sm tn" text-anchor="middle">20</text><line x1="519.3" y1="22" x2="519.3" y2="214" class="life"/><text x="519.3" y="232.0" class="t sm tn" text-anchor="middle">40</text><line x1="632.7" y1="22" x2="632.7" y2="214" class="life"/><text x="632.7" y="232.0" class="t sm tn" text-anchor="middle">60</text><line x1="746.0" y1="22" x2="746.0" y2="214" class="life"/><text x="746.0" y="232.0" class="t sm tn" text-anchor="middle">80</text><line x1="859.3" y1="22" x2="859.3" y2="214" class="life"/><text x="859.3" y="232.0" class="t sm tn" text-anchor="middle">100</text><text x="298.7" y="16.0" class="t sm tb" text-anchor="start">재부팅 명령</text><text x="16.0" y="43.0" class="t sm tb" text-anchor="start">drain 없이</text><text x="16.0" y="60.0" class="t sm" text-anchor="start">손실 10,005개</text><rect x="350.5" y="34.0" width="490.7" height="24.0" rx="3" class="bar ctl"/><rect x="307.4" y="34.0" width="39.7" height="24.0" rx="3" class="bar solid"/><text x="595.8" y="50.0" class="t sm" text-anchor="middle">spine2 만 사용 87초</text><text x="16.0" y="89.0" class="t sm tb" text-anchor="start">TSA 직후 재부팅</text><text x="16.0" y="106.0" class="t sm" text-anchor="start">손실 13,620개</text><rect x="361.8" y="80.0" width="554.2" height="24.0" rx="3" class="bar ctl"/><rect x="305.7" y="80.0" width="51.0" height="24.0" rx="3" class="bar solid"/><text x="638.9" y="96.0" class="t sm" text-anchor="middle">spine2 만 사용, TSB 까지 계속</text><text x="16.0" y="135.0" class="t sm tb" text-anchor="start">drain 완료 후 재부팅</text><text x="16.0" y="152.0" class="t sm" text-anchor="start">손실 0</text><rect x="284.2" y="126.0" width="599.5" height="24.0" rx="3" class="bar ctl"/><circle cx="245.1" cy="138" r="5" class="dot task"/><text x="236.1" y="142.0" class="t sm" text-anchor="end">TSA</text><text x="583.9" y="142.0" class="t sm" text-anchor="middle">spine2 만 사용 106초</text><text x="16.0" y="181.0" class="t sm tb" text-anchor="start">warm reboot</text><text x="16.0" y="198.0" class="t sm" text-anchor="start">손실 0</text><rect x="376.5" y="172.0" width="240.8" height="24.0" rx="3" class="bar ctl"/><text x="496.9" y="188.0" class="t sm" text-anchor="middle">spine2 만 사용 42초</text><text x="16.0" y="232.0" class="t sm" text-anchor="start">재부팅 명령 후 (초)</text></svg></div><figcaption>그림 4. spine1 을 네 가지 방법으로 재부팅한 기록(측정). 주황색은 packet 이 손실된 구간, 보라색은 leaf1 이 spine2 만 사용해 leaf–spine 용량이 절반인 구간이다. drain 을 완료하면 손실이 없고, warm reboot 은 용량이 감소하는 시간을 줄인다.</figcaption></figure>
+<p>재부팅이 끝난 뒤에는 상태 복원이 완료됐는지 확인한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;show reboot-cause; show warm_restart state | grep -E &quot;name|orchagent|syncd|bgp|warm-shutdown&quot;; sudo grep -hE &quot;WARMBOOT_FINALIZER|operations to execute|orchagent warm start state&quot; /var/log/syslog.1 /var/log/syslog 2&gt; /dev/null | grep -v Waiting | tail -6 | sort | cut -c12-19,34-150&#x27;</b>
+User issued &#x27;warm-reboot&#x27; command [User: admin, Time: Sun Dec 27 08:03:42 AM UTC 2026]
+name             restore_count  state
+teamsyncd                    1  reconciled
+bgp                          1  reconciled
+gearsyncd                    1
+fdbsyncd                     1  reconciled
+syncd                        1
+neighsyncd                   1  reconciled
+warm-shutdown                0  warm-shutdown-succeeded
+orchagent                    1  reconciled
+portsyncd                    1
+ 08:04:31 NOTICE syncd#syncd: :- compareViews: ASIC operations to execute: 23
+ 08:04:31 NOTICE syncd#syncd: :- executeOperationsOnAsic: operations to execute on ASIC: 23
+ 08:04:31 NOTICE swss#orchagent: :- setWarmStartState: orchagent warm start state changed to reconciled
+ 08:06:31 NOTICE root: WARMBOOT_FINALIZER : Finalizing warmboot...
+ 08:06:31 NOTICE root: WARMBOOT_FINALIZER : Tearing down control plane assistant ...
+ 08:06:41 NOTICE root: WARMBOOT_FINALIZER : Save in-memory database after warm/fast reboot ...</pre>
+<p>syncd 가 비교 결과로 ASIC 에 적용한 작업은 23개이고 orchagent, neighsyncd, bgp 의 상태는 <code class="nb" translate="no">reconciled</code> 다. warmboot-finalizer 는 이 상태를 확인한 다음 설정을 저장하고 종료했다. 재부팅 명령을 실행하고 179초가 지난 시점이다. <b>BGP 세션 복구가 아니라 finalizer 의 종료가 warm reboot 의 완료 시점이다.</b> 그 전에는 다음 작업을 시작하지 않는다.</p>
+<h3>실제 스위치에서 forwarding 을 유지하려면</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:30.7em"><colgroup><col style="--w:8.3em"><col style="--w:12.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">조건</th><th scope="col">충족하지 못하면</th></tr></thead><tbody><tr><th scope="row">ASIC, SDK</th><td data-l="조건"><span>warm reboot 지원 (1절)</span></td><td data-l="충족하지 못하면"><span>orchagent 가 중단되고 cold reboot 으로 복구해야 한다</span></td></tr><tr><th scope="row">BGP</th><td data-l="조건"><span>재부팅하는 스위치에 graceful restart 를 설정하고, 이웃이 helper 로 동작한다</span></td><td data-l="충족하지 못하면"><span>이 시험처럼 이웃이 경로를 삭제한다</span></td></tr><tr><th scope="row">LACP</th><td data-l="조건"><span>slow rate(timeout 90초) 또는 retry count 확장</span></td><td data-l="충족하지 못하면"><span>이웃이 LAG 를 down 으로 처리한다</span></td></tr><tr><th scope="row">ARP, neighbor</th><td data-l="조건"><span>서버의 ARP timeout 이 control plane 의 중단 시간보다 길다</span></td><td data-l="충족하지 못하면"><span>게이트웨이 주소를 확인하지 못해 서버가 송신을 중단한다</span></td></tr><tr><th scope="row">이미지</th><td data-l="조건"><span>이전 이미지와 새 이미지의 ASIC 설정이 같다</span></td><td data-l="충족하지 못하면"><span>사전 점검에서 거부된다 (7절)</span></td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>순서는 SONiC 의 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/warm-reboot/system-warmboot.md" target="_blank" rel="noopener">warm reboot 설계 문서</a>와 <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/fast-reboot" target="_blank" rel="noopener">스크립트</a>에서 확인했다. <code translate="no">warm-reboot</code> 과 <code translate="no">fast-reboot</code> 은 같은 스크립트이며 실행한 이름으로 동작을 구분한다. fast reboot 은 kexec 를 쓰지만 ASIC 은 초기화한다.</li><li>SONiC 이 BGP graceful restart 를 설정하는 장비 유형은 ToRRouter 이고, 이 시험의 spine1 은 LeafRouter 다. graceful restart 를 쓰면 스위치 전체가 정지했을 때 이웃이 경로를 오래 유지하는 단점이 있다(<a href="/ko/net/bgp/">BGP 글</a>). warm reboot 중에 bgpd 가 End-of-RIB 를 너무 일찍 보내 이웃이 경로를 삭제하는 <a href="https://github.com/sonic-net/sonic-buildimage/issues/30416" target="_blank" rel="noopener">결함</a>은 2026년 11월에 수정됐다.</li><li>LACP 의 조건은 <a href="/ko/net/lacp/">LACP 글</a>에, ARP 의 조건은 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/System-Power-and-Switch-Reboot/" target="_blank" rel="noopener">Cumulus Linux 문서</a>에 있다. Cumulus Linux 는 BGP graceful restart timer 를 180초 이상으로 설정하고, ARP timeout 이 약 180초보다 짧은 서버는 값을 늘리도록 안내한다. LAG 가 많은 스위치에서는 member 를 다시 추가하는 데 3초가 넘으면 LACP 상태를 잃는 <a href="https://github.com/sonic-net/sonic-buildimage/issues/30517" target="_blank" rel="noopener">이슈</a>도 등록되어 있다.</li><li>이 시험에서는 spine1 의 CONFIG_DB 에 포트 4개만 남겼다. 가상 스위치에는 NIC 이 다섯 개(관리용 하나, 데이터용 네 개)뿐이고, NIC 이 없는 포트가 설정에 있으면 9절처럼 실패한다.</li></ul></details>
+</section>
+<section id="refuse" aria-labelledby="h-refuse"><h2 id="h-refuse">7. 사전 점검: 조건을 충족하지 못하면 재부팅하지 않는다</h2>
+<p><code class="nb" translate="no">warm-reboot</code> 은 재부팅하기 전에 조건을 점검하고, 충족하지 못하면 종료 코드를 반환하고 중지한다. 먼저 <code class="nb" translate="no">/host</code> 의 여유 공간을 약 60 MB 로 줄인다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sudo fallocate -l $(($(df -k /host | awk &quot;END { print \$4 }&quot;) - 60000))K /host/fill; sudo warm-reboot -v 2&gt;&amp;1 | tail -3 | cut -c1-200; echo rc=${PIPESTATUS[0]}; sudo rm /host/fill; uptime -p&#x27;</b>
+Sun Dec 27 08:06:48 AM UTC 2026 /host has 59896K bytes available, not enough for warm reboot.
+Sun Dec 27 08:06:48 AM UTC 2026 warm-reboot failure (3) cleanup ...
+Sun Dec 27 08:06:48 AM UTC 2026 Cancel warm-reboot: code (0)
+rc=3
+up 2 minutes</pre>
+<p>warm reboot 의 임시 파일에는 100 MB 가 필요하므로 종료 코드 3 으로 중지했고, 스위치는 계속 동작한다. 다음은 swss 의 warm restart 를 활성화한 상태로 둔 경우다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sudo config warm_restart enable swss; sudo warm-reboot; echo rc=$?; sudo config warm_restart disable swss&#x27;</b>
+Warm restart flag for swss is set. Please check if a warm restart for swss is in progress.
+rc=1</pre>
+<p>다른 warm restart 가 진행 중일 수 있으므로 거부한다. 8절의 작업 뒤에 이 설정을 비활성화하지 않으면 다음 warm reboot 이 거부된다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">종료 코드</th><th scope="col">점검 항목</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">1</th><td data-l="점검 항목"><span>다른 warm restart 의 flag, ASIC 설정의 변경, 컨테이너 무응답</span></td><td data-l="조치"><span>메시지의 항목을 확인한다. ASIC 설정이 바뀌는 업그레이드는 cold reboot 으로 한다</span></td></tr><tr><th scope="row">2</th><td data-l="점검 항목"><span>플랫폼의 지원 여부. NVIDIA ASIC 에서는 ISSU 설정을 확인한다</span></td><td data-l="조치"><span>ISSU 를 활성화하거나 cold reboot 을 사용한다</span></td></tr><tr><th scope="row">3</th><td data-l="점검 항목"><span><code translate="no">/host</code> 의 여유 공간</span></td><td data-l="조치"><span>이전 이미지와 core 파일을 삭제한다</span></td></tr><tr><th scope="row">10</th><td data-l="점검 항목"><span>orchagent 의 정지. 2초 간격으로 5번 시도한다</span></td><td data-l="조치"><span>route 나 포트의 변경이 끝난 뒤에 다시 실행한다</span></td></tr><tr><th scope="row">15</th><td data-l="점검 항목"><span>Redis DB 의 무결성</span></td><td data-l="조치"><span>cold reboot 으로 초기화한다</span></td></tr><tr><th scope="row">21</th><td data-l="점검 항목"><span>다음 부팅 이미지의 검증</span></td><td data-l="조치"><span>이미지를 다시 설치한다</span></td></tr><tr><th scope="row">25</th><td data-l="점검 항목"><span>PFC storm 진행 여부</span></td><td data-l="조치"><span>storm 의 원인을 먼저 제거한다</span></td></tr><tr><th scope="row">40</th><td data-l="점검 항목"><span>SSD 의 잔여 수명</span></td><td data-l="조치"><span>저장 장치를 교체한다</span></td></tr></tbody></table></div>
+<p>여기까지는 중지해도 스크립트가 warm restart 설정을 되돌리므로 스위치가 계속 동작한다. orchagent 를 정지한 다음부터는 되돌리지 않는다. <b>syncd 의 pre-shutdown 이 실패해도 log 만 남기고 kexec 까지 진행한다.</b> 따라서 종료 코드만으로 성공을 판정할 수 없고 재부팅 뒤의 상태를 확인해야 한다(9절).</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>코드의 의미는 202611 브랜치의 <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/fast-reboot" target="_blank" rel="noopener">스크립트</a>에서 확인했다. 시험에서 재현한 것은 1 과 3 이다. <code translate="no">-f</code>, <code translate="no">-i</code>, <code translate="no">-d</code> 옵션을 쓰면 각각 orchagent 정지, ASIC 설정, DB 점검의 실패를 무시하고 진행한다. 표의 조치는 내 판단이다.</li><li><b>이 점검을 통과했다고 해서 ASIC 이 warm reboot 을 지원하는 것은 아니다.</b> 스크립트에서 ASIC 의 지원 여부를 확인하는 것은 NVIDIA 뿐이다. <a href="https://github.com/sonic-net/sonic-mgmt/issues/28787" target="_blank" rel="noopener">sonic-mgmt 28787</a> 의 Tomahawk 5, 6 플랫폼에서는 재부팅한 뒤에 syncd 가 스위치를 초기화하지 못해 orchagent 가 종료됐다.</li><li>PFC storm 이 진행 중이면 warm reboot 을 거부하는 이유는 복원 과정에서 실패할 수 있기 때문이라고 스크립트의 메시지에 나와 있다.</li></ul></details>
+</section>
+<section id="part" aria-labelledby="h-part"><h2 id="h-part">8. 컨테이너 재시작: warm restart 설정에 따라 범위가 다르다</h2>
+<p>전체 재부팅 없이 컨테이너 하나만 재시작해야 할 때가 있다. swss 는 orchagent 가 있는 컨테이너다. 먼저 기본 설정에서 재시작한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 100 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 98 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo systemctl restart swss&#x27;; wait; ./lab.sh sh spine1 &#x27;docker ps --format &quot;table {{.Names}}\t{{.Status}}&quot; | grep -E &quot;NAMES|^(swss|syncd|bgp|teamd) &quot;&#x27;</b>
+08:06:51.1 leaf1 uses: Ethernet0 Ethernet4
+08:07:17.6 leaf1 uses: Ethernet4
+08:07:46.6 leaf1 uses: Ethernet0 Ethernet4
+lost 102 of 320000, 17 of 32 flows, longest silence 0.07 s
+NAMES            STATUS
+bgp              Up About a minute
+syncd            Up About a minute
+teamd            Up About a minute
+swss             Up About a minute</pre>
+<p>swss 만 재시작했는데 <b>syncd, bgp, teamd 도 함께 재시작됐다.</b> leaf1 은 29초 동안 spine2 만 사용했고 packet 102개가 손실됐다. 실제 스위치에서는 syncd 가 다시 시작하면서 ASIC 도 reset 하므로 영향이 이보다 클 수 있다. 다음은 warm restart 를 활성화한 상태다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh ready; ./lab.sh sh spine1 &#x27;sudo config warm_restart enable swss&#x27;; ./flows.py 100 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 98 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo systemctl restart swss&#x27;; wait; ./lab.sh sh spine1 &#x27;docker ps --format &quot;table {{.Names}}\t{{.Status}}&quot; | grep -E &quot;NAMES|^(swss|syncd|bgp|teamd) &quot;; sudo config warm_restart disable swss&#x27;</b>
+leaf1 has 2 paths to 172.16.64.2
+08:08:33.9 leaf1 uses: Ethernet0 Ethernet4
+lost 0 of 320000, 0 of 32 flows, longest silence 0.00 s
+NAMES            STATUS
+bgp              Up 2 minutes
+syncd            Up 2 minutes
+teamd            Up 2 minutes
+swss             Up About a minute</pre>
+<p>swss 만 재시작됐고 손실은 없다. leaf1 의 경로도 바뀌지 않았다. 작업이 끝나면 <code translate="no">config warm_restart disable swss</code> 로 되돌린다. <b>기본 설정의 <code class="nb" translate="no">systemctl restart swss</code> 는 drain 이 필요한 작업으로 분류한다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>cold 재시작이 ASIC_DB 를 비우고 ASIC 을 reset 한다는 설명은 <a href="https://github.com/sonic-net/sonic-buildimage/pull/31412" target="_blank" rel="noopener">sonic-buildimage 31412</a> 에 있다. 그 PR 은 warm 또는 fast 부팅이 끝나기 전에 syncd 가 종료되면 cold 시작으로 전환하는 변경이며, 아직 merge 되지 않았다.</li><li>teamd 의 warm restart 와 LACP timeout 의 관계는 <a href="/ko/net/lacp/">LACP 글</a>에 있다.</li></ul></details>
+</section>
+<section id="failed" aria-labelledby="h-failed"><h2 id="h-failed">9. warm reboot 실패: 포트와 BGP 는 정상으로 표시된다</h2>
+<p>spine1 의 설정을 포트 32개로 되돌리고 warm reboot 을 다시 실행한다. 이 가상 스위치에는 데이터용 NIC 이 네 개뿐이므로 설정과 실제 하드웨어가 일치하지 않는 상태다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 120 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 118 &amp; sleep 5; timeout 80 ./lab.sh sh spine1 &#x27;sudo warm-reboot -v&#x27; 2&gt; /dev/null | awk &#x27;/Starting|Pausing|Stopping (bgp|swss|syncd)|Pre-shut|Backing|Rebooting/ { print $4, substr($0, 33); fflush() }&#x27;; wait</b>
+08:12:18.1 leaf1 uses: Ethernet0 Ethernet4
+08:12:23 Starting warm-reboot
+08:12:28 Pausing orchagent ...
+08:12:29 Starting lag_keepalive to send LACPDUs ...
+08:12:36 Stopping bgp ...
+08:12:37.5 leaf1 uses: Ethernet4
+08:12:41 Stopping swss ...
+08:12:42 Pre-shutdown succeeded, state: pre-shutdown-succeeded ...
+08:12:42 Stopping syncd ...
+08:12:46 Backing up database ...
+08:12:51 Rebooting with /sbin/kexec -e to SONiC-OS-202611.1316228-8b9081dd1 ...
+08:14:07.1 leaf1 uses: Ethernet0 Ethernet4
+lost 0 of 384000, 0 of 32 flows, longest silence 0.00 s</pre>
+<p>명령의 출력은 6절과 같고 손실도 없다. leaf1 은 spine1 을 다시 사용한다. 몇 분 뒤에 spine1 의 상태를 확인한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 260; ./lab.sh sh spine1 &#x27;show interfaces status | head -4; systemctl is-active swss syncd bgp; docker ps -a --format &quot;{{.Names}} {{.Status}}&quot; | grep -E &quot;swss|syncd&quot;; sudo grep -hE &quot;inconsistent state|finish reconcile|No such device&quot; /var/log/syslog.1 /var/log/syslog 2&gt; /dev/null | tail -5 | cut -c12-19,27-230&#x27;</b>
+  Interface            Lanes    Speed    MTU    FEC           Alias    Vlan    Oper    Admin    Type    Asym PFC
+-----------  ---------------  -------  -----  -----  --------------  ------  ------  -------  ------  ----------
+  Ethernet0      25,26,27,28      40G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
+  Ethernet4      29,30,31,32      40G   9100    N/A    fortyGigE0/4  routed      up       up     N/A         N/A
+failed
+active
+active
+gbsyncd Up 5 minutes
+syncd Up 5 minutes
+swss Exited (0) 3 minutes ago
+ 08:11:47 spine1 INFO swss#supervisord: tunnelmgrd delete tunnel &quot;tun0&quot; failed: No such device
+ 08:13:15 spine1 WARNING syncd#syncd: :- vs_set_dev_mtu: failed to set mtu on eth7 to 9122: No such device
+ 08:13:14 spine1 ERR syncd#syncd: :- executeOperationsOnAsic: Error while executing asic operations, ASIC is in inconsistent state: :- asic_process_event: failed to execute api: create, key: SAI_OBJECT_TYPE_HOSTI
+ 08:14:06 spine1 INFO swss#supervisord: tunnelmgrd delete tunnel &quot;tun0&quot; failed: No such device
+ 08:18:09 spine1 NOTICE root: WARMBOOT_FINALIZER : Some components didn&#x27;t finish reconcile: orchagent neighsyncd ...</pre>
+<p><b>swss 가 failed 상태다.</b> 포트는 up 이고 BGP 컨테이너도 active 지만 orchagent 가 없으므로, 이후의 경로 변경은 ASIC 에 반영되지 않는다. syncd 는 NIC 이 없는 포트의 HOSTIF(포트에 대응하는 kernel interface)를 생성하지 못해 <code translate="no">ASIC is in inconsistent state</code> 를 기록했고, 실패가 최종적으로 기록된 것은 kexec 약 5분 뒤 finalizer 의 메시지다. 같은 설정으로 cold 부팅한 3절과 4절에서는 문제가 없었다. warm 부팅에서는 비교 결과를 적용하는 작업 하나가 실패하자 전체 복원이 실패했다.</p>
+<p>이 시험에서는 kernel 이 forwarding 하므로 손실이 나타나지 않았다. 실제 스위치에서는 더 심각할 수 있다. SONiC 이슈 29310 에는 pre-shutdown 중에 syncd 가 종료된 뒤 <b>트래픽을 전혀 forwarding 하지 않으면서 CLI 에는 포트가 up 으로 표시된</b> 사례가 등록되어 있다. 포트 상태를 복원된 Redis 에서 읽기 때문이다. 자동으로 cold 부팅으로 전환되지 않으며, cold reboot 으로만 복구된다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">확인 항목</th><th scope="col">성공 (6절)</th><th scope="col">실패 (9절)</th></tr></thead><tbody><tr><th scope="row">명령의 출력</th><td data-l="성공 (6절)"><span>kexec 까지 진행</span></td><td data-l="실패 (9절)"><span>kexec 까지 진행</span></td></tr><tr><th scope="row">포트, BGP 세션</th><td data-l="성공 (6절)"><span>up, Established</span></td><td data-l="실패 (9절)"><span>up, Established</span></td></tr><tr><th scope="row"><code translate="no">systemctl is-active swss</code></th><td data-l="성공 (6절)"><span>active</span></td><td data-l="실패 (9절)"><span><b>failed</b></span></td></tr><tr><th scope="row"><code translate="no">show warm_restart state</code> 의 orchagent</th><td data-l="성공 (6절)"><span>reconciled</span></td><td data-l="실패 (9절)"><span><b>reconciled 가 아니다</b></span></td></tr><tr><th scope="row">finalizer 의 log</th><td data-l="성공 (6절)"><span>Finalizing warmboot</span></td><td data-l="실패 (9절)"><span><b>Some components didn&#x27;t finish reconcile</b></span></td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/image_config/warmboot-finalizer/finalize-warmboot.sh" target="_blank" rel="noopener">finalizer</a> 는 orchagent, neighsyncd, bgp 등의 상태를 5초 간격으로 60번, 최대 5분 동안 확인한다. 그래서 실패는 약 5분 뒤에야 기록된다. 더 빨리 감지하려면 부팅 직후부터 <code translate="no">systemctl is-active swss syncd</code> 를 확인한다.</li><li>이슈의 원문은 <a href="https://github.com/sonic-net/sonic-buildimage/issues/29310" target="_blank" rel="noopener">sonic-buildimage 29310</a> 이며 심각도는 Critical 이고 아직 해결되지 않았다. 표의 BGP 상태는 leaf1 이 spine1 을 다시 사용한 것으로 판단했다.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. 실제 규모: 유지보수 단위와 소요 시간</h2>
+<p>이 시리즈의 기준 시스템은 GPU 576개, plane 2개, leaf 32대, spine 12대다. plane 하나에 leaf 16대와 spine 6대가 있고, leaf 한 대에는 GPU 36개의 NIC 포트와 spine 으로 가는 링크 36개가 연결된다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">유지보수 단위</th><th scope="col">감소하는 용량</th><th scope="col">영향받는 GPU</th><th scope="col">횟수</th></tr></thead><tbody><tr><th scope="row">spine 1대</th><td data-l="감소하는 용량"><span>plane 용량의 1/6, 전체의 8.3%</span></td><td data-l="영향받는 GPU"><span>그 plane 의 leaf 간 트래픽 전체</span></td><td data-l="횟수"><span>12</span></td></tr><tr><th scope="row">leaf 1대</th><td data-l="감소하는 용량"><span>연결된 GPU 의 대역폭 50%</span></td><td data-l="영향받는 GPU"><span>36</span></td><td data-l="횟수"><span>32</span></td></tr><tr><th scope="row">plane 전체</th><td data-l="감소하는 용량"><span>전체 대역폭의 50%</span></td><td data-l="영향받는 GPU"><span>576</span></td><td data-l="횟수"><span>2</span></td></tr></tbody></table></div>
+<p><b>감소하는 용량만 보면 leaf 한 대가 가장 작지만, job 에 미치는 영향은 그렇지 않다.</b> 동기식 collective 통신은 가장 느린 rank 에 맞춰 끝나므로, GPU 36개의 대역폭이 절반이 되면 그 GPU 를 쓰는 job 전체의 통신 시간이 늘어난다(내 판단). OpenAI 도 T1(spine)의 재부팅은 job 과 조율하지 않지만, 영향이 측정되는 T0(leaf)는 더 신중하게 다룬다. 따라서 spine 은 job 실행 중에 한 대씩, leaf 는 그 rail 을 쓰는 job 의 일정에 맞춰 작업하는 것이 합리적이다.</p>
+<h3>소요 시간</h3>
+<p>재부팅에서 forwarding 재개까지 2분이 걸린다고 하면(1절의 OpenAI 사례), 44대를 한 대씩 재부팅하는 시간은 88분이다. drain, 검증, 관찰을 더해 한 대에 10분으로 가정하면 7.3시간이다. 이 시간을 줄이기 위해 여러 대를 동시에 작업하면 감소하는 용량이 커진다. 새 이미지는 <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/doc/Command-Reference.md" target="_blank" rel="noopener">대체 파티션에 설치</a>되므로 서비스 중에 미리 설치할 수 있고, 재부팅 시간에 포함되지 않는다.</p>
+<h3>자동화의 조건</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">단계</th><th scope="col">진행 조건</th><th scope="col">근거</th></tr></thead><tbody><tr><th scope="row">시작</th><td data-l="진행 조건"><span>같은 plane 에 Maintenance 상태의 스위치가 없고 down 된 링크가 기준 이하다</span></td><td data-l="근거"><span>두 spine 이 동시에 제외되면 전체가 중단된다 (4절)</span></td></tr><tr><th scope="row">재부팅</th><td data-l="진행 조건"><span>모든 leaf 의 경로에서 제외되고 송신 packet 이 거의 없다</span></td><td data-l="근거"><span>명령 종료만 확인하면 손실이 발생한다 (4절)</span></td></tr><tr><th scope="row">복귀</th><td data-l="진행 조건"><span>포트, 세션, 경로, 서비스가 이전과 같고 버전이 목표와 같다</span></td><td data-l="근거"><span>Maintenance 상태는 재부팅 뒤에도 유지된다 (4절)</span></td></tr><tr><th scope="row">다음 스위치</th><td data-l="진행 조건"><span>leaf 가 이 스위치를 다시 사용하고 오류 카운터가 증가하지 않는다</span></td><td data-l="근거"><span>용량이 복구된 뒤에 진행한다</span></td></tr><tr><th scope="row">중지</th><td data-l="진행 조건"><span>한 대라도 검증에 실패하면 전체를 중지한다</span></td><td data-l="근거"><span>같은 이미지의 결함이 반복될 수 있다</span></td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>spine 1대의 비율은 leaf 의 uplink 로 계산했다. leaf 의 uplink 36개는 spine 6대에 6개씩 연결되므로 한 대를 제외하면 30개가 남고, 서버 측 36개와의 비율은 1:1 에서 0.83:1 로 감소한다. leaf 와 spine 의 수는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">NVIDIA 참조 설계</a>의 값이다.</li><li>10분은 계산을 위한 가정이다. 실제 부팅 시간은 플랫폼에 따라 다르므로 대상 장비에서 측정한 값으로 바꿔 계산한다.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. 권장 설정</h2>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">근거</th></tr></thead><tbody><tr><th scope="row">spine 유지보수</th><td data-l="값"><span>TSA 로 drain 한 뒤 cold reboot, plane 마다 한 대씩</span></td><td data-l="근거"><span>손실이 없고 ASIC 지원에 의존하지 않는다 (4절)</span></td></tr><tr><th scope="row">drain 완료 판정</th><td data-l="값"><span>이웃의 next hop 과 송신 카운터</span></td><td data-l="근거"><span>TSA 는 약 7초 뒤에 적용된다 (4절)</span></td></tr><tr><th scope="row">Maintenance 상태</th><td data-l="값"><span>TSA 와 TSB 뒤에 각각 config save</span></td><td data-l="근거"><span>재부팅 뒤 검증 전에 트래픽이 돌아오는 것을 방지한다 (4절)</span></td></tr><tr><th scope="row">leaf 유지보수</th><td data-l="값"><span>plane 단위, job 일정에 맞춰</span></td><td data-l="근거"><span>그 rail 이 재부팅 시간 동안 중단된다 (5절)</span></td></tr><tr><th scope="row">warm reboot</th><td data-l="값"><span>대체 경로가 없는 ToR 에 한해, 지원 여부를 확인한 뒤</span></td><td data-l="근거"><span>spine 에서는 용량 감소 시간만 줄인다 (6절)</span></td></tr><tr><th scope="row">warm reboot 완료 판정</th><td data-l="값"><span>모든 컴포넌트가 reconciled, swss 가 active</span></td><td data-l="근거"><span>실패해도 포트와 BGP 는 정상으로 표시된다 (9절)</span></td></tr><tr><th scope="row">컨테이너 재시작</th><td data-l="값"><span>swss, syncd 는 drain 한 뒤에</span></td><td data-l="근거"><span>다른 컨테이너도 함께 재시작된다 (8절)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. 장애 증상과 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">TSA 를 실행했는데 손실이 발생했다</th><td data-l="원인"><span>withdraw 가 적용되기 전에 재부팅했다</span></td><td data-l="조치"><span>이웃의 <code translate="no">show ip route</code> 에서 제외된 것을 확인한 뒤 재부팅한다 (4절)</span></td></tr><tr><th scope="row">재부팅한 스위치에 트래픽이 없다</th><td data-l="원인"><span>Maintenance 상태가 저장되어 있다</span></td><td data-l="조치"><span><code translate="no">TSC</code> 로 확인하고, 검증한 뒤 <code translate="no">TSB</code> 와 <code translate="no">config save</code> 를 실행한다 (4절)</span></td></tr><tr><th scope="row">유지보수 중에 leaf 간 통신이 모두 중단됐다</th><td data-l="원인"><span>같은 plane 의 spine 이 동시에 제외됐다</span></td><td data-l="조치"><span>한 대를 <code translate="no">TSB</code> 로 복귀시키고 lock 을 적용한다 (4절)</span></td></tr><tr><th scope="row"><code translate="no">warm-reboot</code> 이 재부팅하지 않고 종료됐다</th><td data-l="원인"><span>사전 점검에서 거부됐다</span></td><td data-l="조치"><span>종료 코드와 <code translate="no">-v</code> 의 출력을 확인한다 (7절)</span></td></tr><tr><th scope="row">warm reboot 뒤 포트는 up 인데 통신이 되지 않는다</th><td data-l="원인"><span>상태 복원에 실패했다</span></td><td data-l="조치"><span><code translate="no">systemctl is-active swss syncd</code> 를 확인하고 cold reboot 한다 (9절)</span></td></tr><tr><th scope="row">swss 를 재시작했더니 BGP 가 down 됐다</th><td data-l="원인"><span>warm restart 가 비활성화되어 다른 컨테이너도 재시작됐다</span></td><td data-l="조치"><span>drain 한 뒤에 재시작하거나 warm restart 를 활성화한다 (8절)</span></td></tr><tr><th scope="row">계획하지 않은 재부팅이 발견됐다</th><td data-l="원인"><span>kernel panic, watchdog, 전원 등</span></td><td data-l="조치"><span><code translate="no">show reboot-cause history</code> 를 확인한다. 원인을 찾을 때까지 drain 상태로 둔다 (3절)</span></td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. 주요 명령어</h2>
+<p>명령 10개를 모두 실행해 확인했다. <code class="nb" translate="no">./maint.sh</code> 는 시험용 PC 에서, <code class="nb" translate="no">show ip route</code> 는 이웃 스위치에서, 나머지는 작업할 스위치에서 실행한다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령어</th><th scope="col">확인하는 내용</th></tr></thead><tbody><tr><td translate="no">sudo TSC no-stats</td><td>Maintenance 상태 확인</td></tr><tr><td translate="no">show reboot-cause</td><td>마지막 재부팅의 원인</td></tr><tr><td translate="no">show reboot-cause history</td><td>이전 재부팅의 원인과 시각</td></tr><tr><td translate="no">show warm_restart config</td><td>컨테이너별 warm restart 의 활성화 여부</td></tr><tr><td translate="no">show warm_restart state</td><td>warm restart 뒤 각 프로세스의 상태. reconciled 가 정상</td></tr><tr><td translate="no">systemctl list-units --failed --plain --no-legend &quot;swss*&quot; &quot;syncd*&quot; &quot;bgp*&quot; &quot;teamd*&quot;</td><td>시작하지 못한 서비스</td></tr><tr><td translate="no">df -h /host | tail -1</td><td>/host 의 여유 공간. warm reboot 에는 100 MB 가 필요하다</td></tr><tr><td translate="no">sudo sonic-installer list</td><td>현재 이미지와 다음 부팅의 이미지</td></tr><tr><td translate="no">show ip route 172.<wbr>16.<wbr>64.<wbr>2</td><td>이웃 스위치의 next hop. drain 완료를 확인할 때 사용한다</td></tr><tr><td translate="no">./maint.<wbr>sh check spine1</td><td>이 스위치를 drain 할 수 있는지 확인</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. 확인하지 못한 것</h2>
+<ul><li>warm reboot 중의 ASIC forwarding. 가상 스위치에는 ASIC 이 없다. 도입할 플랫폼에서 traffic generator 로 확인해야 한다.</li><li>실제 스위치의 부팅 시간과, cold reboot 에서 링크가 down 되는 시점.</li><li>서로 다른 버전 사이의 warm upgrade. 같은 이미지로 재부팅했다.</li><li>RDMA 트래픽과 학습 job 에 미치는 영향. UDP flow 로 측정했고, 부하는 링크 용량에 비해 매우 작다.</li><li>plane 두 개를 쓰는 NIC 의 전환 동작. 시험망의 plane 은 하나다.</li><li>10절의 비율과 시간은 계산값이다.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>운영 사례: <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">OpenAI: MRC (2026)</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC paper (arXiv 2605.04333)</a> · <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP training fabric reference architecture (2026)</a> · <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">Alibaba HPN (SIGCOMM 2024)</a> · <a href="https://engineering.fb.com/2024/06/12/production-engineering/maintaining-large-scale-ai-capacity-meta/" target="_blank" rel="noopener">Meta: maintaining AI capacity (2024)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">NVIDIA GB300 NVL72 reference architecture</a></span><span>벤더 문서: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/System-Power-and-Switch-Reboot/" target="_blank" rel="noopener">Cumulus Linux 5.19: reboot</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Installation-Management/Upgrading-Cumulus-Linux/" target="_blank" rel="noopener">Cumulus Linux 5.19: upgrade</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Maintenance-Mode/" target="_blank" rel="noopener">Cumulus Linux 5.19: maintenance mode</a> · <a href="https://cloudswit.ch/whitepapers/warm-reboot-for-ai-data-center-switches/" target="_blank" rel="noopener">Asterfusion: warm reboot white paper</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/warm-reboot/system-warmboot.md" target="_blank" rel="noopener">warm reboot design</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/fast-reboot" target="_blank" rel="noopener">warm-reboot script (202611)</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/reboot" target="_blank" rel="noopener">reboot script (202611)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/image_config/warmboot-finalizer/finalize-warmboot.sh" target="_blank" rel="noopener">warmboot-finalizer (202611)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/TS" target="_blank" rel="noopener">TSA script (202611)</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/doc/Command-Reference.md" target="_blank" rel="noopener">command reference (202611)</a></span><span>SONiC 이슈: <a href="https://github.com/sonic-net/sonic-mgmt/issues/28787" target="_blank" rel="noopener">sonic-mgmt 28787</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/29313" target="_blank" rel="noopener">sonic-mgmt 29313</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/29716" target="_blank" rel="noopener">sonic-mgmt 29716</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/29310" target="_blank" rel="noopener">buildimage 29310</a> · <a href="https://github.com/sonic-net/sonic-buildimage/pull/31412" target="_blank" rel="noopener">buildimage 31412</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/30517" target="_blank" rel="noopener">buildimage 30517</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/30416" target="_blank" rel="noopener">buildimage 30416</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31582" target="_blank" rel="noopener">buildimage 31582</a></span><span>표준: <a href="https://www.rfc-editor.org/rfc/rfc8326" target="_blank" rel="noopener">RFC 8326 (graceful BGP session shutdown)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8327" target="_blank" rel="noopener">RFC 8327 (session culling)</a> · <a href="https://github.com/FRRouting/frr/blob/stable/10.7/bgpd/bgpd.h" target="_blank" rel="noopener">FRR 10.7 bgpd.h</a></span><span>관련 글: <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> · <a href="/ko/net/bgp/">BGP</a> · <a href="/ko/net/bfd/">BFD</a> · <a href="/ko/net/lacp/">LACP</a> · <a href="/ko/net/gateway/">anycast gateway 와 DHCP relay</a> · <a href="/ko/net/multihoming/">EVPN multihoming</a> · <a href="/ko/net/sonic-lab/">SONiC 시험망 구성</a> · <a href="/ko/ai-infra/slurm/">Slurm: 노드 drain</a></span><span>시험 환경: 2026-12-27, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, kernel 6.12). 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다. 스위치의 시각은 UTC 다.</span><span>문서와 소스는 2026년 12월 26일과 27일에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="switch-maintenance-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 23 / 25</a> <a class="site-order-pn" href="/ko/net/macsec/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">MACsec: 데이터센터 간 링크 암호화와 무중단 CAK rotation</span></a> <a class="site-order-pn" href="/ko/net/switch-kubernetes/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">스위치를 Kubernetes node 로: SONiC 컨테이너의 배포와 업데이트</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

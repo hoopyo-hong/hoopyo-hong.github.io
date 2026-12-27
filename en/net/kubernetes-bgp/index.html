@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BGP between Kubernetes nodes and the ToR: advertising pod and service addresses</title>
+<meta name="description" content="Pods and VIPs of an inference service are advertised to the switches, so that requests are distributed without an external load balancer. The servers of the reference network form a Kubernetes cluster, and Cilium opens BGP sessions with the SONiC ToRs. Measurements show how node maintenance, a restart of Cilium, a node failure and a wrong advertisement affect streaming answers and new requests. The choice between Local and Cluster, the cost of graceful restart and the number of routes at real scale are also covered."><meta property="og:title" content="BGP between Kubernetes nodes and the ToR: advertising pod and service addresses"><meta property="og:description" content="Pods and VIPs of an inference service are advertised to the switches, so that requests are distributed without an external load balancer. The servers of the reference network form a Kubernetes cluster, and Cilium opens BGP sessions with the SONiC ToRs. Measurements show how node maintenance, a restart of Cilium, a node failure and a wrong advertisement affect streaming answers and new requests. The choice between Local and Cluster, the cost of graceful restart and the number of routes at real scale are also covered."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/kubernetes-bgp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/kubernetes-bgp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/kubernetes-bgp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center} .legend i.dotnode{background:none;border:0;border-top:3px dotted var(--node);height:0;align-self:center} .legend i.solidctl{background:var(--ctl);border-color:var(--ctl);opacity:.9}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.lk{fill:none;stroke:var(--ctl);stroke-width:2} .onfill2{fill:var(--sheet)!important} .flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c0{stroke:var(--ctl)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/kubernetes-bgp/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("kubernetes-bgp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 25 · server connection</span>
+<h1>BGP between Kubernetes nodes and the ToR: advertising pod and service addresses</h1><p class="lede">Kubernetes pods and services use addresses that are not part of the IP plan. On this page, four GPU servers of the reference network form a Kubernetes 1.36 cluster, and the BGP function of <b>Cilium</b> advertises the pod and service addresses to the ToR. With 100 streaming answers open, the tests then cover node maintenance, a restart of the CNI, a link failure, a node that hangs, and the advertisement of a wrong address. With the basic configuration, the maintenance of one node broke 27 answers of 10 s; after a change of the load distribution it broke 0.</p>
+<div class="keep"><h2>Key points</h2><ol class="keep3">
+<li><b>With BGP, the ECMP of the switches distributes external requests.</b> No separate load balancer is needed, but the design has to account for existing connections that move to another node when the next hops change.</li>
+<li><b>The service configuration determines whether connections survive.</b> With <code translate="no">externalTrafficPolicy: Cluster</code>, DSR and Maglev, a connection that moves to another node still reaches the same pod.</li>
+<li><b>Graceful restart should be used with a short time.</b> It is needed to keep the pod routes while Cilium is updated, but it delays the detection of failures: with the default of 120 s, requests were still sent to a hanging node for 128 s; with the function disabled, for 7 s.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">/24, /32</b><span>prefixes a node advertises: its pod range and the VIPs of services</span></div><div><b class="k">27 / 0</b><span>answers of 10 s broken by node maintenance, with Local and with Cluster (DSR, Maglev)</span></div><div><b class="k">7 s / 128 s</b><span>new requests fail after a node hangs (Local): without graceful restart, and with 120 s</span></div><div><b class="k">187 : 103 : 110</b><span>ECMP shares with one pod below one ToR and two below the other</span></div><div><b class="k">400 / 400</b><span>requests to a storage server that went to Kubernetes after its address was advertised by mistake</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Choice of design</a></li><li><a href="#plan">Test network and IP plan</a></li><li><a href="#without">Without BGP</a></li><li><a href="#config">Configuration</a></li><li><a href="#state">Resulting state</a></li><li><a href="#service">Services and distribution</a></li><li><a href="#agent">Restart of Cilium</a></li><li><a href="#hang">Node failure</a></li><li><a href="#filter">Wrong advertisement</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres run BGP between Kubernetes nodes and the ToR</h2>
+<p>A GPU server is connected to two networks with different purposes. GPUs communicate by RDMA over the east-west fabric; inference requests, storage and the Kubernetes API use the north-south network. NVIDIA&#x27;s <a href="https://docs.nvidia.com/dsx/ncp/inference-provider-requirements" target="_blank" rel="noopener">requirements for inference on GB300 NVL72</a> separate the two as well and ask for BGP as the routing protocol, while the operator chooses the CNI (the Kubernetes plugin that builds the pod network). This page is about the north-south network. The design has to decide <b>how far into the network the pod and service addresses are carried, and where external requests are distributed over the servers</b>.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>managed by Kubernetes</span><span><i class="task"></i>switches, servers, DPUs</span></div><div class="fig-scroll"><svg viewBox="0 0 940 390" role="img" aria-label="With an overlay the ToR knows only node addresses; with BGP to the ToR it also knows pods and VIPs; with a DPU, the DPU advertises them by EVPN" style="min-width:820px"><defs><marker id="ah-wc" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="ahf2"/></marker><marker id="ah-wn" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="bar solid"/></marker></defs><rect x="12" y="8" width="296" height="374" rx="10" class="bx opt"/><text x="26.0" y="30.0" class="t tb" text-anchor="start">Overlay</text><rect x="322" y="8" width="296" height="374" rx="10" class="bx opt"/><text x="336.0" y="30.0" class="t tb" text-anchor="start">BGP between server and ToR (this page)</text><rect x="632" y="8" width="296" height="374" rx="10" class="bx opt"/><text x="646.0" y="30.0" class="t tb" text-anchor="start">BGP between server and DPU</text><defs><marker id="ah-ws" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf2"/></marker></defs><rect x="90.0" y="44.0" width="140.0" height="34.0" rx="6" class="bx task"/><text x="160.0" y="66.0" class="t tb keep" text-anchor="middle">ToR</text><rect x="40.0" y="122.0" width="240.0" height="104.0" rx="6" class="bx task"/><text x="270.0" y="216.0" class="t sm" text-anchor="end">GPU server</text><rect x="400.0" y="44.0" width="140.0" height="34.0" rx="6" class="bx task"/><text x="470.0" y="66.0" class="t tb keep" text-anchor="middle">ToR</text><rect x="350.0" y="122.0" width="240.0" height="104.0" rx="6" class="bx task"/><text x="580.0" y="216.0" class="t sm" text-anchor="end">GPU server</text><rect x="710.0" y="44.0" width="140.0" height="34.0" rx="6" class="bx task"/><text x="780.0" y="66.0" class="t tb keep" text-anchor="middle">ToR</text><rect x="660.0" y="176.0" width="240.0" height="50.0" rx="6" class="bx task"/><text x="890.0" y="216.0" class="t sm" text-anchor="end">GPU server</text><line x1="160.0" y1="78.0" x2="160.0" y2="122.0" class="wire"/><text x="170.0" y="104.0" class="t sm hl" text-anchor="start">node addresses only</text><rect x="52.0" y="136.0" width="96.0" height="32.0" rx="6" class="bx ctl"/><text x="100.0" y="156.0" class="t sm tb keep" text-anchor="middle">CNI</text><rect x="172.0" y="136.0" width="96.0" height="32.0" rx="6" class="bx ctl"/><text x="220.0" y="156.0" class="t sm tb keep" text-anchor="middle">pod</text><text x="52.0" y="192.0" class="t sm" text-anchor="start">VXLAN or Geneve</text><line x1="410" y1="134" x2="440" y2="80" class="lk" marker-end="url(#ah-wc)" marker-start="url(#ah-ws)"/><text x="438.0" y="104.0" class="t sm hl" text-anchor="start">BGP: pod /24, VIP /32</text><rect x="362.0" y="136.0" width="96.0" height="32.0" rx="6" class="bx ctl"/><text x="410.0" y="156.0" class="t sm tb keep" text-anchor="middle">CNI</text><rect x="482.0" y="136.0" width="96.0" height="32.0" rx="6" class="bx ctl"/><text x="530.0" y="156.0" class="t sm tb keep" text-anchor="middle">pod</text><text x="362.0" y="192.0" class="t sm" text-anchor="start">no encapsulation</text><line x1="780.0" y1="78.0" x2="780.0" y2="108.0" class="wire"/><text x="790.0" y="98.0" class="t sm hl" text-anchor="start">EVPN Type 5</text><rect x="660.0" y="108.0" width="240.0" height="34.0" rx="6" class="bx task"/><text x="780.0" y="130.0" class="t sm tb keep" text-anchor="middle">DPU (BlueField-3)</text><line x1="720" y1="182" x2="720" y2="144" class="lk" marker-end="url(#ah-wc)" marker-start="url(#ah-ws)"/><text x="730.0" y="167.0" class="t sm hl" text-anchor="start">BGP</text><rect x="672.0" y="184.0" width="96.0" height="32.0" rx="6" class="bx ctl"/><text x="720.0" y="204.0" class="t sm tb keep" text-anchor="middle">CNI</text><text x="26.0" y="250.0" class="tm sm" text-anchor="start">routing table of the switches</text><text x="26.0" y="266.0" class="t sm tb" text-anchor="start">node addresses</text><text x="336.0" y="250.0" class="tm sm" text-anchor="start">routing table of the switches</text><text x="336.0" y="266.0" class="t sm tb" text-anchor="start">nodes, pods, VIPs</text><text x="646.0" y="250.0" class="tm sm" text-anchor="start">routing table of the switches</text><text x="646.0" y="266.0" class="t sm tb" text-anchor="start">DPU addresses (underlay)</text><text x="26.0" y="284.0" class="tm sm" text-anchor="start">distribution of external requests</text><text x="26.0" y="300.0" class="t sm tb" text-anchor="start">external load balancer, NodePort</text><text x="336.0" y="284.0" class="tm sm" text-anchor="start">distribution of external requests</text><text x="336.0" y="300.0" class="t sm tb" text-anchor="start">ECMP of the switches</text><text x="646.0" y="284.0" class="tm sm" text-anchor="start">distribution of external requests</text><text x="646.0" y="300.0" class="t sm tb" text-anchor="start">ECMP in the overlay</text><text x="26.0" y="318.0" class="tm sm" text-anchor="start">additional work</text><text x="26.0" y="334.0" class="t sm tb" text-anchor="start">load balancer</text><text x="336.0" y="318.0" class="tm sm" text-anchor="start">additional work</text><text x="336.0" y="334.0" class="t sm tb" text-anchor="start">sessions and filters on the ToR</text><text x="646.0" y="318.0" class="tm sm" text-anchor="start">additional work</text><text x="646.0" y="334.0" class="t sm tb" text-anchor="start">DPUs and their control system</text><text x="26.0" y="352.0" class="tm sm" text-anchor="start">example</text><text x="26.0" y="368.0" class="t sm tb" text-anchor="start">default of the CNI</text><text x="336.0" y="352.0" class="tm sm" text-anchor="start">example</text><text x="336.0" y="368.0" class="t sm tb" text-anchor="start">Cilium, Calico</text><text x="646.0" y="352.0" class="tm sm" text-anchor="start">example</text><text x="646.0" y="368.0" class="t sm tb" text-anchor="start">NVIDIA Infra Controller</text></svg></div><figcaption>Figure 1. Three designs, distinguished by how far into the network the pod addresses are carried. Purple marks the parts managed by Kubernetes.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Design</th><th scope="col">Advantages</th><th scope="col">Constraints</th></tr></thead><tbody><tr><th scope="row">overlay and an external load balancer</th><td data-l="Advantages"><span>no change on the switches, and no constraint on where the servers are</span></td><td data-l="Constraints"><span>pods cannot be reached from outside; the capacity and redundancy of the load balancer are added; counters and captures on the switches show only node addresses</span></td></tr><tr><th scope="row">a VLAN extended to all racks</th><td data-l="Advantages"><span>the CNI sees all nodes in one subnet</span></td><td data-l="Constraints"><span>the fabric needs VXLAN EVPN, and the broadcast domain grows</span></td></tr><tr><th scope="row">BGP between server and ToR</th><td data-l="Advantages"><span>no encapsulation; the ECMP of the switches distributes requests; the state of BGP shows where a failure is</span></td><td data-l="Constraints"><span>sessions and filters for the servers have to be managed on every ToR; connections move when the next hops change</span></td></tr><tr><th scope="row">BGP between server and DPU</th><td data-l="Advantages"><span>tenant servers and the fabric are separated, and the ToR configuration does not change</span></td><td data-l="Constraints"><span>needs DPUs and a control system for them</span></td></tr></tbody></table></div>
+<p>All four can be found in published designs. The default of Cilium is an <a href="https://docs.cilium.io/en/stable/network/concepts/routing/" target="_blank" rel="noopener">overlay</a>. In a <a href="https://networking-docs.nvidia.com/sol/rdg-for-a-scalable-high-performance-kubernetes-cluster-over-nvidia-ethernet-fabric" target="_blank" rel="noopener">Kubernetes deployment example</a> by NVIDIA, VLAN 10, the primary network of Kubernetes, is extended to all racks with VXLAN EVPN. <a href="https://www.cncf.io/case-studies/preferred-networks-2/" target="_blank" rel="noopener">Preferred Networks</a>, which operates more than 1,500 GPUs, retired a cluster that used tunnels and completed the move of all clusters to Cilium in April 2026; in its on-premises clusters, a BGP process on each server passes the pod addresses advertised by Cilium to the switches. <a href="https://docs.coreweave.com/products/networking/nimbus" target="_blank" rel="noopener">CoreWeave</a> handles EVPN Type 5 on the DPU, and the ToR only forwards packets. With NVIDIA&#x27;s <a href="https://docs.nvidia.com/infra-controller/documentation/operations-day-2/bgp-peering" target="_blank" rel="noopener">Infra Controller</a>, a tenant server opens a BGP session with the DPU and advertises VIPs.</p>
+<p><b>My assessment:</b> if one organization operates both servers and switches, BGP between server and ToR is suitable; without a separate load balancer and tunnels there are fewer places to check in a failure. If tenants have administrator rights on the servers, they decide which addresses are advertised, so it is safer to terminate the session on a DPU. With few servers, or if the switch configuration cannot be changed, an overlay is sufficient.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>RDMA on the east-west fabric is not affected by this design: the NICs are assigned to pods directly and bypass the default interface of the pod and the services.</li><li>The same <a href="https://docs.nvidia.com/dsx/ncp/inference-provider-requirements" target="_blank" rel="noopener">NVIDIA document</a> recommends a controller that calls the API of an external load balancer for services (KUB-18, SHOULD). An external load balancer is a valid choice as well; if one is already in operation, there is less reason to replace it by BGP.</li><li><a href="/en/ai-infra/kubernetes-net/">Kubernetes and GPU communication</a> explains how RDMA NICs are assigned to pods, and <a href="/en/net/bgp/">BGP</a> the BGP configuration between switches.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. Test network and IP plan: addresses assigned by different parties</h2>
+<p><a href="/en/net/ip-plan/">The reference network</a> provides the north-south part. Two GPU servers are connected to each of tor1 and tor2, the storage server to tor2 and an external client to core1. Kubernetes adds three kinds of addresses. Unlike those of the switches, they are assigned by components of the cluster.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>Kubernetes nodes and addresses</span><span><i class="task"></i>switches</span></div><div class="fig-scroll"><svg viewBox="0 0 940 386" role="img" aria-label="Below core1 are tor1 and tor2; tray1, tray3 and k8s1 are connected to tor1, tray2, tray4 and stor1 to tor2, each with a /31" style="min-width:820px"><line x1="470.0" y1="62.0" x2="236.0" y2="106.0" class="wire"/><line x1="470.0" y1="62.0" x2="704.0" y2="106.0" class="wire"/><line x1="560.0" y1="40.0" x2="700.0" y2="40.0" class="wire"/><rect x="380.0" y="16.0" width="180.0" height="48.0" rx="6" class="bx task"/><text x="470.0" y="36.0" class="t tb keep" text-anchor="middle">core1</text><text x="470.0" y="54.0" class="t sm" text-anchor="middle">AS 65040</text><rect x="700.0" y="16.0" width="226.0" height="48.0" rx="6" class="bx"/><text x="813.0" y="36.0" class="t tb" text-anchor="middle">user1 (external client)</text><text x="813.0" y="54.0" class="t sm tn" text-anchor="middle">198.51.100.0/31</text><text x="310.0" y="82.0" class="t sm hl" text-anchor="end">unnumbered</text><line x1="82.0" y1="152.0" x2="82.0" y2="214.0" class="wire"/><text x="88.0" y="172.0" class="t sm tn hl" text-anchor="start">100.127.1.1</text><line x1="236.0" y1="152.0" x2="236.0" y2="214.0" class="wire"/><text x="242.0" y="172.0" class="t sm tn hl" text-anchor="start">100.127.1.5</text><line x1="390.0" y1="152.0" x2="390.0" y2="214.0" class="wire"/><text x="396.0" y="172.0" class="t sm tn hl" text-anchor="start">100.127.3.1</text><rect x="22.0" y="104.0" width="428.0" height="48.0" rx="6" class="bx task"/><text x="236.0" y="124.0" class="t tb keep" text-anchor="middle">tor1</text><text x="236.0" y="142.0" class="t sm" text-anchor="middle">AS 65031</text><line x1="550.0" y1="152.0" x2="550.0" y2="214.0" class="wire"/><text x="556.0" y="172.0" class="t sm tn hl" text-anchor="start">100.127.1.3</text><line x1="704.0" y1="152.0" x2="704.0" y2="214.0" class="wire"/><text x="710.0" y="172.0" class="t sm tn hl" text-anchor="start">100.127.1.7</text><line x1="858.0" y1="152.0" x2="858.0" y2="214.0" class="wire"/><text x="864.0" y="172.0" class="t sm tn hl" text-anchor="start">100.127.2.1</text><rect x="490.0" y="104.0" width="428.0" height="48.0" rx="6" class="bx task"/><text x="704.0" y="124.0" class="t tb keep" text-anchor="middle">tor2</text><text x="704.0" y="142.0" class="t sm" text-anchor="middle">AS 65032</text><rect x="8.0" y="200.0" width="148.0" height="132.0" rx="6" class="bx ctl"/><text x="82.0" y="220.0" class="t tb keep" text-anchor="middle">tray1</text><text x="82.0" y="238.0" class="t sm tn" text-anchor="middle">100.127.1.0/31</text><rect x="16" y="250" width="132" height="38" rx="4" class="cell c"/><text x="82.0" y="265.0" class="t sm tb" text-anchor="middle">pod</text><text x="82.0" y="281.0" class="t sm tn" text-anchor="middle">10.244.4.0/24</text><rect x="16" y="292" width="132" height="32" rx="4" class="cell c"/><text x="82.0" y="312.0" class="t sm tn" text-anchor="middle">VIP 10.245.0.1</text><rect x="162.0" y="200.0" width="148.0" height="132.0" rx="6" class="bx ctl"/><text x="236.0" y="220.0" class="t tb keep" text-anchor="middle">tray3</text><text x="236.0" y="238.0" class="t sm tn" text-anchor="middle">100.127.1.4/31</text><rect x="170" y="250" width="132" height="38" rx="4" class="cell c"/><text x="236.0" y="265.0" class="t sm tb" text-anchor="middle">pod</text><text x="236.0" y="281.0" class="t sm tn" text-anchor="middle">10.244.2.0/24</text><rect x="170" y="292" width="132" height="32" rx="4" class="cell c"/><text x="236.0" y="312.0" class="t sm tn" text-anchor="middle">VIP 10.245.0.1</text><rect x="316.0" y="200.0" width="148.0" height="132.0" rx="6" class="bx ctl"/><text x="390.0" y="220.0" class="t tb keep" text-anchor="middle">k8s1</text><text x="390.0" y="238.0" class="t sm tn" text-anchor="middle">100.127.3.0/31</text><rect x="324" y="250" width="132" height="38" rx="4" class="cell c"/><text x="390.0" y="265.0" class="t sm tb" text-anchor="middle">pod</text><text x="390.0" y="281.0" class="t sm tn" text-anchor="middle">10.244.1.0/24</text><rect x="324" y="292" width="132" height="32" rx="4" class="cell "/><text x="390.0" y="312.0" class="t sm" text-anchor="middle">API server</text><rect x="476.0" y="200.0" width="148.0" height="132.0" rx="6" class="bx ctl"/><text x="550.0" y="220.0" class="t tb keep" text-anchor="middle">tray2</text><text x="550.0" y="238.0" class="t sm tn" text-anchor="middle">100.127.1.2/31</text><rect x="484" y="250" width="132" height="38" rx="4" class="cell c"/><text x="550.0" y="265.0" class="t sm tb" text-anchor="middle">pod</text><text x="550.0" y="281.0" class="t sm tn" text-anchor="middle">10.244.3.0/24</text><rect x="484" y="292" width="132" height="32" rx="4" class="cell c"/><text x="550.0" y="312.0" class="t sm tn" text-anchor="middle">VIP 10.245.0.1</text><rect x="630.0" y="200.0" width="148.0" height="132.0" rx="6" class="bx ctl"/><text x="704.0" y="220.0" class="t tb keep" text-anchor="middle">tray4</text><text x="704.0" y="238.0" class="t sm tn" text-anchor="middle">100.127.1.6/31</text><rect x="638" y="250" width="132" height="38" rx="4" class="cell c"/><text x="704.0" y="265.0" class="t sm tb" text-anchor="middle">pod</text><text x="704.0" y="281.0" class="t sm tn" text-anchor="middle">10.244.0.0/24</text><rect x="638" y="292" width="132" height="32" rx="4" class="cell c"/><text x="704.0" y="312.0" class="t sm tn" text-anchor="middle">VIP 10.245.0.1</text><rect x="784.0" y="200.0" width="148.0" height="64.0" rx="6" class="bx "/><text x="858.0" y="220.0" class="t tb keep" text-anchor="middle">stor1</text><text x="858.0" y="238.0" class="t sm tn" text-anchor="middle">100.127.2.0/31</text><text x="858.0" y="256.0" class="t sm" text-anchor="middle">storage server</text><text x="12.0" y="358.0" class="t sm" text-anchor="start">All Kubernetes nodes are in AS 65100. Each has one eBGP session, with its own ToR.</text><text x="12.0" y="377.0" class="t sm" text-anchor="start">Servers and ToRs are connected by /31 networks; the default gateway of a node is its BGP peer.</text></svg></div><figcaption>Figure 2. The north-south part of the test network and its addresses. Cilium assigned the pod /24 of each node; the VIP is advertised by the nodes that run a pod of the service.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Entity</th><th scope="col">Address</th><th scope="col">Assigned by</th><th scope="col">How the fabric learns it</th></tr></thead><tbody><tr><th scope="row">north-south NIC of a node</th><td data-l="Address"><span>100.127.1.0/31 and others</span></td><td data-l="Assigned by"><span>IP plan</span></td><td data-l="How the fabric learns it"><span>connected route of the ToR</span></td></tr><tr><th scope="row">pod</th><td data-l="Address"><span>a /24 of 10.244.0.0/16 per node</span></td><td data-l="Assigned by"><span>cilium-operator</span></td><td data-l="How the fabric learns it"><span>the node advertises the /24 by BGP</span></td></tr><tr><th scope="row">VIP of a service</th><td data-l="Address"><span>one of 10.245.0.0/24 per service</span></td><td data-l="Assigned by"><span>cilium-operator (LB IPAM)</span></td><td data-l="How the fabric learns it"><span>nodes advertise a /32</span></td></tr><tr><th scope="row">ClusterIP of a service</th><td data-l="Address"><span>10.96.0.0/16</span></td><td data-l="Assigned by"><span>API server</span></td><td data-l="How the fabric learns it"><span>not at all; it is translated inside the nodes</span></td></tr></tbody></table></div>
+<p>Instead of an inference server, the pods run an HTTP server that sends one line every 0.1 s. The external client user1 keeps 100 answers open and sends 20 new requests per second. The interruption of each answer and the failures of new requests are recorded separately, which distinguishes the loss of tokens being generated from the availability of the service.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: addresses of switches, servers and Kubernetes</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch tor1   65031  10.0.0.31  Ethernet0            Ethernet12=100.127.1.1/31  Ethernet16=100.127.1.5/31  Ethernet20=100.127.3.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31  Ethernet20=100.127.1.7/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4  Ethernet8=198.51.100.1/31
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   default
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   default
+host   tray3  storage  100.127.1.4/31    tor1:5    100.127.1.5   default
+host   tray4  storage  100.127.1.6/31    tor2:6    100.127.1.7   default
+host   k8s1   storage  100.127.3.0/31    tor1:6    100.127.3.1   default
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+host   user1  wan      198.51.100.0/31   core1:3   198.51.100.1  default
+# Kubernetes, AS 65100 on every node
+pods      10.244.0.0/16    a /24 for each node, assigned by Cilium
+services  10.96.0.0/16     only inside the cluster
+vip       10.245.0.0/24    addresses of LoadBalancer services, advertised as /32
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">cluster.sh</code>: builds nodes and cluster and installs Cilium</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cluster" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-cluster" translate="no"><code>#!/bin/bash
+# cluster.sh: the trays as nodes of a Kubernetes cluster on the north-south network.   (run as root on the PC)
+#   get                downloads Helm, the chart of Cilium and the images
+#   hosts              a network namespace with a fixed name for every server that becomes a node (before refnet.sh ns)
+#   nodes              starts the nodes, builds the cluster and gives every node the images in $IMAGES
+#   cilium FILE...     installs Cilium with these values, or changes it to them
+#   spread             uncordons every node and starts the inference server again, one pod per node
+#   apply FILE | delete FILE
+#   k ...              kubectl          agent NODE ...   cilium-dbg in the Cilium agent of a node
+#   down
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;; mkdir -p run
+NODE=kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed; PY=python:3.13-alpine
+IMAGES=&quot;quay.io/cilium/cilium:v1.20.6 quay.io/cilium/operator-generic:v1.20.6 $PY&quot;
+WORKERS=&quot;tray1 tray2 tray3 tray4&quot;; ALL=&quot;k8s1 $WORKERS&quot;
+ip4() { awk -v h=&quot;$1&quot; &#x27;$1 == &quot;host&quot; &amp;&amp; $2 == h { sub(&quot;/.*&quot;, &quot;&quot;, $4); print $4 }&#x27; plan.txt; }
+tor() { awk -v h=&quot;$1&quot; &#x27;$1 == &quot;host&quot; &amp;&amp; $2 == h { sub(&quot;:.*&quot;, &quot;&quot;, $5); print $5 }&#x27; plan.txt; }
+k() { docker exec -i k8s1 kubectl --kubeconfig /etc/kubernetes/admin.conf &quot;$@&quot;; }
+power() { docker rm -fv &quot;$1&quot; &gt; /dev/null 2&gt;&amp;1 || true
+  docker run -d -t --name &quot;$1&quot; --network &quot;container:$1-net&quot; --privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cgroupns private \
+    --tmpfs /tmp --tmpfs /run --volume &quot;$1-var:/var&quot; --volume /lib/modules:/lib/modules:ro &quot;$NODE&quot; &gt; /dev/null
+  until docker exec &quot;$1&quot; systemctl is-active -q containerd 2&gt; /dev/null; do sleep 1; done; }
+kubeadm() { cat &lt;&lt;X
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: $1
+$2
+nodeRegistration: {criSocket: &quot;unix:///run/containerd/containerd.sock&quot;, kubeletExtraArgs: [{name: node-ip, value: $3}, {name: node-labels, value: &quot;bgp=$(tor &quot;$4&quot;)&quot;}]}
+---
+X
+}
+case ${1:-} in
+get) mkdir -p helm; curl -fsSL https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz | tar -xz -C helm --strip-components 1 linux-amd64/helm; curl -fsSL -o helm/cilium.tgz https://helm.cilium.io/cilium-1.20.6.tgz
+  for i in $NODE $IMAGES; do docker pull -q &quot;$i&quot;; done ;;
+hosts) mkdir -p /run/netns
+  for h in $ALL; do docker rm -f &quot;$h-net&quot; &gt; /dev/null 2&gt;&amp;1 || true; docker run -d --name &quot;$h-net&quot; --network none --hostname &quot;$h&quot; --add-host &quot;$h:$(ip4 &quot;$h&quot;)&quot; $PY sleep infinity &gt; /dev/null
+    ip netns del &quot;$h&quot; 2&gt; /dev/null || true; ip netns attach &quot;$h&quot; &quot;$(docker inspect -f &#x27;{{.State.Pid}}&#x27; &quot;$h-net&quot;)&quot;; done; echo &quot;$ALL have a network namespace&quot; ;;
+nodes) docker save $IMAGES -o run/images.tar
+  for h in $ALL; do docker volume rm &quot;$h-var&quot; &gt; /dev/null 2&gt;&amp;1 || true; { power &quot;$h&quot;; docker exec -i &quot;$h&quot; ctr -n k8s.io images import - &lt; run/images.tar &gt; /dev/null; } &amp; done; wait
+  { kubeadm InitConfiguration &quot;localAPIEndpoint: {advertiseAddress: $(ip4 k8s1)}&quot; &quot;$(ip4 k8s1)&quot; k8s1
+    printf &#x27;apiVersion: kubeadm.k8s.io/v1beta4\nkind: ClusterConfiguration\nkubernetesVersion: v1.36.4\nnetworking: {podSubnet: 10.244.0.0/16, serviceSubnet: 10.96.0.0/16}\n---\n&#x27;
+    printf &#x27;apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\ncgroupRoot: /kubelet\nfailSwapOn: false\nimageGCHighThresholdPercent: 100\nevictionHard: {memory.available: 100Mi}\n&#x27;; } |
+    docker exec -i k8s1 sh -c &#x27;cat &gt; /kind/kubeadm.conf; kubeadm init --config /kind/kubeadm.conf --skip-phases addon/kube-proxy --ignore-preflight-errors all&#x27; &gt; run/init.log 2&gt;&amp;1
+  join=$(docker exec k8s1 kubeadm token create --print-join-command); read -r _ _ api _ token _ hash &lt;&lt;&lt; &quot;$join&quot;
+  for h in $WORKERS; do kubeadm JoinConfiguration &quot;discovery: {bootstrapToken: {apiServerEndpoint: &#x27;$api&#x27;, token: $token, caCertHashes: [&#x27;$hash&#x27;]}}&quot; &quot;$(ip4 &quot;$h&quot;)&quot; &quot;$h&quot; |
+    docker exec -i &quot;$h&quot; sh -c &#x27;cat &gt; /kind/kubeadm.conf; kubeadm join --config /kind/kubeadm.conf --ignore-preflight-errors all&#x27; &gt; &quot;run/$h.join&quot; 2&gt;&amp;1 &amp; done; wait
+  k get nodes -o wide | cut -c1-75 ;;
+cilium) shift; helm/helm template cilium helm/cilium.tgz -n kube-system $(printf -- &#x27;-f %s &#x27; &quot;$@&quot;) &gt; run/cilium.yaml; k apply -f - &lt; run/cilium.yaml &gt; /dev/null
+  k -n kube-system rollout restart ds/cilium deploy/cilium-operator &lt; /dev/null &gt; /dev/null; for i in deploy/cilium-operator ds/cilium; do k -n kube-system rollout status &quot;$i&quot; &lt; /dev/null | tail -1; done ;;
+spread) k uncordon $WORKERS &lt; /dev/null &gt; /dev/null; k rollout restart deploy/serve &lt; /dev/null &gt; /dev/null; k rollout status deploy/serve &lt; /dev/null &gt; /dev/null
+  until [ &quot;$(k get pods -l app=serve -o name &lt; /dev/null | wc -l)&quot; = &quot;$(k get deploy serve -o &#x27;jsonpath={.spec.replicas}&#x27; &lt; /dev/null)&quot; ]; do sleep 1; done; k get pods -l app=serve -o wide --no-headers &lt; /dev/null | awk &#x27;{ print $7, $6 }&#x27; | sort ;;
+k) shift; k &quot;$@&quot; ;;
+apply | delete) k &quot;$1&quot; -f - &lt; &quot;$2&quot; ;;
+agent) p=$(k -n kube-system get pod -l k8s-app=cilium --field-selector &quot;spec.nodeName=$2&quot; -o name &lt; /dev/null); shift 2; k -n kube-system exec &quot;$p&quot; -c cilium-agent -- cilium-dbg &quot;$@&quot; &lt; /dev/null ;;
+down) for h in $ALL; do docker rm -fv &quot;$h&quot; &quot;$h-net&quot; &gt; /dev/null 2&gt;&amp;1 || true; docker volume rm &quot;$h-var&quot; &gt; /dev/null 2&gt;&amp;1 || true; ip netns del &quot;$h&quot; 2&gt; /dev/null || true; done ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">ask.py</code>: measures streaming answers and new requests</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ask" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-ask" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;ask.py NAMESPACE ADDRESS[:PORT]     asks 400 times, a new connection each time: which node answered, and which client address it saw
+ask.py NAMESPACE ADDRESS SECONDS      keeps 100 long answers (streams) open and asks 20 times a second beside them, and prints what breaks
+ask.py NAMESPACE ADDRESS SECONDS LEN  100 clients, each asks for an answer of LEN seconds, and then for the next one.   (run as root)&quot;&quot;&quot;
+import asyncio
+import collections
+import os
+import sys
+import time
+where, address, seconds, length = sys.argv[1], sys.argv[2], float((sys.argv[3:] or [0])[0]), int((sys.argv[4:] or [0])[0])
+address, _, port = address.partition(&quot;:&quot;)
+os.setns(os.open(&quot;/run/netns/&quot; + where, os.O_RDONLY), os.CLONE_NEWNET)
+start, N = time.time(), 100
+
+
+def say(*a):
+    print(time.strftime(&quot;%T&quot;), f&quot;{time.time() - start:5.1f} s &quot;, *a, flush=True)
+
+
+async def ask(path=&quot;&quot;):
+    r, w = await asyncio.wait_for(asyncio.open_connection(address, int(port or 80)), 1)
+    w.write(f&quot;GET /{path} HTTP/1.0\r\n\r\n&quot;.encode())
+    while (await asyncio.wait_for(r.readline(), 1)).strip():
+        pass
+    return r, w, (await asyncio.wait_for(r.readline(), 1)).decode().split()
+
+
+async def who():
+    seen = collections.Counter()
+    for _ in range(20):
+        for r, w, (node, _, client) in await asyncio.gather(*(ask() for _ in range(20)), return_exceptions=False):
+            seen[node, client] += 1
+            w.close()
+    for (node, client), k in sorted(seen.items()):
+        print(f&quot;{node}: {k} of {sum(seen.values())}, client address {client}&quot;)
+
+
+async def stream(i, last, node, gap):
+    try:
+        r, w, answer = await ask(int(seconds + 30) * 10)
+        node[i] = answer[0]
+        while await r.readline():
+            now = time.time()
+            gap[i], last[i] = max(gap[i], now - last[i]), now
+        node[i] = &quot;reset&quot;
+    except OSError:
+        node[i] = &quot;reset&quot;
+
+
+async def client(count):
+    await asyncio.sleep(length * len(count[&quot;all&quot;]) / N)
+    count[&quot;all&quot;].append(0)
+    while time.time() &lt; start + seconds:
+        lines = 1
+        try:
+            r, w, _ = await ask(length * 10)
+            while await asyncio.wait_for(r.readline(), 5):
+                lines += 1
+        except OSError:
+            await asyncio.sleep(0.2)
+        count[&quot;finished&quot; if lines == length * 10 else &quot;broken&quot;].append(time.time() - start)
+
+
+async def one(bad):
+    t = time.time()
+    try:
+        (await ask())[1].close()
+    except (OSError, ValueError, IndexError):
+        bad.append(t)
+
+
+async def watch():
+    last, node, gap, bad, asked, before = [time.time()] * N, [&quot;none&quot;] * N, [0.0] * N, [], 0, None
+    tasks = [asyncio.create_task(stream(i, last, node, gap)) for i in range(N)]
+    await asyncio.sleep(2)
+    say(&quot;streams: &quot; + &quot;, &quot;.join(f&quot;{k} {v}&quot; for k, v in sorted(collections.Counter(node).items())))
+    while (now := time.time()) &lt; start + seconds:
+        tasks.append(asyncio.create_task(one(bad)))
+        asked += 1
+        if asked % 10 == 0:
+            look = (node.count(&quot;reset&quot;), sum(s != &quot;reset&quot; and now - t &gt; 1 for s, t in zip(node, last)), any(b &gt; now - 3 for b in bad))
+            if look != before and (before or look != (0, 0, False)):
+                say(f&quot;streams reset {look[0]}, silent {look[1]}; new requests {&#x27;fail&#x27; if look[2] else &#x27;work&#x27;}&quot;)
+            before = look
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(1.2)
+    now, open_ = time.time(), [i for i in range(N) if node[i] != &quot;reset&quot;]
+    end = [i for i in open_ if now - last[i] &gt; 1.5]
+    back = [gap[i] for i in open_ if i not in end and gap[i] &gt; 1]
+    print(f&quot;streams: {len(open_) - len(end) - len(back)} of {N} without a gap, {N - len(open_)} reset, {len(end)} silent to the end&quot;
+          + (f&quot;, {len(back)} silent for up to {max(back):.1f} s&quot; if back else &quot;&quot;))
+    print(f&quot;new requests: {len(bad)} of {asked} failed&quot; + (f&quot;, from {bad[0] - start:.1f} s to {bad[-1] - start:.1f} s&quot; if bad else &quot;&quot;))
+
+
+async def answers():
+    count = {&quot;all&quot;: [], &quot;finished&quot;: [], &quot;broken&quot;: []}
+    clients = [asyncio.create_task(client(count)) for _ in range(N)]
+    await asyncio.wait(clients)
+    print(f&quot;answers of {length} s: {len(count[&#x27;finished&#x27;])} finished, {len(count[&#x27;broken&#x27;])} broken&quot;
+          + (f&quot;, from {min(count[&#x27;broken&#x27;]):.1f} s to {max(count[&#x27;broken&#x27;]):.1f} s&quot; if count[&quot;broken&quot;] else &quot;&quot;))
+
+
+async def main():
+    await (answers() if length else watch() if seconds else who())
+    sys.stdout.flush()
+    os._exit(0)
+asyncio.run(main())
+</code></pre></div></details>
+<details class="exact fold"><summary>Commands that build the test network and the cluster</summary><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh net; ./cluster.sh hosts; ./refnet.sh ns; ./tor.sh base</b>
+mgmt 10.80.0.1/24, DHCP on
+k8s1 tray1 tray2 tray3 tray4 have a network namespace
+tor1 started, 10.80.0.31
+tor2 started, 10.80.0.32
+core1 started, 10.80.0.41
+tor1-p1 &lt;-&gt; core1-p1
+tor2-p1 &lt;-&gt; core1-p2
+tor1 answers after 40 s
+tor2 answers after 40 s
+core1 answers after 41 s
+tor1 has its addresses
+tor2 has its addresses
+core1 has its addresses
+every tray reaches its gateways after 79 s
+stor1 and user1 reach tray1
+<span class="pr">pc# </span><b>./cluster.sh nodes</b>
+NAME    STATUS     ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-I
+k8s1    NotReady   control-plane   14s   v1.36.4   100.127.3.0   &lt;none&gt;
+tray1   NotReady   &lt;none&gt;          0s    v1.36.4   100.127.1.0   &lt;none&gt;
+tray2   NotReady   &lt;none&gt;          0s    v1.36.4   100.127.1.2   &lt;none&gt;
+tray3   NotReady   &lt;none&gt;          0s    v1.36.4   100.127.1.4   &lt;none&gt;
+tray4   NotReady   &lt;none&gt;          0s    v1.36.4   100.127.1.6   &lt;none&gt;</pre></details>
+<details class="exact"><summary>To be exact</summary><ul><li>Versions: Kubernetes 1.36.4, Cilium 1.20.6, SONiC 202611 (FRR 10.7.1). The nodes are containers of the kind node image without GPUs; kubelet, containerd and the eBPF programs of Cilium are real.</li><li>In the test network each server is connected to a single ToR. Section 10 covers servers connected to two.</li><li>All nodes share AS 65100, so the routes of other nodes that the ToR advertises back are rejected by the AS path loop check. The nodes only use their default route, so this has no effect.</li></ul></details>
+</section>
+<section id="without" aria-labelledby="h-without"><h2 id="h-without">3. Without BGP: the fabric has no route to the pods</h2>
+<p>Cilium is first installed with its default, a VXLAN overlay, and four inference servers are started.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh cilium overlay.yaml; ./cluster.sh apply serve.yaml; ./cluster.sh k rollout status deploy/serve | tail -1; ./cluster.sh k get pods -l app=serve -o wide | cut -c1-88</b>
+deployment &quot;cilium-operator&quot; successfully rolled out
+daemon set &quot;cilium&quot; successfully rolled out
+configmap/serve created
+deployment.apps/serve created
+service/serve created
+deployment &quot;serve&quot; successfully rolled out
+NAME                     READY   STATUS    RESTARTS   AGE   IP             NODE    NOMIN
+serve-694c594749-6k6dh   1/1     Running   0          6s    10.244.2.70    tray3   &lt;none
+serve-694c594749-6kzmj   1/1     Running   0          6s    10.244.4.112   tray1   &lt;none
+serve-694c594749-9xht4   1/1     Running   0          6s    10.244.0.188   tray4   &lt;none
+serve-694c594749-qnrt2   1/1     Running   0          6s    10.244.3.207   tray2   &lt;none</pre>
+<p>A pod on tray1 connects to a pod on tray2 while packets are captured at the NIC of the server. Then the external client connects to the same pod, and the routing table of tor2 is checked.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>a=$(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray1 / { print $1 }&#x27;); b=$(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray2 / { print $6 }&#x27;); (sleep 2; ./cluster.sh k exec $a -- python3 -c &#x27;import sys, urllib.request as u; print(u.urlopen(sys.argv[1], timeout=3).read().decode().strip())&#x27; http://$b:8000/) &amp; timeout 6 ip netns exec tray1 tcpdump -nn -T vxlan -i storage -c 2 &#x27;udp port 8472 and (udp[50:2] == 8000 or udp[52:2] == 8000)&#x27; 2&gt; /dev/null; wait; ./cluster.sh k exec $a -- ip route; ip netns exec user1 curl -sS -m 3 http://$b:8000/; ./lab.sh sh tor2 &quot;vtysh -c &#x27;show ip route 10.244.0.0/16 longer-prefixes&#x27;&quot; | tail -1</b>
+tray2 serve-694c594749-qnrt2 10.244.4.112
+16:21:20.979452 IP 100.127.1.0.45049 &gt; 100.127.1.2.8472: VXLAN, flags [I] (0x08), vni 32720
+IP 10.244.4.112.36856 &gt; 10.244.3.207.8000: Flags [S], seq 1838760704, win 62370, options [mss 8910,sackOK,TS val 2894295917 ecr 0,nop,wscale 7], length 0
+16:21:20.984332 IP 100.127.1.2.51946 &gt; 100.127.1.0.8472: VXLAN, flags [I] (0x08), vni 32720
+IP 10.244.3.207.8000 &gt; 10.244.4.112.36856: Flags [S.], seq 1899159956, ack 1838760705, win 62286, options [mss 8910,sackOK,TS val 2759612736 ecr 2894295917,nop,wscale 7], length 0
+default via 10.244.4.195 dev eth0
+10.244.4.195 dev eth0 scope link
+curl: (7) Failed to connect to 10.244.3.207 port 8000 after 0 ms: Couldn&#x27;t connect to server</pre>
+<p>The packets that the switches receive carry node addresses (100.127.1.0 and 100.127.1.2); the pod addresses are inside VXLAN. tor2 has no route to 10.244.0.0/16, so the external client cannot connect to the pod. The TCP MSS of the pod is 8,910 bytes, 50 bytes less than the 8,960 bytes without encapsulation. Next, only the encapsulation is disabled.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh cilium values.yaml; ./cluster.sh spread; a=$(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray1 / { print $1 }&#x27;); b=$(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray2 / { print $6 }&#x27;); ./cluster.sh k exec $a -- python3 -c &#x27;import sys, urllib.request as u; print(u.urlopen(sys.argv[1], timeout=3).read().decode().strip())&#x27; http://$b:8000/ 2&gt;&amp;1 | grep Error | tail -1; ./lab.sh sh tor1 ip route get $b</b>
+deployment &quot;cilium-operator&quot; successfully rolled out
+daemon set &quot;cilium&quot; successfully rolled out
+tray1 10.244.4.245
+tray2 10.244.3.155
+tray3 10.244.2.36
+tray4 10.244.0.62
+urllib.error.URLError: &lt;urlopen error timed out&gt;
+RTNETLINK answers: Network is unreachable</pre>
+<p>The node sends pod packets to its default gateway, the ToR, which has no route and drops them. <b>To remove the encapsulation, the fabric has to know the pod addresses, and BGP carries these routes.</b> Static routes would work too, but the switches would have to be changed whenever a node is added or replaced, and a failure of a node would not be reflected in the routes.</p>
+</section>
+<section id="config" aria-labelledby="h-config"><h2 id="h-config">4. Configuration: neighbours on the ToR, peers and advertisements in Cilium</h2>
+<h3>ToR: two ways to configure servers as neighbours</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:29.6em"><colgroup><col style="--w:8.7em"><col style="--w:10.0em"><col style="--w:10.9em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Per server</th><th scope="col">Range</th></tr></thead><tbody><tr><th scope="row">CONFIG_DB</th><td data-l="Per server"><span><code translate="no">BGP_NEIGHBOR</code></span></td><td data-l="Range"><span><code translate="no">BGP_PEER_RANGE</code></span></td></tr><tr><th scope="row">who opens the session</th><td data-l="Per server"><span>both sides</span></td><td data-l="Range"><span>only the server; the ToR waits</span></td></tr><tr><th scope="row">routes sent to the server</th><td data-l="Per server"><span>all routes</span></td><td data-l="Range"><span>none</span></td></tr><tr><th scope="row">default inbound filter</th><td data-l="Per server"><span>none; the allow list only adds a community (section 9)</span></td><td data-l="Range"><span>none</span></td></tr><tr><th scope="row">graceful restart</th><td data-l="Per server"><span>works</span></td><td data-l="Range"><span>a restarted server cannot reconnect (section 7)</span></td></tr></tbody></table></div>
+<p>In SONiC, <code class="nb" translate="no">BGP_PEER_RANGE</code> accepts every server of a range, so there is less to register. This page uses <code class="nb" translate="no">BGP_NEIGHBOR</code>: the /31 addresses of the servers are fixed in the IP plan, so the configuration can be generated in advance, a filter can be applied per server, and servers without a session still appear in <code class="nb" translate="no">show ip bgp summary</code>. The policies of both were read in the <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/dockers/docker-fpm-frr/frr/bgpd/templates" target="_blank" rel="noopener">templates of SONiC</a>.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">tor.sh</code>: BGP configuration of the switches</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-tor" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-tor" translate="no"><code>#!/bin/bash
+# tor.sh: BGP on tor1, tor2 and core1.   (run as root on the PC, after refnet.sh ns)
+#   base        sessions ToR to core1, routes to the /31 of the server ports
+#   range       both ToRs accept BGP sessions from any address of the server ports (AS 65100)
+#   static      both ToRs have one neighbor entry for every node
+#   filter      both ToRs accept only the pod range and the VIP range from the nodes
+#   routes [SW] what the switches know about 10.244.0.0/16 and 10.245.0.0/24
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot; &lt; /dev/null; }
+plan() { awk -v s=&quot;$1&quot; -v n=&quot;$2&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $n }&#x27; plan.txt; }
+vt() { local s=$1 a=&quot;&quot;; shift; for c in &quot;$@&quot;; do a+=&quot; -c &#x27;$c&#x27;&quot;; done; L &quot;$s&quot; &quot;vtysh$a&quot; | grep -vE &#x27;^$|^% Configuration applied&#x27; || true; }
+neighbor() { L &quot;$1&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$2&#x27; asn $(plan &quot;$3&quot; 3) name $3 admin_status up &gt; /dev/null&quot;; }
+case ${1:-} in
+base)
+  for s in tor1 tor2 core1; do L $s &quot;printf &#x27;net.ipv4.conf.%s.rp_filter = 0\n&#x27; all default &#x27;*&#x27; | sudo tee /etc/sysctl.d/99-asic.conf &gt; /dev/null; echo net.ipv4.fib_multipath_hash_policy = 1 | sudo tee -a /etc/sysctl.d/99-asic.conf &gt; /dev/null
+    sudo sysctl -qp /etc/sysctl.d/99-asic.conf&quot;; done                       # a switch ASIC does not check source addresses, and its ECMP hash includes the ports
+  neighbor tor1 Ethernet0 core1; neighbor tor2 Ethernet0 core1; neighbor core1 Ethernet0 tor1; neighbor core1 Ethernet4 tor2
+  vt core1 &#x27;configure terminal&#x27; &quot;router bgp 65040&quot; &#x27;bgp bestpath as-path multipath-relax&#x27;
+  for s in tor1 tor2 core1; do vt $s &#x27;configure terminal&#x27; &#x27;ip prefix-list PORTS permit 100.127.0.0/16 ge 31 le 31&#x27; &#x27;ip prefix-list PORTS permit 198.51.100.0/24 ge 31 le 31&#x27; &#x27;route-map PORTS permit 10&#x27; &#x27;match ip address prefix-list PORTS&#x27; &#x27;exit&#x27; \
+    &quot;router bgp $(plan $s 3)&quot; &#x27;address-family ipv4 unicast&#x27; &#x27;redistribute connected route-map PORTS&#x27;; done
+  for h in stor1 user1; do until ip netns exec $h ping -c 1 -W 1 100.127.1.0 &gt; /dev/null; do sleep 1; done; done; echo &quot;stor1 and user1 reach tray1&quot; ;;
+range) for s in tor1 tor2; do L $s &quot;for k in \$(sonic-db-cli CONFIG_DB KEYS &#x27;BGP_NEIGHBOR|100.*&#x27;); do sonic-db-cli CONFIG_DB DEL \&quot;\$k\&quot; &gt; /dev/null; done
+    sonic-db-cli CONFIG_DB HSET &#x27;BGP_PEER_RANGE|K8S&#x27; name K8S &#x27;ip_range@&#x27; 100.127.1.0/24,100.127.3.0/24 peer_asn 65100 src_address $(plan $s 4) &gt; /dev/null&quot;; done ;;
+static) for s in tor1 tor2; do L $s &quot;sonic-db-cli CONFIG_DB DEL &#x27;BGP_PEER_RANGE|K8S&#x27; &gt; /dev/null&quot;; done
+  grep -E &#x27;^host +(tray|k8s)&#x27; plan.txt | while read -r _ h _ ip port gw _; do s=${port%:*}
+    L $s &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|${ip%/*}&#x27; asn 65100 name $h local_addr $gw admin_status up &gt; /dev/null&quot;; done ;;
+filter) for s in tor1 tor2; do n=(); for a in $(awk -v s=&quot;$s:&quot; &#x27;$1 == &quot;host&quot; &amp;&amp; $2 ~ /^(tray|k8s)/ &amp;&amp; index($5, s) == 1 { sub(&quot;/.*&quot;, &quot;&quot;, $4); print $4 }&#x27; plan.txt); do n+=(&quot;neighbor $a route-map FROM_NODES in&quot;); done
+    vt $s &#x27;configure terminal&#x27; &#x27;ip prefix-list NODES permit 10.244.0.0/16 ge 24 le 24&#x27; &#x27;ip prefix-list NODES permit 10.245.0.0/24 ge 32&#x27; &#x27;route-map FROM_NODES permit 10&#x27; &#x27;match ip address prefix-list NODES&#x27; &#x27;exit&#x27; \
+      &quot;router bgp $(plan $s 3)&quot; &#x27;address-family ipv4 unicast&#x27; &quot;${n[@]}&quot;; done ;;
+routes) for s in ${2:-core1}; do echo &quot;$s:&quot;; vt $s &#x27;show ip route 10.244.0.0/15 longer-prefixes&#x27; | grep -E &#x27;^B|^ +\*&#x27; | sed &#x27;s/ rmapsrc .* weight 1,//; s/, weight 1//&#x27;; done ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<h3>Cilium: native routing and BGP</h3>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-values" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-values" translate="no"><code># Cilium 1.20.6: every node sends pod traffic to its ToR without encapsulation, and advertises its own pod range by BGP
+routingMode: native
+ipv4NativeRoutingCIDR: 10.244.0.0/16
+ipam: {mode: cluster-pool, operator: {clusterPoolIPv4PodCIDRList: [10.244.0.0/16], clusterPoolIPv4MaskSize: 24}}
+kubeProxyReplacement: true
+k8sServiceHost: 100.127.3.0
+k8sServicePort: 6443
+bgpControlPlane: {enabled: true}
+operator: {replicas: 1, image: {useDigest: false}}
+image: {useDigest: false}                                    # the nodes got the images from a file
+envoy: {enabled: false}
+hubble: {enabled: false}
+</code></pre></div>
+<p><code class="nb" translate="no">routingMode: native</code> removes the encapsulation, and <code class="nb" translate="no">bgpControlPlane</code> enables the BGP speaker inside the agent. <code class="nb" translate="no">kubeProxyReplacement</code> lets eBPF translate service addresses; DSR and Maglev in section 6 need it.</p>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-bgp" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-bgp" translate="no"><code># which nodes speak BGP, with whom, and what they advertise
+apiVersion: cilium.io/v2
+kind: CiliumBGPClusterConfig
+metadata: {name: tor1}
+spec:
+  nodeSelector: {matchLabels: {bgp: tor1}}                              # the nodes below this ToR
+  bgpInstances:
+  - name: tor1
+    localASN: 65100
+    peers:
+    - {name: tor1, peerASN: 65031, peerConfigRef: {name: tor}, autoDiscovery: {mode: DefaultGateway, defaultGateway: {addressFamily: ipv4}}}
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPClusterConfig
+metadata: {name: tor2}
+spec:
+  nodeSelector: {matchLabels: {bgp: tor2}}                              # the nodes below this ToR
+  bgpInstances:
+  - name: tor2
+    localASN: 65100
+    peers:
+    - {name: tor2, peerASN: 65032, peerConfigRef: {name: tor}, autoDiscovery: {mode: DefaultGateway, defaultGateway: {addressFamily: ipv4}}}
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPPeerConfig
+metadata: {name: tor}
+spec:
+  timers: {connectRetryTimeSeconds: 5, holdTimeSeconds: 9, keepAliveTimeSeconds: 3}
+  families: [{afi: ipv4, safi: unicast, advertisements: {matchLabels: {to: tor}}}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPAdvertisement
+metadata: {name: pods, labels: {to: tor}}
+spec: {advertisements: [{advertisementType: PodCIDR}]}
+</code></pre></div>
+<ol class="steps"><li><code class="nb" translate="no">nodeSelector</code>: the nodes that use this configuration. The label <code class="nb" translate="no">bgp</code> holds the name of the ToR, so there is one object per ToR. Removing the label closes the session, which is useful for maintenance (section 6).</li><li><code translate="no">autoDiscovery: DefaultGateway</code>: the default gateway of the node is the peer. The configuration is the same although every node has a different peer address.</li><li><code class="nb" translate="no">timers</code>: a hold time of 9 s and a keepalive of 3 s. The defaults of Cilium are 90 s and 30 s. Cilium has no BFD, so these values determine how fast a node failure is detected (section 8).</li><li><code class="nb" translate="no">CiliumBGPAdvertisement</code>: what is advertised. <code class="nb" translate="no">PodCIDR</code> is the /24 of the node.</li></ol>
+<h3>Service: the VIP and when it is advertised</h3>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-vip" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-vip" translate="no"><code># addresses for LoadBalancer services, and their advertisement as /32
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata: {name: vip}
+spec: {blocks: [{cidr: 10.245.0.0/24}], allowFirstLastIPs: &quot;No&quot;}
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPAdvertisement
+metadata: {name: vip, labels: {to: tor}}
+spec:
+  advertisements:
+  - advertisementType: Service
+    service: {addresses: [LoadBalancerIP]}
+    selector: {matchLabels: {advertise: bgp}}
+</code></pre></div>
+<p>LB IPAM assigns an address to every service of <code class="nb" translate="no">type: LoadBalancer</code>. Only services with the label <code class="nb" translate="no">advertise: bgp</code> are advertised; without the label, the address is assigned but does not reach the fabric. Section 6 compares the values of <code class="nb" translate="no">externalTrafficPolicy</code>.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">serve.yaml</code>: the pods that stand in for an inference server, and their service</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-serve" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-serve" translate="no"><code># an inference server that streams: one line every 0.1 s, like the tokens of an answer
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: serve}
+data:
+  serve.py: |
+    import os, signal, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)     # answer until the grace period ends
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers()
+            who = f&quot;{os.environ[&#x27;NODE&#x27;]} {os.environ[&#x27;HOSTNAME&#x27;]} {self.client_address[0]}\n&quot;.encode()
+            for _ in range(int(self.path[1:] or 1)):
+                self.wfile.write(who); self.wfile.flush(); time.sleep(0.1 if len(self.path) &gt; 1 else 0)
+        def log_message(self, *a): pass
+    class S(ThreadingHTTPServer):
+        request_queue_size, daemon_threads = 1024, True
+    S((&quot;&quot;, 8000), H).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: serve}
+spec:
+  replicas: 4
+  selector: {matchLabels: {app: serve}}
+  template:
+    metadata: {labels: {app: serve}}
+    spec:
+      topologySpreadConstraints: [{maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: DoNotSchedule, nodeTaintsPolicy: Honor, matchLabelKeys: [pod-template-hash], labelSelector: {matchLabels: {app: serve}}}]
+      terminationGracePeriodSeconds: 30                 # the time that running answers get after a drain
+      containers:
+      - name: serve
+        image: python:3.13-alpine
+        command: [python3, -u, /app/serve.py]
+        env: [{name: NODE, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}]
+        readinessProbe: {tcpSocket: {port: 8000}, periodSeconds: 1}
+        volumeMounts: [{name: app, mountPath: /app}]
+      volumes: [{name: app, configMap: {name: serve}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: serve, labels: {advertise: bgp}}
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local                       # only nodes with a pod of this service advertise the VIP
+  allocateLoadBalancerNodePorts: false
+  selector: {app: serve}
+  ports: [{port: 80, targetPort: 8000}]
+</code></pre></div></details>
+<details class="exact"><summary>To be exact</summary><ul><li>Objects and defaults were checked in the <a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-configuration/" target="_blank" rel="noopener">documentation of Cilium 1.20</a>. Unnumbered sessions over the link-local address of an interface appear only in the documentation of 1.21, which is under development; with 1.20 the server ports of the ToR need addresses.</li><li>Calico and MetalLB have comparable functions. The switch configuration of this page applies to them as well; the measurements from section 6 on are valid for Cilium only.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. Resulting state: a /24 per node and a /32 per VIP</h2>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>Cilium</span><span><i class="task"></i>switch</span></div><div class="fig-scroll"><svg viewBox="0 0 940 676" role="img" aria-label="The operator creates a BGP configuration for each node; the agent opens a session with its default gateway, advertises the pod /24 and then the address of the service as a /32" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="130.0" y="20.0" class="t tb keep" text-anchor="middle">API server</text><text x="130.0" y="38.0" class="tm keep" text-anchor="middle">k8s1:6443</text><line x1="130" y1="46" x2="130" y2="668" class="life"/><text x="330.0" y="20.0" class="t tb keep" text-anchor="middle">cilium-operator</text><text x="330.0" y="38.0" class="tm keep" text-anchor="middle">one per cluster</text><line x1="330" y1="46" x2="330" y2="668" class="life"/><text x="540.0" y="20.0" class="t tb keep" text-anchor="middle">cilium-agent</text><text x="540.0" y="38.0" class="tm keep" text-anchor="middle">tray1</text><line x1="540" y1="46" x2="540" y2="668" class="life"/><text x="710.0" y="20.0" class="t tb keep" text-anchor="middle">tor1</text><text x="710.0" y="38.0" class="tm keep" text-anchor="middle">AS 65031</text><line x1="710" y1="46" x2="710" y2="668" class="life"/><text x="862.0" y="20.0" class="t tb keep" text-anchor="middle">core1</text><text x="862.0" y="38.0" class="tm keep" text-anchor="middle">AS 65040</text><line x1="862" y1="46" x2="862" y2="668" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">BGP session</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">1</text><line x1="134.0" y1="111.0" x2="326.0" y2="111.0" class="ar" marker-end="url(#ah-q)"/><text x="230.0" y="104.0" class="t" text-anchor="middle">CiliumBGPClusterConfig</text><text x="230.0" y="126.0" class="tm sm" text-anchor="middle">label bgp=tor1</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">2</text><line x1="326.0" y1="157.0" x2="134.0" y2="157.0" class="ar" marker-end="url(#ah-q)"/><text x="230.0" y="150.0" class="t" text-anchor="middle">CiliumBGPNodeConfig</text><text x="230.0" y="172.0" class="tm sm" text-anchor="middle">one per node</text><text x="14.0" y="207.0" class="t tn" text-anchor="start">3</text><rect x="454.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="540.0" y="199.0" class="t" text-anchor="middle">finds its peer</text><text x="540.0" y="215.0" class="tm sm" text-anchor="middle">default gateway .1.1</text><text x="14.0" y="253.0" class="t tn" text-anchor="start">4</text><line x1="544.0" y1="249.0" x2="706.0" y2="249.0" class="ar" marker-end="url(#ah-q)"/><text x="625.0" y="242.0" class="t" text-anchor="middle">OPEN</text><text x="625.0" y="264.0" class="tm sm" text-anchor="middle">hold 9 s</text><text x="14.0" y="299.0" class="t tn" text-anchor="start">5</text><line x1="544.0" y1="295.0" x2="706.0" y2="295.0" class="ar" marker-end="url(#ah-q)"/><text x="625.0" y="288.0" class="t" text-anchor="middle">UPDATE</text><text x="625.0" y="310.0" class="tm sm" text-anchor="middle">10.244.4.0/24</text><text x="14.0" y="345.0" class="t tn" text-anchor="start">6</text><line x1="714.0" y1="341.0" x2="858.0" y2="341.0" class="ar" marker-end="url(#ah-q)"/><text x="786.0" y="334.0" class="t" text-anchor="middle">UPDATE</text><text x="786.0" y="356.0" class="tm sm" text-anchor="middle">10.244.4.0/24</text><rect x="8" y="364" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="378.0" class="t tb sm keep" text-anchor="start">Service</text><text x="14.0" y="417.0" class="t tn" text-anchor="start">7</text><line x1="134.0" y1="413.0" x2="326.0" y2="413.0" class="ar" marker-end="url(#ah-q)"/><text x="230.0" y="406.0" class="t" text-anchor="middle">Service serve</text><text x="230.0" y="428.0" class="tm sm" text-anchor="middle">type: LoadBalancer</text><text x="14.0" y="463.0" class="t tn" text-anchor="start">8</text><line x1="326.0" y1="459.0" x2="134.0" y2="459.0" class="ar" marker-end="url(#ah-q)"/><text x="230.0" y="452.0" class="t" text-anchor="middle">10.245.0.1</text><text x="230.0" y="474.0" class="tm sm" text-anchor="middle">assigned by LB IPAM</text><text x="14.0" y="509.0" class="t tn" text-anchor="start">9</text><rect x="454.0" y="485.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="540.0" y="501.0" class="t" text-anchor="middle">Ready pod present</text><text x="540.0" y="517.0" class="tm sm" text-anchor="middle">externalTrafficPolicy: Local</text><text x="14.0" y="555.0" class="t tn" text-anchor="start">10</text><line x1="544.0" y1="551.0" x2="706.0" y2="551.0" class="ar" marker-end="url(#ah-q)"/><text x="625.0" y="544.0" class="t" text-anchor="middle">UPDATE</text><text x="625.0" y="566.0" class="tm sm" text-anchor="middle">10.245.0.1/32</text><text x="14.0" y="601.0" class="t tn" text-anchor="start">11</text><rect x="624.0" y="577.0" width="172.0" height="40.0" rx="6" class="bx task"/><text x="710.0" y="593.0" class="t" text-anchor="middle">ECMP</text><text x="710.0" y="609.0" class="tm sm" text-anchor="middle">tray1, tray3</text><text x="14.0" y="647.0" class="t tn" text-anchor="start">12</text><line x1="714.0" y1="643.0" x2="858.0" y2="643.0" class="ar" marker-end="url(#ah-q)"/><text x="786.0" y="636.0" class="t" text-anchor="middle">UPDATE</text><text x="786.0" y="658.0" class="tm sm" text-anchor="middle">10.245.0.1/32</text></svg></div><figcaption>Figure 3. Initialization sequence of the BGP session and of the VIP advertisement. If the node has no Ready pod in step 9, step 10 and the following ones do not take place. Two next hops on tor1 still result in a single path on core1.</figcaption></figure>
+<p>The neighbours are registered on the ToRs, and the BGP configuration is applied to Cilium.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./tor.sh static; date +%T; ./cluster.sh apply bgp.yaml; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; date +%T; ./cluster.sh agent tray1 shell -- bgp/peers</b>
+16:22:46
+ciliumbgpclusterconfig.cilium.io/tor1 created
+ciliumbgpclusterconfig.cilium.io/tor2 created
+ciliumbgppeerconfig.cilium.io/tor created
+ciliumbgpadvertisement.cilium.io/pods created
+16:22:49
+Instance   Peer   Session State   Uptime   Family         Received   Accepted   Advertised
+tor1       tor1   established     1s       ipv4-unicast   0          0          1</pre>
+<p>The sessions were established within 3 s. The state of the switches:</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | tail -7; ./tor.sh routes; ./lab.sh sh tor1 &quot;vtysh -c &#x27;show ip route 100.127.1.0/31 longer-prefixes&#x27;&quot; | tail -1; ip netns exec tray1 ip route</b>
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+Ethernet0       4      65040        23        29       15    0    0 00:07:04            8       15 core1
+100.127.1.0     4      65100         3        13       15    0    0 00:00:01            1       15 tray1
+100.127.1.4     4      65100         3        13       15    0    0 00:00:01            1       15 tray3
+100.127.3.0     4      65100         3        13       15    0    0 00:00:01            1       15 k8s1
+
+Total number of neighbors 4
+core1:
+B&gt;* 10.244.0.0/24 [20/0] via fe80::208c:a2ff:fe12:f999, Ethernet4, 00:00:02
+B&gt;* 10.244.1.0/24 [20/0] via fe80::20f1:fff:fe85:3c21, Ethernet0, 00:00:02
+B&gt;* 10.244.2.0/24 [20/0] via fe80::20f1:fff:fe85:3c21, Ethernet0, 00:00:02
+B&gt;* 10.244.3.0/24 [20/0] via fe80::208c:a2ff:fe12:f999, Ethernet4, 00:00:02
+B&gt;* 10.244.4.0/24 [20/0] via fe80::20f1:fff:fe85:3c21, Ethernet0, 00:00:02
+C&gt;* 100.127.1.0/31 is directly connected, Ethernet12, weight 1, 00:07:15
+default via 100.127.1.1 dev storage metric 101
+10.244.4.0/24 via 10.244.4.195 dev cilium_host proto kernel src 10.244.4.195
+10.244.4.195 dev cilium_host proto kernel scope link
+100.127.1.0/31 dev storage proto kernel scope link src 100.127.1.0</pre>
+<p>Each node advertises one /24, and core1 has the routes of all five nodes. The last output shows that the routing table of the node has no routes to the pods of other nodes: <b>BGP in Cilium only advertises; it does not install received routes in the kernel.</b> Pod packets go to the ToR by the default route.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>a=$(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray1 / { print $1 }&#x27;); b=$(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray2 / { print $6 }&#x27;); (sleep 2; ip netns exec user1 curl -sS -m 3 http://$b:8000/; ./cluster.sh k exec $a -- python3 -c &#x27;import sys, urllib.request as u; print(u.urlopen(sys.argv[1], timeout=3).read().decode().strip())&#x27; http://$b:8000/) &amp; timeout 6 ip netns exec tray2 tcpdump -nn -i storage -c 2 &#x27;tcp port 8000 and tcp[13] == 2&#x27; 2&gt; /dev/null; wait; ./cluster.sh k -n kube-system get deploy coredns</b>
+tray2 serve-67b4847b8d-db45j 198.51.100.0
+tray2 serve-67b4847b8d-db45j 10.244.4.245
+16:22:53.952453 IP 198.51.100.0.52712 &gt; 10.244.3.155.8000: Flags [S], seq 544198254, win 62720, options [mss 8960,sackOK,TS val 3398022644 ecr 0,nop,wscale 7], length 0
+16:22:54.271520 IP 10.244.4.245.40790 &gt; 10.244.3.155.8000: Flags [S], seq 3962226546, win 62720, options [mss 8960,sackOK,TS val 309444479 ecr 0,nop,wscale 7], length 0
+NAME      READY   UP-TO-DATE   AVAILABLE   AGE
+coredns   2/2     2            2           2m21s</pre>
+<p>The external client connects to the pod directly, and the capture shows the addresses of client and pod. Without NAT and tunnels, flow records of the switches (sFlow) also identify the pod. Next, the VIP.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh apply vip.yaml; sleep 8; ./cluster.sh k get svc serve; ./lab.sh sh tor1 &quot;vtysh -c &#x27;show ip route 10.245.0.1/32&#x27;&quot;; ./lab.sh sh core1 &quot;vtysh -c &#x27;show ip route 10.245.0.1/32&#x27;&quot;</b>
+ciliumloadbalancerippool.cilium.io/vip created
+ciliumbgpadvertisement.cilium.io/vip created
+NAME    TYPE           CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+serve   LoadBalancer   10.96.108.185   10.245.0.1    80/TCP    111s
+Routing entry for 10.245.0.1/32
+  Known via &quot;bgp&quot;, distance 20, metric 0, best
+  Last update 00:00:09 ago
+  Flags: Selected Offloaded
+  Status: Installed
+  * 100.127.1.0, via Ethernet12, rmapsrc 10.0.0.31, weight 1
+  * 100.127.1.4, via Ethernet16, rmapsrc 10.0.0.31, weight 1
+
+Routing entry for 10.245.0.1/32
+  Known via &quot;bgp&quot;, distance 20, metric 0, best
+  Last update 00:00:09 ago
+  Flags: Selected Offloaded
+  Status: Installed
+  * fe80::208c:a2ff:fe12:f999, via Ethernet4, rmapsrc 10.0.0.41, weight 1
+  * fe80::20f1:fff:fe85:3c21, via Ethernet0, rmapsrc 10.0.0.41, weight 1</pre>
+<p>The next hops of the VIP are the two nodes below it on tor1, and the two ToRs on core1; no switch has a list of all pods. Requests of user1 are distributed over the four pods. Requests of stor1, which is connected to tor2, reach only the pods below that ToR.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ask.py user1 10.245.0.1; ./ask.py stor1 10.245.0.1</b>
+tray1: 105 of 400, client address 198.51.100.0
+tray2: 89 of 400, client address 198.51.100.0
+tray3: 104 of 400, client address 198.51.100.0
+tray4: 102 of 400, client address 198.51.100.0
+tray2: 174 of 400, client address 100.127.2.0
+tray4: 226 of 400, client address 100.127.2.0</pre>
+<p><b>The shortest path is preferred, so requests from internal clients are not distributed evenly.</b> If many requests come from storage or other clusters, the number of pods per rack has to follow the demand.</p>
+</section>
+<section id="service" aria-labelledby="h-service"><h2 id="h-service">6. Services and distribution: Local or Cluster</h2>
+<p>A request to the VIP is distributed in two steps: the ECMP of the ToR selects a node, and Cilium on that node selects a pod. <code class="nb" translate="no">externalTrafficPolicy</code> sets the scope of the second step. <b>With Local, only pods of the same node are selected; with Cluster, pods of all nodes.</b></p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>request, Kubernetes node</span><span><i class="node"></i>answer</span><span><i class="task"></i>ToR</span></div><div class="fig-scroll"><svg viewBox="0 0 940 332" role="img" aria-label="With Local the pod on the node chosen by the ToR answers directly; by default Cluster answers pass node A; with DSR the node of the pod answers the client directly" style="min-width:820px"><defs><marker id="ah-mc" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="ahf2"/></marker><marker id="ah-mn" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="bar solid"/></marker></defs><rect x="12" y="8" width="296" height="316" rx="10" class="bx opt"/><text x="26.0" y="30.0" class="t tb" text-anchor="start">Local</text><rect x="110.0" y="42.0" width="100.0" height="30.0" rx="6" class="bx"/><text x="160.0" y="62.0" class="t sm tb keep" text-anchor="middle">client</text><rect x="110.0" y="102.0" width="100.0" height="30.0" rx="6" class="bx task"/><text x="160.0" y="122.0" class="t sm tb keep" text-anchor="middle">ToR (ECMP)</text><rect x="32.0" y="176.0" width="116.0" height="62.0" rx="6" class="bx ctl"/><text x="42.0" y="194.0" class="t sm tb" text-anchor="start">node A</text><rect x="88.0" y="202.0" width="50.0" height="26.0" rx="6" class="bx"/><text x="113.0" y="219.0" class="t sm tb" text-anchor="middle">pod</text><rect x="172.0" y="176.0" width="116.0" height="62.0" rx="6" class="bx ctl"/><text x="182.0" y="194.0" class="t sm tb" text-anchor="start">node B</text><rect x="228.0" y="202.0" width="50.0" height="26.0" rx="6" class="bx"/><text x="253.0" y="219.0" class="t sm tb" text-anchor="middle">pod</text><rect x="322" y="8" width="296" height="316" rx="10" class="bx opt"/><text x="336.0" y="30.0" class="t tb" text-anchor="start">Cluster, default (SNAT)</text><rect x="420.0" y="42.0" width="100.0" height="30.0" rx="6" class="bx"/><text x="470.0" y="62.0" class="t sm tb keep" text-anchor="middle">client</text><rect x="420.0" y="102.0" width="100.0" height="30.0" rx="6" class="bx task"/><text x="470.0" y="122.0" class="t sm tb keep" text-anchor="middle">ToR (ECMP)</text><rect x="342.0" y="176.0" width="116.0" height="62.0" rx="6" class="bx ctl"/><text x="352.0" y="194.0" class="t sm tb" text-anchor="start">node A</text><rect x="398.0" y="202.0" width="50.0" height="26.0" rx="6" class="bx none2"/><text x="423.0" y="219.0" class="t sm" text-anchor="middle">none</text><rect x="482.0" y="176.0" width="116.0" height="62.0" rx="6" class="bx ctl"/><text x="492.0" y="194.0" class="t sm tb" text-anchor="start">node B</text><rect x="538.0" y="202.0" width="50.0" height="26.0" rx="6" class="bx"/><text x="563.0" y="219.0" class="t sm tb" text-anchor="middle">pod</text><rect x="632" y="8" width="296" height="316" rx="10" class="bx opt"/><text x="646.0" y="30.0" class="t tb" text-anchor="start">Cluster, DSR and Maglev</text><rect x="730.0" y="42.0" width="100.0" height="30.0" rx="6" class="bx"/><text x="780.0" y="62.0" class="t sm tb keep" text-anchor="middle">client</text><rect x="730.0" y="102.0" width="100.0" height="30.0" rx="6" class="bx task"/><text x="780.0" y="122.0" class="t sm tb keep" text-anchor="middle">ToR (ECMP)</text><rect x="652.0" y="176.0" width="116.0" height="62.0" rx="6" class="bx ctl"/><text x="662.0" y="194.0" class="t sm tb" text-anchor="start">node A</text><rect x="708.0" y="202.0" width="50.0" height="26.0" rx="6" class="bx none2"/><text x="733.0" y="219.0" class="t sm" text-anchor="middle">none</text><rect x="792.0" y="176.0" width="116.0" height="62.0" rx="6" class="bx ctl"/><text x="802.0" y="194.0" class="t sm tb" text-anchor="start">node B</text><rect x="848.0" y="202.0" width="50.0" height="26.0" rx="6" class="bx"/><text x="873.0" y="219.0" class="t sm tb" text-anchor="middle">pod</text><path d="M150,72 L150,100" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M140,132 L92,174" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M122,200 L168,134" class="flow a" fill="none" marker-end="url(#ah-mn)"/><path d="M172,100 L172,74" class="flow a" fill="none" marker-end="url(#ah-mn)"/><path d="M460,72 L460,100" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M450,132 L402,174" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M458,215 L516,215" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M543,230 L543,248 L388,248 L388,240" class="flow a" fill="none" marker-end="url(#ah-mn)"/><path d="M424,174 L468,134" class="flow a" fill="none" marker-end="url(#ah-mn)"/><path d="M482,100 L482,74" class="flow a" fill="none" marker-end="url(#ah-mn)"/><path d="M770,72 L770,100" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M760,132 L712,174" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M768,215 L826,215" class="lk" fill="none" marker-end="url(#ah-mc)"/><path d="M853,200 L853,156 L803,134" class="flow a" fill="none" marker-end="url(#ah-mn)"/><path d="M792,100 L792,74" class="flow a" fill="none" marker-end="url(#ah-mn)"/><text x="26.0" y="266.0" class="tm sm" text-anchor="start">where the pod is chosen</text><text x="26.0" y="281.0" class="t sm tb" text-anchor="start">ToR: it chooses the node</text><text x="336.0" y="266.0" class="tm sm" text-anchor="start">where the pod is chosen</text><text x="336.0" y="281.0" class="t sm tb" text-anchor="start">node A: at random</text><text x="646.0" y="266.0" class="tm sm" text-anchor="start">where the pod is chosen</text><text x="646.0" y="281.0" class="t sm tb" text-anchor="start">node A: same result on all nodes</text><text x="26.0" y="298.0" class="tm sm" text-anchor="start">client address seen by the pod</text><text x="26.0" y="313.0" class="t sm tb" text-anchor="start">198.51.100.0</text><text x="336.0" y="298.0" class="tm sm" text-anchor="start">client address seen by the pod</text><text x="336.0" y="313.0" class="t sm tb" text-anchor="start">address of node A</text><text x="646.0" y="298.0" class="tm sm" text-anchor="start">client address seen by the pod</text><text x="646.0" y="313.0" class="t sm tb" text-anchor="start">198.51.100.0</text></svg></div><figcaption>Figure 4. Paths of a request to the VIP (purple) and of its answer (orange). With Local, nodes without a pod do not advertise the VIP. With Cluster, all nodes advertise it and also forward to pods on other nodes.</figcaption></figure>
+<h3>Local: only nodes with a pod advertise the VIP</h3>
+<p>The number of pods is increased to five, which places two on one node, and 400 requests are sent.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh k scale deploy serve --replicas 5; ./cluster.sh k rollout status deploy/serve | tail -1; sleep 5; ./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;{ print $7 }&#x27; | sort | uniq -c; ./ask.py user1 10.245.0.1; ./cluster.sh k scale deploy serve --replicas 4; sleep 35; ./cluster.sh spread</b>
+deployment.apps/serve scaled
+deployment &quot;serve&quot; successfully rolled out
+      2 tray1
+      1 tray2
+      1 tray3
+      1 tray4
+tray1: 101 of 400, client address 198.51.100.0
+tray2: 101 of 400, client address 198.51.100.0
+tray3: 106 of 400, client address 198.51.100.0
+tray4: 92 of 400, client address 198.51.100.0
+deployment.apps/serve scaled
+tray1 10.244.4.235
+tray2 10.244.3.67
+tray3 10.244.2.202
+tray4 10.244.0.222</pre>
+<p>tray1 has two pods but received 101 requests, about as many as the other nodes: ECMP knows the number of nodes, not of pods. The difference grows if the ToRs have different numbers of nodes. tray1 is put into maintenance, which leaves only tray3 below tor1; the same requests are sent, and again after WCMP has been enabled in SONiC.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 60; ./cluster.sh spread &gt; /dev/null; date +%T; ./cluster.sh k drain tray1 --ignore-daemonsets --delete-emptydir-data | tail -1; sleep 40; ./ask.py user1 10.245.0.1; for s in tor1 tor2; do ./lab.sh sh $s &quot;sudo config bgp device-global w-ecmp enabled; vtysh -c &#x27;configure terminal&#x27; -c &#x27;route-map TO_BGP_PEER_UNNUMBERED_V4 permit 100&#x27; -c &#x27;set extcommunity bandwidth num-multipaths&#x27; &gt; /dev/null&quot;; done; sleep 12; ./lab.sh sh core1 ip route show 10.245.0.1; ./ask.py user1 10.245.0.1</b>
+16:45:16
+Warning: ignoring DaemonSet-managed Pods: kube-system/cilium-jvlp5
+node/tray1 drained
+tray2: 103 of 400, client address 198.51.100.0
+tray3: 187 of 400, client address 198.51.100.0
+tray4: 110 of 400, client address 198.51.100.0
+10.245.0.1 nhid 157 proto bgp src 10.0.0.41 metric 20
+	nexthop via inet6 fe80::208c:a2ff:fe12:f999 dev Ethernet4 weight 255
+	nexthop via inet6 fe80::20f1:fff:fe85:3c21 dev Ethernet0 weight 127
+tray2: 132 of 400, client address 198.51.100.0
+tray3: 138 of 400, client address 198.51.100.0
+tray4: 130 of 400, client address 198.51.100.0</pre>
+<figure class="plate"><div class="legend"><span><i class="node"></i>overloaded node</span><span><i class="ctl"></i>other nodes</span><span><i class="task"></i>switches</span></div><div class="fig-scroll"><svg viewBox="0 0 940 248" role="img" aria-label="With ECMP tray3 handles about twice as many requests as the others; with WCMP the three nodes are similar" style="min-width:820px"><rect x="12" y="8" width="452" height="232" rx="10" class="bx opt"/><text x="26.0" y="30.0" class="t tb" text-anchor="start">ECMP (default)</text><line x1="238" y1="70" x2="130" y2="108" class="lk" style="stroke-width:10.3"/><line x1="238" y1="70" x2="338" y2="108" class="lk" style="stroke-width:11.5"/><line x1="130" y1="138" x2="130" y2="180" class="lk" style="stroke-width:10.3"/><line x1="322" y1="138" x2="276" y2="180" class="lk" style="stroke-width:6.6"/><line x1="354" y1="138" x2="400" y2="180" class="lk" style="stroke-width:6.9"/><rect x="188.0" y="42.0" width="100.0" height="30.0" rx="6" class="bx task"/><text x="238.0" y="62.0" class="t sm tb keep" text-anchor="middle">core1</text><rect x="80.0" y="106.0" width="100.0" height="32.0" rx="6" class="bx task"/><text x="130.0" y="126.0" class="t sm tb" text-anchor="middle">tor1: 187</text><rect x="288.0" y="106.0" width="100.0" height="32.0" rx="6" class="bx task"/><text x="338.0" y="126.0" class="t sm tb" text-anchor="middle">tor2: 213</text><rect x="78.0" y="178.0" width="104.0" height="44.0" rx="6" class="bx node"/><text x="130.0" y="196.0" class="t sm tb keep" text-anchor="middle">tray3</text><text x="130.0" y="213.0" class="t sm" text-anchor="middle">187 requests</text><rect x="224.0" y="178.0" width="104.0" height="44.0" rx="6" class="bx ctl"/><text x="276.0" y="196.0" class="t sm tb keep" text-anchor="middle">tray2</text><text x="276.0" y="213.0" class="t sm" text-anchor="middle">103 requests</text><rect x="348.0" y="178.0" width="104.0" height="44.0" rx="6" class="bx ctl"/><text x="400.0" y="196.0" class="t sm tb keep" text-anchor="middle">tray4</text><text x="400.0" y="213.0" class="t sm" text-anchor="middle">110 requests</text><rect x="476" y="8" width="452" height="232" rx="10" class="bx opt"/><text x="490.0" y="30.0" class="t tb" text-anchor="start">WCMP enabled</text><line x1="702" y1="70" x2="594" y2="108" class="lk" style="stroke-width:8.1"/><line x1="702" y1="70" x2="802" y2="108" class="lk" style="stroke-width:13.6"/><line x1="594" y1="138" x2="594" y2="180" class="lk" style="stroke-width:8.1"/><line x1="786" y1="138" x2="740" y2="180" class="lk" style="stroke-width:7.9"/><line x1="818" y1="138" x2="864" y2="180" class="lk" style="stroke-width:7.8"/><rect x="652.0" y="42.0" width="100.0" height="30.0" rx="6" class="bx task"/><text x="702.0" y="62.0" class="t sm tb keep" text-anchor="middle">core1</text><rect x="544.0" y="106.0" width="100.0" height="32.0" rx="6" class="bx task"/><text x="594.0" y="126.0" class="t sm tb" text-anchor="middle">tor1: 138</text><rect x="752.0" y="106.0" width="100.0" height="32.0" rx="6" class="bx task"/><text x="802.0" y="126.0" class="t sm tb" text-anchor="middle">tor2: 262</text><rect x="542.0" y="178.0" width="104.0" height="44.0" rx="6" class="bx ctl"/><text x="594.0" y="196.0" class="t sm tb keep" text-anchor="middle">tray3</text><text x="594.0" y="213.0" class="t sm" text-anchor="middle">138 requests</text><rect x="688.0" y="178.0" width="104.0" height="44.0" rx="6" class="bx ctl"/><text x="740.0" y="196.0" class="t sm tb keep" text-anchor="middle">tray2</text><text x="740.0" y="213.0" class="t sm" text-anchor="middle">132 requests</text><rect x="812.0" y="178.0" width="104.0" height="44.0" rx="6" class="bx ctl"/><text x="864.0" y="196.0" class="t sm tb keep" text-anchor="middle">tray4</text><text x="864.0" y="213.0" class="t sm" text-anchor="middle">130 requests</text></svg></div><figcaption>Figure 5. Distribution of 400 requests with one pod below tor1 and two below tor2 (measured). core1 gives both ToRs the same share, so tray3 receives more requests. With WCMP, a ToR also advertises its number of next hops.</figcaption></figure>
+<p>core1 gave each of the two ToRs one half, so tray3 handled 47% of the requests. With <a href="https://github.com/sonic-net/SONiC/blob/master/doc/wcmp/wcmp-design.md" target="_blank" rel="noopener">WCMP</a>, a ToR advertises the number of its next hops for the VIP in the BGP link bandwidth community, and core1 distributes in proportion to it. The SONiC command changes only the route-maps of neighbours registered by IP address, so for core1, which is registered by interface name, the same line was added with vtysh (<a href="/en/net/ecmp/#weight">ECMP page</a>). The share of tray3 fell to 34%. The SONiC design document names anycast services, where several servers advertise the same address, as a use of this function.</p>
+<p>Next, tray1 is drained while streaming answers are open. A drain terminates the pods of a node before maintenance and moves them to other nodes.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; date +%T; ./cluster.sh k drain tray1 --ignore-daemonsets --delete-emptydir-data | tail -1; wait; ./cluster.sh spread</b>
+16:24:24.2 tor1: Ethernet12 Ethernet16
+16:24:24.8 tor2: Ethernet12 Ethernet20
+16:24:25.4 core1: Ethernet0 Ethernet4
+16:24:25   2.0 s  streams: tray1 32, tray2 17, tray3 34, tray4 17
+16:24:33
+Warning: ignoring DaemonSet-managed Pods: kube-system/cilium-9kq8z
+16:24:34.1 tor1: Ethernet16
+16:24:34  10.6 s  streams reset 32, silent 0; new requests work
+node/tray1 drained
+streams: 68 of 100 without a gap, 32 reset, 0 silent to the end
+new requests: 0 of 1145 failed
+tray1 10.244.4.70
+tray2 10.244.3.174
+tray3 10.244.2.66
+tray4 10.244.0.139</pre>
+<p>No new request failed, but all 32 streams of tray1 were lost. <b>They should have had the 30 s grace period of the pod to finish, but were interrupted before.</b> When the pod starts to terminate, Cilium withdraws the VIP and the ToR sends the packets of the existing streams to tray3, which does not know these connections and answers with a TCP reset. Shorter answers of 10 s have the same problem.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 10 &amp; sleep 10; date +%T; ./cluster.sh k drain tray1 --ignore-daemonsets --delete-emptydir-data | tail -1; wait; ./cluster.sh spread</b>
+16:26:00.8 tor1: Ethernet12 Ethernet16
+16:26:01.3 tor2: Ethernet12 Ethernet20
+16:26:01.9 core1: Ethernet0 Ethernet4
+16:26:10
+Warning: ignoring DaemonSet-managed Pods: kube-system/cilium-9kq8z
+16:26:11.8 tor1: Ethernet16
+node/tray1 drained
+answers of 10 s: 600 finished, 27 broken, from 10.6 s to 10.6 s
+tray1 10.244.4.139
+tray2 10.244.3.70
+tray3 10.244.2.40
+tray4 10.244.0.74</pre>
+<p>Of 627 answers, 27 were broken. Connections also move when a node is added: next, tray1 gets a pod again.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>date +%T; ./cluster.sh k drain tray1 --ignore-daemonsets --delete-emptydir-data | tail -1; sleep 40; ./fault.sh path 40 &amp; ./ask.py user1 10.245.0.1 40 &amp; sleep 10; date +%T; ./cluster.sh k uncordon tray1; ./cluster.sh k scale deploy serve --replicas 5; wait; ./cluster.sh k scale deploy serve --replicas 4; ./cluster.sh spread</b>
+16:27:36
+Warning: ignoring DaemonSet-managed Pods: kube-system/cilium-9kq8z
+node/tray1 drained
+16:28:48.2 tor1: Ethernet16
+16:28:48.8 tor2: Ethernet12 Ethernet20
+16:28:49.6 core1: Ethernet0 Ethernet4
+16:28:49   2.0 s  streams: tray2 26, tray3 45, tray4 29
+16:28:57
+node/tray1 uncordoned
+deployment.apps/serve scaled
+16:28:59  12.1 s  streams reset 22, silent 0; new requests work
+16:29:00.1 tor1: Ethernet12 Ethernet16
+streams: 78 of 100 without a gap, 22 reset, 0 silent to the end
+new requests: 0 of 751 failed
+deployment.apps/serve scaled
+tray1 10.244.4.181
+tray2 10.244.3.17
+tray3 10.244.2.68
+tray4 10.244.0.188</pre>
+<p>When the number of next hops on tor1 grew from one to two, 22 streams of tray3, which was healthy, moved to tray1 and were reset.</p>
+<h3>Cluster: all nodes advertise and forward to pods on other nodes</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 60; ./cluster.sh spread; ./cluster.sh k patch svc serve -p &#x27;{&quot;spec&quot;:{&quot;externalTrafficPolicy&quot;:&quot;Cluster&quot;}}&#x27;; sleep 5; ./ask.py user1 10.245.0.1</b>
+tray1 10.244.4.172
+tray2 10.244.3.231
+tray3 10.244.2.47
+tray4 10.244.0.151
+service/serve patched
+tray1: 23 of 400, client address 100.127.1.2
+tray1: 15 of 400, client address 100.127.1.4
+tray1: 25 of 400, client address 100.127.1.6
+tray1: 14 of 400, client address 100.127.3.0
+<span class="cut">… (12 more lines)</span>
+tray4: 29 of 400, client address 100.127.1.2
+tray4: 9 of 400, client address 100.127.1.4
+tray4: 18 of 400, client address 100.127.3.0
+tray4: 34 of 400, client address 198.51.100.0</pre>
+<p>For 298 of the 400 requests, the pod saw the address of a node as the client. When a node forwards to a pod elsewhere, it applies SNAT so that the answer returns through the same node. The client address is lost for access logs and per-client limits, and answers pass two nodes. In this state, only the BGP session of tray1 is closed.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; date +%T; ./cluster.sh k label node tray1 bgp-; wait; ./cluster.sh k label node tray1 bgp=tor1</b>
+16:49:02.3 tor1: Ethernet12 Ethernet16 Ethernet20
+16:49:02.9 tor2: Ethernet12 Ethernet20
+16:49:03.4 core1: Ethernet0 Ethernet4
+16:49:03   2.0 s  streams: tray1 18, tray2 20, tray3 40, tray4 22
+16:49:11
+node/tray1 unlabeled
+16:49:12.0 tor1: Ethernet16 Ethernet20
+16:49:12  10.6 s  streams reset 23, silent 0; new requests work
+16:49:13  11.6 s  streams reset 23, silent 18; new requests fail
+streams: 59 of 100 without a gap, 23 reset, 18 silent to the end
+new requests: 253 of 1146 failed, from 10.2 s to 59.9 s
+node/tray1 labeled</pre>
+<p>41 streams were lost, and 27% of the new requests kept failing afterwards. <b>When the session closes, the /24 of the pods is withdrawn together with the VIP, so requests that other nodes forward to the pod on tray1 are dropped at the ToR.</b> The pods have to be moved before the session is closed.</p>
+<h3>Cluster with DSR and Maglev</h3>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-dsr" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-dsr" translate="no"><code># in addition to values.yaml: every node picks the same pod for a connection, and the pod answers without the way back through that node
+loadBalancer: {mode: dsr, dsrDispatch: geneve, algorithm: maglev}
+tunnelProtocol: geneve                                       # only for the packets from the first node to the node of the pod
+</code></pre></div>
+<p>With <b>DSR</b> (direct server return), the node of the pod answers the client directly. The original client and VIP are carried in a Geneve header, so SNAT is not needed. <b>Maglev</b> is an algorithm by which all nodes select pods from the same hash table. If ECMP moves a connection to another node, that node selects the same pod, and because of DSR the pod treats the packet as part of the existing connection. The <a href="https://docs.cilium.io/en/latest/network/kubernetes/kubeproxy-free/#maglev-with-ecmp-routing" target="_blank" rel="noopener">Cilium documentation</a> lists the conditions.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh cilium values.yaml dsr.yaml; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./cluster.sh spread; ./ask.py user1 10.245.0.1</b>
+deployment &quot;cilium-operator&quot; successfully rolled out
+daemon set &quot;cilium&quot; successfully rolled out
+tray1 10.244.4.174
+tray2 10.244.3.194
+tray3 10.244.2.154
+tray4 10.244.0.43
+tray1: 87 of 400, client address 198.51.100.0
+tray2: 102 of 400, client address 198.51.100.0
+tray3: 105 of 400, client address 198.51.100.0
+tray4: 106 of 400, client address 198.51.100.0
+<span class="pr">pc# </span><b>./cluster.sh k scale deploy serve --replicas 5; ./cluster.sh k rollout status deploy/serve | tail -1; sleep 5; ./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;{ print $7 }&#x27; | sort | uniq -c; ./ask.py user1 10.245.0.1; ./cluster.sh k scale deploy serve --replicas 4; sleep 35; ./cluster.sh spread</b>
+deployment.apps/serve scaled
+deployment &quot;serve&quot; successfully rolled out
+      1 tray1
+      1 tray2
+      2 tray3
+      1 tray4
+tray1: 76 of 400, client address 198.51.100.0
+tray2: 80 of 400, client address 198.51.100.0
+tray3: 170 of 400, client address 198.51.100.0
+tray4: 74 of 400, client address 198.51.100.0
+deployment.apps/serve scaled
+tray1 10.244.4.214
+tray2 10.244.3.123
+tray3 10.244.2.42
+tray4 10.244.0.6</pre>
+<p>The client address is preserved, and tray3 with two pods handled 170 requests: the distribution follows the number of pods. The same operations were repeated, with these results.</p>
+<details class="exact fold"><summary>Output of the same tests with DSR and Maglev</summary><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; date +%T; ./cluster.sh k label node tray1 bgp-; wait; ./cluster.sh k label node tray1 bgp=tor1</b>
+16:52:35.7 tor1: Ethernet12 Ethernet16 Ethernet20
+16:52:36.5 tor2: Ethernet12 Ethernet20
+16:52:37   2.0 s  streams: tray1 25, tray2 29, tray3 31, tray4 15
+16:52:37.1 core1: Ethernet0 Ethernet4
+16:52:45
+node/tray1 unlabeled
+16:52:46.2 tor1: Ethernet16 Ethernet20
+streams: 100 of 100 without a gap, 0 reset, 0 silent to the end
+new requests: 0 of 1145 failed
+node/tray1 labeled
+<span class="pr">pc# </span><b>sleep 15; ./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; date +%T; ./cluster.sh k drain tray1 --ignore-daemonsets --delete-emptydir-data | tail -1; wait; ./cluster.sh spread</b>
+16:53:52.1 tor1: Ethernet12 Ethernet16 Ethernet20
+16:53:52.7 tor2: Ethernet12 Ethernet20
+16:53:53.4 core1: Ethernet0 Ethernet4
+16:53:53   2.0 s  streams: tray1 24, tray2 30, tray3 21, tray4 25
+16:54:01
+Warning: ignoring DaemonSet-managed Pods: kube-system/cilium-pfkcl
+16:54:32  40.4 s  streams reset 24, silent 0; new requests work
+node/tray1 drained
+streams: 76 of 100 without a gap, 24 reset, 0 silent to the end
+new requests: 0 of 1146 failed
+tray1 10.244.4.94
+tray2 10.244.3.233
+tray3 10.244.2.187
+tray4 10.244.0.219
+<span class="pr">pc# </span><b>./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 10 &amp; sleep 10; date +%T; ./cluster.sh k drain tray1 --ignore-daemonsets --delete-emptydir-data | tail -1; wait; ./cluster.sh spread</b>
+16:55:28.5 tor1: Ethernet12 Ethernet16 Ethernet20
+16:55:29.2 tor2: Ethernet12 Ethernet20
+16:55:29.8 core1: Ethernet0 Ethernet4
+16:55:37
+Warning: ignoring DaemonSet-managed Pods: kube-system/cilium-pfkcl
+node/tray1 drained
+answers of 10 s: 600 finished, 0 broken
+tray1 10.244.4.173
+tray2 10.244.3.53
+tray3 10.244.2.240
+tray4 10.244.0.58
+<span class="pr">pc# </span><b>date +%T; ./cluster.sh k drain tray1 --ignore-daemonsets --delete-emptydir-data | tail -1; sleep 40; ./fault.sh path 40 &amp; ./ask.py user1 10.245.0.1 40 &amp; sleep 10; date +%T; ./cluster.sh k uncordon tray1; ./cluster.sh k scale deploy serve --replicas 5; wait; ./cluster.sh k scale deploy serve --replicas 4; ./cluster.sh spread</b>
+16:57:04
+Warning: ignoring DaemonSet-managed Pods: kube-system/cilium-pfkcl
+node/tray1 drained
+16:58:15.9 tor1: Ethernet12 Ethernet16 Ethernet20
+16:58:16.6 tor2: Ethernet12 Ethernet20
+16:58:17.2 core1: Ethernet0 Ethernet4
+16:58:17   2.0 s  streams: tray2 18, tray3 60, tray4 22
+16:58:25
+node/tray1 uncordoned
+deployment.apps/serve scaled
+streams: 100 of 100 without a gap, 0 reset, 0 silent to the end
+new requests: 0 of 750 failed
+deployment.apps/serve scaled
+tray1 10.244.4.11
+tray2 10.244.3.194
+tray3 10.244.2.8
+tray4 10.244.0.205</pre></details>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:29.8em"><colgroup><col style="--w:8.7em"><col style="--w:11.3em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Operation</th><th scope="col">Local</th><th scope="col">Cluster (DSR, Maglev)</th></tr></thead><tbody><tr><th scope="row">node drain, long streams</th><td data-l="Local"><span>32 streams lost</span></td><td data-l="Cluster (DSR, Maglev)"><span>24 streams lost</span></td></tr><tr><th scope="row">node drain, answers of 10 s</th><td data-l="Local"><span>27 of 627 broken</span></td><td data-l="Cluster (DSR, Maglev)"><span>0 of 600 broken</span></td></tr><tr><th scope="row">adding a pod</th><td data-l="Local"><span>22 streams lost</span></td><td data-l="Cluster (DSR, Maglev)"><span>0 streams lost</span></td></tr><tr><th scope="row">closing the BGP session</th><td data-l="Local"><span>not measured</span></td><td data-l="Cluster (DSR, Maglev)"><span>0 streams lost</span></td></tr><tr><th scope="row">restart of Cilium (section 7)</th><td data-l="Local"><span>51 streams lost</span></td><td data-l="Cluster (DSR, Maglev)"><span>0 streams lost</span></td></tr><tr><th scope="row">link failure (section 8)</th><td data-l="Local"><span>0 streams lost, 15 delayed by up to 28 s. no new request failed</span></td><td data-l="Cluster (DSR, Maglev)"><span>21 streams lost. 234 new requests failed (45 s)</span></td></tr></tbody></table></div>
+<p>The long streams exceed the grace period of 30 s, so the 24 streams of the drained node are lost with Cluster too. Answers of 10 s were not interrupted. <b>As long as the longest generation time of an answer stays below <code translate="no">terminationGracePeriodSeconds</code>, maintenance has no effect.</b> The inference server, however, must finish its running answers after SIGTERM. The default in vLLM 0.36.0 is <a href="https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/config/vllm.py" target="_blank" rel="noopener"><code class="nb" translate="no">shutdown_timeout</code> 0</a>, which <a href="https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/engine/arg_utils.py" target="_blank" rel="noopener">aborts running requests at once</a>. Set <code class="nb" translate="no">--shutdown-timeout</code> to the longest generation time, and <code translate="no">terminationGracePeriodSeconds</code> at least 10 s higher. For a link failure, however, Local is better; section 8 explains why.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The test server is set to ignore SIGTERM and accepts new connections until the grace period ends. A server that refuses new connections as soon as it shuts down can behave differently: Kubernetes <a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/" target="_blank" rel="noopener">stops the pod and changes the endpoints at the same time</a>, so requests that arrive before all nodes have applied the change may be refused. A delay of a few seconds in <code translate="no">preStop</code> covers this time (my judgement).</li><li>The handling of SIGTERM has to be set explicitly. The first process of a container without a handler normally ignores SIGTERM, but in 2 of 17 preliminary runs the server ended right after the drain and all answers of tray1 were lost. If SIGTERM arrives while Python blocks signals to create a thread, the <a href="https://github.com/torvalds/linux/blob/v6.8/kernel/signal.c" target="_blank" rel="noopener">kernel</a> does not ignore it but ends the process.</li><li>With two nodes per ToR in the test network, removing one does not move connections of the other. With ten nodes and the common hash-threshold method, about 30% of the remaining connections move as well (calculated in the <a href="https://docs.cilium.io/en/latest/network/kubernetes/kubeproxy-free/" target="_blank" rel="noopener">Cilium documentation</a>); with Local, all of these are reset.</li><li>The switch can also reduce the movement: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/ecmp/fine_grained_next_hop_hld.md" target="_blank" rel="noopener">fine-grained ECMP</a> in SONiC fixes the hash buckets of selected prefixes and moves only the connections of the removed next hop. It could not be tested, because in the virtual switches the Linux kernel forwards the packets.</li><li>By default, DSR writes the VIP into an IP option, and some routers forward packets with options on a slow path (<a href="https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/" target="_blank" rel="noopener">Cilium documentation</a>). This page uses <code translate="no">dsrDispatch: geneve</code>. These packets travel only between nodes, and the MTU needs room for the Geneve header.</li><li>Connections that break when the next hops change are a limitation of every design that distributes by BGP. The <a href="https://metallb.io/concepts/bgp/" target="_blank" rel="noopener">MetalLB documentation</a> says to expect most active connections to break whenever the backends change.</li></ul></details>
+</section>
+<section id="agent" aria-labelledby="h-agent"><h2 id="h-agent">7. Restart of Cilium: the BGP session closes with it</h2>
+<p>The BGP speaker is part of the Cilium agent, so an update of Cilium closes the session of every node in turn. The pods and forwarding by eBPF continue without the agent: the service works, but its routes are withdrawn. This is the result of a restart with Local, with the ToRs changed to <code class="nb" translate="no">BGP_PEER_RANGE</code>.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./tor.sh range; sleep 15; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; ./fault.sh agent tray1; wait</b>
+16:31:04.4 tor1: Ethernet12 Ethernet16
+16:31:04.8 tor2: Ethernet12 Ethernet20
+16:31:05.4 core1: Ethernet0 Ethernet4
+16:31:06   2.0 s  streams: tray1 21, tray2 34, tray3 30, tray4 15
+16:31:14.0 agent of tray1 restarts
+16:31:14.4 tor1: Ethernet16
+16:31:14  10.6 s  streams reset 20, silent 0; new requests work
+16:31:15  11.6 s  streams reset 20, silent 1; new requests work
+16:31:23  19.2 s  streams reset 50, silent 1; new requests work
+16:31:23.7 tor1: Ethernet12 Ethernet16
+16:31:25.3 agent of tray1 is ready
+streams: 49 of 100 without a gap, 50 reset, 1 silent to the end
+new requests: 0 of 1145 failed</pre>
+<p>51 streams were lost: the 21 of tray1 when its routes were withdrawn, and the 30 of tray3 when they returned. <b>The return of a node can also break the connections of a healthy node.</b> The test was repeated to find the cause: on the virtual switch, the next hop of tray1 returns with a new ID, which changes the order in the ECMP group from tray1, tray3 to tray3, tray1, and all connections of tray3 move to tray1.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>BGP on tor1 was restarted, and the agent was then restarted four times while the kernel routes were recorded. At the first restart, the nexthop ID of tray1 changed from 240 to 259, the order was reversed, and 47 streams were lost (19 of tray1 and 28 of tray3). In the three restarts after that the order stayed the same, and only streams of tray1 were lost. FRR passes the next hops to the kernel <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/zebra/zebra_nhg_private.h#L30" target="_blank" rel="noopener">sorted by ID</a>.</li><li>The orchagent of SONiC registers next hops in the ASIC <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/nexthopkey.h#L165" target="_blank" rel="noopener">sorted by IP address</a>. I therefore expect this change of order only on virtual switches, where the Linux kernel forwards the packets, and not in an ASIC. It could not be tested on a real switch.</li></ul></details>
+<p>BGP <b>graceful restart</b> (GR) keeps the routes for a defined time after a session has closed, and the Cilium documentation <a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-operation/" target="_blank" rel="noopener">suggests it</a> for restarts of the agent. The restart time is set to the default of 120 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh k patch ciliumbgppeerconfig tor --type merge -p &#x27;{&quot;spec&quot;:{&quot;gracefulRestart&quot;:{&quot;enabled&quot;:true,&quot;restartTimeSeconds&quot;:120}}}&#x27;; sleep 15; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./fault.sh path 170 &amp; ./ask.py user1 10.245.0.1 170 &amp; sleep 10; ./fault.sh agent tray1; wait</b>
+ciliumbgppeerconfig.cilium.io/tor patched
+16:32:22.6 tor1: Ethernet12 Ethernet16
+16:32:23.0 tor2: Ethernet12 Ethernet20
+16:32:23.6 core1: Ethernet0 Ethernet4
+16:32:24   2.0 s  streams: tray1 18, tray2 36, tray3 26, tray4 20
+16:32:32.1 agent of tray1 restarts
+16:32:43.3 agent of tray1 is ready
+16:34:32 130.3 s  streams reset 18, silent 0; new requests work
+streams: 82 of 100 without a gap, 18 reset, 0 silent to the end
+new requests: 0 of 3313 failed</pre>
+<p>The agent was ready after 11 s, but 18 streams were reset at 130 s. The ToR kept rejecting the BGP connection of the restarted agent, and the routes were deleted when the restart time ended. The cause is in the <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_network.c" target="_blank" rel="noopener">implementation of FRR</a>: a neighbour created from <code class="nb" translate="no">BGP_PEER_RANGE</code> does not accept a new connection while GR keeps it. <a href="https://github.com/FRRouting/frr/pull/24705" target="_blank" rel="noopener">Two</a> <a href="https://github.com/FRRouting/frr/pull/24930" target="_blank" rel="noopener">fixes</a> were submitted in December 2026 but have not been merged. The test is repeated with one registered neighbour per server.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./tor.sh static; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; ./fault.sh agent tray1; wait</b>
+16:35:22.5 tor1: Ethernet12 Ethernet16
+16:35:22.9 tor2: Ethernet12 Ethernet20
+16:35:23.6 core1: Ethernet0 Ethernet4
+16:35:24   2.0 s  streams: tray1 29, tray2 21, tray3 30, tray4 20
+16:35:32.1 agent of tray1 restarts
+16:35:45.0 agent of tray1 is ready
+streams: 100 of 100 without a gap, 0 reset, 0 silent to the end
+new requests: 0 of 1144 failed</pre>
+<p>All 100 streams continued. <b>GR requires neighbours registered with <code class="nb" translate="no">BGP_NEIGHBOR</code> on the ToR.</b> Next, GR is disabled, and Cluster with DSR and Maglev from section 6 is used.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 15; ./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; ./fault.sh agent tray1; wait</b>
+16:59:47.4 tor1: Ethernet12 Ethernet16 Ethernet20
+16:59:48.2 tor2: Ethernet12 Ethernet20
+16:59:48   2.0 s  streams: tray1 22, tray2 32, tray3 19, tray4 27
+16:59:48.9 core1: Ethernet0 Ethernet4
+16:59:56.7 agent of tray1 restarts
+16:59:58.4 tor1: Ethernet16 Ethernet20
+17:00:06.5 tor1: Ethernet12 Ethernet16 Ethernet20
+17:00:08.3 agent of tray1 is ready
+streams: 100 of 100 without a gap, 0 reset, 0 silent to the end
+new requests: 0 of 1146 failed</pre>
+<p>No stream was lost, although GR was disabled. When the routes of tray1 are withdrawn, the ToR moves the connections to other nodes, which select the same pods by Maglev. The pod on tray1 stays in use as well: the other nodes send to the node address of tray1 by Geneve, so the route to the /24 of its pods is not needed.</p>
+<h3>Connections to pod addresses need GR</h3>
+<p>Connections that do not use a VIP need the route to the /24 of the pods. This is the case when an LLM gateway selects the pod of an inference server and connects to it directly (section 10). user1 connects to the pod address on tray1, and the agent is restarted with GR disabled.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ask.py user1 $(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray1 / { print $6 }&#x27;):8000 60 &amp; sleep 10; ./fault.sh agent tray1; wait</b>
+17:00:50   2.0 s  streams: tray1 100
+17:00:58.1 agent of tray1 restarts
+17:00:58  10.6 s  streams reset 0, silent 0; new requests fail
+17:00:59  11.6 s  streams reset 0, silent 100; new requests fail
+17:01:11  22.7 s  streams reset 0, silent 100; new requests work
+17:01:11.5 agent of tray1 is ready
+17:01:12  23.8 s  streams reset 0, silent 0; new requests work
+streams: 0 of 100 without a gap, 0 reset, 0 silent to the end, 100 silent for up to 13.4 s
+new requests: 189 of 1146 failed, from 10.1 s to 19.6 s</pre>
+<p>While the agent restarted, the ToR had no route to the pod: 100 streams paused for up to 13 s, and 189 new requests failed during 10 s. DSR and Maglev only apply to connections to the VIP. The test is repeated with a GR restart time of 30 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh k patch ciliumbgppeerconfig tor --type merge -p &#x27;{&quot;spec&quot;:{&quot;gracefulRestart&quot;:{&quot;enabled&quot;:true,&quot;restartTimeSeconds&quot;:30}}}&#x27;; sleep 60; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./ask.py user1 $(./cluster.sh k get pods -l app=serve -o wide --no-headers | awk &#x27;/tray1 / { print $6 }&#x27;):8000 60 &amp; sleep 10; ./fault.sh agent tray1; wait</b>
+ciliumbgppeerconfig.cilium.io/tor patched
+17:04:14   2.0 s  streams: tray1 100
+17:04:22.7 agent of tray1 restarts
+17:04:35.6 agent of tray1 is ready
+streams: 100 of 100 without a gap, 0 reset, 0 silent to the end
+new requests: 0 of 1146 failed</pre>
+<p>The ToR keeps the route during the restart, so there is no effect. The restart time has to be longer than the restart of the agent, but every additional second adds to the cost shown in section 8.</p>
+</section>
+<section id="hang" aria-labelledby="h-hang"><h2 id="h-hang">8. Node failure: graceful restart delays detection</h2>
+<p>This test covers a node that stops responding without closing BGP, as in a kernel hang. The link stays up, and only sending and receiving of packets is blocked. The restart time of GR is 120 s at first.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path 170 &amp; ./ask.py user1 10.245.0.1 170 &amp; sleep 10; ./fault.sh hang tray1; wait; ./fault.sh wake tray1</b>
+16:36:23.8 tor1: Ethernet12 Ethernet16
+16:36:24.1 tor2: Ethernet12 Ethernet20
+16:36:24.5 core1: Ethernet0 Ethernet4
+16:36:25   2.0 s  streams: tray1 35, tray2 12, tray3 30, tray4 23
+16:36:33.4 tray1 hangs
+16:36:34  11.1 s  streams reset 0, silent 35; new requests work
+16:36:35  11.6 s  streams reset 0, silent 35; new requests fail
+16:38:42.5 tor1: Ethernet16
+16:38:44 141.4 s  streams reset 0, silent 35; new requests work
+streams: 65 of 100 without a gap, 0 reset, 35 silent to the end
+new requests: 657 of 3313 failed, from 10.4 s to 138.1 s
+16:39:14.7 tray1 works again</pre>
+<details class="exact fold"><summary>Output with a restart time of 30 s and with GR disabled</summary><pre class="term" translate="no"><span class="pr">pc# </span><b>./cluster.sh k patch ciliumbgppeerconfig tor --type merge -p &#x27;{&quot;spec&quot;:{&quot;gracefulRestart&quot;:{&quot;enabled&quot;:true,&quot;restartTimeSeconds&quot;:30}}}&#x27;; sleep 60; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./fault.sh path 80 &amp; ./ask.py user1 10.245.0.1 80 &amp; sleep 10; ./fault.sh hang tray1; wait; ./fault.sh wake tray1</b>
+ciliumbgppeerconfig.cilium.io/tor patched
+16:40:16.8 tor1: Ethernet12 Ethernet16
+16:40:17.1 tor2: Ethernet12 Ethernet20
+16:40:17.7 core1: Ethernet0 Ethernet4
+16:40:18   2.0 s  streams: tray1 24, tray2 24, tray3 35, tray4 17
+16:40:26.4 tray1 hangs
+16:40:27  11.1 s  streams reset 0, silent 24; new requests work
+16:40:28  11.6 s  streams reset 0, silent 24; new requests fail
+16:41:04.6 tor1: Ethernet16
+16:41:06  50.1 s  streams reset 0, silent 24; new requests work
+streams: 76 of 100 without a gap, 0 reset, 24 silent to the end
+new requests: 194 of 1539 failed, from 10.2 s to 47.0 s
+16:41:37.8 tray1 works again
+<span class="pr">pc# </span><b>./cluster.sh k patch ciliumbgppeerconfig tor --type merge -p &#x27;{&quot;spec&quot;:{&quot;gracefulRestart&quot;:{&quot;enabled&quot;:false}}}&#x27;; sleep 60; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./fault.sh path 60 &amp; ./ask.py user1 10.245.0.1 60 &amp; sleep 10; ./fault.sh hang tray1; wait; ./fault.sh wake tray1</b>
+ciliumbgppeerconfig.cilium.io/tor patched
+16:42:40.2 tor1: Ethernet12 Ethernet16
+16:42:40.6 tor2: Ethernet12 Ethernet20
+16:42:41.4 core1: Ethernet0 Ethernet4
+16:42:41   2.0 s  streams: tray1 34, tray2 18, tray3 18, tray4 30
+16:42:49.7 tray1 hangs
+16:42:50  11.1 s  streams reset 0, silent 34; new requests work
+16:42:51  11.6 s  streams reset 0, silent 34; new requests fail
+16:42:57.6 tor1: Ethernet16
+16:43:00  20.2 s  streams reset 0, silent 34; new requests work
+streams: 66 of 100 without a gap, 0 reset, 34 silent to the end
+new requests: 35 of 1145 failed, from 10.1 s to 17.0 s
+16:43:41.1 tray1 works again</pre></details>
+<figure class="plate"><div class="legend"><span><i class="node"></i>some of the new requests fail</span></div><div class="fig-scroll"><svg viewBox="0 0 940 350" role="img" aria-label="The longer the graceful restart time, the longer requests go to the node that hangs" style="min-width:820px"><line x1="250.0" y1="8" x2="250.0" y2="322" class="life"/><text x="250.0" y="340.0" class="t sm tn" text-anchor="middle">0</text><line x1="330.0" y1="8" x2="330.0" y2="322" class="life"/><text x="330.0" y="340.0" class="t sm tn" text-anchor="middle">20</text><line x1="410.0" y1="8" x2="410.0" y2="322" class="life"/><text x="410.0" y="340.0" class="t sm tn" text-anchor="middle">40</text><line x1="490.0" y1="8" x2="490.0" y2="322" class="life"/><text x="490.0" y="340.0" class="t sm tn" text-anchor="middle">60</text><line x1="570.0" y1="8" x2="570.0" y2="322" class="life"/><text x="570.0" y="340.0" class="t sm tn" text-anchor="middle">80</text><line x1="650.0" y1="8" x2="650.0" y2="322" class="life"/><text x="650.0" y="340.0" class="t sm tn" text-anchor="middle">100</text><line x1="730.0" y1="8" x2="730.0" y2="322" class="life"/><text x="730.0" y="340.0" class="t sm tn" text-anchor="middle">120</text><line x1="810.0" y1="8" x2="810.0" y2="322" class="life"/><text x="810.0" y="340.0" class="t sm tn" text-anchor="middle">140</text><text x="16.0" y="29.0" class="t sm tb" text-anchor="start">node hangs, no GR</text><text x="16.0" y="45.0" class="t sm" text-anchor="start">Local</text><rect x="250.4" y="20.0" width="27.6" height="18.0" rx="2" class="bar solid"/><text x="284.0" y="34.0" class="t sm hl" text-anchor="start">7 s, 35 failed</text><text x="16.0" y="73.0" class="t sm tb" text-anchor="start">node hangs, GR 30 s</text><text x="16.0" y="89.0" class="t sm" text-anchor="start">Local</text><rect x="250.8" y="64.0" width="147.2" height="18.0" rx="2" class="bar solid"/><text x="404.0" y="78.0" class="t sm hl" text-anchor="start">37 s, 194 failed</text><text x="16.0" y="117.0" class="t sm tb" text-anchor="start">node hangs, GR 120 s</text><text x="16.0" y="133.0" class="t sm" text-anchor="start">Local</text><rect x="251.6" y="108.0" width="510.8" height="18.0" rx="2" class="bar solid"/><text x="768.4" y="122.0" class="t sm hl" text-anchor="start">128 s, 657 failed</text><text x="16.0" y="161.0" class="t sm tb" text-anchor="start">node hangs, no GR</text><text x="16.0" y="177.0" class="t sm" text-anchor="start">Cluster, DSR</text><rect x="250.8" y="152.0" width="190.4" height="18.0" rx="2" class="bar solid"/><text x="447.2" y="166.0" class="t sm hl" text-anchor="start">48 s, 244 failed</text><text x="16.0" y="205.0" class="t sm tb" text-anchor="start">node hangs, GR 30 s</text><text x="16.0" y="221.0" class="t sm" text-anchor="start">Cluster, DSR</text><rect x="251.2" y="196.0" width="170.4" height="18.0" rx="2" class="bar solid"/><text x="427.6" y="210.0" class="t sm hl" text-anchor="start">43 s, 321 failed</text><text x="16.0" y="249.0" class="t sm tb" text-anchor="start">link down</text><text x="16.0" y="265.0" class="t sm" text-anchor="start">Local</text><circle cx="250.0" cy="249" r="5" class="dot task"/><text x="262.0" y="254.0" class="t sm hl" text-anchor="start">none failed</text><text x="16.0" y="293.0" class="t sm tb" text-anchor="start">link down</text><text x="16.0" y="309.0" class="t sm" text-anchor="start">Cluster, DSR</text><rect x="250.0" y="284.0" width="180.8" height="18.0" rx="2" class="bar solid"/><text x="436.8" y="298.0" class="t sm hl" text-anchor="start">45 s, 234 failed</text><text x="16.0" y="340.0" class="t sm" text-anchor="start">seconds after the failure</text></svg></div><figcaption>Figure 6. Period in which new requests failed after a failure (measured with about 20 requests per second; one of four nodes fails). The BGP hold time is 9 s.</figcaption></figure>
+<p>The ToR detects the loss of the session when the hold time of 9 s ends. With GR enabled, <b>it assumes that the peer is restarting and keeps the routes until the restart time ends.</b> The routes were deleted after 129 s with 120 s, after 38 s with 30 s, and after 8 s with GR disabled. The worst case, hold time plus restart time, agrees with the <a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-operation/" target="_blank" rel="noopener">Cilium documentation</a>.</p>
+<p>A link failure is detected by the switch itself, but the result depends on the service configuration. The first output is with Local, the second with Cluster, DSR and Maglev.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path 40 &amp; ./ask.py user1 10.245.0.1 40 &amp; sleep 10; ./fault.sh cut tray1; sleep 15; ./fault.sh join tray1; wait</b>
+16:30:06.1 tor1: Ethernet12 Ethernet16
+16:30:06.7 tor2: Ethernet12 Ethernet20
+16:30:07.4 core1: Ethernet0 Ethernet4
+16:30:07   2.0 s  streams: tray1 15, tray2 27, tray3 37, tray4 21
+16:30:15.7 link of tray1: cut
+16:30:16.2 tor1: Ethernet16
+16:30:16  11.1 s  streams reset 0, silent 15; new requests work
+16:30:31.1 link of tray1: join
+16:30:31  25.8 s  streams reset 0, silent 12; new requests work
+16:30:32.1 tor1: Ethernet12 Ethernet16
+16:30:42  36.9 s  streams reset 0, silent 3; new requests work
+16:30:43  38.4 s  streams reset 0, silent 0; new requests work
+streams: 85 of 100 without a gap, 0 reset, 0 silent to the end, 15 silent for up to 28.4 s
+new requests: 0 of 751 failed
+<span class="pr">pc# </span><b>sleep 60; for s in tor1 tor2; do until ./lab.sh sh $s &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; | grep -E &#x27;^[*]?100[.]&#x27; | awk &#x27;$10 !~ /^[0-9]+$/ { b = 1 } END { exit b || NR &lt; 2 }&#x27;; do sleep 1; done; done; ./fault.sh path 80 &amp; ./ask.py user1 10.245.0.1 80 &amp; sleep 10; ./fault.sh cut tray1; wait; ./fault.sh join tray1</b>
+17:07:37.6 tor1: Ethernet12 Ethernet16 Ethernet20
+17:07:38.0 tor2: Ethernet12 Ethernet20
+17:07:38.8 core1: Ethernet0 Ethernet4
+17:07:39   2.0 s  streams: tray1 21, tray2 25, tray3 24, tray4 30
+17:07:47.6 link of tray1: cut
+17:07:48.1 tor1: Ethernet16 Ethernet20
+17:07:48  11.1 s  streams reset 0, silent 21; new requests fail
+17:08:35  58.2 s  streams reset 0, silent 21; new requests work
+streams: 79 of 100 without a gap, 0 reset, 21 silent to the end
+new requests: 234 of 1540 failed, from 10.0 s to 55.2 s
+17:08:58.9 link of tray1: join</pre>
+<p>With Local, deleting the route also takes the pods of that node out of use, and no new request failed. With Cluster, other nodes kept selecting the pod of the failed node, and new requests failed for 45 s. <b>The pod is taken out by the node status in Kubernetes, not by BGP.</b> The control plane of Kubernetes 1.36 marks a node as <code class="nb" translate="no">Unknown</code> when it has not reported for <a href="https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/controller/nodelifecycle/config/v1alpha1/defaults.go" target="_blank" rel="noopener">50 s</a>.</p>
+<p>With Cluster, the cost of GR is therefore relatively small. When a node hung in this configuration, new requests failed for 48 s without GR (244 requests) and for 43 s with a restart time of 30 s (321 requests). In both cases, failures continue until Kubernetes takes the pod out of use. Streams that reach a pod on another node through tray1 recover once the route has been withdrawn, so their delay depends on GR as well: up to 14 s without it and up to 53 s with 30 s.</p>
+<details class="exact fold"><summary>Output for a node that hangs, with Cluster</summary><pre class="term" translate="no"><span class="pr">pc# </span><b>./fault.sh path 80 &amp; ./ask.py user1 10.245.0.1 80 &amp; sleep 10; ./fault.sh hang tray1; wait; ./fault.sh wake tray1</b>
+17:01:50.3 tor1: Ethernet12 Ethernet16 Ethernet20
+17:01:50.9 tor2: Ethernet12 Ethernet20
+17:01:51.5 core1: Ethernet0 Ethernet4
+17:01:51   2.0 s  streams: tray1 29, tray2 29, tray3 18, tray4 24
+17:01:59.7 tray1 hangs
+17:02:00  11.1 s  streams reset 0, silent 29; new requests work
+17:02:01  11.6 s  streams reset 0, silent 40; new requests fail
+17:02:08.9 tor1: Ethernet16 Ethernet20
+17:02:12  23.2 s  streams reset 0, silent 39; new requests fail
+17:02:13  23.7 s  streams reset 0, silent 30; new requests fail
+17:02:14  24.2 s  streams reset 0, silent 29; new requests fail
+17:02:51  61.2 s  streams reset 0, silent 29; new requests work
+streams: 60 of 100 without a gap, 0 reset, 29 silent to the end, 11 silent for up to 13.5 s
+new requests: 244 of 1540 failed, from 10.2 s to 57.8 s
+17:03:11.0 tray1 works again
+<span class="pr">pc# </span><b>./fault.sh path 80 &amp; ./ask.py user1 10.245.0.1 80 &amp; sleep 10; ./fault.sh hang tray1; wait; ./fault.sh wake tray1</b>
+17:05:14.9 tor1: Ethernet12 Ethernet16 Ethernet20
+17:05:15.4 tor2: Ethernet12 Ethernet20
+17:05:16.0 core1: Ethernet0 Ethernet4
+17:05:16   2.0 s  streams: tray1 19, tray2 25, tray3 35, tray4 21
+17:05:24.2 tray1 hangs
+17:05:25  11.1 s  streams reset 0, silent 19; new requests work
+17:05:25  11.6 s  streams reset 0, silent 32; new requests fail
+17:06:02.4 tor1: Ethernet16 Ethernet20
+17:06:10  56.2 s  streams reset 0, silent 32; new requests work
+17:06:17  63.3 s  streams reset 0, silent 24; new requests work
+17:06:18  63.8 s  streams reset 0, silent 19; new requests work
+streams: 68 of 100 without a gap, 0 reset, 19 silent to the end, 13 silent for up to 53.3 s
+new requests: 321 of 1540 failed, from 10.3 s to 52.9 s
+17:06:35.5 tray1 works again</pre></details>
+<p><b>My assessment:</b> a broken inference answer has to be generated again from the first token, while a new request that cannot connect is cheap to retry. Maintenance and updates happen more often than node failures. Cluster with DSR and Maglev is therefore the better default, with GR at 30 s and registered neighbours, and failures of new requests are handled by a connect timeout and retries in the gateway or client. Local is preferable if answers are short and the clients cannot retry.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>BGP in Cilium has no BFD (<a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-operation/" target="_blank" rel="noopener">operation guide</a>). The measurement agrees with an <a href="https://blog.ipspace.net/2024/01/bgp-graceful-restart-harmful/" target="_blank" rel="noopener">analysis by ipSpace</a>, according to which GR is only useful if forwarding failures are detected by other means.</li><li>The streams of the node that hangs are lost with every setting. The client receives no TCP close, so it needs a timeout for the longest gap between tokens.</li><li>The time in Kubernetes can be shortened with <code translate="no">node-monitor-grace-period</code> of the controller manager, at the risk that a short delay of the API server counts as a failure. This was not tested.</li></ul></details>
+</section>
+<section id="filter" aria-labelledby="h-filter"><h2 id="h-filter">9. Wrong advertisement: the ToR does not reject it by default</h2>
+<p>With BGP to the servers, a configuration error on a server reaches the routing of the fabric. In this test, a wrong address range for LB IPAM assigns 100.127.2.0, the address of the storage server stor1, to a service. stor1 runs an HTTP server that answers every request with 501, which distinguishes the two destinations.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 60; ./cluster.sh spread &gt; /dev/null; (ip netns exec stor1 python3 -c &#x27;import http.server as h; h.ThreadingHTTPServer((&quot;&quot;, 80), h.BaseHTTPRequestHandler).serve_forever()&#x27; &gt; /dev/null 2&gt;&amp;1 &amp; echo $! &gt; run/stor1.pid); sleep 2; ip netns exec user1 curl -s -o /dev/null -w &#x27;stor1 answers: %{http_code}\n&#x27; http://100.127.2.0/; ./cluster.sh apply wrong.yaml; sleep 8; ./lab.sh sh tor2 &quot;vtysh -c &#x27;show ip route 100.127.2.0&#x27;&quot;; ./ask.py user1 100.127.2.0</b>
+stor1 answers: 501
+ciliumloadbalancerippool.cilium.io/wrong created
+service/wrong created
+Routing entry for 100.127.2.0/32
+  Known via &quot;bgp&quot;, distance 20, metric 0, best
+  Last update 00:00:08 ago
+  Flags: Selected Offloaded
+  Status: Installed
+  * 100.127.1.2, via Ethernet12, rmapsrc 10.0.0.32, weight 1
+  * 100.127.1.6, via Ethernet20, rmapsrc 10.0.0.32, weight 1
+
+tray1: 111 of 400, client address 198.51.100.0
+tray2: 86 of 400, client address 198.51.100.0
+tray3: 105 of 400, client address 198.51.100.0
+tray4: 98 of 400, client address 198.51.100.0</pre>
+<p>The connected route on tor2 is a /31 and the advertised one a /32, so longest prefix match selects the advertised route. The nodes below tor1 advertised the address as well, and both ToRs passed it on to core1, so the 400 requests to the storage server reached the inference server on all four nodes. This looks like a storage failure, although the storage server is healthy.</p>
+<h3>The allow list of SONiC does not reject routes</h3>
+<p>SONiC has <code class="nb" translate="no">BGP_ALLOWED_PREFIXES</code> for the prefixes that are accepted. Only the pod and VIP ranges are allowed, and <code class="nb" translate="no">default_action</code> is set to deny.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>for s in tor1 tor2; do ./lab.sh sh $s &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_ALLOWED_PREFIXES|DEPLOYMENT_ID|0&#x27; &#x27;prefixes_v4@&#x27; &#x27;10.244.0.0/16,10.245.0.0/24&#x27; default_action deny&quot; &gt; /dev/null; done; sleep 15; ./lab.sh sh tor2 &quot;vtysh -c &#x27;show bgp ipv4 unicast 100.127.2.0/32&#x27;&quot;; ./ask.py user1 100.127.2.0</b>
+BGP routing table entry for 100.127.2.0/32, version 163
+Paths: (2 available, best #1, table default, not advertised to EBGP peer)
+  Not advertised to any peer
+  65100
+    100.127.1.6 from 100.127.1.6 (100.127.1.6)
+      Origin IGP, valid, external, multipath, best (Older Path)
+      Community: no-export
+      Last update: Sun Dec 27 17:10:51 2026
+  65100
+    100.127.1.2 from 100.127.1.2 (100.127.1.2)
+      Origin IGP, valid, external, multipath
+      Community: no-export
+      Last update: Sun Dec 27 17:10:51 2026
+tray2: 203 of 400, client address 198.51.100.0
+tray4: 197 of 400, client address 198.51.100.0</pre>
+<p>The route is still used; only the community <code class="nb" translate="no">no-export</code> was added. <b>In the <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/src/sonic-bgpcfgd/bgpcfgd/managers_allow_list.py" target="_blank" rel="noopener">implementation of SONiC</a>, deny does not reject a route but marks it so that it is not advertised to other switches.</b> The route no longer reaches core1, but tor2, to which stor1 is connected, still uses it: the 400 requests went to the two nodes below tor2. To reject the route, an FRR route-map has to be applied to the sessions of the servers.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>for s in tor1 tor2; do ./lab.sh sh $s &quot;sonic-db-cli CONFIG_DB DEL &#x27;BGP_ALLOWED_PREFIXES|DEPLOYMENT_ID|0&#x27;&quot; &gt; /dev/null; done; sleep 15; ./tor.sh filter; sleep 3; ./lab.sh sh tor2 &quot;vtysh -c &#x27;show ip route 100.127.2.0&#x27; -c &#x27;show bgp ipv4 unicast neighbors 100.127.1.2 filtered-routes&#x27;&quot; | grep -vE &#x27;^(Status|Nexthop|Origin|RPKI|  )&#x27;; ip netns exec user1 curl -s -o /dev/null -w &#x27;stor1 answers: %{http_code}\n&#x27; http://100.127.2.0/; ./ask.py user1 10.245.0.1; ./cluster.sh delete wrong.yaml</b>
+Routing entry for 100.127.2.0/31
+
+BGP table version is 181, local router ID is 10.0.0.32, vrf id 0
+Default local pref 100, local AS 65032
+
+ *&gt; 100.127.2.0/32   100.127.1.2                            0 65100 i
+
+Total number of prefixes 1, total number of paths 0
+stor1 answers: 501
+tray1: 96 of 400, client address 198.51.100.0
+tray2: 97 of 400, client address 198.51.100.0
+tray3: 113 of 400, client address 198.51.100.0
+tray4: 94 of 400, client address 198.51.100.0
+ciliumloadbalancerippool.cilium.io &quot;wrong&quot; deleted
+service &quot;wrong&quot; deleted from default namespace</pre>
+<p>Only a /24 for pods and a /32 for VIPs are accepted, so 100.127.2.0/32 is rejected and stor1 answers again, without an effect on the correct service. The filter has to <b>include the prefix length</b>: accepting everything inside 10.244.0.0/16 would also accept a /32 for the pod of another node.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>NVIDIA Infra Controller has the opposite default: with an empty allow list the session comes up, but <a href="https://docs.nvidia.com/infra-controller/documentation/operations-day-2/bgp-peering" target="_blank" rel="noopener">no route</a> advertised by the tenant is installed.</li><li>The route-map was added with <code translate="no">vtysh</code> and is lost at a reboot. In operation it has to be part of the templates or of the FRR configuration mode, as described in <a href="/en/net/bgp/">BGP</a>.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. At real scale: eight racks of GB300 NVL72</h2>
+<p>Calculated for 144 compute trays, each a Kubernetes node. In NVIDIA&#x27;s <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">reference architecture</a>, the north-south network of this size has seven leaf and four spine switches, and every tray has two links of 400 Gbit/s to different leaf switches. A leaf corresponds to a ToR on this page.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Consequence for the design</th></tr></thead><tbody><tr><th scope="row">pod /24</th><td data-l="Value"><span>144</span></td><td data-l="Consequence for the design"><span>installed on all switches; a /16 has 256 of them, so plan a larger range if more than 256 nodes are expected</span></td></tr><tr><th scope="row">BGP sessions with servers</th><td data-l="Value"><span>288, on average 41 per leaf</span></td><td data-l="Consequence for the design"><span>generate the configuration from the IP plan, with the filter of section 9</span></td></tr><tr><th scope="row">next hops of a VIP</th><td data-l="Value"><span>on average 41 on a leaf, up to 7 on a spine</span></td><td data-l="Consequence for the design"><span>if all nodes advertise the VIP; the leaf switches have different numbers of nodes, so WCMP is needed (section 6)</span></td></tr><tr><th scope="row">connections that move when a node leaves</th><td data-l="Value"><span>about one third of the others on that leaf</span></td><td data-l="Consequence for the design"><span>hash-threshold method with one of 41 next hops removed; with Local, these connections break too (section 6)</span></td></tr></tbody></table></div>
+<h3>Servers connected to two ToRs</h3>
+<p>If servers are connected to two switches, as in NVIDIA&#x27;s <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">north-south design</a>, both sessions are needed. The default gateway method of this page, however, opens <a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-configuration/" target="_blank" rel="noopener">only one session</a> per address family; the second ToR is used after the first default route has disappeared. To use both paths, either specify the peer addresses explicitly, or, as Preferred Networks does, let a BGP process on the server hold the sessions with both ToRs and connect Cilium to that process. In the latter design, the sessions between server and switches stay up when Cilium restarts, and the BGP process on the server can use BFD.</p>
+<h3>Which pods use the VIP</h3>
+<p>In LLM inference, the VIP often belongs to gateway pods rather than GPU pods. ECMP and Maglev consider neither the load of a GPU nor its prefix cache, so in designs such as the Kubernetes <a href="https://gateway-api-inference-extension.sigs.k8s.io/" target="_blank" rel="noopener">Inference Gateway</a> the gateway selects an inference server for every request. The results of this page then apply to the connections between client and gateway. Connections between gateway and inference servers use pod addresses and need GR (section 7). Gateway pods can run on a few nodes without GPUs, which also reduces the number of nodes that advertise the VIP.</p>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Recommended setting</th><th scope="col">Reason</th></tr></thead><tbody><tr><th scope="row">service</th><td data-l="Recommended setting"><span><code translate="no">externalTrafficPolicy: Cluster</code>, <code translate="no">mode: dsr</code>, <code translate="no">dsrDispatch: geneve</code>, <code translate="no">algorithm: maglev</code></span></td><td data-l="Reason"><span>connections reach the same pod after moving to another node (section 6)</span></td></tr><tr><th scope="row">graceful restart</th><td data-l="Recommended setting"><span>restart time 30 s, neighbours registered with <code translate="no">BGP_NEIGHBOR</code></span></td><td data-l="Reason"><span>keeps the pod routes while the agent restarts; the default of 120 s delays the detection of node failures (sections 7, 8)</span></td></tr><tr><th scope="row">BGP timers</th><td data-l="Recommended setting"><span>hold 9 s, keepalive 3 s</span></td><td data-l="Reason"><span>without BFD, the hold time is the detection time (section 8)</span></td></tr><tr><th scope="row">inbound filter on the ToR</th><td data-l="Recommended setting"><span>a route-map that accepts only the pod /24 and VIP /32</span></td><td data-l="Reason"><span>the allow list does not reject routes (section 9)</span></td></tr><tr><th scope="row">distribution above the ToR</th><td data-l="Recommended setting"><span><code translate="no">config bgp device-global w-ecmp enabled</code></span></td><td data-l="Reason"><span>even distribution with different numbers of nodes per ToR; unnumbered neighbours also need the route-map line (section 6)</span></td></tr><tr><th scope="row">grace period of the pods</th><td data-l="Recommended setting"><span>longer than the longest answer; set <code translate="no">--shutdown-timeout</code> of the inference server too</span></td><td data-l="Reason"><span>answers are broken at its end, or at once if the server ends on SIGTERM (section 6)</span></td></tr><tr><th scope="row">order of node maintenance</th><td data-l="Recommended setting"><span>drain, remove the BGP label, check that the routes are gone, reboot</span></td><td data-l="Reason"><span>closing the session first removes the route to the pods (section 6)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.2em"><colgroup><col style="--w:8.7em"><col style="--w:13.0em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">pods on other nodes cannot be reached</th><td data-l="Cause"><span>the ToR has no route to the pod /24</span></td><td data-l="Action"><span>check <code translate="no">bgp/peers</code> on the node and <code translate="no">show ip bgp summary</code> on the ToR (sections 3, 5)</span></td></tr><tr><th scope="row">a VIP is assigned but cannot be reached</th><td data-l="Cause"><span>the label for the advertisement is missing, or no pod is Ready with Local</span></td><td data-l="Action"><span>check for the /32 in <code translate="no">bgp/routes out</code> (section 4)</span></td></tr><tr><th scope="row">one node has a higher load</th><td data-l="Cause"><span>the ToRs have different numbers of next hops</span></td><td data-l="Action"><span>compare the next hops per ToR and enable WCMP (section 6)</span></td></tr><tr><th scope="row">streams break with every update</th><td data-l="Cause"><span>connections move when the next hops change</span></td><td data-l="Action"><span>use Cluster, DSR and Maglev (section 6)</span></td></tr><tr><th scope="row">no session after a restart of Cilium</th><td data-l="Cause"><span><code translate="no">BGP_PEER_RANGE</code> is combined with GR</span></td><td data-l="Action"><span>change the ToR to <code translate="no">BGP_NEIGHBOR</code> (section 7)</span></td></tr><tr><th scope="row">some new requests keep failing after a node has failed</th><td data-l="Cause"><span>GR keeps the route, or with Cluster the pod is still selected</span></td><td data-l="Action"><span>check the restart time of GR and the state in <code translate="no">kubectl get nodes</code> (section 8)</span></td></tr><tr><th scope="row">another service answers at the address of a healthy server</th><td data-l="Cause"><span>a node advertises that address as a /32</span></td><td data-l="Action"><span>check the route to the address on the ToR and apply an inbound filter (section 9)</span></td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. Key commands</h2>
+<p>All 10 commands were run and verified. <code class="nb" translate="no">./cluster.sh k</code> is kubectl, and <code class="nb" translate="no">./cluster.sh agent</code> runs <code class="nb" translate="no">cilium-dbg</code> in the Cilium agent of that node.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it shows</th></tr></thead><tbody><tr><td translate="no">./cluster.<wbr>sh k get nodes -L bgp</td><td>state of the nodes and their BGP label</td></tr><tr><td translate="no">./cluster.<wbr>sh agent tray1 shell -- bgp/<wbr>peers</td><td>BGP session of a node</td></tr><tr><td translate="no">./cluster.<wbr>sh agent tray1 shell -- bgp/<wbr>routes out ipv4 unicast</td><td>prefixes that a node advertises</td></tr><tr><td translate="no">./cluster.<wbr>sh k get ciliumbgpnodeconfigs</td><td>BGP configuration generated for each node</td></tr><tr><td translate="no">./cluster.<wbr>sh k get svc -l advertise=<wbr>bgp</td><td>advertised services and their VIPs</td></tr><tr><td translate="no">./cluster.<wbr>sh k get endpointslices -l kubernetes.<wbr>io/<wbr>service-name=<wbr>serve</td><td>pod addresses of a service</td></tr><tr><td translate="no">show ip bgp summary</td><td>sessions of the ToR and number of prefixes received</td></tr><tr><td translate="no">vtysh -c &quot;show bgp ipv4 unicast neighbors 100.<wbr>127.<wbr>1.<wbr>0 received-routes&quot;</td><td>prefixes received, before the policy</td></tr><tr><td translate="no">vtysh -c &quot;show ip route 10.<wbr>245.<wbr>0.<wbr>1/<wbr>32&quot;</td><td>next hops of the VIP</td></tr><tr><td translate="no">vtysh -c &quot;show bgp neighbors 100.<wbr>127.<wbr>1.<wbr>0 graceful-restart&quot;</td><td>negotiated graceful restart and the remaining time</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. Not verified</h2>
+<ul><li>GPUs and a real inference server. An HTTP server that sends one line every 0.1 s took their place.</li><li>ECMP and WCMP of an ASIC. In the virtual switches the Linux kernel forwards packets, so the hash method and the limits for next hops differ from real equipment.</li><li>Fine-grained ECMP, and servers connected to two ToRs.</li><li>BGP sessions with a DPU. Only public documents were read.</li><li>The throughput of DSR and Geneve. Only the continuity of connections was measured.</li><li>The behaviour of Calico and MetalLB.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Cilium: <a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane/" target="_blank" rel="noopener">BGP control plane</a> · <a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-configuration/" target="_blank" rel="noopener">BGP configuration</a> · <a href="https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-operation/" target="_blank" rel="noopener">BGP operation guide</a> · <a href="https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/" target="_blank" rel="noopener">kube-proxy replacement (DSR, Maglev)</a> · <a href="https://docs.cilium.io/en/latest/network/kubernetes/kubeproxy-free/" target="_blank" rel="noopener">Maglev with ECMP (latest)</a> · <a href="https://docs.cilium.io/en/stable/network/concepts/routing/" target="_blank" rel="noopener">routing</a></span><span>SONiC: <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/dockers/docker-fpm-frr/frr/bgpd/templates" target="_blank" rel="noopener">BGP templates (202611)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/src/sonic-bgpcfgd/bgpcfgd/managers_allow_list.py" target="_blank" rel="noopener">allow list manager</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/wcmp/wcmp-design.md" target="_blank" rel="noopener">WCMP design</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/ecmp/fine_grained_next_hop_hld.md" target="_blank" rel="noopener">fine-grained ECMP design</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/nexthopkey.h#L165" target="_blank" rel="noopener">orchagent nexthopkey.h (202611)</a></span><span>FRR: <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_network.c" target="_blank" rel="noopener">bgp_network.c (10.7.1)</a> · <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/zebra/zebra_nhg_private.h#L30" target="_blank" rel="noopener">zebra_nhg_private.h (10.7.1)</a> · <a href="https://github.com/FRRouting/frr/pull/24705" target="_blank" rel="noopener">PR 24705</a> · <a href="https://github.com/FRRouting/frr/pull/24930" target="_blank" rel="noopener">PR 24930</a></span><span>AI data centre designs: <a href="https://docs.nvidia.com/dsx/ncp/inference-provider-requirements" target="_blank" rel="noopener">NVIDIA inference provider requirements, GB300 NVL72</a> · <a href="https://docs.nvidia.com/infra-controller/documentation/operations-day-2/bgp-peering" target="_blank" rel="noopener">NVIDIA Infra Controller, BGP peering</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA NVL72 logical network architecture</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">physical topologies</a> · <a href="https://networking-docs.nvidia.com/sol/rdg-for-a-scalable-high-performance-kubernetes-cluster-over-nvidia-ethernet-fabric" target="_blank" rel="noopener">NVIDIA RDG for Kubernetes over an Ethernet fabric</a> · <a href="https://www.cncf.io/case-studies/preferred-networks-2/" target="_blank" rel="noopener">Preferred Networks case study (CNCF)</a> · <a href="https://docs.coreweave.com/products/networking/nimbus" target="_blank" rel="noopener">CoreWeave Nimbus</a></span><span>Kubernetes and operation: <a href="https://kubernetes.io/docs/concepts/architecture/nodes/" target="_blank" rel="noopener">nodes</a> · <a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/" target="_blank" rel="noopener">termination of pods</a> · <a href="https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/controller/nodelifecycle/config/v1alpha1/defaults.go" target="_blank" rel="noopener">node lifecycle defaults (1.36.4)</a> · <a href="https://gateway-api-inference-extension.sigs.k8s.io/" target="_blank" rel="noopener">Gateway API Inference Extension</a> · <a href="https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/config/vllm.py" target="_blank" rel="noopener">vLLM 0.36.0 configuration</a> · <a href="https://metallb.io/concepts/bgp/" target="_blank" rel="noopener">MetalLB in BGP mode</a> · <a href="https://blog.ipspace.net/2024/01/bgp-graceful-restart-harmful/" target="_blank" rel="noopener">ipSpace: BGP graceful restart</a></span><span>Related pages: <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/bgp/">BGP</a> · <a href="/en/net/ecmp/">ECMP</a> · <a href="/en/net/bfd/">BFD</a> · <a href="/en/net/evpn/">VXLAN, EVPN</a> · <a href="/en/ai-infra/kubernetes-net/">Kubernetes and GPU communication</a> · <a href="/en/net/switch-kubernetes/">Switches as Kubernetes nodes</a></span><span>Test setup: 2026-12-27, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, kernel 6.12) with Kubernetes 1.36.4 and Cilium 1.20.6. A script ran the commands shown with a prompt and recorded the output. Times are in UTC.</span><span>Documents and sources were downloaded and checked on December 27, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="kubernetes-bgp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 25 of 25</a> <a class="site-order-pn" href="/en/net/switch-kubernetes/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">Switches as Kubernetes nodes: deploying and updating SONiC containers</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

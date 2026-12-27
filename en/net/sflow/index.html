@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>sFlow: flow analysis and drop tracing with packet sampling</title>
+<meta name="description" content="sFlow is configured on four switches, and RoCE traffic that converges on one port is analysed by sending NIC and QP. Measurements cover the estimation error, the time to detect a new flow, the spine each QP takes, and the flow and reason of dropped packets. The page also covers detecting failures of sFlow itself and sampling rates at real scale."><meta property="og:title" content="sFlow: flow analysis and drop tracing with packet sampling"><meta property="og:description" content="sFlow is configured on four switches, and RoCE traffic that converges on one port is analysed by sending NIC and QP. Measurements cover the estimation error, the time to detect a new flow, the spine each QP takes, and the flow and reason of dropped packets. The page also covers detecting failures of sFlow itself and sampling rates at real scale."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/sflow/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/sflow/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/sflow/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.onfill2{fill:var(--sheet)!important} .flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/sflow/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("sflow-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 20 · operation</span>
+<h1>sFlow: flow analysis and drop tracing with packet sampling</h1><p class="lede">Port counters show how much a port transmits, but not the senders. With <b>sFlow</b>, a switch samples the packets it forwards with a low probability and sends their headers to a collector. Even one sample in several hundred thousand packets is enough to calculate how much each NIC sends to each other NIC. On this page, sFlow is enabled on the four switches of the reference network, and the RoCE traffic that concentrates on one port is classified by NIC and by QP. The page also verifies the estimation error, the time to detect a new flow, and the flow to which dropped packets belong.</p>
+<div class="keep"><p><b>Key points</b></p><ol class="keep3">
+<li><b>Counters show the volume; sFlow shows the senders.</b> RDMA bypasses the kernel of the server, so it is not observable at the network interface of the server. On a switch it is an ordinary UDP packet, and each sample contains the addresses of both NICs and the QP number.</li>
+<li><b>sFlow values are estimates, and the error is determined by the number of samples.</b> 100 samples give ±20 %, 400 give ±10 %. Aggregated per second, even a constant-rate flow appears to vary between zero and more than double.</li>
+<li><b>Dropped packets are found with drop notifications.</b> They show which switch dropped a packet, the reason, and the flow it belonged to. When sFlow itself stops, <code class="nb" translate="no">show sflow</code> does not show it. If only the datagrams of one switch stop arriving, check for a failure of sFlow first.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">50.0 ≈ 31.1 + 17.0</b><span>Mbit/s: the total from the counters, and the rates of the two NICs classified by sFlow</span></div><div><b class="k">3 %</b><span>of a packet reaches the collector: its first 128 bytes</span></div><div><b class="k">±15 %</b><span>error of a rate calculated from 166 samples in 40 s</span></div><div><b class="k">0.25 s</b><span>until half of the new flows were seen; the slowest took 0.76 s</span></div><div><b class="k">8 → 5</b><span>QPs that still arrived when one link had a misconfigured MTU; the drop counters hardly changed</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Why it is used</a></li><li><a href="#plan">Test network and IP plan</a></li><li><a href="#before">Counter limits</a></li><li><a href="#set">Configuration</a></li><li><a href="#inside">Inside the switch</a></li><li><a href="#one">Sample structure</a></li><li><a href="#who">Finding the senders</a></li><li><a href="#exact">Error and detection time</a></li><li><a href="#drops">Drop notifications</a></li><li><a href="#quiet">sFlow failures</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres use sFlow</h2>
+<p>Port counters show how much was sent, not which flows used the bandwidth. Copying every packet to a collector would show this, but it would require the same bandwidth again. sFlow <b><a href="https://sflow.org/packetSamplingBasics/index.htm" target="_blank" rel="noopener">samples every packet with a probability of 1 in N</a> and sends only its header to the collector.</b> If 60 % of the samples belong to one flow, its share is estimated at about 60 %. The ASIC copies the header while it forwards the packet, so the original packet is not delayed.</p>
+<h3>What port utilization does not show: the senders</h3>
+<p>While GPUs exchange data, the NICs transmit at close to line rate, so high utilization alone does not indicate a fault (my assessment). The problem is incast: several senders transmitting to a single GPU at the same time. Port utilization alone does not distinguish one sender from three. Changing the job placement, adjusting the ECMP settings or replacing a cable requires knowing which GPU of which job is sending.</p>
+<p>RDMA traffic is difficult to monitor continuously on a server. The NIC reads the data directly from GPU memory and transmits it, bypassing the network stack of the kernel, so tcpdump on the network interface and eBPF <a href="https://blog.sflow.com/2026/12/sonic-202611.html" target="_blank" rel="noopener">do not show it</a>. If the NIC and its driver support it, tcpdump <a href="https://hub.docker.com/r/mellanox/tcpdump-rdma" target="_blank" rel="noopener">can capture</a> on the RDMA device, but this copies every packet, so it is used for a short analysis of a single server (my assessment). <b>On a switch, the traffic can be observed without additional load.</b> RoCEv2 is an ordinary packet with UDP destination port 4791, and every packet passes through a leaf.</p>
+<figure class="plate"><div class="legend"><span><i class="task"></i>counters</span><span><i class="node"></i>sFlow: tray1/rail0</span><span><i class="ctl"></i>sFlow: tray1/rail1</span></div><div class="fig-scroll"><svg viewBox="0 0 940 178" role="img" aria-label="The counters give one total; sFlow gives the rate of each of the two sending NICs" style="min-width:760px"><line x1="210.0" y1="20" x2="210.0" y2="134" class="life"/><text x="210.0" y="152.0" class="t sm tn" text-anchor="middle">0</text><line x1="334.0" y1="20" x2="334.0" y2="134" class="life"/><text x="334.0" y="152.0" class="t sm tn" text-anchor="middle">10</text><line x1="458.0" y1="20" x2="458.0" y2="134" class="life"/><text x="458.0" y="152.0" class="t sm tn" text-anchor="middle">20</text><line x1="582.0" y1="20" x2="582.0" y2="134" class="life"/><text x="582.0" y="152.0" class="t sm tn" text-anchor="middle">30</text><line x1="706.0" y1="20" x2="706.0" y2="134" class="life"/><text x="706.0" y="152.0" class="t sm tn" text-anchor="middle">40</text><line x1="830.0" y1="20" x2="830.0" y2="134" class="life"/><text x="830.0" y="152.0" class="t sm tn" text-anchor="middle">50</text><text x="520.0" y="170.0" class="t sm" text-anchor="middle">transmit rate of leaf2 Ethernet20 (Mbit/s)</text><text x="198.0" y="46.0" class="t sm tb" text-anchor="end">counters (gNMI)</text><rect x="210.0" y="26.0" width="620.6" height="34.0" rx="3" class="bar solidtask"/><text x="222.0" y="48.0" class="t sm tb onfill2" text-anchor="start">total 50.0, senders unknown</text><text x="198.0" y="106.0" class="t sm tb" text-anchor="end">sFlow</text><rect x="210.0" y="86.0" width="384.4" height="34.0" rx="3" class="bar solid"/><rect x="596.4" y="86.0" width="210.2" height="34.0" rx="3" class="bar solidctl"/><text x="222.0" y="108.0" class="t sm tb onfill" text-anchor="start">tray1/rail0: 31.1</text><text x="607.4" y="108.0" class="t sm tb onfill2" text-anchor="start">tray1/rail1: 17.0</text></svg></div><figcaption>Figure 1. The same port, observed by two methods (measured, 40 s). The counters are exact but provide only the total. sFlow values are estimates with an error, but they give the rate per sending NIC. The true rates are 33.2 and 16.6.</figcaption></figure>
+<h3>Why sampling instead of full capture</h3>
+<p>A switch with 64 ports of 800G forwards 51.2 Tbit/s. Copying only the first 128 bytes of every packet would amount to 1.6 Tbit/s. Sending that volume from every switch over the management network and processing it at the collector is not realistic, so the traffic is sampled. NetFlow, which has a similar purpose, builds a flow table in the switch with one entry per flow and aggregates there. <b>With sFlow, the switch does not aggregate flows.</b> Its role ends with sampling, copying and sending. The load on the switch is the same regardless of the number of flows, and all aggregation is done by the collector.</p>
+<h3>Use cases</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Case</th><th scope="col">Use</th></tr></thead><tbody><tr><th scope="row">Expanse at SDSC (208 GPUs, 100G network)</th><td data-l="Use"><span>a public dashboard built from sFlow alone: number and average size of RDMA operations, the compute and communication cycle, CNPs, drops</span></td></tr><tr><th scope="row">ai-monitor (open source, November 2026)</th><td data-l="Use"><span>when leaf port utilization exceeds 80 %, it counts the sending NICs; with two or more, it traces each flow back to the sending GPU</span></td></tr><tr><th scope="row">SONiC 202611</th><td data-l="Use"><span>drop notifications were added for AI networks: they carry the header of a dropped packet and the reason</span></td></tr><tr><th scope="row">NVIDIA Cumulus Linux 5.19</th><td data-l="Use"><span>uses the same agent as SONiC (hsflowd), with the same default for a 400G port: 1:400,000</span></td></tr></tbody></table></div>
+<h3>Division of roles among the tools</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Tool</th><th scope="col">Shows</th><th scope="col">Lacks</th></tr></thead><tbody><tr><th scope="row">counters (gNMI)</th><td data-l="Shows"><span>port utilization and drop count; exact</span></td><td data-l="Lacks"><span>the senders</span></td></tr><tr><th scope="row">sFlow</th><td data-l="Shows"><span>sender and receiver, volume, path</span></td><td data-l="Lacks"><span>short bursts and small flows</span></td></tr><tr><th scope="row">HFT, watermarks</th><td data-l="Shows"><span>queues and bursts, down to 100 µs</span></td><td data-l="Lacks"><span>the senders</span></td></tr><tr><th scope="row">mirror (ERSPAN)</th><td data-l="Shows"><span>every packet of a selected flow</span></td><td data-l="Lacks"><span>the whole network, continuously</span></td></tr></tbody></table></div>
+<p>Counters and HFT are the subject of <a href="/en/net/gnmi/">the page on gNMI</a>. Bursts are not observable with sFlow either. A burst that fills a 400G link at line rate for 200 µs consists of 2,393 packets. At a sampling rate of 1:100,000, the probability that at least one of them is sampled is 2 %. As for incast itself, <a href="/en/net/switch-burst/">When a burst reaches a switch</a> explains why it has to be prevented by design. sFlow is the tool that finds the places where the design did not hold.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: <a href="https://storage.googleapis.com/site-media-prod/meetings/NANOG96/5718/20260204_Phaal_Seeing_Through_The_v1.pdf" target="_blank" rel="noopener">a talk at NANOG 96</a> (February 2026: the dashboard of Expanse, and why RDMA is not observable on a server), <a href="https://blog.sflow.com/2026/11/detecting-incast-congestion-of-rdma.html" target="_blank" rel="noopener">ai-monitor</a>, <a href="https://blog.sflow.com/2026/12/sonic-202611.html" target="_blank" rel="noopener">sFlow in SONiC 202611</a>, <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Monitoring-and-Troubleshooting/Network-Troubleshooting/Monitoring-System-Statistics-and-Network-Traffic-with-sFlow/" target="_blank" rel="noopener">the manual of Cumulus Linux 5.19</a>. Many of these sources come from the developers of sFlow. I found no public material showing that large operators such as Meta, xAI or Oracle use sFlow in their AI networks.</li><li>The calculations assume that the packets of this page (4,154 bytes, or 4,178 on the wire with FCS, preamble and IFG) fill the link at line rate. HFT is a function of the ASIC; <a href="https://github.com/sonic-net/SONiC/blob/master/doc/high-frequency-telemetry/high-frequency-telemetry-hld.md" target="_blank" rel="noopener">SONiC has a design for it</a>.</li><li>The NIC of a server also provides per-QP statistics. They cover only what that NIC sent and received, not where in the network congestion or drops occurred.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. Test network and IP plan</h2>
+<figure class="plate"><div class="legend"><span><i class="node"></i>tray1/rail0</span><span><i class="ctl"></i>tray1/rail1, switches</span></div><div class="fig-scroll"><svg viewBox="0 0 940 346" role="img" aria-label="rail0 and rail1 of tray1 send to rail1 of tray2, and the four switches send samples to mon1 over the management network" style="min-width:820px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="700.0" y="18.0" width="226.0" height="62.0" rx="6" class="bx task"/><text x="813.0" y="38.0" class="t tb keep" text-anchor="middle">mon1</text><text x="813.0" y="55.0" class="t sm tn" text-anchor="middle">10.80.0.5, UDP 6343</text><text x="813.0" y="72.0" class="t sm" text-anchor="middle">sFlow collector</text><rect x="690" y="112" width="30" height="196" rx="6" class="bar grey"/><text x="710" y="210" class="t sm tb keep" text-anchor="middle" transform="rotate(90 710 210)">management 10.80.0.0/24</text><path d="M705,112 C705,98 740,96 748,83" class="ar dash" marker-end="url(#ah-n)"/><line x1="300.0" y1="180.0" x2="300.0" y2="92.0" class="wire"/><line x1="300.0" y1="180.0" x2="520.0" y2="92.0" class="wire"/><line x1="520.0" y1="180.0" x2="300.0" y2="92.0" class="wire"/><line x1="520.0" y1="180.0" x2="520.0" y2="92.0" class="wire"/><rect x="226.0" y="40.0" width="148.0" height="52.0" rx="6" class="bx ctl"/><text x="300.0" y="61.0" class="t tb keep" text-anchor="middle">spine1</text><text x="300.0" y="80.0" class="t sm tn" text-anchor="middle">agent 10.0.0.21</text><rect x="446.0" y="40.0" width="148.0" height="52.0" rx="6" class="bx ctl"/><text x="520.0" y="61.0" class="t tb keep" text-anchor="middle">spine2</text><text x="520.0" y="80.0" class="t sm tn" text-anchor="middle">agent 10.0.0.22</text><rect x="226.0" y="180.0" width="148.0" height="52.0" rx="6" class="bx ctl"/><text x="300.0" y="201.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="300.0" y="220.0" class="t sm tn" text-anchor="middle">agent 10.0.0.11</text><rect x="446.0" y="180.0" width="148.0" height="52.0" rx="6" class="bx ctl"/><text x="520.0" y="201.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="520.0" y="220.0" class="t sm tn" text-anchor="middle">agent 10.0.0.12</text><rect x="116.0" y="290.0" width="148.0" height="46.0" rx="6" class="bx node"/><text x="190.0" y="309.0" class="t tb keep" text-anchor="middle">tray1/rail0</text><text x="190.0" y="327.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><rect x="356.0" y="290.0" width="148.0" height="46.0" rx="6" class="bx ctl"/><text x="430.0" y="309.0" class="t tb keep" text-anchor="middle">tray1/rail1</text><text x="430.0" y="327.0" class="t sm tn" text-anchor="middle">172.16.64.0</text><rect x="536.0" y="290.0" width="148.0" height="46.0" rx="6" class="bx task"/><text x="610.0" y="309.0" class="t tb keep" text-anchor="middle">tray2/rail1</text><text x="610.0" y="327.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><path d="M178,290 L262,232" class="flow a" marker-end="url(#ah-n)"/><path d="M282,180 L282,92" class="flow a" marker-end="url(#ah-n)"/><path d="M340,92 L462,180" class="flow a" marker-end="url(#ah-n)"/><path d="M338,180 L468,92" class="flow a" marker-end="url(#ah-n)"/><path d="M535,92 L535,180" class="flow a" marker-end="url(#ah-n)"/><path d="M430,290 L500,234" class="flow c" marker-end="url(#ah-n)"/><path d="M540,232 L600,287" class="flow a" marker-end="url(#ah-n)"/><path d="M556,232 L616,287" class="flow c" marker-end="url(#ah-n)"/><text x="120.0" y="262.0" class="t sm tb hl" text-anchor="middle">33 Mbit/s</text><text x="392.0" y="270.0" class="t sm tb hl" text-anchor="middle">17 Mbit/s</text><text x="622.0" y="262.0" class="t sm tb hl" text-anchor="start">50</text><text x="600.0" y="196.0" class="t sm hl" text-anchor="start">all four</text><line x1="594.0" y1="66.0" x2="690.0" y2="130.0" class="ar dash"/><line x1="594.0" y1="206.0" x2="690.0" y2="206.0" class="ar dash"/></svg></div><figcaption>Figure 2. The test setup of this page. Two NICs of tray1 send to one NIC, tray2/rail1. The four switches sample the headers of the packets they forward and send them to mon1 over the management network. GPU traffic and sFlow use separate networks.</figcaption></figure>
+<p><a href="/en/net/ip-plan/">The reference network</a> provides the E-W network for this test: two NICs of tray1 send to one NIC, rail1 of tray2. One of them is connected to leaf1, the other to leaf2, the same leaf as the receiving NIC. This is the minimal configuration of the incast that occurs in AI networks. sFlow uses three kinds of addresses.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:28.2em"><colgroup><col style="--w:4.9em"><col style="--w:7.1em"><col style="--w:6.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Name</th><th scope="col">Source IP</th><th scope="col">Agent address</th><th scope="col">Role</th></tr></thead><tbody><tr><th scope="row">leaf1</th><td data-l="Source IP"><span>10.80.0.11</span></td><td data-l="Agent address"><span>10.0.0.11</span></td><td data-l="Role"><span>sends samples and counters</span></td></tr><tr><th scope="row">leaf2</th><td data-l="Source IP"><span>10.80.0.12</span></td><td data-l="Agent address"><span>10.0.0.12</span></td><td data-l="Role"><span>the same</span></td></tr><tr><th scope="row">spine1</th><td data-l="Source IP"><span>10.80.0.21</span></td><td data-l="Agent address"><span>10.0.0.21</span></td><td data-l="Role"><span>the same</span></td></tr><tr><th scope="row">spine2</th><td data-l="Source IP"><span>10.80.0.22</span></td><td data-l="Agent address"><span>10.0.0.22</span></td><td data-l="Role"><span>the same</span></td></tr><tr><th scope="row">mon1</th><td data-l="Source IP"><span>—</span></td><td data-l="Agent address"><span>—</span></td><td data-l="Role"><span>collector: receives on 10.80.0.5, UDP 6343</span></td></tr></tbody></table></div>
+<p><b>The agent address identifies the switch that sent the samples.</b> It may differ from the source address of the datagram. Here it is set to the loopback address, which is also used as the BGP router ID. The records of the collector then remain continuous even if the management addresses change. sFlow is unidirectional UDP, so a firewall in the management network only has to permit UDP 6343 from the switches to the collector.</p>
+<p><b>The result of sFlow is, in the end, IP addresses.</b> Identifying the GPU requires knowing that 172.16.0.0 is rail0 of tray1. This is where an IP plan designed so that the address alone identifies rail and tray is used. <code class="nb" translate="no">samples.py</code> below also reads <code class="nb" translate="no">plan.txt</code> to convert addresses into names.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: the plan of the reference network, extended by the sFlow addresses</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: sFlow over the management network 10.80.0.0/24
+# name    address      what it does there
+mgmt    leaf1   10.80.0.11   sends UDP to port 6343 of the collector, from the VRF mgmt; calls itself 10.0.0.11 (loopback)
+mgmt    leaf2   10.80.0.12   the same; calls itself 10.0.0.12
+mgmt    spine1  10.80.0.21   the same; calls itself 10.0.0.21
+mgmt    spine2  10.80.0.22   the same; calls itself 10.0.0.22
+mgmt    mon1    10.80.0.5    collector: listens on UDP port 6343
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">samples.py</code>: the collector; decodes datagrams and aggregates by NIC and QP</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-samples" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-samples" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;samples.py SECONDS [raw | qp | to NIC | every N,M | port SWITCH:PORT]: an sFlow collector.  (run in the namespace of the collector)
+It listens on UDP port 6343 and then prints who sent how much, over which switches, and which packets were dropped.
+  raw                every datagram as it arrives
+  qp                 every queue pair in a line of its own
+  to NIC             only what goes to this NIC, for example to tray2/rail1
+  every N,M          how far the estimates for every N and every M seconds are apart
+  port SWITCH:PORT   how much this port has sent, from its counters&quot;&quot;&quot;
+import collections
+import socket
+import struct
+import sys
+import time
+
+plan = [line.split() for line in open(&quot;plan.txt&quot;) if line.strip() and line[0] != &quot;#&quot;]
+SWITCH = {w[3]: w[1] for w in plan if w[0] == &quot;switch&quot;}
+NIC = {w[3].split(&quot;/&quot;)[0]: f&quot;{w[1]}/{w[2]}&quot; for w in plan if w[0] == &quot;host&quot;}
+OPCODE = {4: &quot;SEND&quot;, 6: &quot;WRITE first&quot;, 7: &quot;WRITE middle&quot;, 8: &quot;WRITE last&quot;, 10: &quot;WRITE&quot;, 12: &quot;READ&quot;, 17: &quot;ACK&quot;, 129: &quot;CNP&quot;}
+REASON = {0: &quot;net unreachable&quot;, 1: &quot;host unreachable&quot;, 4: &quot;fragmentation needed&quot;, 6: &quot;no route&quot;, 256: &quot;unknown&quot;, 257: &quot;TTL exceeded&quot;, 258: &quot;ACL&quot;,
+          259: &quot;queue full&quot;, 262: &quot;bigger than the MTU&quot;, 269: &quot;blackhole route&quot;, 279: &quot;no neighbor&quot;, 313: &quot;bad IP header&quot;}     # a few of the more than 300 reasons
+names = {}                                                                   # (switch, ifIndex) -&gt; port, from the counter samples
+
+
+def words(b, n):
+    return struct.unpack(f&quot;!{n}I&quot;, b[:4 * n])
+
+
+def items(b, n):                                                             # every sample and every record starts with its type and its length
+    for _ in range(n):
+        kind, size = words(b, 2)
+        yield kind, b[8:8 + size]
+        b = b[8 + size:]
+
+
+def header(b):                                                               # what the first 128 bytes of a packet tell
+    at = 18 if b[12:14] == b&quot;\x81\x00&quot; else 14
+    if b[at - 2:at] != b&quot;\x08\x00&quot;:
+        return dict(what=&quot;type 0x&quot; + b[at - 2:at].hex())
+    ip = b[at:]
+    out = dict(src=socket.inet_ntoa(ip[12:16]), dst=socket.inet_ntoa(ip[16:20]), dscp=ip[1] &gt;&gt; 2, ecn=ip[1] &amp; 3, ttl=ip[8], what={1: &quot;ICMP&quot;, 6: &quot;TCP&quot;, 17: &quot;UDP&quot;}.get(ip[9], f&quot;protocol {ip[9]}&quot;))
+    if ip[9] in (6, 17) and not int.from_bytes(ip[6:8], &quot;big&quot;) &amp; 0x1FFF:
+        out[&quot;sport&quot;], out[&quot;dport&quot;] = struct.unpack(&quot;!HH&quot;, ip[20:24])
+        if out[&quot;dport&quot;] == 4791 and len(ip) &gt;= 40:                           # RoCEv2: the InfiniBand header comes after UDP
+            out.update(what=&quot;RoCE&quot;, opcode=ip[28], qp=int.from_bytes(ip[33:36], &quot;big&quot;), psn=int.from_bytes(ip[37:40], &quot;big&quot;), data=len(ip) - 40)
+    return out
+
+
+def datagram(b):
+    &quot;&quot;&quot;One datagram: the switch, its sequence number, and a list of samples.&quot;&quot;&quot;
+    version, family = words(b, 2)
+    assert version == 5 and family == 1, &quot;not sFlow version 5 over IPv4&quot;
+    agent = socket.inet_ntoa(b[8:12])
+    _, seq, _, n = words(b[12:], 4)
+    out = []
+    for kind, s in items(b[28:], n):
+        if kind in (1, 3):                                                   # a sampled packet
+            if kind == 3:
+                number, _, _, rate, pool, drops, _, port_in, _, port_out, m = words(s, 11)
+                s = s[44:]
+            else:
+                number, _, rate, pool, drops, port_in, port_out, m = words(s, 8)
+                s = s[32:]
+            one = dict(kind=&quot;packet&quot;, seq=number, rate=rate, pool=pool, drops=drops)
+        elif kind in (2, 4):                                                 # the counters of a port
+            number, port_in, m = words(s, 3) if kind == 2 else (*words(s, 1), *words(s[8:], 2))
+            port_out, s, one = 0, s[12 if kind == 2 else 16:], dict(kind=&quot;counters&quot;, seq=number)
+        elif kind == 5:                                                      # a dropped packet
+            number, _, _, drops, port_in, port_out, reason, m = words(s, 8)
+            s, one = s[32:], dict(kind=&quot;drop&quot;, seq=number, drops=drops, reason=REASON.get(reason, f&quot;reason {reason}&quot;))
+        else:
+            out.append(dict(kind=f&quot;type {kind}&quot;))
+            continue
+        one.update(port_in=port_in, port_out=port_out, records=[])
+        for k, r in items(s, m):
+            one[&quot;records&quot;].append(k)
+            if k == 1 and one[&quot;kind&quot;] != &quot;counters&quot;:
+                _, one[&quot;length&quot;], _, size = words(r, 4)
+                one[&quot;bytes&quot;] = size
+                one.update(header(r[16:16 + size]))
+            elif k == 1:
+                one[&quot;speed&quot;], one[&quot;in&quot;], one[&quot;out&quot;] = struct.unpack(&quot;!Q&quot;, r[8:16])[0], struct.unpack(&quot;!Q&quot;, r[24:32])[0], struct.unpack(&quot;!Q&quot;, r[56:64])[0]
+            elif k == 1005:
+                one[&quot;name&quot;] = names[agent, port_in] = r[4:4 + words(r, 1)[0]].decode()
+            elif k == 1036:
+                one[&quot;queue&quot;] = words(r, 1)[0]
+            elif k == 1038:
+                one[&quot;function&quot;] = r[4:4 + words(r, 1)[0]].decode()
+            elif k == 1042:                                                  # the reason in the words of the Linux kernel
+                one[&quot;linux&quot;] = r[4:4 + words(r, 1)[0]].decode()
+        out.append(one)
+    return agent, seq, out
+
+
+def port(agent, index):
+    return names.get((agent, index), &quot;-&quot; if not index else str(index))
+
+
+def show(x):
+    &quot;&quot;&quot;One sample in words.&quot;&quot;&quot;
+    where = f&quot;in port {x[&#x27;port_in&#x27;]}&quot; + (f&quot;, out port {x[&#x27;port_out&#x27;]}&quot; if x[&quot;port_out&quot;] else &quot;&quot;)
+    if x[&quot;kind&quot;] == &quot;counters&quot; and &quot;speed&quot; not in x:
+        return f&quot;counters  of the switch itself: records {&#x27;, &#x27;.join(map(str, x[&#x27;records&#x27;]))}&quot;
+    if x[&quot;kind&quot;] == &quot;counters&quot;:
+        return f&quot;counters  port {x[&#x27;port_in&#x27;]} = {x.get(&#x27;name&#x27;, &#x27;?&#x27;)}, {x[&#x27;speed&#x27;] / 1e9:.0f} Gbit/s, {x[&#x27;in&#x27;]:,} bytes in, {x[&#x27;out&#x27;]:,} bytes out&quot;
+    what = f&quot;1 of {x[&#x27;rate&#x27;]:,}, the first {x[&#x27;bytes&#x27;]} bytes are here&quot; if x[&quot;kind&quot;] == &quot;packet&quot; else f&quot;{x[&#x27;reason&#x27;]} ({x.get(&#x27;linux&#x27;, &#x27;-&#x27;)})&quot;
+    text = [f&quot;{x[&#x27;kind&#x27;]:10}{where}, {x[&#x27;length&#x27;]:,} bytes long, {what}&quot;]
+    if &quot;src&quot; in x:
+        ports = f&quot;; UDP {x[&#x27;sport&#x27;]} &gt; {x[&#x27;dport&#x27;]}&quot; if x[&quot;what&quot;] in (&quot;UDP&quot;, &quot;RoCE&quot;) else &quot;&quot;
+        text.append(f&quot;IP {x[&#x27;src&#x27;]} &gt; {x[&#x27;dst&#x27;]}, TTL {x[&#x27;ttl&#x27;]}, DSCP {x[&#x27;dscp&#x27;]}, ECN {x[&#x27;ecn&#x27;]}{ports}&quot;)
+    if &quot;qp&quot; in x:
+        text.append(f&quot;RoCE {OPCODE.get(x[&#x27;opcode&#x27;], x[&#x27;opcode&#x27;])}, QP {x[&#x27;qp&#x27;]}, packet number {x[&#x27;psn&#x27;]}; {x[&#x27;data&#x27;]} bytes of the data&quot;)
+    return &quot;\n                    &quot;.join(text)
+
+
+def main():
+    secs, raw, qp = float(sys.argv[1]), &quot;raw&quot; in sys.argv, &quot;qp&quot; in sys.argv
+    word = lambda k: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else None
+    every, to, out = [float(n) for n in (word(&quot;every&quot;) or &quot;&quot;).split(&quot;,&quot;) if n], word(&quot;to&quot;), []
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 &lt;&lt; 22)
+    s.bind((&quot;&quot;, 6343))
+    begin, end, last, over = time.time(), time.time() + secs, {}, {}
+    flows, drops = collections.defaultdict(list), collections.defaultdict(list)
+    got, load, lost = collections.Counter(), collections.Counter(), collections.Counter()
+    while (left := end - time.time()) &gt; 0:
+        s.settimeout(left)
+        try:
+            b = s.recv(65535)
+        except TimeoutError:
+            break
+        now = time.time() - begin
+        agent, seq, samples = datagram(b)
+        who = SWITCH.get(agent, agent)
+        lost[who] += max(0, seq - last.get(who, seq - 1) - 1)
+        last[who] = seq
+        got[who, &quot;datagram&quot;] += 1
+        load[who] += len(b) + 46                                             # with the headers of UDP, IP and Ethernet, and the checksum
+        if raw:
+            print(f&quot;{now:7.2f} s  {who}  datagram {seq}, {len(b)} bytes&quot;)
+        for x in samples:
+            got[who, x[&quot;kind&quot;]] += 1
+            if raw:
+                print(&quot;         &quot;, show(x))
+            if x[&quot;kind&quot;] == &quot;packet&quot;:
+                if not to or NIC.get(x.get(&quot;dst&quot;)) == to:
+                    key = x.get(&quot;src&quot;, &quot;-&quot;), x.get(&quot;dst&quot;, &quot;-&quot;), x[&quot;what&quot;], x.get(&quot;qp&quot;) if qp else None, -x.get(&quot;ttl&quot;, 0), agent, x[&quot;port_in&quot;]
+                    flows[key].append((now, x[&quot;rate&quot;], x[&quot;length&quot;]))
+            elif x[&quot;kind&quot;] == &quot;counters&quot; and f&quot;{who}:{x.get(&#x27;name&#x27;)}&quot; == word(&quot;port&quot;):
+                out.append((now, x[&quot;out&quot;]))
+            elif x[&quot;kind&quot;] == &quot;drop&quot;:
+                over.setdefault(who, []).append(x[&quot;drops&quot;])                  # so many dropped packets were over the limit and not reported
+                if x[&quot;port_in&quot;] and &quot;src&quot; in x:                              # without a port: from inside the switch; without an address: LLDP and the like
+                    drops[agent, x[&quot;port_in&quot;], x[&quot;src&quot;], x[&quot;dst&quot;], x[&quot;reason&quot;], x.get(&quot;linux&quot;, &quot;-&quot;), x[&quot;length&quot;]].append((now, x.get(&quot;qp&quot;)))
+    speed = lambda v, t: sum(r * n for _, r, n in v) * 8 / t / 1e6
+    total = collections.Counter()
+    for k, v in flows.items():
+        total[k[:4]] += len(v)
+    if flows:
+        print(f&quot;{&#x27;from&#x27;:14}{&#x27;to&#x27;:14}{&#x27;what&#x27;:6}{&#x27;QP    &#x27; if qp else &#x27;&#x27;}{&#x27;TTL&#x27;:5}{&#x27;switch&#x27;:8}{&#x27;in port&#x27;:12}samples   Mbit/s   error&quot;)
+    order = lambda kv: (kv[0][3] or 0, -total[kv[0][:4]], kv[0][:5])         # one flow after the other; the switch with the highest TTL saw it first
+    for (a, z, what, q, ttl, agent, i), v in sorted(flows.items(), key=order)[:24]:
+        print(f&quot;{NIC.get(a, a):14}{NIC.get(z, z):14}{what:6}{f&#x27;{q:&lt;6}&#x27; if qp else &#x27;&#x27;}{-ttl or &#x27;-&#x27;:&lt;5}{SWITCH.get(agent, agent):8}{port(agent, i):12}&quot;
+              f&quot;{len(v):7,}{speed(v, secs):9.2f}   ±{196 / len(v) ** 0.5:.0f} %&quot;)
+        for n in every:
+            est = [speed([x for x in v if k * n &lt;= x[0] &lt; (k + 1) * n], n) for k in range(int(secs / n))]
+            print(f&quot;        {len(est):3} estimates over {n:.0f} s: from {min(est):.1f} to {max(est):.1f} Mbit/s, {len(v) * n / secs:.0f} samples each&quot;)
+    if len(out) &gt; 1:
+        print(f&quot;{word(&#x27;port&#x27;)} has sent {(out[-1][1] - out[0][1]) * 8 / (out[-1][0] - out[0][0]) / 1e6:.2f} Mbit/s (counters, {len(out)} readings)&quot;)
+    for (agent, i, a, z, why, linux, size), v in sorted(drops.items(), key=lambda kv: -len(kv[1]))[:8]:
+        print(f&quot;dropped on {SWITCH.get(agent, agent)}, in port {port(agent, i)}: {NIC.get(a, a)} to {NIC.get(z, z)}, {size:,} bytes, {why} ({linux})&quot;)
+        print(f&quot;        {len(v):,} reports from {v[0][0]:.2f} s to {v[-1][0]:.2f} s&quot; + (f&quot;, QP {&#x27;, &#x27;.join(map(str, sorted({q for _, q in v if q})))}&quot; if qp else &quot;&quot;))
+    for w in sorted({w for w, _ in got}):
+        text = &quot;, &quot;.join(f&quot;{n:,} {k}{&#x27;&#x27; if k == &#x27;counters&#x27; else &#x27;s&#x27;}&quot; for (v, k), n in sorted(got.items()) if v == w)
+        more = over[w][-1] - over[w][0] if w in over else 0
+        print(f&quot;{w}: {text}, {load[w] * 8 / secs / 1000:.1f} kbit/s&quot; + (f&quot;, {more:,} drops over the limit&quot; if more else &quot;&quot;) + (f&quot;, {lost[w]} DATAGRAMS LOST&quot; if lost[w] else &quot;&quot;))
+    if not got:
+        print(&quot;nothing arrived&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">roce.py</code>: sends packets with the headers of RoCEv2</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-roce" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-roce" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;roce.py SECONDS FROM:TO:PACKETS[:QPS] ...: RoCEv2 packets as they look on the cable, PACKETS a second over QPS queue pairs, for example tray1/rail0:tray2/rail1:500:4.
+Every packet is an RDMA write of 4,096 bytes.  Nobody answers; only the headers matter here.   (run as root)&quot;&quot;&quot;
+import os
+import socket
+import struct
+import sys
+import time
+
+plan = [line.split() for line in open(&quot;plan.txt&quot;) if line.strip() and line[0] != &quot;#&quot;]
+ADDR = {f&quot;{w[1]}/{w[2]}&quot;: w[3].split(&quot;/&quot;)[0] for w in plan if w[0] == &quot;host&quot;}
+
+
+def main():
+    secs, flows = float(sys.argv[1]), []
+    for f, word in enumerate(sys.argv[2:]):
+        a, z, rate, *n = word.split(&quot;:&quot;)
+        os.setns(os.open(f&quot;/run/netns/{a.split(&#x27;/&#x27;)[0]}&quot;, os.O_RDONLY))
+        out = []
+        for q in range(int(n[0]) if n else 1):
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, 26 &lt;&lt; 2 | 2)      # DSCP 26, ECN-capable
+            s.setsockopt(socket.IPPROTO_IP, 10, 3)                           # do not fragment, and do not learn a smaller MTU from ICMP: like a NIC
+            s.bind((ADDR[a], 49152 + 64 * f + q))
+            out.append((s, (ADDR[z], 4791), 0x100 * (f + 1) + q))
+        flows.append([word, out, float(rate), 0])
+    begin = time.monotonic()
+    while (now := time.monotonic() - begin) &lt; secs:
+        for w in flows:
+            while w[3] &lt; now * w[2]:
+                s, peer, qp = w[1][w[3] % len(w[1])]                         # InfiniBand base header: opcode 7 = write, middle; queue pair; packet number
+                s.sendto(struct.pack(&quot;!BBHII&quot;, 7, 0, 0xFFFF, qp, w[3] // len(w[1]) &amp; 0xFFFFFF) + bytes(4100), peer)
+                w[3] += 1
+        time.sleep(0.002)
+    for word, out, rate, n in flows:
+        print(f&quot;{word}: {n:,} packets of 4,154 bytes in {secs:.0f} s = {n * 4154 * 8 / secs / 1e6:.2f} Mbit/s&quot;)
+
+
+main()
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">first.py</code>: measures the time until a new flow appears at the collector</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-first" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-first" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;first.py N: starts N flows of 1,000 packets a second from tray1/rail0 to tray2/rail1, one after the other, and measures when mon1 hears of each.   (run as root)&quot;&quot;&quot;
+import os
+import random
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+LISTEN = &quot;&quot;&quot;
+import socket, time, samples
+s, seen = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), set()
+s.bind((&quot;&quot;, 6343))
+print(&quot;ready&quot;, flush=True)
+while True:
+    for x in samples.datagram(s.recv(65535))[2]:
+        if x[&quot;kind&quot;] == &quot;packet&quot; and x.get(&quot;qp&quot;, 0) &gt;&gt; 12 == 7 and x[&quot;qp&quot;] not in seen:
+            seen.add(x[&quot;qp&quot;])
+            print(x[&quot;qp&quot;] &amp; 0xFFF, x[&quot;psn&quot;], time.time(), flush=True)
+&quot;&quot;&quot;
+listener = subprocess.Popen([&quot;ip&quot;, &quot;netns&quot;, &quot;exec&quot;, &quot;mon1&quot;, &quot;python3&quot;, &quot;-c&quot;, LISTEN], stdout=subprocess.PIPE, text=True)
+listener.stdout.readline()
+os.setns(os.open(&quot;/run/netns/tray1&quot;, os.O_RDONLY))
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.IPPROTO_IP, 10, 3)
+s.bind((&quot;172.16.0.0&quot;, 50000))
+took = []
+for flow in range(int(sys.argv[1])):
+    begin, n = time.time(), 0
+    while (now := time.time() - begin) &lt; 2.5:
+        while n &lt; now * 1000:
+            s.sendto(struct.pack(&quot;!BBHII&quot;, 7, 0, 0xFFFF, 7 &lt;&lt; 12 | flow, n) + bytes(4100), (&quot;172.16.64.2&quot;, 4791))
+            n += 1
+        time.sleep(0.001)
+    time.sleep(0.3 + random.random())                                        # hsflowd sends once a second; do not start in step with it
+    took.append(begin)
+listener.kill()
+heard = {int(a): (int(b), float(c)) for a, b, c in (line.split() for line in listener.stdout)}
+for flow, begin in enumerate(took):
+    if flow in heard:
+        print(f&quot;flow {flow + 1:2}: heard of after {heard[flow][1] - begin:.2f} s, from its packet number {heard[flow][0] + 1:,}&quot;)
+    else:
+        print(f&quot;flow {flow + 1:2}: not heard of&quot;)
+times = sorted(heard[f][1] - b for f, b in enumerate(took) if f in heard)
+print(f&quot;half of them within {times[len(times) // 2]:.2f} s, the slowest {times[-1]:.2f} s&quot;)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">sflow.sh</code>: creates the collector, runs the same command on all switches</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-sflow" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-sflow" translate="no"><code>#!/bin/bash
+# sflow.sh: a collector on the management network, and one command for all switches.   (run as root, next to lab.sh)
+#  host NAME                    the server NAME of plan.txt, on the management network
+#  all COMMAND                  runs COMMAND on every switch of plan.txt that has an entry &quot;mgmt&quot;
+#  collect SECONDS ...          runs samples.py on mon1
+#  cut NAME    join NAME        the management cable of a server or switch
+cd &quot;$(dirname &quot;$0&quot;)&quot; || exit 1
+ip_of() { awk -v n=&quot;$1&quot; &#x27;$1 == &quot;mgmt&quot; &amp;&amp; $2 == n { print $3 }&#x27; plan.txt; }
+switches() { awk &#x27;$1 == &quot;switch&quot; { s[$2] = 1 } $1 == &quot;mgmt&quot; &amp;&amp; $2 in s { print $2 }&#x27; plan.txt; }
+case &quot;$1&quot; in
+host)
+  ip netns add &quot;$2&quot;; ip link add &quot;$2-m&quot; type veth peer name eth0 netns &quot;$2&quot;; ip link set &quot;$2-m&quot; master mgmt up
+  ip -n &quot;$2&quot; addr add &quot;$(ip_of &quot;$2&quot;)/24&quot; dev eth0; ip -n &quot;$2&quot; link set lo up; ip -n &quot;$2&quot; link set eth0 up ;;
+all) for s in $(switches); do ./lab.sh sh &quot;$s&quot; &quot;$2&quot; | sed &quot;s/^/$s: /&quot;; done ;;
+collect) shift; exec ip netns exec mon1 python3 -u samples.py &quot;$@&quot; ;;
+cut) ip link set &quot;$2-m&quot; down ;;
+join) ip link set &quot;$2-m&quot; up ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x *.py *.sh
+</code></pre></div>
+<details class="exact fold"><summary>To reproduce: the commands needed between the sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./sflow.sh all &#x27;sudo sysctl -qw net.ipv4.fib_multipath_hash_policy=1&#x27;
+./sflow.sh host mon1
+
+# section 5, at the end: a virtual switch never reports that it is ready
+./sflow.sh all &#x27;sonic-db-cli STATE_DB HSET &quot;SYSTEM_READY|SYSTEM_STATE&quot; Status UP&#x27; &gt; /dev/null; sleep 12
+
+# section 9: switch the reports on, past the check of the CLI
+./sflow.sh all &#x27;sonic-db-cli CONFIG_DB HSET &quot;SFLOW|global&quot; drop_monitor_limit 50&#x27; &gt; /dev/null; sleep 6
+
+# section 9, at the end: switch them off
+./sflow.sh all &#x27;sonic-db-cli CONFIG_DB HSET &quot;SFLOW|global&quot; drop_monitor_limit 0&#x27; &gt; /dev/null; sleep 6
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>The switches are those of <a href="/en/net/sonic-lab/">the SONiC test network</a>, and BGP uses the unchanged settings of <a href="/en/net/bgp/">the page on BGP</a>. There are no real GPUs or RDMA NICs. <code class="nb" translate="no">roce.py</code> sends packets with the same headers as RoCEv2, so the switches and the collector process them in the same way as real RoCEv2. No ACKs are sent.</p>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. Limits of port counters</h2>
+<p>While both NICs send at the same time, the counters of Ethernet20 of leaf2, the port to which tray2/rail1 is connected, are measured for 10 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 roce.py 24 tray1/rail0:tray2/rail1:1000:8 tray1/rail1:tray2/rail1:500:8 &amp; sleep 8; ./lab.sh sh leaf2 &#x27;show interfaces counters -i Ethernet20 -p 10&#x27; | sed &#x27;s/^ *//&#x27; | awk -F&#x27;  +&#x27; &#x27;/IFACE|Ethernet/ {print $1, $3, $9}&#x27; | column -t; wait</b>
+IFACE       RX_OK  TX_OK
+Ethernet20  21     15,006
+tray1/rail0:tray2/rail1:1000:8: 24,000 packets of 4,154 bytes in 24 s = 33.23 Mbit/s
+tray1/rail1:tray2/rail1:500:8: 12,000 packets of 4,154 bytes in 24 s = 16.62 Mbit/s</pre>
+<p>The port sent 15,006 packets in 10 s. With 4,154 bytes each, that is 49.9 Mbit/s, and the number is exact. But <b>whether one NIC sent them or two, and of which tray, is in no counter of any switch.</b> The last two lines are the rates that were set for this test. In a production network, the counters do not give this information.</p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. Configuration: the same four lines on every switch</h2>
+<p>sFlow is enabled in two steps: first the sflow feature is enabled, which creates the container, and then the sFlow settings are applied. The following is the result when only the configuration commands are run without enabling the feature.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config sflow enable &gt; /dev/null 2&gt;&amp;1; show sflow | sed -n 2,3p; docker ps | grep -c sflow; show feature status sflow&#x27;</b>
+sFlow Global Information:
+  sFlow Admin State:               up
+0
+Feature    State     AutoRestart
+---------  --------  -------------
+sflow      disabled  enabled</pre>
+<p>The commands complete without an error, and <code class="nb" translate="no">show sflow</code> reports <code class="nb" translate="no">up</code>. But the number of sflow containers is 0, because the sflow <b>feature is disabled by default</b> in the SONiC image. Next, the feature is enabled and the same settings are applied to all four switches.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sflow.sh all &#x27;sudo config feature state sflow enabled; sudo config sflow collector add mon1 10.80.0.5 --vrf mgmt; sudo config sflow agent-id add Loopback0; sudo config sflow enable&#x27; &gt; /dev/null 2&gt;&amp;1; sleep 20; ./lab.sh sh leaf1 &quot;show sflow; show sflow interface | grep -E &#x27;Interface|Ethernet(0|4|16|20) &#x27;&quot;</b>
+
+sFlow Global Information:
+  sFlow Admin State:               up
+  sFlow Sample Direction:          rx
+  sFlow Polling Interval:          default
+  sFlow Drop Notification Limit:   0
+  sFlow AgentID:                   Loopback0
+
+  1 Collectors configured:
+    Name: mon1                     IP addr: 10.80.0.5       UDP port: 6343   VRF: mgmt
+| Interface   | Admin State   |   Sampling Rate | Sampling Direction   |
+| Ethernet0   | up            |           40000 | rx                   |
+| Ethernet4   | up            |           40000 | rx                   |
+| Ethernet16  | up            |           40000 | rx                   |
+| Ethernet20  | up            |           40000 | rx                   |</pre>
+<p>The settings do not specify flows or addresses. Every packet that passes a port is sampled with the same probability, regardless of its flow. <b>So sFlow can be enabled in advance, without anticipating the type of failure.</b> The default sampling rate of 40,000 is the port speed, 40G, written in Mbit/s. A 400G port gets 400,000. This keeps the number of samples from a link at line rate about the same at any port speed.</p>
+<p>The traffic of the test network is only about a thousand packets a second, so 1:40,000 would produce almost no samples. The rate is changed to 1:256, the lowest value that SONiC allows, and the port counters are sent every 5 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sflow.sh all &#x27;for p in 0 4 16 20; do sudo config sflow interface sample-rate Ethernet$p 256; done; sudo config sflow polling-interval 5&#x27; &gt; /dev/null 2&gt;&amp;1; ./lab.sh sh leaf1 &quot;show sflow interface | grep -E &#x27;Interface|Ethernet(0|4|16|20) &#x27;&quot;</b>
+| Interface   | Admin State   |   Sampling Rate | Sampling Direction   |
+| Ethernet0   | up            |             256 | rx                   |
+| Ethernet4   | up            |             256 | rx                   |
+| Ethernet16  | up            |             256 | rx                   |
+| Ethernet20  | up            |             256 | rx                   |</pre>
+<details class="exact"><summary>To be exact</summary><ul><li>From <a href="https://github.com/sonic-net/SONiC/blob/master/doc/sflow/sflow_hld.md" target="_blank" rel="noopener">the design document of SONiC</a>: sampling rates from 256 to 8,388,608, polling intervals from 5 to 300 s (0 disables polling), at most two collectors, and only the VRFs default and mgmt. The default sampling rate is meant "to allow the detection of a new flow of 10% link bandwidth in under 1 second", and the document recommends not changing it without a specific reason.</li><li>By default, <code>Sample Direction</code> is rx: only packets that enter a port are picked. <a href="https://blog.sflow.com/2026/12/sonic-202611.html" target="_blank" rel="noopener">The settings recommended by the developers of sFlow</a> use <code>both</code>. For packets that leave, an ASIC that supports it can add the number and depth of the queue and the time spent in the switch. The virtual switch accepts <code>both</code> but picks only on the way in, so I left it at rx.</li><li>The container starts later than the others after a boot (delayed). It is normal that there are no samples during the first minutes.</li></ul></details>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">5. Inside SONiC: sampling in the ASIC, and hsflowd</h2>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB HGETALL SFLOW_SESSION_TABLE:Ethernet16; p=$(sonic-db-cli COUNTERS_DB HGET COUNTERS_PORT_NAME_MAP Ethernet16); k=$(sonic-db-cli ASIC_DB HGET &quot;ASIC_STATE:SAI_OBJECT_TYPE_PORT:$p&quot; SAI_PORT_ATTR_INGRESS_SAMPLEPACKET_ENABLE); sonic-db-cli ASIC_DB HGETALL &quot;ASIC_STATE:SAI_OBJECT_TYPE_SAMPLEPACKET:$k&quot;; docker exec swss tc filter show dev Ethernet16 ingress | grep sample; docker exec sflow ps -C hsflowd -o pid,args; sonic-db-cli STATE_DB HGETALL &quot;PORT_INDEX_TABLE|Ethernet16&quot;&#x27;</b>
+{&#x27;admin_state&#x27;: &#x27;up&#x27;, &#x27;sample_rate&#x27;: &#x27;256&#x27;, &#x27;sample_direction&#x27;: &#x27;rx&#x27;}
+{&#x27;SAI_SAMPLEPACKET_ATTR_SAMPLE_RATE&#x27;: &#x27;256&#x27;}
+	action order 1: sample rate 1/256 group 1 pipe
+    PID COMMAND
+     52 /usr/sbin/hsflowd -c /var/log/hsflowd.crash
+{&#x27;index&#x27;: &#x27;17&#x27;, &#x27;ifindex&#x27;: &#x27;72&#x27;}</pre>
+<p>From top to bottom, this is the order in which the settings are propagated. <code class="nb" translate="no">sflowmgrd</code> determines the sampling rate of a port and writes it to APPL_DB, and <code class="nb" translate="no">orchagent</code> converts it into ASIC configuration. The third line is the rule actually installed in the virtual ASIC. <code class="nb" translate="no">hsflowd</code>, below it, receives the samples and sends them to the collector. The <code class="nb" translate="no">index</code> 17 in the last line is the number that identifies Ethernet16 in sFlow.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>samples and sends</span><span><i class="task"></i>settings and transport</span></div><div class="fig-scroll"><svg viewBox="0 0 940 250" role="img" aria-label="The settings go from CONFIG_DB to the ASIC; copies of the packets it samples go through psample and hsflowd to the collector" style="min-width:820px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="4" y="6" width="752" height="236" rx="8" class="bx none2"/><text x="16.0" y="26.0" class="t sm tb" text-anchor="start">inside the switch</text><rect x="150" y="18" width="140" height="42" rx="4" class="cell e"/><text x="220.0" y="43.0" class="t tb sm keep" text-anchor="middle">CONFIG_DB</text><rect x="330" y="18" width="140" height="42" rx="4" class="cell a"/><text x="400.0" y="35.0" class="t tb sm keep" text-anchor="middle">sflowmgrd</text><text x="400.0" y="51.0" class="t sm" text-anchor="middle">sets the rate</text><rect x="510" y="18" width="140" height="42" rx="4" class="cell a"/><text x="580.0" y="35.0" class="t tb sm keep" text-anchor="middle">orchagent</text><text x="580.0" y="51.0" class="t sm" text-anchor="middle">converts to SAI</text><line x1="290.0" y1="39.0" x2="327.0" y2="39.0" class="ar" marker-end="url(#ah-i)"/><line x1="470.0" y1="39.0" x2="507.0" y2="39.0" class="ar" marker-end="url(#ah-i)"/><path d="M580,60 C580,82 180,72 180,107" class="ar" marker-end="url(#ah-i)"/><text x="400.0" y="86.0" class="t sm tb hl" text-anchor="middle">1. settings</text><rect x="90" y="110" width="160" height="58" rx="4" class="cell c"/><text x="170.0" y="135.0" class="t tb sm keep" text-anchor="middle">ASIC</text><text x="170.0" y="151.0" class="t sm" text-anchor="middle">samples 1 in N</text><line x1="14.0" y1="139.0" x2="87.0" y2="139.0" class="ar big" marker-end="url(#ah-i)"/><path d="M170,168 L170,216 L842,216" class="ar big" marker-end="url(#ah-i)"/><text x="300.0" y="209.0" class="t sm hl" text-anchor="start">the packet is forwarded unchanged</text><rect x="372" y="110" width="140" height="58" rx="4" class="cell a"/><text x="442.0" y="135.0" class="t tb sm keep" text-anchor="middle">psample (kernel)</text><text x="442.0" y="151.0" class="t sm" text-anchor="middle">first 128 bytes</text><rect x="596" y="110" width="146" height="58" rx="4" class="cell c"/><text x="669.0" y="135.0" class="t tb sm keep" text-anchor="middle">hsflowd</text><text x="669.0" y="151.0" class="t sm" text-anchor="middle">collects for up to 1 s</text><line x1="250.0" y1="139.0" x2="369.0" y2="139.0" class="ar" marker-end="url(#ah-i)"/><text x="310.0" y="130.0" class="t sm tb hl" text-anchor="middle">2. a copy</text><line x1="512.0" y1="139.0" x2="593.0" y2="139.0" class="ar" marker-end="url(#ah-i)"/><text x="552.0" y="130.0" class="t sm tb hl" text-anchor="middle">3.</text><rect x="804" y="110" width="124" height="58" rx="4" class="cell b"/><text x="866.0" y="135.0" class="t tb sm keep" text-anchor="middle">mon1</text><text x="866.0" y="151.0" class="t sm" text-anchor="middle">collector</text><line x1="742.0" y1="139.0" x2="801.0" y2="139.0" class="ar" marker-end="url(#ah-i)"/><text x="776.0" y="130.0" class="t sm tb hl" text-anchor="middle">4. UDP</text><text x="846.0" y="220.0" class="t sm" text-anchor="start">next switch</text><text x="748.0" y="192.0" class="t sm hl" text-anchor="end">plus the counters, every 5 s</text></svg></div><figcaption>Figure 3. From a packet to a sample. The ASIC does the sampling, and a sampled packet is still forwarded on its original path. The CPU of the switch receives only the first 128 bytes of the copy and sends them in batches. Flow aggregation is done by the collector.</figcaption></figure>
+<p>The sequence is as follows. When a packet enters a port, the ASIC forwards it as usual. At the same time, with a probability of 1 in 256, it makes a copy and sends it to the CPU. <code class="nb" translate="no">psample</code> in the kernel passes the first 128 bytes to <code class="nb" translate="no">hsflowd</code>, which collects samples for at most one second and sends them in one UDP datagram. <b>Nothing is added to the forwarding path.</b> This is why packets are not delayed when sFlow is enabled.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The ASIC does not select every 256th packet; it applies a probability of 1 in 256 to each packet. <a href="https://sflow.org/sflow_version_5.txt" target="_blank" rel="noopener">The sFlow v5 specification</a> requires random sampling. If exactly every 256th packet were sampled, traffic that repeats with the same period could always yield samples of the same flow.</li><li><code class="nb" translate="no">hsflowd</code> waits up to 300 s for all services of the switch to become ready (<code class="nb" translate="no">SYSTEM_READY</code> in STATE_DB) before it starts. The virtual switch does not set this value, so it was set manually in the test network.</li><li>On a real ASIC, the path that carries the copies to the CPU is rate-limited. Cumulus Linux accepts at most 16,384 a second. This limit is used again in the calculation of section 11.</li></ul></details>
+</section>
+<section id="one" aria-labelledby="h-one"><h2 id="h-one">6. Structure of an sFlow sample</h2>
+<p>The following is one datagram, decoded as it arrived at the collector.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 roce.py 14 tray1/rail0:tray2/rail1:1000:8 &gt; /dev/null &amp; sleep 1; ./sflow.sh collect 10 raw &gt; run/raw; wait; grep -m1 -B1 -A2 &#x27;packet  &#x27; run/raw; awk &#x27;/datagram/ {s = $3} /= Ethernet16/ &amp;&amp; s == &quot;leaf1&quot;&#x27; run/raw | tail -1</b>
+   0.76 s  leaf1  datagram 8, 688 bytes
+          packet    in port 17, 4,158 bytes long, 1 of 256, the first 128 bytes are here
+                    IP 172.16.0.0 &gt; 172.16.64.2, TTL 64, DSCP 26, ECN 2; UDP 49158 &gt; 4791
+                    RoCE WRITE middle, QP 262, packet number 115; 74 bytes of the data
+          counters  port 17 = Ethernet16, 40 Gbit/s, 7,871,830 bytes in, 4,405 bytes out</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>received by the collector</span></div><div class="fig-scroll"><svg viewBox="0 0 940 250" role="img" aria-label="The first 128 bytes contain the Ethernet, IP, UDP and BTH headers and 74 bytes of payload" style="min-width:820px"><text x="20.0" y="18.0" class="t sm tb" text-anchor="start">the whole packet: 4,158 bytes</text><rect x="20.0" y="26.0" width="900.0" height="18.0" rx="3" class="bar grey"/><rect x="20.0" y="26.0" width="27.7" height="18.0" rx="3" class="bar solidctl"/><text x="55.7" y="39.0" class="t sm" text-anchor="start">received by the collector: the first 128 bytes, 3 %</text><path d="M20,44 L20,84 M47.7,44 L919.8,84" class="ar dash"/><rect x="20.0" y="86" width="96.9" height="44" rx="3" class="cell e"/><text x="69.2" y="105.0" class="t sm tb keep" text-anchor="middle">Eth</text><text x="69.2" y="122.0" class="t sm tn" text-anchor="middle">14</text><rect x="118.4" y="86" width="139.1" height="44" rx="3" class="cell a"/><text x="188.7" y="105.0" class="t sm tb keep" text-anchor="middle">IPv4</text><text x="188.7" y="122.0" class="t sm tn" text-anchor="middle">20</text><rect x="259.0" y="86" width="54.7" height="44" rx="3" class="cell a"/><text x="287.1" y="105.0" class="t sm tb keep" text-anchor="middle">UDP</text><text x="287.1" y="122.0" class="t sm tn" text-anchor="middle">8</text><rect x="315.3" y="86" width="82.9" height="44" rx="3" class="cell b"/><text x="357.4" y="105.0" class="t sm tb keep" text-anchor="middle">BTH</text><text x="357.4" y="122.0" class="t sm tn" text-anchor="middle">12</text><rect x="399.6" y="86" width="518.7" height="44" rx="3" class="cell c"/><text x="659.7" y="105.0" class="t sm tb keep" text-anchor="middle">payload</text><text x="659.7" y="122.0" class="t sm tn" text-anchor="middle">74</text><path d="M188.7,132 L188.7,162" class="ar"/><text x="60.0" y="176.0" class="t sm tb hl" text-anchor="start">src/dst NIC</text><text x="60.0" y="193.0" class="t sm tn hl" text-anchor="start">172.16.0.0 &gt; 172.16.64.2, TTL 64</text><path d="M287.1,132 L287.1,208" class="ar"/><text x="283.1" y="222.0" class="t sm tb hl" text-anchor="start">ECMP hash input</text><text x="283.1" y="239.0" class="t sm tn hl" text-anchor="start">UDP 49158 &gt; 4791</text><path d="M357.4,132 L357.4,162" class="ar"/><text x="353.4" y="176.0" class="t sm tb hl" text-anchor="start">RDMA connection ID</text><text x="353.4" y="193.0" class="t sm tn hl" text-anchor="start">WRITE middle, QP 262, PSN 115</text><path d="M659.7,132 L659.7,208" class="ar"/><text x="655.7" y="222.0" class="t sm tb hl" text-anchor="start">includes some payload</text><text x="655.7" y="239.0" class="t sm tn hl" text-anchor="start">74 bytes</text></svg></div><figcaption>Figure 4. One actual sample as received by the collector (measured). The switch does not interpret the first 128 bytes; it sends them unchanged. When a new protocol appears, only the collector has to be modified, not the switch.</figcaption></figure>
+<p>A packet of 4,158 bytes entered port 17 of leaf1. The sample shows the sending NIC, the receiving NIC, the RDMA opcode (WRITE), QP 262 and the PSN (packet number). <b>The switch does not interpret the QP.</b> It sends the first 128 bytes unchanged, and the collector decodes them. If the protocol changes to one with different headers, such as MRC or Ultra Ethernet, the switch configuration stays the same.</p>
+<p>The last line is a counter record received in the same way. As configured, the values of all ports arrive every 5 s. Samples and counters arrive at the same collector, so the utilization of a port and its senders can be correlated in one place.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The length of 4,158 is the packet of 4,154 bytes plus 4 bytes of FCS, which sFlow counts as well. A rate from sFlow is therefore 0.1 % higher than one from a counter with 4,154 bytes. Of the first 128 bytes, 54 are headers and the other 74 are payload.</li><li><b>This means that user payload crosses the management network.</b> In a multi-tenant network, access to the collector has to be controlled as strictly as access to the data network.</li><li>The first packet of a WRITE also holds the length of the whole operation (DMA length). The dashboard of SDSC uses it to draw the average size of RDMA operations. <code class="nb" translate="no">roce.py</code> sends middle packets only.</li><li>The ECN field is included unchanged. A packet marked CE by a spine appears with ECN 3 in the samples of the leaf, so the marked flows can also be aggregated.</li></ul></details>
+</section>
+<section id="who" aria-labelledby="h-who"><h2 id="h-who">7. Finding the senders of an incast</h2>
+<p>The senders of section 3 are now identified with sFlow. Samples collected for 40 s are aggregated by sending NIC, receiving NIC and switch.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 roce.py 52 tray1/rail0:tray2/rail1:1000:8 tray1/rail1:tray2/rail1:500:8 &amp; sleep 10; ./sflow.sh collect 40 to tray2/rail1 port leaf2:Ethernet20; wait</b>
+from          to            what  TTL  switch  in port     samples   Mbit/s   error
+tray1/rail0   tray2/rail1   RoCE  64   leaf1   Ethernet16      166    35.34   ±15 %
+tray1/rail0   tray2/rail1   RoCE  63   spine1  Ethernet0        86    18.31   ±21 %
+tray1/rail0   tray2/rail1   RoCE  63   spine2  Ethernet0        73    15.54   ±23 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet0        90    19.16   ±21 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet4        56    11.92   ±26 %
+tray1/rail1   tray2/rail1   RoCE  64   leaf2   Ethernet16       80    17.03   ±22 %
+leaf2:Ethernet20 has sent 50.05 Mbit/s (counters, 8 readings)
+leaf1: 265 counters, 80 datagrams, 166 packets, 17.6 kbit/s
+leaf2: 264 counters, 89 datagrams, 227 packets, 20.2 kbit/s
+spine1: 264 counters, 66 datagrams, 87 packets, 13.6 kbit/s
+spine2: 264 counters, 65 datagrams, 73 packets, 12.9 kbit/s
+tray1/rail0:tray2/rail1:1000:8: 52,000 packets of 4,154 bytes in 52 s = 33.23 Mbit/s
+tray1/rail1:tray2/rail1:500:8: 26,000 packets of 4,154 bytes in 52 s = 16.62 Mbit/s</pre>
+<p>Two NICs send to tray2/rail1: tray1/rail0 at about 35 Mbit/s and tray1/rail1 at about 17 Mbit/s. The true values are 33.23 and 16.62. The formula is 166 samples × 256 × 4,158 bytes × 8 ÷ 40 s. The result is also consistent with the total from the counters, 50.05 Mbit/s.</p>
+<p><b>Each switch samples independently, so the values of several switches must not be summed.</b> The traffic of tray1/rail0 is observed three times: once on leaf1, once on a spine and once on leaf2. The value is 35.3 on leaf1, 33.8 on the two spines together, and 31.1 on leaf2. It is the same traffic; the values differ slightly because they are estimates. For totals, aggregate at one point only, such as the server-facing ports.</p>
+<h3>The path of every QP</h3>
+<p>The same samples can also be classified by QP. Each switch decrements the TTL of a packet by 1. Sorted by TTL in descending order, the samples of a QP give the order of the switches on its path.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 roce.py 42 tray1/rail0:tray2/rail1:1000:8 &gt; /dev/null &amp; sleep 1; ./sflow.sh collect 40 qp to tray2/rail1; wait</b>
+from          to            what  QP    TTL  switch  in port     samples   Mbit/s   error
+tray1/rail0   tray2/rail1   RoCE  256   64   leaf1   Ethernet16       16     3.41   ±49 %
+tray1/rail0   tray2/rail1   RoCE  256   63   spine2  Ethernet0        21     4.47   ±43 %
+tray1/rail0   tray2/rail1   RoCE  256   62   leaf2   Ethernet4        17     3.62   ±48 %
+tray1/rail0   tray2/rail1   RoCE  257   64   leaf1   Ethernet16       23     4.90   ±41 %
+tray1/rail0   tray2/rail1   RoCE  257   63   spine2  Ethernet0        15     3.19   ±51 %
+tray1/rail0   tray2/rail1   RoCE  257   62   leaf2   Ethernet4        26     5.54   ±38 %
+tray1/rail0   tray2/rail1   RoCE  258   64   leaf1   Ethernet16       27     5.75   ±38 %
+tray1/rail0   tray2/rail1   RoCE  258   63   spine1  Ethernet0        18     3.83   ±46 %
+tray1/rail0   tray2/rail1   RoCE  258   62   leaf2   Ethernet0        24     5.11   ±40 %
+<span class="cut">… (15 more lines)</span>
+leaf1: 264 counters, 84 datagrams, 160 packets, 17.2 kbit/s
+leaf2: 264 counters, 84 datagrams, 170 packets, 17.7 kbit/s
+spine1: 264 counters, 70 datagrams, 99 packets, 14.2 kbit/s
+spine2: 264 counters, 57 datagrams, 58 packets, 12.2 kbit/s</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>through spine1</span><span><i class="node"></i>through spine2</span></div><div class="fig-scroll"><svg viewBox="0 0 940 253" role="img" aria-label="Of the eight QPs, 5 go through spine1 and 3 through spine2" style="min-width:820px"><defs><marker id="ah-p5" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="230" y1="36" x2="230" y2="247" class="life"/><text x="230.0" y="16.0" class="t sm tb keep" text-anchor="middle">leaf1</text><text x="230.0" y="31.0" class="t sm tn" text-anchor="middle">TTL 64</text><line x1="460" y1="36" x2="460" y2="247" class="life"/><text x="460.0" y="16.0" class="t sm tb keep" text-anchor="middle">spine1 / spine2</text><text x="460.0" y="31.0" class="t sm tn" text-anchor="middle">TTL 63</text><line x1="700" y1="36" x2="700" y2="247" class="life"/><text x="700.0" y="16.0" class="t sm tb keep" text-anchor="middle">leaf2</text><text x="700.0" y="31.0" class="t sm tn" text-anchor="middle">TTL 62</text><text x="120.0" y="56.0" class="t sm tb tn" text-anchor="end">QP 258</text><line x1="130.0" y1="52.0" x2="222.0" y2="52.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="52.0" x2="384.0" y2="52.0" class="flow c"/><text x="416.0" y="56.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="52.0" x2="692.0" y2="52.0" class="flow c"/><line x1="708.0" y1="52.0" x2="786.0" y2="52.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="56.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="52" r="5.5" class="dot ctl"/><circle cx="700" cy="52" r="5.5" class="dot ctl"/><text x="120.0" y="81.0" class="t sm tb tn" text-anchor="end">QP 259</text><line x1="130.0" y1="77.0" x2="222.0" y2="77.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="77.0" x2="384.0" y2="77.0" class="flow c"/><text x="416.0" y="81.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="77.0" x2="692.0" y2="77.0" class="flow c"/><line x1="708.0" y1="77.0" x2="786.0" y2="77.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="81.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="77" r="5.5" class="dot ctl"/><circle cx="700" cy="77" r="5.5" class="dot ctl"/><text x="120.0" y="106.0" class="t sm tb tn" text-anchor="end">QP 261</text><line x1="130.0" y1="102.0" x2="222.0" y2="102.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="102.0" x2="384.0" y2="102.0" class="flow c"/><text x="416.0" y="106.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="102.0" x2="692.0" y2="102.0" class="flow c"/><line x1="708.0" y1="102.0" x2="786.0" y2="102.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="106.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="102" r="5.5" class="dot ctl"/><circle cx="700" cy="102" r="5.5" class="dot ctl"/><text x="120.0" y="131.0" class="t sm tb tn" text-anchor="end">QP 262</text><line x1="130.0" y1="127.0" x2="222.0" y2="127.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="127.0" x2="384.0" y2="127.0" class="flow c"/><text x="416.0" y="131.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="127.0" x2="692.0" y2="127.0" class="flow c"/><line x1="708.0" y1="127.0" x2="786.0" y2="127.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="131.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="127" r="5.5" class="dot ctl"/><circle cx="700" cy="127" r="5.5" class="dot ctl"/><text x="120.0" y="156.0" class="t sm tb tn" text-anchor="end">QP 263</text><line x1="130.0" y1="152.0" x2="222.0" y2="152.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="152.0" x2="384.0" y2="152.0" class="flow c"/><text x="416.0" y="156.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="152.0" x2="692.0" y2="152.0" class="flow c"/><line x1="708.0" y1="152.0" x2="786.0" y2="152.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="156.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="152" r="5.5" class="dot ctl"/><circle cx="700" cy="152" r="5.5" class="dot ctl"/><text x="120.0" y="181.0" class="t sm tb tn" text-anchor="end">QP 256</text><line x1="130.0" y1="177.0" x2="222.0" y2="177.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="177.0" x2="472.0" y2="177.0" class="flow a"/><text x="504.0" y="181.0" class="t sm tb hl" text-anchor="middle">spine2</text><line x1="536.0" y1="177.0" x2="692.0" y2="177.0" class="flow a"/><line x1="708.0" y1="177.0" x2="786.0" y2="177.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="181.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="177" r="5.5" class="dot ctl"/><circle cx="700" cy="177" r="5.5" class="dot ctl"/><text x="120.0" y="206.0" class="t sm tb tn" text-anchor="end">QP 257</text><line x1="130.0" y1="202.0" x2="222.0" y2="202.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="202.0" x2="472.0" y2="202.0" class="flow a"/><text x="504.0" y="206.0" class="t sm tb hl" text-anchor="middle">spine2</text><line x1="536.0" y1="202.0" x2="692.0" y2="202.0" class="flow a"/><line x1="708.0" y1="202.0" x2="786.0" y2="202.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="206.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="202" r="5.5" class="dot ctl"/><circle cx="700" cy="202" r="5.5" class="dot ctl"/><text x="120.0" y="231.0" class="t sm tb tn" text-anchor="end">QP 260</text><line x1="130.0" y1="227.0" x2="222.0" y2="227.0" class="ar" marker-end="url(#ah-p5)"/><line x1="238.0" y1="227.0" x2="472.0" y2="227.0" class="flow a"/><text x="504.0" y="231.0" class="t sm tb hl" text-anchor="middle">spine2</text><line x1="536.0" y1="227.0" x2="692.0" y2="227.0" class="flow a"/><line x1="708.0" y1="227.0" x2="786.0" y2="227.0" class="ar" marker-end="url(#ah-p5)"/><text x="794.0" y="231.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="227" r="5.5" class="dot ctl"/><circle cx="700" cy="227" r="5.5" class="dot ctl"/></svg></div><figcaption>Figure 5. The paths of the eight QPs, determined from samples (measured). Sorted by TTL in descending order, the samples of a QP give the order of the switches on its path. ECMP sent 5 of them through spine1 and 3 through spine2.</figcaption></figure>
+<p>The eight QPs were distributed over the two spines as 5 and 3. ECMP selects a path by the UDP source port, so the distribution may not be even. The path that <b>the packets actually took</b> was verified without inspecting the configuration of a server or a switch. This is used to check whether traffic concentrates on one spine, or which jobs pass through a spine before it is taken out for maintenance.</p>
+<p>The causes of this concentration and the countermeasures are described in <a href="/en/net/ecmp/">the page on ECMP</a>. The rate estimate of a single QP is not reliable, however. With only 12 to 28 samples per QP in 40 s, the error is ±37 to 57 %. One sample is enough to confirm a path, but estimating a rate requires many.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>A NIC that communicates with many remote NICs has many QPs. A sample contains the number of the QP at the receiver, and each NIC assigns the numbers of its own QPs <a href="https://github.com/linux-rdma/rdma-core/blob/master/libibverbs/examples/rc_pingpong.c" target="_blank" rel="noopener">when it creates them</a>. Another NIC may use the same number, so a QP must be identified by the combination of IP addresses and QP number.</li><li>With adaptive routing or packet spraying, the path changes per packet, and one QP appears on several spines. This is normal behavior. See <a href="/en/net/adaptive-routing/">the page on adaptive routing</a>.</li><li><a href="https://blog.sflow.com/2026/11/detecting-incast-congestion-of-rdma.html" target="_blank" rel="noopener">ai-monitor</a> finds the paths of an incast in the same way. In the lab, I switched on the L4 hash (<code>net.ipv4.fib_multipath_hash_policy=1</code>), so that the switches choose paths by port number, as real ASICs do.</li></ul></details>
+</section>
+<section id="exact" aria-labelledby="h-exact"><h2 id="h-exact">8. Sampling rate, estimation error, detection time</h2>
+<p>One constant-rate flow is sent for 100 s, and the same samples are aggregated over intervals of 1 s, 5 s and 25 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 roce.py 102 tray1/rail0:tray2/rail1:1000:8 &amp; sleep 1; ./sflow.sh collect 100 every 1,5,25 to tray2/rail1 | grep -A3 -E &#x27;switch|leaf1 +Eth&#x27;; wait</b>
+from          to            what  TTL  switch  in port     samples   Mbit/s   error
+tray1/rail0   tray2/rail1   RoCE  64   leaf1   Ethernet16      381    32.44   ±10 %
+        100 estimates over 1 s: from 0.0 to 85.2 Mbit/s, 4 samples each
+         20 estimates over 5 s: from 15.3 to 46.0 Mbit/s, 19 samples each
+          4 estimates over 25 s: from 28.3 to 39.2 Mbit/s, 95 samples each
+tray1/rail0:tray2/rail1:1000:8: 102,000 packets of 4,154 bytes in 102 s = 33.23 Mbit/s</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>range of the estimates</span><span><i class="node"></i>true rate</span></div><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="The range of the estimates narrows as the aggregation interval increases from 1 s to 100 s" style="min-width:820px"><line x1="210.0" y1="40" x2="210.0" y2="202" class="life"/><text x="210.0" y="218.0" class="t sm tn" text-anchor="middle">0</text><line x1="338.0" y1="40" x2="338.0" y2="202" class="life"/><text x="338.0" y="218.0" class="t sm tn" text-anchor="middle">20</text><line x1="466.0" y1="40" x2="466.0" y2="202" class="life"/><text x="466.0" y="218.0" class="t sm tn" text-anchor="middle">40</text><line x1="594.0" y1="40" x2="594.0" y2="202" class="life"/><text x="594.0" y="218.0" class="t sm tn" text-anchor="middle">60</text><line x1="722.0" y1="40" x2="722.0" y2="202" class="life"/><text x="722.0" y="218.0" class="t sm tn" text-anchor="middle">80</text><line x1="850.0" y1="40" x2="850.0" y2="202" class="life"/><text x="850.0" y="218.0" class="t sm tn" text-anchor="middle">100</text><text x="530.0" y="236.0" class="t sm" text-anchor="middle">rate estimated from samples (Mbit/s)</text><text x="110.0" y="26.0" class="t sm tb" text-anchor="end">interval</text><text x="196.0" y="26.0" class="t sm tb" text-anchor="end">samples</text><line x1="422.7" y1="34" x2="422.7" y2="202" class="ln a"/><text x="422.7" y="26.0" class="t sm tb" text-anchor="middle">true: 33.2</text><text x="110.0" y="64.0" class="t sm tb" text-anchor="end">1 s</text><text x="196.0" y="64.0" class="t sm tn" text-anchor="end">4</text><rect x="210.0" y="51.0" width="545.3" height="18.0" rx="4" class="bar solidctl"/><text x="763.3" y="64.0" class="t sm tn hl" text-anchor="start">0 to 85</text><text x="110.0" y="104.0" class="t sm tb" text-anchor="end">5 s</text><text x="196.0" y="104.0" class="t sm tn" text-anchor="end">19</text><rect x="307.9" y="91.0" width="196.5" height="18.0" rx="4" class="bar solidctl"/><text x="512.4" y="104.0" class="t sm tn hl" text-anchor="start">15 to 46</text><text x="110.0" y="144.0" class="t sm tb" text-anchor="end">25 s</text><text x="196.0" y="144.0" class="t sm tn" text-anchor="end">95</text><rect x="391.1" y="131.0" width="69.8" height="18.0" rx="4" class="bar solidctl"/><text x="468.9" y="144.0" class="t sm tn hl" text-anchor="start">28 to 39</text><text x="110.0" y="184.0" class="t sm tb" text-anchor="end">100 s</text><text x="196.0" y="184.0" class="t sm tn" text-anchor="end">381</text><circle cx="417.6" cy="180" r="6" class="dot ctl"/><text x="429.6" y="184.0" class="t sm tn hl" text-anchor="start">32.4</text></svg></div><figcaption>Figure 6. One constant-rate flow, estimated for 100 s (measured). Each bar spans the lowest to the highest estimate. Calculated per second, the estimates range from near zero to more than twice the true rate. With more samples, the estimate converges to the true value.</figcaption></figure>
+<p>Calculated per second, the estimate varies between 0 and 85 Mbit/s, although the rate of the flow was constant. There are only about 4 samples in a second, so a difference of one sample changes the estimate considerably. Over 25 s, it is 28 to 39, and over the whole 100 s 32.4 (true: 33.2).</p>
+<p><b>The error does not exceed 196 ÷ √(number of samples) %</b> (95 % confidence interval). Neither the link speed nor the sampling rate appears in this formula; the error is determined by the number of samples.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Samples</th><th scope="col">Error</th><th scope="col">Use</th></tr></thead><tbody><tr><th scope="row">1</th><td>—</td><td>the fact that this flow passed this port</td></tr><tr><th scope="row">25</th><td>±39 %</td><td>distinguishing large from small flows</td></tr><tr><th scope="row">100</th><td>±20 %</td><td>senders of a port</td></tr><tr><th scope="row">400</th><td>±10 %</td><td>comparing rates</td></tr><tr><th scope="row">10,000</th><td>±2 %</td><td>totals of a day, trends</td></tr></tbody></table></div>
+<h3>Detection time of a new flow</h3>
+<p>A new flow was started twenty times, and the time until the collector received the first sample of that flow was measured. At 1,000 packets a second and a sampling rate of 1:256, one packet is sampled every 0.26 s on average. The measurement uses the earliest sample from any switch.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 first.py 20</b>
+flow  1: heard of after 0.34 s, from its packet number 160
+flow  2: heard of after 0.28 s, from its packet number 281
+flow  3: heard of after 0.24 s, from its packet number 109
+flow  4: heard of after 0.58 s, from its packet number 108
+<span class="cut">… (16 more lines)</span>
+half of them within 0.25 s, the slowest 0.76 s</pre>
+<figure class="plate"><div class="legend"><span><i class="task2"></i>until sampled</span><span><i class="ctl"></i>until the datagram is sent</span></div><div class="fig-scroll"><svg viewBox="0 0 940 312" role="img" aria-label="Half of the twenty were detected within 0.25 s, the slowest after 0.76 s" style="min-width:820px"><line x1="130.0" y1="16" x2="130.0" y2="270" class="life"/><text x="130.0" y="286.0" class="t sm tn" text-anchor="middle">0.0</text><line x1="313.7" y1="16" x2="313.7" y2="270" class="life"/><text x="313.7" y="286.0" class="t sm tn" text-anchor="middle">0.2</text><line x1="497.4" y1="16" x2="497.4" y2="270" class="life"/><text x="497.4" y="286.0" class="t sm tn" text-anchor="middle">0.4</text><line x1="681.1" y1="16" x2="681.1" y2="270" class="life"/><text x="681.1" y="286.0" class="t sm tn" text-anchor="middle">0.6</text><line x1="864.9" y1="16" x2="864.9" y2="270" class="life"/><text x="864.9" y="286.0" class="t sm tn" text-anchor="middle">0.8</text><text x="500.0" y="304.0" class="t sm" text-anchor="middle">seconds after the start of the flow</text><text x="118.0" y="30.0" class="t sm tb" text-anchor="end">20 flows</text><text x="118.0" y="46.0" class="t sm" text-anchor="end">fastest first</text><rect x="130.0" y="20.5" width="0.9" height="7.0" rx="2" class="bar task2"/><rect x="130.9" y="20.5" width="109.3" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="32.5" width="14.7" height="7.0" rx="2" class="bar task2"/><rect x="144.7" y="32.5" width="113.9" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="44.5" width="35.8" height="7.0" rx="2" class="bar task2"/><rect x="165.8" y="44.5" width="129.5" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="56.5" width="110.2" height="7.0" rx="2" class="bar task2"/><rect x="240.2" y="56.5" width="55.1" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="68.5" width="183.7" height="7.0" rx="2" class="bar task2"/><rect x="313.7" y="68.5" width="0.0" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="80.5" width="83.6" height="7.0" rx="2" class="bar task2"/><rect x="213.6" y="80.5" width="109.3" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="92.5" width="98.3" height="7.0" rx="2" class="bar task2"/><rect x="228.3" y="92.5" width="113.0" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="104.5" width="101.0" height="7.0" rx="2" class="bar task2"/><rect x="231.0" y="104.5" width="110.2" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="116.5" width="60.6" height="7.0" rx="2" class="bar task2"/><rect x="190.6" y="116.5" width="159.8" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="128.5" width="100.1" height="7.0" rx="2" class="bar task2"/><rect x="230.1" y="128.5" width="120.3" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="140.5" width="43.2" height="7.0" rx="2" class="bar task2"/><rect x="173.2" y="140.5" width="186.5" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="152.5" width="257.2" height="7.0" rx="2" class="bar task2"/><rect x="387.2" y="152.5" width="0.0" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="164.5" width="34.9" height="7.0" rx="2" class="bar task2"/><rect x="164.9" y="164.5" width="231.5" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="176.5" width="177.3" height="7.0" rx="2" class="bar task2"/><rect x="307.3" y="176.5" width="107.5" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="188.5" width="247.1" height="7.0" rx="2" class="bar task2"/><rect x="377.1" y="188.5" width="56.0" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="200.5" width="147.0" height="7.0" rx="2" class="bar task2"/><rect x="277.0" y="200.5" width="165.3" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="212.5" width="203.9" height="7.0" rx="2" class="bar task2"/><rect x="333.9" y="212.5" width="145.1" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="224.5" width="172.7" height="7.0" rx="2" class="bar task2"/><rect x="302.7" y="224.5" width="231.5" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="236.5" width="99.2" height="7.0" rx="2" class="bar task2"/><rect x="229.2" y="236.5" width="433.6" height="7.0" rx="2" class="bar solidctl"/><rect x="130.0" y="248.5" width="477.7" height="7.0" rx="2" class="bar task2"/><rect x="607.7" y="248.5" width="220.5" height="7.0" rx="2" class="bar solidctl"/><line x1="359.6" y1="14" x2="359.6" y2="270" class="ln a"/><text x="365.6" y="14.0" class="t sm tb hl" text-anchor="start">half within 0.25 s</text></svg></div><figcaption>Figure 7. From the start of a new flow until the collector detects it (measured, 1,000 packets a second, 1:256). Gray: until a packet is sampled. Purple: until the sample is sent from the switch. The second part exists because hsflowd collects samples for up to 1 s before sending.</figcaption></figure>
+<p>Half of them were detected within 0.25 s, and the slowest took 0.76 s. The delay has two parts: the time until a packet is sampled, and the time until <code class="nb" translate="no">hsflowd</code> sends the samples it has collected. The second is at most one second, and much shorter on a switch with heavy traffic, because the datagram fills quickly.</p>
+<h3>When N in 1:N is too large</h3>
+<p>Only Ethernet16 of leaf1 is set back to the default of 40,000. The other ports remain at 256.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config sflow interface sample-rate Ethernet16 default &gt; /dev/null 2&gt;&amp;1&#x27;; python3 roce.py 42 tray1/rail0:tray2/rail1:1000:8 &gt; /dev/null &amp; sleep 2; ./sflow.sh collect 40 to tray2/rail1; wait; ./lab.sh sh leaf1 &quot;show sflow interface | grep &#x27;Ethernet16 &#x27;; sudo config sflow interface sample-rate Ethernet16 256 &gt; /dev/null 2&gt;&amp;1&quot;</b>
+from          to            what  TTL  switch  in port     samples   Mbit/s   error
+tray1/rail0   tray2/rail1   RoCE  64   leaf1   Ethernet16        2    66.53   ±139 %
+tray1/rail0   tray2/rail1   RoCE  63   spine1  Ethernet0        82    17.46   ±22 %
+tray1/rail0   tray2/rail1   RoCE  63   spine2  Ethernet0        49    10.43   ±28 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet0        97    20.65   ±20 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet4        57    12.13   ±26 %
+leaf1: 264 counters, 41 datagrams, 2 packets, 9.6 kbit/s
+leaf2: 264 counters, 82 datagrams, 154 packets, 16.9 kbit/s
+spine1: 264 counters, 68 datagrams, 82 packets, 13.4 kbit/s
+spine2: 264 counters, 60 datagrams, 49 packets, 11.8 kbit/s
+| Ethernet16  | up            |           40000 | rx                   |</pre>
+<p>In 40 s, 40,000 packets were sent, so leaf1 is expected to produce one sample on average. This time 2 were sampled, and the calculated rate is 66.5 Mbit/s, twice the true rate. It is also possible that none is sampled. <b>A flow that does not appear in sFlow is not necessarily absent.</b> The slower a flow, the longer the collection has to run. Conversely, a 400G link at line rate still yields 30 samples a second at 1:400,000.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The error formula is explained <a href="https://sflow.org/packetSamplingBasics/index.htm" target="_blank" rel="noopener">at sFlow.org</a>. It is an upper bound for the estimate of one flow among several. It is a 95 % confidence interval, so 5 results in 100 fall outside this range.</li><li>For one 400G port, packets of 4 KB and a sampling rate of 1:100,000, Phaal, the developer of sFlow, <a href="https://blog.sflow.com/2026/09/real-time-elephant-flow-monitoring-in.html" target="_blank" rel="noopener">has done the calculation</a>: six samples fill a datagram in 49 ms on average, so a large flow is detected within 100 ms of its start. The values on this page are larger because the traffic of the test network is slow.</li><li>Start and arrival were measured with the same clock, inside one VM. To compare the times of samples from different switches in a real network, NTP or PTP is needed.</li></ul></details>
+</section>
+<section id="drops" aria-labelledby="h-drops"><h2 id="h-drops">9. Drop notifications: the flow and the drop reason</h2>
+<p>With RoCE, the loss of a single packet can delay a whole job because of retransmission, so every drop has to be identified. But drops are rare and are very unlikely to be sampled. For this reason, sFlow has separate <b><a href="https://sflow.org/draft_sflow_drops_6.txt" target="_blank" rel="noopener">drop notifications</a></b>. Dropped packets are not sampled; all of them are reported, up to a limit per second. The feature was added to SONiC in 202611.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config sflow drop-monitor-limit 50 2&gt;&amp;1 | tail -1; sonic-db-cli STATE_DB HGET &quot;SWITCH_CAPABILITY|switch&quot; MIRROR_ON_DROP_CAPABLE&#x27;</b>
+Error: Drop monitor is not supported on this platform
+false</pre>
+<p>The virtual switch rejects the setting. It requires the ASIC function that reports the packets it drops (Mirror on Drop), and a virtual switch has no ASIC. However, <code class="nb" translate="no">hsflowd</code> can also report packets dropped by the Linux kernel in the same format, and on a virtual switch it is the kernel that drops packets. The setting was therefore written directly to CONFIG_DB, bypassing the CLI.</p>
+<h3>A misconfigured MTU on one link</h3>
+<p>This test reproduces a failure that is hard to find. The MTU is reduced to 1500 only on the port from spine2 to leaf2. The link and BGP are up, and ping works. Only the RoCE packets of 4,154 bytes do not pass.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine2 &#x27;sudo config interface mtu Ethernet4 1500 &gt; /dev/null 2&gt;&amp;1&#x27;; sleep 3; ./lab.sh sh spine2 &#x27;show interfaces counters -i Ethernet0,Ethernet4&#x27; | sed &#x27;s/^ *//&#x27; | awk -F&#x27;  +&#x27; &#x27;/IFACE|Ethernet/ {print $1, $3, $7, $9, $13}&#x27; | column -t; python3 roce.py 42 tray1/rail0:tray2/rail1:1000:8 &amp; sleep 1; ./sflow.sh collect 40 qp to tray2/rail1; wait; ./lab.sh sh spine2 &#x27;show interfaces counters -i Ethernet0,Ethernet4&#x27; | sed &#x27;s/^ *//&#x27; | awk -F&#x27;  +&#x27; &#x27;/IFACE|Ethernet/ {print $1, $3, $7, $9, $13}&#x27; | column -t</b>
+IFACE      RX_OK    RX_DRP  TX_OK    TX_DRP
+Ethernet0  103,775  29      410      0
+Ethernet4  408      29      103,781  0
+from          to            what  QP    TTL  switch  in port     samples   Mbit/s   error
+tray1/rail0   tray2/rail1   RoCE  256   64   leaf1   Ethernet16       19     4.04   ±45 %
+tray1/rail0   tray2/rail1   RoCE  256   63   spine2  Ethernet0        19     4.04   ±45 %
+tray1/rail0   tray2/rail1   RoCE  257   64   leaf1   Ethernet16       18     3.83   ±46 %
+tray1/rail0   tray2/rail1   RoCE  257   63   spine2  Ethernet0        18     3.83   ±46 %
+tray1/rail0   tray2/rail1   RoCE  258   64   leaf1   Ethernet16       19     4.04   ±45 %
+tray1/rail0   tray2/rail1   RoCE  258   63   spine1  Ethernet0        19     4.04   ±45 %
+tray1/rail0   tray2/rail1   RoCE  258   62   leaf2   Ethernet0        28     5.96   ±37 %
+<span class="cut">… (14 more lines)</span>
+dropped on spine2, in port Ethernet0: tray1/rail0 to tray2/rail1, 4,154 bytes, bigger than the MTU (PKT_TOO_BIG)
+        1,065 reports from 0.04 s to 39.94 s, QP 256, 257, 260
+leaf1: 264 counters, 496 datagrams, 2,001 drops, 224 packets, 133.4 kbit/s, 53,089 drops over the limit
+leaf2: 264 counters, 480 datagrams, 2,000 drops, 125 packets, 128.7 kbit/s, 23,074 drops over the limit
+spine1: 264 counters, 474 datagrams, 2,000 drops, 99 packets, 127.3 kbit/s, 23,046 drops over the limit
+spine2: 264 counters, 462 datagrams, 2,000 drops, 56 packets, 125.3 kbit/s, 27,978 drops over the limit
+tray1/rail0:tray2/rail1:1000:8: 42,000 packets of 4,154 bytes in 42 s = 33.23 Mbit/s
+IFACE      RX_OK    RX_DRP  TX_OK    TX_DRP
+Ethernet0  119,399  30      16,049   0
+Ethernet4  443      30      103,803  0</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>through spine1</span><span><i class="node"></i>through spine2</span></div><div class="fig-scroll"><svg viewBox="0 0 940 253" role="img" aria-label="QPs through spine2 end there; QPs through spine1 reach leaf2" style="min-width:820px"><defs><marker id="ah-p8" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="230" y1="36" x2="230" y2="247" class="life"/><text x="230.0" y="16.0" class="t sm tb keep" text-anchor="middle">leaf1</text><text x="230.0" y="31.0" class="t sm tn" text-anchor="middle">TTL 64</text><line x1="460" y1="36" x2="460" y2="247" class="life"/><text x="460.0" y="16.0" class="t sm tb keep" text-anchor="middle">spine1 / spine2</text><text x="460.0" y="31.0" class="t sm tn" text-anchor="middle">TTL 63</text><line x1="700" y1="36" x2="700" y2="247" class="life"/><text x="700.0" y="16.0" class="t sm tb keep" text-anchor="middle">leaf2</text><text x="700.0" y="31.0" class="t sm tn" text-anchor="middle">TTL 62</text><text x="120.0" y="56.0" class="t sm tb tn" text-anchor="end">QP 258</text><line x1="130.0" y1="52.0" x2="222.0" y2="52.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="52.0" x2="384.0" y2="52.0" class="flow c"/><text x="416.0" y="56.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="52.0" x2="692.0" y2="52.0" class="flow c"/><line x1="708.0" y1="52.0" x2="786.0" y2="52.0" class="ar" marker-end="url(#ah-p8)"/><text x="794.0" y="56.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="52" r="5.5" class="dot ctl"/><circle cx="700" cy="52" r="5.5" class="dot ctl"/><text x="120.0" y="81.0" class="t sm tb tn" text-anchor="end">QP 259</text><line x1="130.0" y1="77.0" x2="222.0" y2="77.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="77.0" x2="384.0" y2="77.0" class="flow c"/><text x="416.0" y="81.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="77.0" x2="692.0" y2="77.0" class="flow c"/><line x1="708.0" y1="77.0" x2="786.0" y2="77.0" class="ar" marker-end="url(#ah-p8)"/><text x="794.0" y="81.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="77" r="5.5" class="dot ctl"/><circle cx="700" cy="77" r="5.5" class="dot ctl"/><text x="120.0" y="106.0" class="t sm tb tn" text-anchor="end">QP 261</text><line x1="130.0" y1="102.0" x2="222.0" y2="102.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="102.0" x2="384.0" y2="102.0" class="flow c"/><text x="416.0" y="106.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="102.0" x2="692.0" y2="102.0" class="flow c"/><line x1="708.0" y1="102.0" x2="786.0" y2="102.0" class="ar" marker-end="url(#ah-p8)"/><text x="794.0" y="106.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="102" r="5.5" class="dot ctl"/><circle cx="700" cy="102" r="5.5" class="dot ctl"/><text x="120.0" y="131.0" class="t sm tb tn" text-anchor="end">QP 262</text><line x1="130.0" y1="127.0" x2="222.0" y2="127.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="127.0" x2="384.0" y2="127.0" class="flow c"/><text x="416.0" y="131.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="127.0" x2="692.0" y2="127.0" class="flow c"/><line x1="708.0" y1="127.0" x2="786.0" y2="127.0" class="ar" marker-end="url(#ah-p8)"/><text x="794.0" y="131.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="127" r="5.5" class="dot ctl"/><circle cx="700" cy="127" r="5.5" class="dot ctl"/><text x="120.0" y="156.0" class="t sm tb tn" text-anchor="end">QP 263</text><line x1="130.0" y1="152.0" x2="222.0" y2="152.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="152.0" x2="384.0" y2="152.0" class="flow c"/><text x="416.0" y="156.0" class="t sm tb hl" text-anchor="middle">spine1</text><line x1="448.0" y1="152.0" x2="692.0" y2="152.0" class="flow c"/><line x1="708.0" y1="152.0" x2="786.0" y2="152.0" class="ar" marker-end="url(#ah-p8)"/><text x="794.0" y="156.0" class="t sm" text-anchor="start">tray2/rail1</text><circle cx="230" cy="152" r="5.5" class="dot ctl"/><circle cx="700" cy="152" r="5.5" class="dot ctl"/><text x="120.0" y="181.0" class="t sm tb tn" text-anchor="end">QP 256</text><line x1="130.0" y1="177.0" x2="222.0" y2="177.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="177.0" x2="472.0" y2="177.0" class="flow a"/><text x="504.0" y="181.0" class="t sm tb hl" text-anchor="middle">spine2</text><line x1="536.0" y1="177.0" x2="590.0" y2="177.0" class="flow a"/><path d="M594.0,171.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><text x="616.0" y="181.0" class="t sm tb hl" text-anchor="start">MTU 1500: dropped</text><circle cx="230" cy="177" r="5.5" class="dot ctl"/><text x="120.0" y="206.0" class="t sm tb tn" text-anchor="end">QP 257</text><line x1="130.0" y1="202.0" x2="222.0" y2="202.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="202.0" x2="472.0" y2="202.0" class="flow a"/><text x="504.0" y="206.0" class="t sm tb hl" text-anchor="middle">spine2</text><line x1="536.0" y1="202.0" x2="590.0" y2="202.0" class="flow a"/><path d="M594.0,196.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><text x="616.0" y="206.0" class="t sm tb hl" text-anchor="start">MTU 1500: dropped</text><circle cx="230" cy="202" r="5.5" class="dot ctl"/><text x="120.0" y="231.0" class="t sm tb tn" text-anchor="end">QP 260</text><line x1="130.0" y1="227.0" x2="222.0" y2="227.0" class="ar" marker-end="url(#ah-p8)"/><line x1="238.0" y1="227.0" x2="472.0" y2="227.0" class="flow a"/><text x="504.0" y="231.0" class="t sm tb hl" text-anchor="middle">spine2</text><line x1="536.0" y1="227.0" x2="590.0" y2="227.0" class="flow a"/><path d="M594.0,221.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><text x="616.0" y="231.0" class="t sm tb hl" text-anchor="start">MTU 1500: dropped</text><circle cx="230" cy="227" r="5.5" class="dot ctl"/></svg></div><figcaption>Figure 8. The MTU is reduced to 1500 only on the port from spine2 to leaf2 (measured). The 3 QPs that pass through spine2 have samples up to spine2 and none on leaf2. The other 5 are normal.</figcaption></figure>
+<p><b>Only 3 of the eight QPs stop.</b> In a training job, this failure appears as intermittent performance degradation. The notification contains the location, the reason and the flow. The location is spine2, and the packets entered on Ethernet0. The reason is that the packets exceed the MTU. The flow is QP 256, 257 and 260 from tray1/rail0 to tray2/rail1. The first notification arrived after 0.04 s. The failure can also be inferred from the samples alone: the samples of these QPs exist up to spine2, and there are none on leaf2.</p>
+<p>Compare this with the counters of spine2, shown before and after. 15,624 packets came in on Ethernet0, and only 22 went out on Ethernet4. <b>Yet the drop counters grew by no more than 1.</b> A drop counter of 0 does not prove that nothing was dropped.</p>
+<h3>No route, and TTL expired</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine2 &#x27;sudo config interface mtu Ethernet4 9100 &gt; /dev/null 2&gt;&amp;1&#x27;; sleep 3; ./sflow.sh collect 14 | grep -A1 dropped &amp; sleep 1; ip netns exec tray1 ping -q -c 5 -W 1 -I rail0 172.16.99.9 | grep loss; ip netns exec tray1 ping -q -c 5 -t 1 -I rail0 172.16.64.2 | grep loss; wait</b>
+5 packets transmitted, 0 received, +4 errors, 100% packet loss, time 4096ms
+5 packets transmitted, 0 received, +5 errors, 100% packet loss, time 4116ms
+dropped on leaf1, in port Ethernet16: tray1/rail0 to 172.16.99.9, 98 bytes, net unreachable (IP_INNOROUTES)
+        5 reports from 0.99 s to 5.49 s
+dropped on leaf1, in port Ethernet16: tray1/rail0 to tray2/rail1, 98 bytes, bad IP header (IP_INHDR)
+        5 reports from 6.50 s to 10.49 s</pre>
+<p>Each cause is reported with a different reason. The first case is a missing route to 172.16.99.9, the second a packet with a TTL of 1. If TTL expiry occurs continuously, suspect a routing loop. <b>The reason narrows the investigation to one of route, MTU, ACL or queue.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>The names and numbers of the reasons are in <a href="https://sflow.org/draft_sflow_drops_6.txt" target="_blank" rel="noopener">the draft specification of drop notifications</a> and in <a href="https://raw.githubusercontent.com/sflow/host-sflow/master/src/sflow/sflow_drop.h" target="_blank" rel="noopener">the list of hsflowd</a>. In an AI network, the main ones to watch are queue overflow (259), ACL (258), MTU (262), blackhole route (269) and no neighbor (279). The names in parentheses are those of the Linux kernel. The kernel reports an expired TTL under IP_INHDR, which is why the output shows "bad IP header". A real ASIC would report TTL (257).</li><li>With a limit of 50 a second, only part of the dropped packets is reported. spine2 sent 1,065 notifications, and the number over the limit is shown in <code class="nb" translate="no">drops over the limit</code>. On a virtual switch, noise dropped by the kernel (copies of packets destined for other devices) also counts against this limit. The collector counts this noise but does not display it.</li><li>TX_OK of Ethernet0 also increased by 15,639, almost the number of dropped packets (15,624), because spine2 returned an ICMP message (&quot;fragmentation needed&quot;) to the sending NIC when it dropped a packet.</li><li>That the drop counters hardly increased is a result of the virtual switch. A real ASIC may count packets that exceed the MTU in a different counter. This differs by vendor, so this drop should be reproduced once on the switches to be deployed and check which counter increases.</li><li>The limit on the number of notifications is a requirement of the specification. Without it, notifications would overload the management network and the collector during a failure. <a href="https://blog.sflow.com/2026/12/sonic-202611.html" target="_blank" rel="noopener">The example for SONiC</a> uses 50 a second; the maximum that SONiC allows is 500.</li></ul></details>
+</section>
+<section id="quiet" aria-labelledby="h-quiet"><h2 id="h-quiet">10. Failures of sFlow itself</h2>
+<p>sFlow uses UDP and has no acknowledgments. The switch cannot determine whether the collector receives the datagrams, and the collector cannot determine why the datagrams of a switch do not arrive. Three failures were reproduced.</p>
+<h3>When hsflowd terminates</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;docker exec sflow pkill hsflowd; sleep 30; docker exec sflow ps -C hsflowd -o pid,args; show sflow | sed -n 2,3p; docker ps | grep sflow | grep -o Up.*; docker exec sflow cat /etc/supervisor/critical_processes&#x27;; python3 roce.py 22 tray1/rail0:tray2/rail1:500:8 &gt; /dev/null &amp; sleep 1; ./sflow.sh collect 20 to tray2/rail1; wait</b>
+    PID COMMAND
+sFlow Global Information:
+  sFlow Admin State:               up
+Up 8 minutes              sflow
+program:sflowmgrd
+from          to            what  TTL  switch  in port     samples   Mbit/s   error
+tray1/rail0   tray2/rail1   RoCE  63   spine1  Ethernet0        23     9.79   ±41 %
+tray1/rail0   tray2/rail1   RoCE  63   spine2  Ethernet0        13     5.54   ±54 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet4        14     5.96   ±52 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet0        31    13.20   ±35 %
+leaf2: 132 counters, 36 datagrams, 46 packets, 14.0 kbit/s
+spine1: 132 counters, 30 datagrams, 23 packets, 11.7 kbit/s
+spine2: 132 counters, 25 datagrams, 13 packets, 10.7 kbit/s</pre>
+<p>After 30 s, <code class="nb" translate="no">hsflowd</code> has not been restarted. Yet <code class="nb" translate="no">show sflow</code> reports <code class="nb" translate="no">up</code>, and the container is <code class="nb" translate="no">Up</code>. A container is restarted when a critical process terminates, but the list of critical processes contains only <code class="nb" translate="no">sflowmgrd</code>. At the collector, no datagrams arrive from leaf1, which cannot be distinguished from the absence of traffic. Disabling sFlow and enabling it again restores operation.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config sflow disable &gt; /dev/null 2&gt;&amp;1; sleep 2; sudo config sflow enable &gt; /dev/null 2&gt;&amp;1; sleep 12; docker exec sflow ps -C hsflowd -o pid,args&#x27;</b>
+    PID COMMAND
+    114 /usr/sbin/hsflowd -c /var/log/hsflowd.crash</pre>
+<h3>When the VRF is not specified</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config sflow collector del mon1 &gt; /dev/null; sudo config sflow collector add mon1 10.80.0.5; show sflow | grep Name; sleep 12; sudo grep -a hsflowd /var/log/syslog | tail -1&#x27;; ./sflow.sh collect 10; ./lab.sh sh leaf1 &#x27;sudo config sflow collector del mon1 &gt; /dev/null; sudo config sflow collector add mon1 10.80.0.5 --vrf mgmt&#x27;; sleep 8</b>
+    Name: mon1                     IP addr: 10.80.0.5       UDP port: 6343   VRF: default
+2026 Dec 27 00:18:45.036763 leaf1 ERR sflow#hsflowd: socket sendto error: Network is unreachable
+leaf2: 66 counters, 10 datagrams, 9.5 kbit/s
+spine1: 66 counters, 10 datagrams, 9.4 kbit/s
+spine2: 66 counters, 10 datagrams, 9.4 kbit/s</pre>
+<p>The collector was added without <code class="nb" translate="no">--vrf mgmt</code>. The setting is applied without an error, and again only the datagrams of leaf1 do not arrive. The datagrams were sent using the routing table of the data network instead of the management network, and transmission failed. The cause is recorded only in syslog.</p>
+<h3>When datagrams are lost</h3>
+<p>In front of the collector, 20 % of the datagrams are dropped at random.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec mon1 iptables -A INPUT -p udp --dport 6343 -m statistic --mode random --probability 0.2 -j DROP; python3 roce.py 42 tray1/rail0:tray2/rail1:1000:8 &gt; /dev/null &amp; sleep 1; ./sflow.sh collect 40 to tray2/rail1; wait; ip netns exec mon1 iptables -F</b>
+from          to            what  TTL  switch  in port     samples   Mbit/s   error
+tray1/rail0   tray2/rail1   RoCE  64   leaf1   Ethernet16      122    25.97   ±18 %
+tray1/rail0   tray2/rail1   RoCE  63   spine1  Ethernet0        80    17.03   ±22 %
+tray1/rail0   tray2/rail1   RoCE  63   spine2  Ethernet0        48    10.22   ±28 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet0        81    17.24   ±22 %
+tray1/rail0   tray2/rail1   RoCE  62   leaf2   Ethernet4        35     7.45   ±33 %
+leaf1: 189 counters, 64 datagrams, 122 packets, 12.9 kbit/s, 18 DATAGRAMS LOST
+leaf2: 220 counters, 66 datagrams, 116 packets, 13.4 kbit/s, 16 DATAGRAMS LOST
+spine1: 185 counters, 51 datagrams, 80 packets, 10.6 kbit/s, 17 DATAGRAMS LOST
+spine2: 198 counters, 50 datagrams, 48 packets, 9.6 kbit/s, 12 DATAGRAMS LOST</pre>
+<p>The rate estimates decrease. The value on leaf1 is 26.0 Mbit/s, below the true 33.2. Without an indication of the loss, this could be mistaken for a decrease in traffic. Every datagram has a sequence number, so <b>the number of lost datagrams can be counted.</b> The display of a collector should show the loss rate as well.</p>
+<p><b>The first two cases are detected by whether counters arrive.</b> Unless the polling interval is 0, every switch sends its counters at a fixed interval, even without traffic. Raise an alarm when no counters have arrived from a switch for three intervals. This distinguishes the absence of traffic from a stopped sFlow. Datagram loss is detected from the sequence numbers.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code>hsflowd</code> is started not by the supervisor but <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/sflowmgr.cpp" target="_blank" rel="noopener">by sflowmgrd, with the service command</a>. So the supervisor does not see its end as a failure.</li><li>One or two syslog lines with <code class="nb" translate="no">Network is unreachable</code> may also appear when sFlow starts normally. Check whether they continue to appear after a configuration change.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">11. At real scale</h2>
+<p>First, the resources that sFlow uses on one switch of the test network, measured for 60 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>cpu() { ./lab.sh sh leaf1 &#x27;docker exec sflow cat /proc/$(docker exec sflow pidof hsflowd)/stat&#x27; | awk &#x27;{print $14 + $15}&#x27;; }; python3 roce.py 66 tray1/rail0:tray2/rail1:1000:8 &gt; /dev/null &amp; sleep 2; a=$(cpu); ./sflow.sh collect 60 | tail -4; echo &quot;hsflowd on leaf1: $(( $(cpu) - a )) ticks of 10 ms in 60 s&quot;; wait</b>
+leaf1: 396 counters, 126 datagrams, 244 packets, 17.3 kbit/s
+leaf2: 396 counters, 120 datagrams, 229 packets, 16.8 kbit/s
+spine1: 396 counters, 106 datagrams, 164 packets, 14.6 kbit/s
+spine2: 396 counters, 90 datagrams, 87 packets, 12.2 kbit/s
+hsflowd on leaf1: 29 ticks of 10 ms in 60 s</pre>
+<p>One switch sends 12 to 17 kbit/s, and <code class="nb" translate="no">hsflowd</code> used 0.5 % of one CPU. However high the port traffic, the transmitted volume grows only in proportion to the number of samples.</p>
+<p><a href="/en/net/ip-plan/">The E-W network for 576 GPUs of GB300</a> has 44 switches. The calculation assumes 128 ports of 400G on each switch, all at line rate with packets of 4 KB.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.0em"><colgroup><col style="--w:6.7em"><col style="--w:4.1em"><col style="--w:4.3em"><col style="--w:9.2em"><col style="--w:7.8em"></colgroup><thead><tr><th scope="col">Rate</th><th scope="col">400G flow</th><th scope="col">one QP (10G)</th><th scope="col">Samples per switch</th><th scope="col">All 44 switches</th></tr></thead><tbody><tr><th scope="row">1:400,000</th><td data-l="400G flow"><span>3.2 s</span></td><td data-l="one QP (10G)"><span>128 s</span></td><td data-l="Samples per switch"><span>3,830 a second</span></td><td data-l="All 44 switches"><span>325 Mbit/s</span></td></tr><tr><th scope="row">1:100,000</th><td data-l="400G flow"><span>0.8 s</span></td><td data-l="one QP (10G)"><span>32 s</span></td><td data-l="Samples per switch"><span>15,318 a second</span></td><td data-l="All 44 switches"><span>1,299 Mbit/s</span></td></tr><tr><th scope="row">1:50,000</th><td data-l="400G flow"><span>0.4 s</span></td><td data-l="one QP (10G)"><span>16 s</span></td><td data-l="Samples per switch"><span>30,637 a second</span></td><td data-l="All 44 switches"><span>2,599 Mbit/s</span></td></tr></tbody></table></div>
+<p>The two columns in the middle give the time needed to estimate a rate to within ±20 %, which requires 96 samples. <b>The default of 1:400,000 is sufficient to identify the senders on a link at line rate, and 1:100,000 identifies them within one second.</b> From 1:50,000, one switch generates more than 30,000 samples a second. The limit of a real SONiC switch was not verified, so the Cumulus Linux limit of 16,384 is taken as the reference: samples above it are dropped by the switch, and the estimates become too low. By this reference, 1:100,000 is the practical lower limit of N at this scale.</p>
+<p>The rate of a single QP cannot be estimated quickly at any sampling rate. Its path, however, is known from one sample. <b>Use sFlow to identify the high-volume flows and their paths, and read exact volumes from the counters.</b></p>
+<h3>Monitoring items</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:28.6em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:10.1em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Alarm when</th><th scope="col">First action</th></tr></thead><tbody><tr><th scope="row">senders per leaf port</th><td data-l="Alarm when"><span>utilization above 80 % and two or more senders</span></td><td data-l="First action"><span>incast: check job placement and communication pattern</span></td></tr><tr><th scope="row">QPs per spine</th><td data-l="Alarm when"><span>one side has more than twice the other</span></td><td data-l="First action"><span>check the ECMP hash and the number of QPs</span></td></tr><tr><th scope="row">drop notifications</th><td data-l="Alarm when"><span>one or more</span></td><td data-l="First action"><span>read the reason and find the cause, as in section 9</span></td></tr><tr><th scope="row">share of samples marked CE</th><td data-l="Alarm when"><span>it stays higher than on other ports</span></td><td data-l="First action"><span>identify the flow and follow the page on ECN</span></td></tr><tr><th scope="row">arrival of counters per switch</th><td data-l="Alarm when"><span>none for three intervals</span></td><td data-l="First action"><span>check sFlow itself for failure (section 10)</span></td></tr></tbody></table></div>
+<p>Marking and PAUSE frames are covered in <a href="/en/net/ecn/">the page on ECN</a> and <a href="/en/net/pfc/">the page on PFC</a>. If the incast and drop alarms occur frequently, the job placement and the network design should be reviewed before the thresholds are adjusted (my assessment).</p>
+<details class="exact"><summary>To be exact</summary><ul><li>A 400G link at line rate carries about 12.0 million packets a second (4,178 bytes each on the wire). The totals assume datagrams of 1,446 bytes carrying 6 samples each. All ports are rarely at line rate at the same time, so the actual volume is lower. Sampling egress as well (both) doubles the number of samples, so the sampling rate has to be changed to 1:200,000 to stay within the same limit.</li><li>The 80 % and the "two or more" are from <a href="https://blog.sflow.com/2026/11/detecting-incast-congestion-of-rdma.html" target="_blank" rel="noopener">ai-monitor</a>. The other conditions are my suggestions, based on the results of this page, and not values from a specification or a vendor.</li><li>In 2015, Facebook analyzed the traffic of entire data centres <a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p123.pdf" target="_blank" rel="noopener">by sampling on the servers</a> (Fbflow, 1:30,000). The method samples packets in the kernel of the server, so it cannot be used for RDMA, which bypasses the kernel.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">12. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead><tbody><tr><th scope="row">feature sflow</th><td data-l="Value"><span>enabled</span></td><td data-l="Why"><span>if disabled, no container is created (section 4)</span></td></tr><tr><th scope="row">collector</th><td data-l="Value"><span>address, UDP 6343, vrf mgmt</span></td><td data-l="Why"><span>separates it from GPU traffic; without the VRF it fails silently (section 10)</span></td></tr><tr><th scope="row">agent-id</th><td data-l="Value"><span>Loopback0</span></td><td data-l="Why"><span>the identifier is kept when a management address changes (section 2)</span></td></tr><tr><th scope="row">sample-rate</th><td data-l="Value"><span>start with the default (1:400,000 for 400G); 1:100,000 for faster detection, 1:200,000 with both</span></td><td data-l="Why"><span>more frequent sampling exceeds the CPU limit (section 11)</span></td></tr><tr><th scope="row">sample-direction</th><td data-l="Value"><span>both, if the ASIC supports it</span></td><td data-l="Why"><span>queue depth and delay are available only at egress (section 4)</span></td></tr><tr><th scope="row">polling-interval</th><td data-l="Value"><span>20 s (default)</span></td><td data-l="Why"><span>missing counters show that sFlow has stopped (section 10)</span></td></tr><tr><th scope="row">drop-monitor-limit</th><td data-l="Value"><span>50</span></td><td data-l="Why"><span>shows which flow&#x27;s packets were dropped, and why (section 9)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">13. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.2em"><colgroup><col style="--w:8.7em"><col style="--w:11.0em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">enabled, but nothing arrives</th><td data-l="Cause"><span>the feature is disabled</span></td><td data-l="Action"><span>check <code translate="no">show feature status sflow</code> and enable it (section 4)</span></td></tr><tr><th scope="row">nothing from one switch</th><td data-l="Cause"><span>hsflowd has terminated, or the VRF is wrong</span></td><td data-l="Action"><span>check <code translate="no">docker exec sflow ps -C hsflowd</code> and the VRF in <code translate="no">show sflow</code> (section 10)</span></td></tr><tr><th scope="row">nothing for minutes after a boot</th><td data-l="Cause"><span>the container starts late, and hsflowd waits for up to 300 s</span></td><td data-l="Action"><span>wait; if it persists, check <code translate="no">show system-health sysready-status</code> (section 5)</span></td></tr><tr><th scope="row">a rate varies widely</th><td data-l="Cause"><span>too few samples</span></td><td data-l="Action"><span>aggregate over a longer time, until there are 100 samples (section 8)</span></td></tr><tr><th scope="row">always lower than the counters</th><td data-l="Cause"><span>datagrams or samples are lost</span></td><td data-l="Action"><span>count losses by datagram sequence number; increase N in 1:N (sections 10 and 11)</span></td></tr><tr><th scope="row">totals are two or three times too high</th><td data-l="Cause"><span>values of several switches were summed</span></td><td data-l="Action"><span>aggregate at one point only (section 7)</span></td></tr><tr><th scope="row">only some QPs are slow or stop</th><td data-l="Cause"><span>one path has a problem</span></td><td data-l="Action"><span>find the switch where the samples of these QPs end, and read the drop notifications (section 9)</span></td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">14. Key commands</h2>
+<p>All 9 commands were run and checked. Those that begin with <code class="nb" translate="no">sflow.sh</code> run on the test PC, the others on a switch.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Function</th></tr></thead><tbody><tr><td translate="no">show feature status sflow</td><td>whether the sflow container is on; disabled by default</td></tr><tr><td translate="no">show sflow</td><td>state, direction, polling interval, agent, collectors and their VRF</td></tr><tr><td translate="no">show sflow interface | head -8</td><td>sampling rate and direction of every port</td></tr><tr><td translate="no">docker exec sflow ps -C hsflowd -o pid,<wbr>etime,<wbr>args</td><td>whether hsflowd, which sends the datagrams, is running</td></tr><tr><td translate="no">sudo grep -a hsflowd /var/<wbr>log/<wbr>syslog | tail -4</td><td>why the collector could not be reached</td></tr><tr><td translate="no">sonic-db-cli APPL_DB HGETALL SFLOW_SESSION_TABLE:<wbr>Ethernet16</td><td>the rate of a port as sflowmgrd has worked it out</td></tr><tr><td translate="no">sonic-db-cli STATE_DB HGET &quot;SWITCH_CAPABILITY|<wbr>switch&quot; MIRROR_ON_DROP_CAPABLE</td><td>whether the ASIC can report dropped packets</td></tr><tr><td translate="no">./sflow.<wbr>sh collect 12</td><td>counts what arrives at the collector, per switch</td></tr><tr><td translate="no">./sflow.<wbr>sh collect 12 raw | sed -n 1,<wbr>5p</td><td>what is in a datagram</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">15. Not verified</h2>
+<ul><li>Samples of a real ASIC. Whether the sampling rate is accurate, what the limit on the path to the CPU is, and whether samples are missed when all ports are under high load were not verified.</li><li>Queue depth and delay. The ASIC adds these values to egress samples, so a virtual switch does not have them.</li><li>Drop notifications of an ASIC (Mirror on Drop). This page used the notifications of the Linux kernel instead. Drops caused by queue overflow were not reproduced either.</li><li>Large scale. The values for 44 switches are calculated.</li><li>Real RDMA. Packets with only the same headers were sent instead of a NIC, so there were no retransmissions and no CNPs.</li><li>Full-featured collectors such as sFlow-RT or ai-monitor.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Specifications: <a href="https://sflow.org/sflow_version_5.txt" target="_blank" rel="noopener">sFlow version 5</a> · <a href="https://sflow.org/draft_sflow_drops_6.txt" target="_blank" rel="noopener">sFlow dropped packet notification (draft)</a> · <a href="https://sflow.org/sflow_transit.txt" target="_blank" rel="noopener">sFlow transit delay</a> · <a href="https://sflow.org/packetSamplingBasics/index.htm" target="_blank" rel="noopener">Packet sampling basics</a></span><span>Use in AI networks: <a href="https://storage.googleapis.com/site-media-prod/meetings/NANOG96/5718/20260204_Phaal_Seeing_Through_The_v1.pdf" target="_blank" rel="noopener">NANOG 96: Monitoring RoCEv2 with sFlow (2026)</a> · <a href="https://blog.sflow.com/2026/09/real-time-elephant-flow-monitoring-in.html" target="_blank" rel="noopener">Elephant flows (2026)</a> · <a href="https://blog.sflow.com/2026/11/detecting-incast-congestion-of-rdma.html" target="_blank" rel="noopener">ai-monitor: incast (2026)</a> · <a href="https://blog.sflow.com/2026/04/sonic-developments-for-visibility-into.html" target="_blank" rel="noopener">SONiC and AI/ML in 2026</a> · <a href="https://blog.sflow.com/2026/12/sonic-202611.html" target="_blank" rel="noopener">SONiC 202611</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/sflow/sflow_hld.md" target="_blank" rel="noopener">sFlow design</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/sflowmgr.cpp" target="_blank" rel="noopener">sflowmgr.cpp (202611)</a> · <a href="https://raw.githubusercontent.com/sflow/host-sflow/master/src/sflow/sflow_drop.h" target="_blank" rel="noopener">hsflowd: drop reasons</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/high-frequency-telemetry/high-frequency-telemetry-hld.md" target="_blank" rel="noopener">high frequency telemetry</a></span><span>Other vendors: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Monitoring-and-Troubleshooting/Network-Troubleshooting/Monitoring-System-Statistics-and-Network-Traffic-with-sFlow/" target="_blank" rel="noopener">Cumulus Linux 5.19: sFlow</a></span><span>Sampling on servers: <a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p123.pdf" target="_blank" rel="noopener">Inside the Social Network&#x27;s (Datacenter) Network (SIGCOMM 2015)</a></span><span>Related pages: <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/gnmi/">gNMI</a> · <a href="/en/net/ecmp/">ECMP</a> · <a href="/en/net/adaptive-routing/">Adaptive routing</a> · <a href="/en/net/ecn/">ECN and DCQCN</a> · <a href="/en/net/pfc/">PFC and its watchdog</a> · <a href="/en/net/switch-burst/">When a burst reaches a switch</a> · <a href="/en/net/sonic-lab/">Building a SONiC test network</a></span><span>Test setup: 2026-12-26, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12, hsflowd 2.1.26). Starting from new switches, a script ran the commands with a prompt in the order of this page and recorded their output.</span><span>Documents and sources were downloaded and checked on December 26, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="sflow-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 20 of 25</a> <a class="site-order-pn" href="/en/net/gnmi/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">gNMI: ON_CHANGE and SAMPLE subscriptions, and connection monitoring</span></a> <a class="site-order-pn" href="/en/net/ptp/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">PTP: switch clock synchronization and the real error</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

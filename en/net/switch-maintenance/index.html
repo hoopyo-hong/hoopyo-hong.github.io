@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Switch maintenance: drain, cold reboot and warm reboot</title>
+<meta name="description" content="How to reboot a switch of an AI cluster without stopping training. Spines and leaves of the reference network are rebooted in several ways, and packet loss and the time with reduced capacity are measured. The page also covers how to verify a completed drain from the neighbouring switches, the conditions of a warm reboot and how to detect its failure, and the maintenance unit and duration at real scale."><meta property="og:title" content="Switch maintenance: drain, cold reboot and warm reboot"><meta property="og:description" content="How to reboot a switch of an AI cluster without stopping training. Spines and leaves of the reference network are rebooted in several ways, and packet loss and the time with reduced capacity are measured. The page also covers how to verify a completed drain from the neighbouring switches, the conditions of a warm reboot and how to detect its failure, and the maintenance unit and duration at real scale."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/switch-maintenance/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/switch-maintenance/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/switch-maintenance/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center} .legend i.dotnode{background:none;border:0;border-top:3px dotted var(--node);height:0;align-self:center} .legend i.solidctl{background:var(--ctl);border-color:var(--ctl);opacity:.9}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.lk{fill:none;stroke:var(--ctl);stroke-width:2} .onfill2{fill:var(--sheet)!important} .flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c0{stroke:var(--ctl)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/switch-maintenance/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("switch-maintenance-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 23 · operation</span>
+<h1>Switch maintenance: drain, cold reboot and warm reboot</h1><p class="lede">The switches of an AI cluster also have to be rebooted, for NOS upgrades, security patches and fault recovery. To keep training jobs running, either the switch is first taken out of the paths (<b>drain</b>), or the ASIC has to continue forwarding during the reboot (<b>warm reboot</b>). This page reboots spines and leaves of the reference network in several ways and measures the packet loss and the time with reduced capacity. For a spine with alternate paths, a cold reboot after a completed drain was sufficient for zero loss. The warm reboot shortened the time with reduced capacity from 106 s to 42 s, but it requires ASIC support, and when it failed, ports and BGP were still shown as normal.</p>
+<div class="keep"><h2>Key points</h2><ol class="keep3">
+<li><b>With alternate paths, drain and then cold-reboot.</b> This does not depend on ASIC features, and the same procedure serves upgrades and fault recovery.</li>
+<li><b>Judge a completed drain by the routes of the neighbours and the port counters.</b> Rebooting right after the <code class="nb" translate="no">TSA</code> command returned lost as much as rebooting without a drain (13,620 and 10,005 packets).</li>
+<li><b>Judge a warm reboot by the <code class="nb" translate="no">reconciled</code> state.</b> On the switch where it failed, ports and BGP sessions were shown as up as well.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">0 / 640,000</b><span>packets lost when a spine is rebooted after a completed drain</span></div><div><b class="k">10,005</b><span>packets lost without a drain; longest interruption 6.7 s</span></div><div><b class="k">87 s</b><span>interruption of a rail while its leaf reboots</span></div><div><b class="k">106 s, 42 s</b><span>time during which leaf1 used only one spine: cold reboot and warm reboot</span></div><div><b class="k">70%</b><span>share of Alibaba&#x27;s ToR upgrades over three years that did not meet the condition for ISSU</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Choice of method</a></li><li><a href="#plan">Test network and IP plan</a></li><li><a href="#cold">Reboot without a drain</a></li><li><a href="#drain">Configuration: drain and return</a></li><li><a href="#leaf">Rebooting a leaf</a></li><li><a href="#warm">warm reboot</a></li><li><a href="#refuse">Pre-checks</a></li><li><a href="#part">Container restart</a></li><li><a href="#failed">Failed warm reboot</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres drain and cold-reboot switches</h2>
+<p>Reboots are not limited to planned upgrades. OpenAI&#x27;s <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC paper</a> describes switches that stopped forwarding packets while the control plane and the links were up; the action taken was a reboot. The design of a maintenance method has two decisions: <b>the paths that carry the traffic during the reboot, and whether the reduced capacity during that time is acceptable.</b></p>
+<h3>Relying on network redundancy or on state preservation in the switch</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Method</th><th scope="col">Operation</th><th scope="col">Requirements</th></tr></thead><tbody><tr><th scope="row">drain, then cold reboot</th><td data-l="Operation"><span>withdraws the BGP routes so that traffic moves to other switches, then initializes everything including the ASIC</span></td><td data-l="Requirements"><span>alternate paths with spare capacity</span></td></tr><tr><th scope="row">warm reboot</th><td data-l="Operation"><span>restarts only the kernel and the control plane while the ASIC keeps forwarding; an upgrade of this type is called ISSU (In-Service Software Upgrade)</span></td><td data-l="Requirements"><span>support in the ASIC and its SDK, compatible state between the old and the new version</span></td></tr></tbody></table></div>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>switch in service</span><span><i class="node"></i>switch being rebooted</span><span><i class="task"></i>server</span></div><div class="fig-scroll"><svg viewBox="0 0 940 302" role="img" aria-label="For a spine the other spines are the alternate path, for a leaf the leaf of the other plane; a ToR with single-homed servers has none" style="min-width:820px"><rect x="12" y="8" width="296" height="286" rx="10" class="bx opt"/><text x="26.0" y="30.0" class="t tb" text-anchor="start">E-W spine</text><rect x="322" y="8" width="296" height="286" rx="10" class="bx opt"/><text x="336.0" y="30.0" class="t tb" text-anchor="start">E-W leaf</text><rect x="632" y="8" width="296" height="286" rx="10" class="bx opt"/><text x="646.0" y="30.0" class="t tb" text-anchor="start">N-S ToR</text><line x1="110.0" y1="72.0" x2="110.0" y2="126.0" class="wire cutx"/><line x1="210.0" y1="72.0" x2="110.0" y2="126.0" class="wire r1"/><line x1="110.0" y1="72.0" x2="210.0" y2="126.0" class="wire cutx"/><line x1="210.0" y1="72.0" x2="210.0" y2="126.0" class="wire r1"/><rect x="68.0" y="42.0" width="84.0" height="30.0" rx="6" class="bx node opt"/><text x="110.0" y="62.0" class="t sm tb keep" text-anchor="middle">spine</text><rect x="168.0" y="42.0" width="84.0" height="30.0" rx="6" class="bx ctl"/><text x="210.0" y="62.0" class="t sm tb keep" text-anchor="middle">spine</text><rect x="68.0" y="126.0" width="84.0" height="30.0" rx="6" class="bx ctl"/><text x="110.0" y="146.0" class="t sm tb keep" text-anchor="middle">leaf</text><rect x="168.0" y="126.0" width="84.0" height="30.0" rx="6" class="bx ctl"/><text x="210.0" y="146.0" class="t sm tb keep" text-anchor="middle">leaf</text><path d="M104.0,82.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><line x1="420.0" y1="88.0" x2="455.0" y2="126.0" class="wire cutx"/><line x1="520.0" y1="88.0" x2="485.0" y2="126.0" class="wire r1"/><rect x="372.0" y="58.0" width="96.0" height="30.0" rx="6" class="bx node opt"/><text x="420.0" y="78.0" class="t sm tb keep" text-anchor="middle">leaf, plane 1</text><rect x="476.0" y="58.0" width="96.0" height="30.0" rx="6" class="bx ctl"/><text x="524.0" y="78.0" class="t sm tb keep" text-anchor="middle">leaf, plane 2</text><rect x="422.0" y="126.0" width="96.0" height="30.0" rx="6" class="bx task"/><text x="470.0" y="146.0" class="t sm tb keep" text-anchor="middle">GPU, NIC</text><path d="M432.0,101.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><line x1="780.0" y1="88.0" x2="780.0" y2="126.0" class="wire cutx"/><rect x="738.0" y="58.0" width="84.0" height="30.0" rx="6" class="bx node opt"/><text x="780.0" y="78.0" class="t sm tb keep" text-anchor="middle">ToR</text><rect x="738.0" y="126.0" width="84.0" height="30.0" rx="6" class="bx task"/><text x="780.0" y="146.0" class="t sm tb keep" text-anchor="middle">server</text><path d="M774.0,101.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><text x="26.0" y="184.0" class="tm sm" text-anchor="start">alternate path</text><text x="26.0" y="201.0" class="t sm tb" text-anchor="start">the other spines</text><text x="336.0" y="184.0" class="tm sm" text-anchor="start">alternate path</text><text x="336.0" y="201.0" class="t sm tb" text-anchor="start">the leaf of the other plane</text><text x="646.0" y="184.0" class="tm sm" text-anchor="start">alternate path</text><text x="646.0" y="201.0" class="t sm tb" text-anchor="start">none</text><text x="26.0" y="222.0" class="tm sm" text-anchor="start">method</text><text x="26.0" y="239.0" class="t sm tb" text-anchor="start">drain, then cold reboot</text><text x="336.0" y="222.0" class="tm sm" text-anchor="start">method</text><text x="336.0" y="239.0" class="t sm tb" text-anchor="start">cold reboot, one plane at a time</text><text x="646.0" y="222.0" class="tm sm" text-anchor="start">method</text><text x="646.0" y="239.0" class="t sm tb" text-anchor="start">redundancy, otherwise warm reboot</text><text x="26.0" y="260.0" class="tm sm" text-anchor="start">during the reboot</text><text x="26.0" y="277.0" class="t sm tb" text-anchor="start">part of the plane capacity lost</text><text x="336.0" y="260.0" class="tm sm" text-anchor="start">during the reboot</text><text x="336.0" y="277.0" class="t sm tb" text-anchor="start">attached GPUs at half bandwidth</text><text x="646.0" y="260.0" class="tm sm" text-anchor="start">during the reboot</text><text x="646.0" y="277.0" class="t sm tb" text-anchor="start">server traffic interrupted</text></svg></div><figcaption>Figure 1. Maintenance method by position of the switch. The dashed orange box is the switch being rebooted. Whether a path remains that does not cross this switch determines the method.</figcaption></figure>
+<h3>Published cases</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Source</th><th scope="col">Method</th><th scope="col">Content</th></tr></thead><tbody><tr><th scope="row">OpenAI (2026)</th><td data-l="Method"><span>reboot without coordinating with jobs</span></td><td data-l="Content"><span>Four T1 switch reboots during a pretraining job on 75,000 GPUs. The NICs exclude failed paths, and the reboot itself had no impact on throughput</span></td></tr><tr><th scope="row">OCP reference architecture (2026)</th><td data-l="Method"><span>upgrade one plane after the other</span></td><td data-l="Content"><span>Plane A is upgraded and validated, then plane B. Bandwidth is about 50% during that time, so tenants have to be notified</span></td></tr><tr><th scope="row">Alibaba HPN (2024)</th><td data-l="Method"><span>servers attached to two ToRs</span></td><td data-l="Content"><span>ISSU works only when the difference between two versions is sufficiently small. Over three years, 70% of the ToR upgrades did not meet this condition</span></td></tr><tr><th scope="row">Meta (2024)</th><td data-l="Method"><span>small units, one after the other</span></td><td data-l="Content"><span>Servers are taken out one maintenance domain at a time and receive all pending upgrades. The process stops automatically when the failure buffer is exhausted</span></td></tr></tbody></table></div>
+<h3>Where warm reboot is supported</h3>
+<p>Whether warm reboot is supported depends on the ASIC and the platform, not on the SONiC version. The following is stated in public issues and documents.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Platform</th><th scope="col">warm reboot</th><th scope="col">Source</th></tr></thead><tbody><tr><th scope="row">Broadcom Tomahawk 5, 6</th><td data-l="warm reboot"><span>not supported (two Arista 7060X6 models, one 7060XE7 model)</span></td><td data-l="Source"><span>sonic-mgmt 28787</span></td></tr><tr><th scope="row">Micas M2-W6940-64X1-FR4 (CPO)</th><td data-l="warm reboot"><span>not supported</span></td><td data-l="Source"><span>sonic-mgmt 29716</span></td></tr><tr><th scope="row">NVIDIA Spectrum, SONiC</th><td data-l="warm reboot"><span>only with ISSU enabled</span></td><td data-l="Source"><span>sonic-mgmt 29313, warm-reboot script</span></td></tr><tr><th scope="row">NVIDIA Spectrum, Cumulus Linux 5.19</th><td data-l="warm reboot"><span>supported, but the forwarding table capacity has to be halved; LACP bonds are not supported</span></td><td data-l="Source"><span>Cumulus Linux 5.19</span></td></tr><tr><th scope="row">NVIDIA SN6600-LD, Cumulus Linux 5.19</th><td data-l="warm reboot"><span>ISSU not supported</span></td><td data-l="Source"><span>Cumulus Linux 5.19</span></td></tr></tbody></table></div>
+<p><b>My assessment:</b> cold-reboot E-W spines after a drain. For a leaf, accept the reduced capacity of one plane and cold-reboot it. For a ToR with single-homed servers, provide redundancy first, and consider warm reboot where that is not possible. A cold reboot leaves no previous state behind, so upgrades and fault recovery share one procedure, with fewer branches to automate.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The OpenAI case is cited from <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">the MRC article</a> and Figure 8 of <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">the paper</a>. In that case, packets were lost at the time of the forwarding failure, not of the reboot: about a quarter of the QPs were affected and about 580,000 packets were dropped. The switch forwarded again about 2 minutes after the reboot. The paper also explains that T0 switches (leaves), to which the NICs connect, are handled with more care because they have a measurable effect.</li><li>The <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP reference architecture</a> is based on SONiC and states that even in a single-plane fabric, switches can be upgraded in a rolling order while multihomed devices keep connectivity. The 70% is from section 4.1 of <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">the Alibaba HPN paper</a>. <a href="https://engineering.fb.com/2024/06/12/production-engineering/maintaining-large-scale-ai-capacity-meta/" target="_blank" rel="noopener">The Meta article</a> is about servers, not switches; it is cited because, in my assessment, the size of the maintenance unit and the automatic stop condition apply to switches in the same way.</li><li>There is a different view. A <a href="https://cloudswit.ch/whitepapers/warm-reboot-for-ai-data-center-switches/" target="_blank" rel="noopener">white paper</a> by Asterfusion, a vendor of SONiC switches, recommends warm reboot for AI training networks as well and gives a forwarding interruption of more than 180 s for a cold reboot and of less than one second to several seconds for a warm reboot. It is vendor material and does not compare with a drain to alternate paths.</li><li>Sources of the support table: <a href="https://github.com/sonic-net/sonic-mgmt/issues/28787" target="_blank" rel="noopener">sonic-mgmt 28787</a>, <a href="https://github.com/sonic-net/sonic-mgmt/pull/29716" target="_blank" rel="noopener">29716</a>, <a href="https://github.com/sonic-net/sonic-mgmt/pull/29313" target="_blank" rel="noopener">29313</a>, and the <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/System-Power-and-Switch-Reboot/" target="_blank" rel="noopener">reboot</a> and <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Installation-Management/Upgrading-Cumulus-Linux/" target="_blank" rel="noopener">upgrade</a> documents of Cumulus Linux. These are entries of a test repository; a platform that is not listed is not necessarily supported. Check the release notes of the vendor for the equipment you plan to use.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. Test network and IP plan: addresses affected by each switch</h2>
+<p>The test network is the E-W part of <a href="/en/net/ip-plan/">the reference network</a>; no new IP address is assigned. The first item to check in a maintenance plan is <b>which addresses can be reached only through that switch</b>.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>switch in service</span><span><i class="node"></i>switch being rebooted</span><span><i class="task"></i>GPU server</span></div><div class="fig-scroll"><svg viewBox="0 0 940 310" role="img" aria-label="Rail 0 of tray1 and tray2 is attached to leaf1, rail 1 to leaf2, and both leaves connect to spine1 and spine2" style="min-width:820px"><line x1="300.0" y1="66.0" x2="300.0" y2="134.0" class="wire cutx"/><line x1="300.0" y1="66.0" x2="640.0" y2="134.0" class="wire cutx"/><line x1="640.0" y1="66.0" x2="300.0" y2="134.0" class="wire r1"/><line x1="640.0" y1="66.0" x2="640.0" y2="134.0" class="wire r1"/><line x1="176.0" y1="268.0" x2="262.0" y2="186.0" class="wire"/><line x1="228.0" y1="268.0" x2="600.0" y2="186.0" class="wire"/><line x1="712.0" y1="268.0" x2="338.0" y2="186.0" class="wire"/><line x1="764.0" y1="268.0" x2="680.0" y2="186.0" class="wire"/><rect x="224.0" y="14.0" width="152.0" height="52.0" rx="6" class="bx node opt"/><text x="300.0" y="36.0" class="t tb keep" text-anchor="middle">spine1</text><text x="300.0" y="54.0" class="t sm tn" text-anchor="middle">lo 10.0.0.21</text><rect x="564.0" y="14.0" width="152.0" height="52.0" rx="6" class="bx ctl"/><text x="640.0" y="36.0" class="t tb keep" text-anchor="middle">spine2</text><text x="640.0" y="54.0" class="t sm tn" text-anchor="middle">lo 10.0.0.22</text><rect x="224.0" y="134.0" width="152.0" height="52.0" rx="6" class="bx ctl"/><text x="300.0" y="156.0" class="t tb keep" text-anchor="middle">leaf1, rail 0</text><text x="300.0" y="174.0" class="t sm tn" text-anchor="middle">lo 10.0.0.11</text><rect x="564.0" y="134.0" width="152.0" height="52.0" rx="6" class="bx ctl"/><text x="640.0" y="156.0" class="t tb keep" text-anchor="middle">leaf2, rail 1</text><text x="640.0" y="174.0" class="t sm tn" text-anchor="middle">lo 10.0.0.12</text><rect x="124.0" y="268.0" width="152.0" height="34.0" rx="6" class="bx task"/><text x="200.0" y="290.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="664.0" y="268.0" width="152.0" height="34.0" rx="6" class="bx task"/><text x="740.0" y="290.0" class="t tb keep" text-anchor="middle">tray2</text><text x="166.0" y="236.0" class="t sm tn hl" text-anchor="end">172.16.0.0/31</text><text x="270.0" y="262.0" class="t sm tn hl" text-anchor="start">172.16.64.0/31</text><text x="672.0" y="262.0" class="t sm tn hl" text-anchor="end">172.16.0.2/31</text><text x="776.0" y="236.0" class="t sm tn hl" text-anchor="start">172.16.64.2/31</text><text x="470.0" y="40.0" class="t sm" text-anchor="middle">BGP AS 65020</text><text x="470.0" y="104.0" class="t sm tn hl" text-anchor="middle">IPv6 link-local</text></svg></div><figcaption>Figure 2. The E-W part of the reference network. Dashed lines are the links that are unavailable while spine1 reboots. All addresses of the GPU servers are attached to the leaves, so taking spine1 out makes no address unreachable.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:28.1em"><colgroup><col style="--w:4.9em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Switch</th><th scope="col">Addresses only on this switch</th><th scope="col">Effect of a reboot</th></tr></thead><tbody><tr><th scope="row">spine1</th><td data-l="Addresses only on this switch"><span>10.0.0.21 (loopback)</span></td><td data-l="Effect of a reboot"><span>all server addresses remain reachable through spine2; the capacity between rails is halved</span></td></tr><tr><th scope="row">leaf1</th><td data-l="Addresses only on this switch"><span>172.16.0.0/31, 172.16.0.2/31, 10.0.0.11</span></td><td data-l="Effect of a reboot"><span>the addresses of rail 0 are unreachable</span></td></tr><tr><th scope="row">leaf2</th><td data-l="Addresses only on this switch"><span>172.16.64.0/31, 172.16.64.2/31, 10.0.0.12</span></td><td data-l="Effect of a reboot"><span>the addresses of rail 1 are unreachable</span></td></tr></tbody></table></div>
+<p>The links between spines and leaves are unnumbered, so a spine has no server subnet at all. Maintenance of a spine therefore needs no change of IP configuration, only control of the BGP advertisements. Loss is measured with 32 UDP flows from rail 0 of tray1 (172.16.0.0) to rail 1 of tray2 (172.16.64.2). Each flow sends 100 packets per second, so one packet corresponds to 10 ms.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 5 tray1/172.16.0.0 tray2/172.16.64.2; ./maint.sh watch 2; ./maint.sh check spine1</b>
+lost 0 of 16000, 0 of 32 flows, longest silence 0.00 s
+07:49:39.8 leaf1 uses: Ethernet0 Ethernet4
+07:49:44.4 spine2: Normal, sessions: 2 of 2</pre>
+<p>All 32 flows are received, and leaf1 uses both Ethernet0 (spine1) and Ethernet4 (spine2).</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: devices, ports and addresses of the reference network</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">maint.sh</code>: check, drain, reboot, verify, undrain</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-maint" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-maint" translate="no"><code>#!/bin/bash
+# maint.sh: takes a spine out of service and back.   (run as root on the PC, after bgp.sh)
+#   prep                on every switch: ECMP by flow, no source address check, kept over reboots; saves the configuration
+#   watch SECONDS       prints the ports leaf1 uses toward 172.16.64.2, and every change with its time
+#   check SW            may SW leave? The other spine must be in normal mode with every session Established
+#   drain SW            check, TSA, config save, then waits until leaf1 no longer uses SW and data no longer leaves it
+#   reboot SW [warm]    reboots SW, waits for its containers and its BGP sessions
+#   verify SW           compares ports, sessions, routes and services of SW with the state before &quot;drain&quot;
+#   undrain SW          verify, TSB, config save, then waits until leaf1 uses SW again
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+on() { timeout 60 ./lab.sh sh &quot;$@&quot;; }
+say() { echo &quot;$(date +%T.%1N) $*&quot;; }
+stop() { say &quot;STOP: $*&quot;; exit 1; }
+used() { on leaf1 &quot;ip route show 172.16.64.2/31 | grep -oE &#x27;Ethernet[0-9]+&#x27; | sort | xargs&quot; 2&gt; /dev/null || true; }
+port() { awk -v s=&quot;$1:&quot; &#x27;{ for (i = 1; i &lt;= 2; i++) if ($i ~ &quot;^leaf1:&quot; &amp;&amp; $(3 - i) ~ &quot;^&quot; s) { split($i, a, &quot;:&quot;); print &quot;Ethernet&quot; (a[2] - 1) * 4 } }&#x27; run/wires; }
+state() { on &quot;$1&quot; &quot;echo ports up: \$(show interfaces status | awk &#x27;\$1 ~ /^Ethernet/ &amp;&amp; / up +up /&#x27; | wc -l)
+  vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27; | python3 -c \&quot;import json,sys; p=json.load(sys.stdin)[&#x27;peers&#x27;]; print(&#x27;sessions:&#x27;, sum(x[&#x27;state&#x27;]==&#x27;Established&#x27; for x in p.values()), &#x27;of&#x27;, len(p)); print(&#x27;routes received:&#x27;, sum(x[&#x27;pfxRcd&#x27;] for x in p.values()))\&quot;
+  echo failed services: \$(systemctl list-units --failed --plain --no-legend &#x27;swss*&#x27; &#x27;syncd*&#x27; &#x27;bgp*&#x27; &#x27;teamd*&#x27; | wc -l)&quot;; }
+mode() { on &quot;$1&quot; &quot;sudo TSC no-stats&quot; | sed -n &#x27;s/^System Mode: //p&#x27;; }
+case ${1:-} in
+prep) for s in leaf1 leaf2 spine1 spine2; do on $s &quot;printf &#x27;net.ipv4.conf.%s.rp_filter = 0\n&#x27; all default &#x27;*&#x27; | sudo tee /etc/sysctl.d/99-asic.conf &gt; /dev/null
+  echo net.ipv4.fib_multipath_hash_policy = 1 | sudo tee -a /etc/sysctl.d/99-asic.conf &gt; /dev/null; sudo sysctl -qp /etc/sysctl.d/99-asic.conf; sudo config save -y &gt; /dev/null&quot;; done; echo &quot;4 switches prepared&quot; ;;
+watch) p=-; end=$((SECONDS + $2)); while [ $SECONDS -lt $end ]; do n=$(used); [ &quot;$n&quot; = &quot;$p&quot; ] || { say &quot;leaf1 uses: ${n:-nothing}&quot;; p=$n; }; sleep 0.2; done ;;
+check) other=spine$((3 - ${2#spine})); m=$(mode $other); s=$(state $other); say &quot;$other: $m, $(grep sessions &lt;&lt;&lt; &quot;$s&quot;)&quot;
+  [ &quot;$m&quot; = Normal ] &amp;&amp; grep -q &quot;sessions: 2 of 2&quot; &lt;&lt;&lt; &quot;$s&quot; || stop &quot;no path would be left without $2&quot; ;;
+drain) $0 check &quot;$2&quot;; state &quot;$2&quot; &gt; &quot;run/$2.before&quot;; say &quot;TSA on $2&quot;; on &quot;$2&quot; &quot;sudo TSA &gt; /dev/null; sudo config save -y &gt; /dev/null&quot;
+  while [[ &quot; $(used) &quot; == *&quot; $(port &quot;$2&quot;) &quot;* ]]; do sleep 0.3; done; say &quot;leaf1 no longer uses $2&quot;
+  while :; do n=$(on &quot;$2&quot; &quot;a=\$(cat /sys/class/net/Ethernet[04]/statistics/tx_packets | awk &#x27;{ s += \$1 } END { print s }&#x27;); sleep 1; echo \$((\$(cat /sys/class/net/Ethernet[04]/statistics/tx_packets | awk &#x27;{ s += \$1 } END { print s }&#x27;) - a))&quot;); [ &quot;${n:-x}&quot; -lt 20 ] &amp;&amp; break; done
+  say &quot;$2 sends $n packets a second: drained&quot; ;;
+reboot) say &quot;${3:-cold} reboot of $2&quot;
+  on &quot;$2&quot; &quot;nohup sudo ${3:+$3-}reboot &gt; /tmp/reboot.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot; || true
+  sleep 40; until on &quot;$2&quot; &quot;[ \$(cut -d. -f1 /proc/uptime) -lt 300 ] &amp;&amp; docker ps --format &#x27;{{.Names}}&#x27; | grep -q bgp&quot; 2&gt; /dev/null; do sleep 2; done; say &quot;bgp container runs&quot;
+  until state &quot;$2&quot; 2&gt; /dev/null | grep -qE &quot;sessions: ([0-9]+) of \1$&quot;; do sleep 1; done; say &quot;all sessions Established&quot; ;;
+verify) s=$(state &quot;$2&quot;); paste -d&#x27;|&#x27; &quot;run/$2.before&quot; - &lt;&lt;&lt; &quot;$s&quot; | awk -F&#x27;|&#x27; &#x27;{ print ($1 == $2 ? &quot;ok   &quot; : &quot;DIFF &quot;) $2 ($1 == $2 ? &quot;&quot; : &quot;   (before &quot; $1 &quot;)&quot;) }&#x27;
+  [ &quot;$s&quot; = &quot;$(cat &quot;run/$2.before&quot;)&quot; ] || stop &quot;$2 is not as before, it stays out of service&quot; ;;
+undrain) $0 verify &quot;$2&quot;; say &quot;TSB on $2&quot;; on &quot;$2&quot; &quot;sudo TSB &gt; /dev/null; sudo config save -y &gt; /dev/null&quot;
+  until [[ &quot; $(used) &quot; == *&quot; $(port &quot;$2&quot;) &quot;* ]]; do sleep 0.3; done; say &quot;leaf1 uses $2 again&quot; ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">flows.py</code>: measures loss and interruption of 32 flows</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-flows" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-flows" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;flows.py SECONDS FROM TO [FLOWS]: sends FLOWS (32) UDP flows, 100 packets a second each, and prints when flows stop and come back.
+FROM and TO: NAMESPACE/ADDRESS.   (run as root on the PC)&quot;&quot;&quot;
+import os
+import select
+import socket
+import struct
+import sys
+import time
+seconds, src, dst, n = float(sys.argv[1]), sys.argv[2].split(&quot;/&quot;), sys.argv[3].split(&quot;/&quot;), int((sys.argv[4:] or [32])[0])
+
+
+def sockets(where, make):
+    os.setns(os.open(&quot;/run/netns/&quot; + where, os.O_RDONLY), os.CLONE_NEWNET)
+    return make()
+
+
+def udp(address, port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind((address, port))
+    return s
+
+
+if os.fork() == 0:                                                                     # the sender
+    out = sockets(src[0], lambda: [udp(src[1], 20000 + i) for i in range(n)])
+    start = time.time()
+    for k in range(int(seconds * 100)):
+        time.sleep(max(0, start + 0.3 + k / 100 - time.time()))
+        for s in out:
+            try:
+                s.sendto(struct.pack(&quot;!I&quot;, k), (dst[1], 4791))
+            except OSError:                                                            # no route: this packet counts as lost
+                pass
+    os._exit(0)
+into = sockets(dst[0], lambda: udp(dst[1], 4791))
+into.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 24)                                       # 33: SO_RCVBUFFORCE
+start = time.time()
+last, got, longest, silent = [start + 0.3] * n, [0] * n, [0.0] * n, 0
+while (now := time.time()) &lt; start + seconds + 0.6:
+    if select.select([into], [], [], 0.05)[0]:
+        data, (_, port) = into.recvfrom(100)
+        i, now = port - 20000, time.time()
+        longest[i], last[i], got[i] = max(longest[i], now - last[i]), now, got[i] + 1
+    if now &lt; start + seconds + 0.2:
+        quiet = sum(now - t &gt; 0.2 for t in last)
+        if quiet != silent and (quiet in (0, n) or silent in (0, n) or abs(quiet - silent) &gt; 3):
+            print(f&quot;{time.strftime(&#x27;%T&#x27;)} {now - start:5.1f} s  {quiet} of {n} flows get nothing&quot;, flush=True)
+            silent = quiet
+end = start + 0.3 + seconds
+longest = [max(a, end - b if end - b &gt; 0.2 else 0) for a, b in zip(longest, last)]
+sent = int(seconds * 100) * n
+hit = [x for x, g in zip(longest, got) if g &lt; int(seconds * 100)]
+print(f&quot;lost {sent - sum(got)} of {sent}, {len(hit)} of {n} flows, longest silence {max(hit, default=0):.2f} s&quot;)
+os.wait()
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">fewer.py</code>: reduces the ports in CONFIG_DB to the number of virtual NICs (section 6)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-fewer" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-fewer" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;fewer.py N: keeps the first N ports in config_db.json. The virtual switch has a NIC for these only, and a warm start fails on a port without a NIC.   (runs on a switch)&quot;&quot;&quot;
+import json
+import re
+import sys
+name = &quot;/etc/sonic/config_db.json&quot;
+db = json.load(open(name))
+ports = sorted(db[&quot;PORT&quot;], key=lambda p: int(p[8:]))
+gone = set(ports[int(sys.argv[1]):])
+hit = lambda text: gone &amp; set(re.findall(r&quot;Ethernet\d+&quot;, text))
+for table, rows in list(db.items()):
+    for key, value in list(rows.items()) if isinstance(rows, dict) else []:
+        if hit(key):
+            del rows[key]
+        elif isinstance(value, dict):
+            for field, x in list(value.items()):
+                if isinstance(x, list):
+                    value[field] = [y for y in x if not hit(str(y))]
+json.dump(db, open(name, &quot;w&quot;), indent=4, sort_keys=True)
+print(f&quot;{len(ports) - len(gone)} ports left&quot;)
+</code></pre></div></details>
+<details class="exact fold"><summary>To run it yourself: the commands needed between the sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning (after refnet.sh ew)
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./bgp.sh ready
+./maint.sh prep
+
+# section 4, after the reboot right after TSA: spine1 back in service
+./lab.sh sh spine1 &#x27;sudo TSB &gt; /dev/null; sudo config save -y &gt; /dev/null&#x27;
+sleep 8
+./bgp.sh ready
+
+# section 4, after both spines: spine2 back in service
+./maint.sh undrain spine2
+./bgp.sh ready
+
+# section 6, before the warm reboot: keep only the ports that have a NIC
+./bgp.sh ready; cat fewer.py | ./lab.sh sh spine1 &#x27;cat &gt; fewer.py; cp /etc/sonic/config_db.json all.json; sudo python3 fewer.py 4&#x27;
+./maint.sh reboot spine1
+sleep 20
+./bgp.sh ready
+
+# section 6, before the state is read: wait for the finalizer
+sleep 60
+./lab.sh sh spine1 &#x27;while [ $(systemctl is-active warmboot-finalizer) = activating ]; do sleep 2; done&#x27;
+
+# section 9, before the warm reboot: all ports again
+./bgp.sh ready
+./lab.sh sh spine1 &#x27;sudo cp all.json /etc/sonic/config_db.json&#x27;
+./maint.sh reboot spine1
+sleep 20
+./bgp.sh ready
+
+# section 9, at the end: a cold reboot repairs spine1
+./maint.sh reboot spine1
+./bgp.sh ready
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<details class="exact"><summary>To be exact</summary><ul><li>The switches are the virtual switches of <a href="/en/net/sonic-lab/">the SONiC test network</a>. The BGP and ECMP configuration is that of <code translate="no">bgp.sh</code> on <a href="/en/net/bgp/">the BGP page</a>, with a keepalive of 3 s and a hold time of 9 s.</li><li>On a virtual switch, packets are forwarded by the Linux kernel, not by an ASIC. Whether an ASIC keeps forwarding during a warm reboot can therefore not be verified here. What can be verified is the change of BGP routes, the order and time of each step, and whether the state is restored.</li></ul></details>
+</section>
+<section id="cold" aria-labelledby="h-cold"><h2 id="h-cold">3. Reboot without a drain: packets are lost until the neighbours detect it</h2>
+<p>spine1 is rebooted without preparation. <code class="nb" translate="no">maint.sh watch</code> prints the time whenever the paths of leaf1 change.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 130 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 128 &amp; sleep 5; ./maint.sh reboot spine1; wait</b>
+07:49:44.8 leaf1 uses: Ethernet0 Ethernet4
+07:49:49.4 cold reboot of spine1
+07:49:52   8.2 s  1 of 32 flows get nothing
+07:49:52   8.2 s  15 of 32 flows get nothing
+07:49:59  14.7 s  11 of 32 flows get nothing
+07:49:59  14.7 s  7 of 32 flows get nothing
+07:49:59  14.7 s  3 of 32 flows get nothing
+07:49:59  14.7 s  0 of 32 flows get nothing
+07:49:59.6 leaf1 uses: Ethernet4
+07:51:11.1 bgp container runs
+07:51:24.8 all sessions Established
+07:51:26.2 leaf1 uses: Ethernet0 Ethernet4
+lost 10005 of 416000, 15 of 32 flows, longest silence 6.68 s</pre>
+<p>The 15 flows that crossed spine1 were interrupted, and 10,005 packets were lost. <b>The longest interruption was 6.7 s.</b> leaf1 removed spine1 from its paths only after the BGP hold time of 9 s had expired. The other 17 flows used spine2 from the beginning and were not affected. 97 s after the reboot command, leaf1 used both spines again.</p>
+<p>On a real switch, the links go down when the ASIC is initialized, so the neighbours can detect it earlier. However, if there is <b>an interval in which the links are up but forwarding has stopped</b>, as in the case of section 1, the situation is the same as in this test: the hold time or BFD determines the detection time.</p>
+<p>After a reboot, check the cause first. For an unplanned reboot, it shows Kernel Panic or a hardware cause reported by the platform, such as the watchdog.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;show reboot-cause&#x27;</b>
+User issued &#x27;reboot&#x27; command [User: admin, Time: Sun Dec 27 07:49:50 AM UTC 2026]</pre>
+<details class="exact"><summary>To be exact</summary><ul><li>The links between the virtual switches do not go down when one end reboots; the BGP record of leaf1 also gave Hold Timer Expired as the reason for closing the session. The <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/reboot" target="_blank" rel="noopener">reboot script</a> shuts down syncd in cold mode before rebooting. That a cold reboot resets the ASIC and takes the links down is stated in the Asterfusion white paper of section 1. When the links of a real switch go down in this process was not verified.</li><li>The effect of an interruption on a training job is described on <a href="/en/net/bgp/">the BGP page</a>: with the defaults of NCCL, the NIC retransmits for about 30 s before an error is returned. <a href="/en/net/bfd/">The BFD page</a> shows how to shorten the detection time.</li></ul></details>
+</section>
+<section id="drain" aria-labelledby="h-drain"><h2 id="h-drain">4. Configuration: drain, reboot, verify, return</h2>
+<p><code class="nb" translate="no">TSA</code> (Traffic Shift Away) of SONiC <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/TS" target="_blank" rel="noopener">changes the BGP policy</a> so that all routes except the switch&#x27;s own loopback are withdrawn. The BGP sessions stay up. <code class="nb" translate="no">TSB</code> (Traffic Shift Back) restores the original policy, and <code class="nb" translate="no">TSC</code> displays the current state. The following procedure combines the three commands.</p>
+<ol class="steps"><li><b>check</b> — the other spine is in Normal mode and all of its BGP sessions are Established. Otherwise stop.</li><li><b>drain</b> — record the numbers of ports, sessions and received routes, then run <code class="nb" translate="no">TSA</code> and <code class="nb" translate="no">config save</code>. Wait until this switch is removed from the paths of the leaf and almost no packets are transmitted.</li><li><b>reboot</b> — cold-reboot and wait until all BGP sessions are Established.</li><li><b>verify</b> — compare with the values recorded in step 2. If they differ, do not return the switch to service.</li><li><b>undrain</b> — run <code class="nb" translate="no">TSB</code> and <code class="nb" translate="no">config save</code>, and check that the leaf uses this switch again.</li></ol>
+<p>First, only the drain and the return are run, without a reboot.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh ready; ./maint.sh drain spine1; ./lab.sh sh spine1 &#x27;sudo TSC no-stats; vtysh -c &quot;show bgp ipv4 unicast summary&quot; | grep ^Ethernet&#x27;; ./lab.sh sh leaf1 &#x27;ip route show 172.16.64.2/31&#x27;; ./maint.sh undrain spine1</b>
+leaf1 has 2 paths to 172.16.64.2
+07:52:00.3 spine2: Normal, sessions: 2 of 2
+07:52:01.7 TSA on spine1
+07:52:08.8 leaf1 no longer uses spine1
+07:52:10.2 spine1 sends 2 packets a second: drained
+System Mode: Maintenance
+Ethernet0       4      65011        28        27        7    0    0 00:00:48            3        1 leaf1
+Ethernet4       4      65012        28        27        7    0    0 00:00:48            3        1 leaf2
+172.16.64.2/31 nhid 121 via inet6 fe80::2045:9ff:fe07:adf2 dev Ethernet4 proto bgp src 10.0.0.11 metric 20
+ok   ports up: 4
+ok   sessions: 2 of 2
+ok   routes received: 6
+ok   failed services: 0
+07:52:14.4 TSB on spine1
+07:52:21.7 leaf1 uses spine1 again</pre>
+<p>7.1 s after <code class="nb" translate="no">TSA</code>, leaf1 removed spine1 from its paths. spine1 still receives 3 routes from each leaf but advertises only its loopback. 2 packets per second are still transmitted. With or without a reboot, cables or optical modules can be replaced in this state.</p>
+<p>Next, the entire procedure is run while traffic is being sent.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 200 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 198 &amp; sleep 5; ./maint.sh drain spine1 &amp;&amp; ./maint.sh reboot spine1 &amp;&amp; ./maint.sh undrain spine1; wait</b>
+07:52:22.3 leaf1 uses: Ethernet0 Ethernet4
+07:52:30.3 spine2: Normal, sessions: 2 of 2
+07:52:32.1 TSA on spine1
+07:52:39.0 leaf1 no longer uses spine1
+07:52:39.1 leaf1 uses: Ethernet4
+07:52:40.5 spine1 sends 2 packets a second: drained
+07:52:40.5 cold reboot of spine1
+07:54:00.5 bgp container runs
+07:54:16.3 all sessions Established
+ok   ports up: 4
+ok   sessions: 2 of 2
+ok   routes received: 6
+ok   failed services: 0
+07:54:17.6 TSB on spine1
+07:54:24.8 leaf1 uses: Ethernet0 Ethernet4
+07:54:24.8 leaf1 uses spine1 again
+lost 0 of 640000, 0 of 32 flows, longest silence 0.00 s</pre>
+<p><b>None of the 640,000 packets was lost.</b> leaf1 used only spine2 for 106 s, most of which is the 96 s from the reboot until the BGP sessions were established. Shortening the time with reduced capacity therefore means shortening the boot time.</p>
+<h3>Rebooting right after TSA</h3>
+<p>The switch is rebooted as soon as <code class="nb" translate="no">TSA</code> and <code class="nb" translate="no">config save</code> return, that is, without checking the routes of the neighbours.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 140 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 138 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo TSA &gt; /dev/null; sudo config save -y &gt; /dev/null&#x27;; ./maint.sh reboot spine1; wait</b>
+07:55:42.9 leaf1 uses: Ethernet0 Ethernet4
+07:55:50.7 cold reboot of spine1
+07:55:53  10.9 s  2 of 32 flows get nothing
+07:55:53  10.9 s  6 of 32 flows get nothing
+07:55:53  10.9 s  10 of 32 flows get nothing
+07:55:53  10.9 s  15 of 32 flows get nothing
+07:56:02  19.8 s  11 of 32 flows get nothing
+07:56:02  19.8 s  7 of 32 flows get nothing
+07:56:02  19.8 s  3 of 32 flows get nothing
+07:56:02  19.8 s  0 of 32 flows get nothing
+07:56:02.9 leaf1 uses: Ethernet4
+07:57:08.9 bgp container runs
+07:57:26.7 all sessions Established
+lost 13620 of 448000, 15 of 32 flows, longest silence 9.09 s</pre>
+<p>13,620 packets were lost, and the longest interruption was 9.1 s. <b>This is no better than section 3, without a drain.</b> <code class="nb" translate="no">TSA</code> only changes route-maps, and FRR applies a changed route-map 5 s later; the reboot started before the withdrawals were sent. Waiting for a fixed time is not safe either: with many sessions and routes it can take longer, so judge by the routes of the neighbours.</p>
+<p>At the end of the record, leaf1 still uses only spine2, because the Maintenance state saved with <code class="nb" translate="no">config save</code> persists over the reboot. This keeps traffic away until the switch has been verified. Conversely, if <code class="nb" translate="no">config save</code> is omitted after <code class="nb" translate="no">TSB</code>, the switch enters Maintenance again at the next reboot.</p>
+<h3>Taking out both spines at the same time</h3>
+<p>With spine2 drained, a drain of spine1 is attempted; then <code class="nb" translate="no">TSA</code> is run directly, bypassing the check.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./maint.sh drain spine2 &gt; /dev/null; ./maint.sh drain spine1; echo rc=$?; ./flows.py 35 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 33 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo TSA &gt; /dev/null&#x27;; sleep 12; ./lab.sh sh spine1 &#x27;sudo TSB &gt; /dev/null&#x27;; wait</b>
+07:58:30.6 spine2: Maintenance, sessions: 2 of 2
+07:58:30.6 STOP: no path would be left without spine1
+rc=1
+07:58:30.9 leaf1 uses: Ethernet0
+07:58:43  12.4 s  32 of 32 flows get nothing
+07:58:43.1 leaf1 uses: nothing
+07:58:56  26.0 s  31 of 32 flows get nothing
+07:58:56  26.0 s  27 of 32 flows get nothing
+07:58:56  26.0 s  23 of 32 flows get nothing
+07:58:56  26.0 s  19 of 32 flows get nothing
+07:58:56  26.0 s  15 of 32 flows get nothing
+07:58:56  26.0 s  11 of 32 flows get nothing
+07:58:56  26.0 s  7 of 32 flows get nothing
+07:58:56  26.0 s  3 of 32 flows get nothing
+07:58:56  26.0 s  0 of 32 flows get nothing
+07:58:56.8 leaf1 uses: Ethernet0
+lost 44288 of 112000, 32 of 32 flows, longest silence 13.85 s</pre>
+<p><code class="nb" translate="no">check</code> found no alternate path and stopped. The <code class="nb" translate="no">TSA</code> run directly was applied, and <b>all 32 flows were interrupted for 13.8 s.</b> <code class="nb" translate="no">TSA</code> itself does not check the state of other switches. Where several operators or automation jobs can perform maintenance at the same time, a lock that limits concurrent work in the same plane is required.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The 5 s are the value of RMAP_DEFAULT_UPDATE_TIMER in <a href="https://github.com/FRRouting/frr/blob/stable/10.7/bgpd/bgpd.h" target="_blank" rel="noopener">bgpd.h</a> of FRR. It can be changed with <code translate="no">bgp route-map delay-timer</code>.</li><li>An alternative is to lower the preference of the routes instead of withdrawing them. With graceful shutdown (<a href="https://www.rfc-editor.org/rfc/rfc8326" target="_blank" rel="noopener">RFC 8326</a>), a community attached to the routes makes the receiver lower the local preference. Its advantage: if all other paths fail during the maintenance, these routes can still be used. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Maintenance-Mode/" target="_blank" rel="noopener">Maintenance mode</a> of Cumulus Linux works this way, and <a href="/en/net/gateway/">the gateway page</a> applies it to a ToR. <a href="https://www.rfc-editor.org/rfc/rfc8327" target="_blank" rel="noopener">RFC 8327</a> describes the procedure when the neighbouring devices are not under your control.</li><li>In a network where the NIC specifies the path (<a href="/en/net/srv6/">SRv6 source routing</a>), withdrawing BGP routes does not move traffic. The paths through the switch have to be excluded in the NIC or the controller; MRC in section 1 works this way.</li><li>An <a href="https://github.com/sonic-net/sonic-buildimage/issues/31582" target="_blank" rel="noopener">open issue</a> describes that on platforms with hardware BFD, BFD sessions do not recover when <code translate="no">BGP_DEVICE_GLOBAL|STATE</code> is deleted during TSA. If a configuration tool replaces CONFIG_DB, leave the state with <code translate="no">TSB</code> first.</li></ul></details>
+</section>
+<section id="leaf" aria-labelledby="h-leaf"><h2 id="h-leaf">5. Rebooting a leaf: no alternate path in the switch layer</h2>
+<p>leaf1 is rebooted while rail 0 and rail 1 are measured at the same time. Rail 0 is attached to leaf1, rail 1 to leaf2.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 140 tray1/172.16.0.0 tray2/172.16.0.2 | sed &quot;s/^/rail0  /&quot; &amp; ./flows.py 140 tray1/172.16.64.0 tray2/172.16.64.2 | sed &quot;s/^/rail1  /&quot; &amp; sleep 5; ./maint.sh reboot leaf1; wait</b>
+07:59:20.6 cold reboot of leaf1
+08:00:41.7 bgp container runs
+08:00:57.6 all sessions Established
+rail1  lost 0 of 448000, 0 of 32 flows, longest silence 0.00 s
+rail0  07:59:23   7.7 s  32 of 32 flows get nothing
+rail0  08:00:50  94.7 s  31 of 32 flows get nothing
+rail0  08:00:50  94.7 s  27 of 32 flows get nothing
+rail0  08:00:50  94.7 s  23 of 32 flows get nothing
+rail0  08:00:50  94.7 s  19 of 32 flows get nothing
+rail0  08:00:50  94.7 s  15 of 32 flows get nothing
+rail0  08:00:50  94.7 s  11 of 32 flows get nothing
+rail0  08:00:50  94.7 s  7 of 32 flows get nothing
+rail0  08:00:50  94.7 s  3 of 32 flows get nothing
+rail0  08:00:50  94.7 s  0 of 32 flows get nothing
+rail0  lost 278944 of 448000, 32 of 32 flows, longest silence 87.18 s</pre>
+<p>Rail 1 had no loss, but <b>rail 0 was interrupted completely for 87 s.</b> The NICs of the servers use the /31 address of leaf1 as their gateway and do not take part in BGP, so the servers would keep sending to leaf1 even if <code class="nb" translate="no">TSA</code> were run on it. The interruption is longer than the default retransmission time of NCCL, about 30 s. There are three ways to handle this.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Method</th><th scope="col">Condition</th><th scope="col">Effect during the reboot</th></tr></thead><tbody><tr><th scope="row">use the other plane</th><td data-l="Condition"><span>the NIC has a port in each plane, and the transport handles the failure of a plane</span></td><td data-l="Effect during the reboot"><span>the attached GPUs lose half of their bandwidth</span></td></tr><tr><th scope="row">attach servers to two leaves</th><td data-l="Condition"><span>bonding on the server or EVPN multihoming</span></td><td data-l="Effect during the reboot"><span>the capacity of one link is lost</span></td></tr><tr><th scope="row">coordinate with the job</th><td data-l="Condition"><span>save a checkpoint and take the nodes out of the scheduler</span></td><td data-l="Effect during the reboot"><span>jobs on these nodes stop</span></td></tr></tbody></table></div>
+<p>The GB300 NVL72 reference design, on which the reference network is based, has two planes, so the first method is possible. Two planes alone are not sufficient, however. <b>Verify that the NIC and the collective library continue on the remaining port and do not treat the loss of one port as an error.</b> This test network has only one plane, so this was not verified.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>According to the MRC paper, when a NIC port goes down, the port state is also sent to the remote QPs so that they avoid that plane; this typically takes a few seconds. OpenAI operates four-plane and eight-plane configurations, and with more planes the effect of one port is smaller. The two planes of the GB300 are those of <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">the NVIDIA reference design</a>.</li><li>Attaching a server to two switches is covered on <a href="/en/net/lacp/">the LACP page</a> (dual ToR) and <a href="/en/net/multihoming/">the EVPN multihoming page</a>.</li></ul></details>
+</section>
+<section id="warm" aria-labelledby="h-warm"><h2 id="h-warm">6. Warm reboot: initialization sequence and measurement</h2>
+<p>A warm reboot saves the state of the control plane, replaces the kernel with kexec, then compares the saved state with the newly computed one and applies only the difference to the ASIC. The ASIC is not reset in this process, so on a supported platform it continues forwarding with the existing tables.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 100 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 98 &amp; sleep 5; timeout 80 ./lab.sh sh spine1 &#x27;sudo warm-reboot -v&#x27; 2&gt; /dev/null | awk &#x27;/Starting|Pausing|Stopping (bgp|swss|syncd)|Pre-shut|Backing|Rebooting/ { print $4, substr($0, 33); fflush() }&#x27;; wait</b>
+08:03:37.6 leaf1 uses: Ethernet0 Ethernet4
+08:03:42 Starting warm-reboot
+08:03:48 Pausing orchagent ...
+08:03:48 Starting lag_keepalive to send LACPDUs ...
+08:03:55 Stopping bgp ...
+08:03:56.8 leaf1 uses: Ethernet4
+08:04:00 Stopping swss ...
+08:04:00 Pre-shutdown succeeded, state: pre-shutdown-succeeded ...
+08:04:01 Stopping syncd ...
+08:04:03 Backing up database ...
+08:04:09 Rebooting with /sbin/kexec -e to SONiC-OS-202611.1316228-8b9081dd1 ...
+08:04:39.3 leaf1 uses: Ethernet0 Ethernet4
+lost 0 of 320000, 0 of 32 flows, longest silence 0.00 s</pre>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 610" role="img" aria-label="Pause orchagent, stop bgp, save the SAI state and Redis, kexec, restore, APPLY_VIEW" style="min-width:820px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="152.0" y="20.0" class="t tb keep" text-anchor="middle">warm-reboot</text><text x="152.0" y="38.0" class="tm keep" text-anchor="middle">spine1</text><line x1="152" y1="46" x2="152" y2="602" class="life"/><text x="330.0" y="20.0" class="t tb keep" text-anchor="middle">swss</text><text x="330.0" y="38.0" class="tm keep" text-anchor="middle">orchagent</text><line x1="330" y1="46" x2="330" y2="602" class="life"/><text x="505.0" y="20.0" class="t tb keep" text-anchor="middle">syncd</text><text x="505.0" y="38.0" class="tm keep" text-anchor="middle">SAI, ASIC</text><line x1="505" y1="46" x2="505" y2="602" class="life"/><text x="680.0" y="20.0" class="t tb keep" text-anchor="middle">/host</text><text x="680.0" y="38.0" class="tm keep" text-anchor="middle">storage</text><line x1="680" y1="46" x2="680" y2="602" class="life"/><text x="846.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="846.0" y="38.0" class="tm keep" text-anchor="middle">neighbour</text><line x1="846" y1="46" x2="846" y2="602" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">Shutdown: the state of the control plane is saved</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">+6 s</text><line x1="156.0" y1="111.0" x2="326.0" y2="111.0" class="ar" marker-end="url(#ah-w)"/><text x="241.0" y="104.0" class="t" text-anchor="middle">pause orchagent</text><text x="241.0" y="126.0" class="tm sm" text-anchor="middle">no new changes</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">+13 s</text><line x1="156.0" y1="157.0" x2="842.0" y2="157.0" class="ar" marker-end="url(#ah-w)"/><rect x="371.2" y="139.0" width="255.6" height="14" class="bg"/><text x="499.0" y="150.0" class="t" text-anchor="middle">bgp container stopped: BGP sessions close</text><text x="14.0" y="207.0" class="t tn" text-anchor="start">+15 s</text><rect x="760.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="846.0" y="199.0" class="t" text-anchor="middle">drops spine1</text><text x="846.0" y="215.0" class="tm sm" text-anchor="middle">uses only spine2</text><text x="14.0" y="253.0" class="t tn" text-anchor="start">+18 s</text><line x1="156.0" y1="249.0" x2="501.0" y2="249.0" class="ar" marker-end="url(#ah-w)"/><rect x="286.9" y="231.0" width="83.1" height="14" class="bg"/><text x="328.5" y="242.0" class="t" text-anchor="middle">pre-shutdown</text><rect x="256.9" y="253.0" width="143.2" height="14" class="bg"/><text x="328.5" y="264.0" class="tm sm" text-anchor="middle">SAI state saved to a file</text><text x="14.0" y="299.0" class="t tn" text-anchor="start">+21 s</text><line x1="156.0" y1="295.0" x2="676.0" y2="295.0" class="ar" marker-end="url(#ah-w)"/><rect x="324.8" y="277.0" width="182.5" height="14" class="bg"/><text x="416.0" y="288.0" class="t" text-anchor="middle">all of Redis saved to dump.rdb</text><rect x="8" y="318" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="332.0" class="t tb sm keep" text-anchor="start">kexec: switch to the new kernel. The ASIC is not reset</text><text x="14.0" y="371.0" class="t tn" text-anchor="start">+27 s</text><rect x="66.0" y="347.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="152.0" y="363.0" class="t" text-anchor="middle">kexec</text><text x="152.0" y="379.0" class="tm sm" text-anchor="middle">SONIC_BOOT_TYPE=warm</text><rect x="8" y="390" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="404.0" class="t tb sm keep" text-anchor="start">Restore: the saved state is read, and only the difference to the new configuration is applied to the ASIC</text><text x="14.0" y="443.0" class="t tn" text-anchor="start"></text><line x1="676.0" y1="439.0" x2="509.0" y2="439.0" class="ar" marker-end="url(#ah-w)"/><text x="592.5" y="432.0" class="t" text-anchor="middle">state restored</text><text x="14.0" y="489.0" class="t tn" text-anchor="start">+49 s</text><line x1="334.0" y1="485.0" x2="501.0" y2="485.0" class="ar" marker-end="url(#ah-w)"/><text x="417.5" y="478.0" class="t" text-anchor="middle">APPLY_VIEW</text><text x="417.5" y="500.0" class="tm sm" text-anchor="middle">23 differences</text><text x="14.0" y="535.0" class="t tn" text-anchor="start">+57 s</text><rect x="760.0" y="511.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="846.0" y="527.0" class="t" text-anchor="middle">uses spine1 again</text><text x="846.0" y="543.0" class="tm sm" text-anchor="middle">BGP session is back</text><text x="14.0" y="581.0" class="t tn" text-anchor="start">+169 s</text><rect x="66.0" y="557.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="152.0" y="573.0" class="t" text-anchor="middle">finalizer</text><text x="152.0" y="589.0" class="tm sm" text-anchor="middle">checks reconciled</text></svg></div><figcaption>Figure 3. Sequence and times of the warm reboot (measured, seconds after the command). leaf1 already removed spine1 from its paths when the bgp container stopped.</figcaption></figure>
+<p>None of the 320,000 packets was lost, and leaf1 used only spine2 for 42 s. <b>The reason for zero loss, however, is ECMP, not continued forwarding in the ASIC.</b> About 2 s after the bgp container was told to stop, leaf1 removed spine1 from its paths; kexec ran 12 s after that. For a spine with alternate paths, a warm reboot thus includes a drain, and the only difference from a cold reboot is the time with reduced capacity.</p>
+<figure class="plate"><div class="legend"><span><i class="node"></i>packet loss</span><span><i class="ctl"></i>only spine2 in use</span><span><i class="task"></i>TSA</span></div><div class="fig-scroll"><svg viewBox="0 0 940 242" role="img" aria-label="Packets are lost only without a drain or right after TSA; the time with reduced capacity is shortest with the warm reboot" style="min-width:820px"><line x1="292.7" y1="22" x2="292.7" y2="214" class="gone" stroke-width="2"/><text x="292.7" y="232.0" class="t sm tn" text-anchor="middle">0</text><line x1="406.0" y1="22" x2="406.0" y2="214" class="life"/><text x="406.0" y="232.0" class="t sm tn" text-anchor="middle">20</text><line x1="519.3" y1="22" x2="519.3" y2="214" class="life"/><text x="519.3" y="232.0" class="t sm tn" text-anchor="middle">40</text><line x1="632.7" y1="22" x2="632.7" y2="214" class="life"/><text x="632.7" y="232.0" class="t sm tn" text-anchor="middle">60</text><line x1="746.0" y1="22" x2="746.0" y2="214" class="life"/><text x="746.0" y="232.0" class="t sm tn" text-anchor="middle">80</text><line x1="859.3" y1="22" x2="859.3" y2="214" class="life"/><text x="859.3" y="232.0" class="t sm tn" text-anchor="middle">100</text><text x="298.7" y="16.0" class="t sm tb" text-anchor="start">reboot command</text><text x="16.0" y="43.0" class="t sm tb" text-anchor="start">without a drain</text><text x="16.0" y="60.0" class="t sm" text-anchor="start">10,005 packets lost</text><rect x="350.5" y="34.0" width="490.7" height="24.0" rx="3" class="bar ctl"/><rect x="307.4" y="34.0" width="39.7" height="24.0" rx="3" class="bar solid"/><text x="595.8" y="50.0" class="t sm" text-anchor="middle">only spine2 in use, 87 s</text><text x="16.0" y="89.0" class="t sm tb" text-anchor="start">reboot right after TSA</text><text x="16.0" y="106.0" class="t sm" text-anchor="start">13,620 packets lost</text><rect x="361.8" y="80.0" width="554.2" height="24.0" rx="3" class="bar ctl"/><rect x="305.7" y="80.0" width="51.0" height="24.0" rx="3" class="bar solid"/><text x="638.9" y="96.0" class="t sm" text-anchor="middle">only spine2 in use, until TSB</text><text x="16.0" y="135.0" class="t sm tb" text-anchor="start">reboot after the drain</text><text x="16.0" y="152.0" class="t sm" text-anchor="start">0 packets lost</text><rect x="284.2" y="126.0" width="599.5" height="24.0" rx="3" class="bar ctl"/><circle cx="245.1" cy="138" r="5" class="dot task"/><text x="236.1" y="142.0" class="t sm" text-anchor="end">TSA</text><text x="583.9" y="142.0" class="t sm" text-anchor="middle">only spine2 in use, 106 s</text><text x="16.0" y="181.0" class="t sm tb" text-anchor="start">warm reboot</text><text x="16.0" y="198.0" class="t sm" text-anchor="start">0 packets lost</text><rect x="376.5" y="172.0" width="240.8" height="24.0" rx="3" class="bar ctl"/><text x="496.9" y="188.0" class="t sm" text-anchor="middle">only spine2 in use, 42 s</text><text x="16.0" y="232.0" class="t sm" text-anchor="start">seconds after the command</text></svg></div><figcaption>Figure 4. Four ways of rebooting spine1 (measured). Orange: packets are lost. Purple: leaf1 uses only spine2, so the leaf–spine capacity is halved. With a completed drain nothing is lost; the warm reboot shortens the time with reduced capacity.</figcaption></figure>
+<p>After the reboot, check whether the state has been restored completely.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;show reboot-cause; show warm_restart state | grep -E &quot;name|orchagent|syncd|bgp|warm-shutdown&quot;; sudo grep -hE &quot;WARMBOOT_FINALIZER|operations to execute|orchagent warm start state&quot; /var/log/syslog.1 /var/log/syslog 2&gt; /dev/null | grep -v Waiting | tail -6 | sort | cut -c12-19,34-150&#x27;</b>
+User issued &#x27;warm-reboot&#x27; command [User: admin, Time: Sun Dec 27 08:03:42 AM UTC 2026]
+name             restore_count  state
+teamsyncd                    1  reconciled
+bgp                          1  reconciled
+gearsyncd                    1
+fdbsyncd                     1  reconciled
+syncd                        1
+neighsyncd                   1  reconciled
+warm-shutdown                0  warm-shutdown-succeeded
+orchagent                    1  reconciled
+portsyncd                    1
+ 08:04:31 NOTICE syncd#syncd: :- compareViews: ASIC operations to execute: 23
+ 08:04:31 NOTICE syncd#syncd: :- executeOperationsOnAsic: operations to execute on ASIC: 23
+ 08:04:31 NOTICE swss#orchagent: :- setWarmStartState: orchagent warm start state changed to reconciled
+ 08:06:31 NOTICE root: WARMBOOT_FINALIZER : Finalizing warmboot...
+ 08:06:31 NOTICE root: WARMBOOT_FINALIZER : Tearing down control plane assistant ...
+ 08:06:41 NOTICE root: WARMBOOT_FINALIZER : Save in-memory database after warm/fast reboot ...</pre>
+<p>As the result of the comparison, syncd applied 23 operations to the ASIC, and orchagent, neighsyncd and bgp are <code class="nb" translate="no">reconciled</code>. After checking these states, the warmboot-finalizer saved the configuration and ended 179 s after the command. <b>The warm reboot is complete when the finalizer ends, not when the BGP sessions are back.</b> Do not start further work before that.</p>
+<h3>Requirements for continued forwarding on a real switch</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.6em"><colgroup><col style="--w:8.3em"><col style="--w:13.5em"><col style="--w:9.8em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Condition</th><th scope="col">If it is not met</th></tr></thead><tbody><tr><th scope="row">ASIC, SDK</th><td data-l="Condition"><span>warm reboot supported (section 1)</span></td><td data-l="If it is not met"><span>orchagent stops, and a cold reboot is required</span></td></tr><tr><th scope="row">BGP</th><td data-l="Condition"><span>graceful restart configured on the switch, and neighbours acting as helpers</span></td><td data-l="If it is not met"><span>the neighbour removes the routes, as in this test</span></td></tr><tr><th scope="row">LACP</th><td data-l="Condition"><span>slow rate (90 s timeout) or an extended retry count</span></td><td data-l="If it is not met"><span>the neighbour takes the LAG down</span></td></tr><tr><th scope="row">ARP, neighbor</th><td data-l="Condition"><span>ARP timeout of the servers longer than the control plane outage</span></td><td data-l="If it is not met"><span>servers cannot resolve the gateway and stop sending</span></td></tr><tr><th scope="row">image</th><td data-l="Condition"><span>same ASIC configuration in the old and the new image</span></td><td data-l="If it is not met"><span>rejected by the pre-check (section 7)</span></td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The sequence was checked against the <a href="https://github.com/sonic-net/SONiC/blob/master/doc/warm-reboot/system-warmboot.md" target="_blank" rel="noopener">warm reboot design</a> of SONiC and <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/fast-reboot" target="_blank" rel="noopener">the script</a>. <code translate="no">warm-reboot</code> and <code translate="no">fast-reboot</code> are the same script, which selects its behaviour by the name it is called with. A fast reboot uses kexec but initializes the ASIC.</li><li>SONiC configures BGP graceful restart on devices of type ToRRouter; spine1 in this test is a LeafRouter. Graceful restart has the drawback that the neighbours keep the routes for a long time when the entire switch has stopped (<a href="/en/net/bgp/">BGP page</a>). A <a href="https://github.com/sonic-net/sonic-buildimage/issues/30416" target="_blank" rel="noopener">defect</a> in which bgpd sent End-of-RIB too early during a warm reboot, so that the neighbour removed the routes, was fixed in November 2026.</li><li>The LACP condition is described on <a href="/en/net/lacp/">the LACP page</a>, the ARP condition in <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/System-Power-and-Switch-Reboot/" target="_blank" rel="noopener">the Cumulus Linux documentation</a>, which requires a BGP graceful restart timer of at least 180 s and longer values for servers whose ARP timeout is below about 180 s. For switches with many LAGs, an <a href="https://github.com/sonic-net/sonic-buildimage/issues/30517" target="_blank" rel="noopener">open issue</a> describes the loss of the LACP state when adding the members back takes longer than 3 s.</li><li>For this test, only 4 ports were kept in CONFIG_DB of spine1. The virtual switch has only five NICs (one for management, four for data), and with ports in the configuration that have no NIC, the warm reboot fails as in section 9.</li></ul></details>
+</section>
+<section id="refuse" aria-labelledby="h-refuse"><h2 id="h-refuse">7. Pre-checks: no reboot unless the conditions are met</h2>
+<p><code class="nb" translate="no">warm-reboot</code> checks conditions before rebooting; if one is not met, it stops with an exit code. First, the free space on <code class="nb" translate="no">/host</code> is reduced to about 60 MB.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sudo fallocate -l $(($(df -k /host | awk &quot;END { print \$4 }&quot;) - 60000))K /host/fill; sudo warm-reboot -v 2&gt;&amp;1 | tail -3 | cut -c1-200; echo rc=${PIPESTATUS[0]}; sudo rm /host/fill; uptime -p&#x27;</b>
+Sun Dec 27 08:06:48 AM UTC 2026 /host has 59896K bytes available, not enough for warm reboot.
+Sun Dec 27 08:06:48 AM UTC 2026 warm-reboot failure (3) cleanup ...
+Sun Dec 27 08:06:48 AM UTC 2026 Cancel warm-reboot: code (0)
+rc=3
+up 2 minutes</pre>
+<p>The temporary files of a warm reboot need 100 MB, so the script stops with exit code 3 and the switch keeps running. The next case leaves warm restart of swss enabled.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sudo config warm_restart enable swss; sudo warm-reboot; echo rc=$?; sudo config warm_restart disable swss&#x27;</b>
+Warm restart flag for swss is set. Please check if a warm restart for swss is in progress.
+rc=1</pre>
+<p>The request is rejected because another warm restart may be in progress. If this setting is not disabled after the work of section 8, the next warm reboot is rejected.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:30.6em"><colgroup><col style="--w:3.6em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Exit code</th><th scope="col">Check</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">1</th><td data-l="Check"><span>flag of another warm restart, changed ASIC configuration, container not responding</span></td><td data-l="Action"><span>check the item in the message; use a cold reboot for upgrades that change the ASIC configuration</span></td></tr><tr><th scope="row">2</th><td data-l="Check"><span>platform support; on NVIDIA ASICs, the ISSU setting</span></td><td data-l="Action"><span>enable ISSU or use a cold reboot</span></td></tr><tr><th scope="row">3</th><td data-l="Check"><span>free space on <code translate="no">/host</code></span></td><td data-l="Action"><span>delete old images and core files</span></td></tr><tr><th scope="row">10</th><td data-l="Check"><span>pausing orchagent, tried 5 times at intervals of 2 s</span></td><td data-l="Action"><span>run it again after route or port changes have settled</span></td></tr><tr><th scope="row">15</th><td data-l="Check"><span>integrity of the Redis databases</span></td><td data-l="Action"><span>initialize with a cold reboot</span></td></tr><tr><th scope="row">21</th><td data-l="Check"><span>verification of the next boot image</span></td><td data-l="Action"><span>install the image again</span></td></tr><tr><th scope="row">25</th><td data-l="Check"><span>active PFC storm</span></td><td data-l="Action"><span>remove the cause of the storm first</span></td></tr><tr><th scope="row">40</th><td data-l="Check"><span>remaining life of the SSD</span></td><td data-l="Action"><span>replace the storage device</span></td></tr></tbody></table></div>
+<p>If the script stops at one of these checks, it reverts the warm restart setting and the switch keeps running. Once orchagent has been paused, nothing is reverted. <b>Even when the pre-shutdown of syncd fails, the script only logs it and proceeds to kexec.</b> The exit code alone therefore does not prove success; check the state after the reboot (section 9).</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The meaning of the codes was checked in <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/fast-reboot" target="_blank" rel="noopener">the script</a> of the 202611 branch. Codes 1 and 3 were reproduced. The options <code translate="no">-f</code>, <code translate="no">-i</code> and <code translate="no">-d</code> make the script proceed even if pausing orchagent, the ASIC configuration check or the database check fails, respectively. The actions in the table are my assessment.</li><li><b>Passing these checks does not mean that the ASIC supports warm reboot.</b> The script verifies ASIC support only for NVIDIA. On the Tomahawk 5 and 6 platforms of <a href="https://github.com/sonic-net/sonic-mgmt/issues/28787" target="_blank" rel="noopener">sonic-mgmt 28787</a>, syncd could not initialize the switch after the reboot, and orchagent aborted.</li><li>According to the message in the script, a warm reboot is rejected during a PFC storm because the recovery path could fail.</li></ul></details>
+</section>
+<section id="part" aria-labelledby="h-part"><h2 id="h-part">8. Container restart: the scope depends on the warm restart setting</h2>
+<p>Sometimes only one container has to be restarted, without a full reboot. swss is the container that runs orchagent. It is first restarted with the default setting.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 100 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 98 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo systemctl restart swss&#x27;; wait; ./lab.sh sh spine1 &#x27;docker ps --format &quot;table {{.Names}}\t{{.Status}}&quot; | grep -E &quot;NAMES|^(swss|syncd|bgp|teamd) &quot;&#x27;</b>
+08:06:51.1 leaf1 uses: Ethernet0 Ethernet4
+08:07:17.6 leaf1 uses: Ethernet4
+08:07:46.6 leaf1 uses: Ethernet0 Ethernet4
+lost 102 of 320000, 17 of 32 flows, longest silence 0.07 s
+NAMES            STATUS
+bgp              Up About a minute
+syncd            Up About a minute
+teamd            Up About a minute
+swss             Up About a minute</pre>
+<p>Only swss was restarted, but <b>syncd, bgp and teamd restarted as well.</b> leaf1 used only spine2 for 29 s, and 102 packets were lost. On a real switch the effect can be larger, because syncd also resets the ASIC when it starts again. Next, the same with warm restart enabled.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh ready; ./lab.sh sh spine1 &#x27;sudo config warm_restart enable swss&#x27;; ./flows.py 100 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 98 &amp; sleep 5; ./lab.sh sh spine1 &#x27;sudo systemctl restart swss&#x27;; wait; ./lab.sh sh spine1 &#x27;docker ps --format &quot;table {{.Names}}\t{{.Status}}&quot; | grep -E &quot;NAMES|^(swss|syncd|bgp|teamd) &quot;; sudo config warm_restart disable swss&#x27;</b>
+leaf1 has 2 paths to 172.16.64.2
+08:08:33.9 leaf1 uses: Ethernet0 Ethernet4
+lost 0 of 320000, 0 of 32 flows, longest silence 0.00 s
+NAMES            STATUS
+bgp              Up 2 minutes
+syncd            Up 2 minutes
+teamd            Up 2 minutes
+swss             Up About a minute</pre>
+<p>Only swss restarted, without loss, and the paths of leaf1 did not change. After the work, restore the setting with <code translate="no">config warm_restart disable swss</code>. <b>Classify <code class="nb" translate="no">systemctl restart swss</code> with the default setting as work that requires a drain.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>That a cold restart flushes ASIC_DB and resets the ASIC is stated in <a href="https://github.com/sonic-net/sonic-buildimage/pull/31412" target="_blank" rel="noopener">sonic-buildimage 31412</a>. That PR falls back to a cold start when syncd exits before a warm or fast boot has finished; it is not merged yet.</li><li>The relation between a warm restart of teamd and the LACP timeout is on <a href="/en/net/lacp/">the LACP page</a>.</li></ul></details>
+</section>
+<section id="failed" aria-labelledby="h-failed"><h2 id="h-failed">9. A failed warm reboot: ports and BGP are shown as normal</h2>
+<p>The configuration of spine1 is set back to 32 ports, and the warm reboot is run again. This virtual switch has only four data NICs, so the configuration does not match the hardware.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./flows.py 120 tray1/172.16.0.0 tray2/172.16.64.2 &amp; ./maint.sh watch 118 &amp; sleep 5; timeout 80 ./lab.sh sh spine1 &#x27;sudo warm-reboot -v&#x27; 2&gt; /dev/null | awk &#x27;/Starting|Pausing|Stopping (bgp|swss|syncd)|Pre-shut|Backing|Rebooting/ { print $4, substr($0, 33); fflush() }&#x27;; wait</b>
+08:12:18.1 leaf1 uses: Ethernet0 Ethernet4
+08:12:23 Starting warm-reboot
+08:12:28 Pausing orchagent ...
+08:12:29 Starting lag_keepalive to send LACPDUs ...
+08:12:36 Stopping bgp ...
+08:12:37.5 leaf1 uses: Ethernet4
+08:12:41 Stopping swss ...
+08:12:42 Pre-shutdown succeeded, state: pre-shutdown-succeeded ...
+08:12:42 Stopping syncd ...
+08:12:46 Backing up database ...
+08:12:51 Rebooting with /sbin/kexec -e to SONiC-OS-202611.1316228-8b9081dd1 ...
+08:14:07.1 leaf1 uses: Ethernet0 Ethernet4
+lost 0 of 384000, 0 of 32 flows, longest silence 0.00 s</pre>
+<p>The output of the command is the same as in section 6, there is no loss, and leaf1 uses spine1 again. A few minutes later, the state of spine1 is checked.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 260; ./lab.sh sh spine1 &#x27;show interfaces status | head -4; systemctl is-active swss syncd bgp; docker ps -a --format &quot;{{.Names}} {{.Status}}&quot; | grep -E &quot;swss|syncd&quot;; sudo grep -hE &quot;inconsistent state|finish reconcile|No such device&quot; /var/log/syslog.1 /var/log/syslog 2&gt; /dev/null | tail -5 | cut -c12-19,27-230&#x27;</b>
+  Interface            Lanes    Speed    MTU    FEC           Alias    Vlan    Oper    Admin    Type    Asym PFC
+-----------  ---------------  -------  -----  -----  --------------  ------  ------  -------  ------  ----------
+  Ethernet0      25,26,27,28      40G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
+  Ethernet4      29,30,31,32      40G   9100    N/A    fortyGigE0/4  routed      up       up     N/A         N/A
+failed
+active
+active
+gbsyncd Up 5 minutes
+syncd Up 5 minutes
+swss Exited (0) 3 minutes ago
+ 08:11:47 spine1 INFO swss#supervisord: tunnelmgrd delete tunnel &quot;tun0&quot; failed: No such device
+ 08:13:15 spine1 WARNING syncd#syncd: :- vs_set_dev_mtu: failed to set mtu on eth7 to 9122: No such device
+ 08:13:14 spine1 ERR syncd#syncd: :- executeOperationsOnAsic: Error while executing asic operations, ASIC is in inconsistent state: :- asic_process_event: failed to execute api: create, key: SAI_OBJECT_TYPE_HOSTI
+ 08:14:06 spine1 INFO swss#supervisord: tunnelmgrd delete tunnel &quot;tun0&quot; failed: No such device
+ 08:18:09 spine1 NOTICE root: WARMBOOT_FINALIZER : Some components didn&#x27;t finish reconcile: orchagent neighsyncd ...</pre>
+<p><b>swss is in the failed state.</b> The ports are up and the BGP container is active, but without orchagent, later route changes are not applied to the ASIC. syncd could not create the HOSTIF (the kernel interface of a port) for a port without a NIC and logged <code translate="no">ASIC is in inconsistent state</code>; the final record of the failure is the message of the finalizer about 5 minutes after kexec. The cold boots in sections 3 and 4 with the same configuration had no problem. In the warm boot, the failure of a single operation from the comparison made the entire restore fail.</p>
+<p>In this test the kernel forwards, so no loss appeared. On a real switch it can be more serious. SONiC issue 29310 describes a case in which syncd exited during the pre-shutdown and the switch then <b>forwarded no traffic while the CLI showed the ports as up</b>, because the port state is read from the restored Redis. There is no automatic fallback to a cold boot; only a cold reboot recovers the switch.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Item to check</th><th scope="col">Successful (section 6)</th><th scope="col">Failed (section 9)</th></tr></thead><tbody><tr><th scope="row">output of the command</th><td data-l="Successful (section 6)"><span>proceeds to kexec</span></td><td data-l="Failed (section 9)"><span>proceeds to kexec</span></td></tr><tr><th scope="row">ports, BGP sessions</th><td data-l="Successful (section 6)"><span>up, Established</span></td><td data-l="Failed (section 9)"><span>up, Established</span></td></tr><tr><th scope="row"><code translate="no">systemctl is-active swss</code></th><td data-l="Successful (section 6)"><span>active</span></td><td data-l="Failed (section 9)"><span><b>failed</b></span></td></tr><tr><th scope="row">orchagent in <code translate="no">show warm_restart state</code></th><td data-l="Successful (section 6)"><span>reconciled</span></td><td data-l="Failed (section 9)"><span><b>not reconciled</b></span></td></tr><tr><th scope="row">log of the finalizer</th><td data-l="Successful (section 6)"><span>Finalizing warmboot</span></td><td data-l="Failed (section 9)"><span><b>Some components didn&#x27;t finish reconcile</b></span></td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/image_config/warmboot-finalizer/finalize-warmboot.sh" target="_blank" rel="noopener">finalizer</a> checks the state of orchagent, neighsyncd, bgp and others 60 times at intervals of 5 s, that is, for up to 5 minutes, so a failure is recorded only after about 5 minutes. For earlier detection, check <code translate="no">systemctl is-active swss syncd</code> from the time the switch has booted.</li><li>The original issue is <a href="https://github.com/sonic-net/sonic-buildimage/issues/29310" target="_blank" rel="noopener">sonic-buildimage 29310</a>; its severity is Critical and it is still open. The BGP state in the table is inferred from leaf1 using spine1 again.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. At real scale: maintenance unit and duration</h2>
+<p>The reference system of this series has 576 GPUs, 2 planes, 32 leaves and 12 spines. Each plane has 16 leaves and 6 spines, and each leaf connects NIC ports of 36 GPUs and has 36 links to the spines.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.7em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:4.6em"></colgroup><thead><tr><th scope="col">Maintenance unit</th><th scope="col">Capacity lost</th><th scope="col">GPUs affected</th><th scope="col">Rounds</th></tr></thead><tbody><tr><th scope="row">one spine</th><td data-l="Capacity lost"><span>1/6 of the plane, 8.3% of the total</span></td><td data-l="GPUs affected"><span>all traffic between leaves of that plane</span></td><td data-l="Rounds"><span>12</span></td></tr><tr><th scope="row">one leaf</th><td data-l="Capacity lost"><span>50% of the bandwidth of the attached GPUs</span></td><td data-l="GPUs affected"><span>36</span></td><td data-l="Rounds"><span>32</span></td></tr><tr><th scope="row">an entire plane</th><td data-l="Capacity lost"><span>50% of the total bandwidth</span></td><td data-l="GPUs affected"><span>576</span></td><td data-l="Rounds"><span>2</span></td></tr></tbody></table></div>
+<p><b>By capacity lost, one leaf is the smallest unit, but not by its effect on the job.</b> Synchronous collective communication completes at the speed of the slowest rank, so when 36 GPUs have half of their bandwidth, the communication time of the entire job that uses these GPUs increases (my assessment). OpenAI, too, does not coordinate T1 (spine) reboots with jobs but handles T0 switches (leaves), whose effect is measurable, with more care. It is therefore reasonable to work on spines one at a time while jobs run, and on leaves according to the schedule of the jobs that use the rail.</p>
+<h3>Duration</h3>
+<p>If a switch needs 2 minutes from the reboot until it forwards again (the OpenAI case in section 1), rebooting 44 switches one at a time takes 88 minutes. With an assumed 10 minutes per switch, including the drain, the verification and an observation period, it takes 7.3 hours. Working on several switches at the same time shortens this but increases the capacity lost. A new image is <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/doc/Command-Reference.md" target="_blank" rel="noopener">installed on the alternate partition</a> and can be installed in advance while the switch is in service, so installation does not add to the reboot time.</p>
+<h3>Conditions for automation</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.4em"><colgroup><col style="--w:7.1em"><col style="--w:13.5em"><col style="--w:10.9em"></colgroup><thead><tr><th scope="col">Step</th><th scope="col">Condition to proceed</th><th scope="col">Basis</th></tr></thead><tbody><tr><th scope="row">start</th><td data-l="Condition to proceed"><span>no other switch of the plane is in Maintenance, and the number of links down is below the limit</span></td><td data-l="Basis"><span>with both spines out, all traffic stops (section 4)</span></td></tr><tr><th scope="row">reboot</th><td data-l="Condition to proceed"><span>removed from the paths of all leaves, and almost no packets transmitted</span></td><td data-l="Basis"><span>relying on the end of the command causes loss (section 4)</span></td></tr><tr><th scope="row">return</th><td data-l="Condition to proceed"><span>ports, sessions, routes and services as before, version as intended</span></td><td data-l="Basis"><span>the Maintenance state persists over the reboot (section 4)</span></td></tr><tr><th scope="row">next switch</th><td data-l="Condition to proceed"><span>the leaves use the switch again, and error counters do not increase</span></td><td data-l="Basis"><span>continue only with full capacity</span></td></tr><tr><th scope="row">stop</th><td data-l="Condition to proceed"><span>stop the whole run when one switch fails the verification</span></td><td data-l="Basis"><span>a defect of the image can repeat</span></td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The share of one spine is calculated from the uplinks of a leaf: its 36 uplinks connect to 6 spines with 6 links each, so without one spine 30 remain, and the ratio to the 36 server-facing ports falls from 1:1 to 0.83:1. The numbers of leaves and spines are those of <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">the NVIDIA reference design</a>.</li><li>The 10 minutes are an assumption for the calculation. The actual boot time depends on the platform; replace the value with one measured on the target equipment.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.9em"><colgroup><col style="--w:8.7em"><col style="--w:11.7em"><col style="--w:12.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead><tbody><tr><th scope="row">spine maintenance</th><td data-l="Value"><span>drain with TSA, then cold reboot, one per plane at a time</span></td><td data-l="Why"><span>no loss, and independent of ASIC support (section 4)</span></td></tr><tr><th scope="row">end of the drain</th><td data-l="Value"><span>next hops of the neighbours and transmit counters</span></td><td data-l="Why"><span>TSA takes effect after about 7 s (section 4)</span></td></tr><tr><th scope="row">Maintenance state</th><td data-l="Value"><span>config save after TSA and after TSB</span></td><td data-l="Why"><span>keeps traffic away until the switch is verified (section 4)</span></td></tr><tr><th scope="row">leaf maintenance</th><td data-l="Value"><span>one plane at a time, according to job schedules</span></td><td data-l="Why"><span>the rail is interrupted for the whole reboot (section 5)</span></td></tr><tr><th scope="row">warm reboot</th><td data-l="Value"><span>only for ToRs without an alternate path, after checking support</span></td><td data-l="Why"><span>on a spine it only shortens the time with reduced capacity (section 6)</span></td></tr><tr><th scope="row">end of a warm reboot</th><td data-l="Value"><span>all components reconciled, swss active</span></td><td data-l="Why"><span>ports and BGP look normal after a failure as well (section 9)</span></td></tr><tr><th scope="row">container restart</th><td data-l="Value"><span>swss and syncd only after a drain</span></td><td data-l="Why"><span>other containers restart as well (section 8)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.4em"><colgroup><col style="--w:8.7em"><col style="--w:11.2em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">packets lost although TSA was run</th><td data-l="Cause"><span>rebooted before the withdrawal took effect</span></td><td data-l="Action"><span>reboot only after <code translate="no">show ip route</code> on the neighbours no longer lists the switch (section 4)</span></td></tr><tr><th scope="row">no traffic on a rebooted switch</th><td data-l="Cause"><span>the Maintenance state was saved</span></td><td data-l="Action"><span>check with <code translate="no">TSC</code>; after verification, run <code translate="no">TSB</code> and <code translate="no">config save</code> (section 4)</span></td></tr><tr><th scope="row">all traffic between leaves stopped during maintenance</th><td data-l="Cause"><span>the spines of the plane were taken out at the same time</span></td><td data-l="Action"><span>return one with <code translate="no">TSB</code> and introduce a lock (section 4)</span></td></tr><tr><th scope="row"><code translate="no">warm-reboot</code> ended without a reboot</th><td data-l="Cause"><span>rejected by a pre-check</span></td><td data-l="Action"><span>check the exit code and the output with <code translate="no">-v</code> (section 7)</span></td></tr><tr><th scope="row">ports up after a warm reboot, but no connectivity</th><td data-l="Cause"><span>the state was not restored</span></td><td data-l="Action"><span>check <code translate="no">systemctl is-active swss syncd</code>, then cold-reboot (section 9)</span></td></tr><tr><th scope="row">BGP went down when swss was restarted</th><td data-l="Cause"><span>warm restart was disabled, so other containers restarted too</span></td><td data-l="Action"><span>drain before the restart, or enable warm restart (section 8)</span></td></tr><tr><th scope="row">an unplanned reboot is found</th><td data-l="Cause"><span>kernel panic, watchdog, power and others</span></td><td data-l="Action"><span>check <code translate="no">show reboot-cause history</code>; keep the switch drained until the cause is found (section 3)</span></td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. Key commands</h2>
+<p>All 10 commands were run and verified. <code class="nb" translate="no">./maint.sh</code> runs on the test PC, <code class="nb" translate="no">show ip route</code> on a neighbouring switch, and the others on the switch under maintenance.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it shows</th></tr></thead><tbody><tr><td translate="no">sudo TSC no-stats</td><td>whether the switch is in maintenance</td></tr><tr><td translate="no">show reboot-cause</td><td>the cause of the last reboot</td></tr><tr><td translate="no">show reboot-cause history</td><td>causes and times of the earlier reboots</td></tr><tr><td translate="no">show warm_restart config</td><td>for which containers warm restart is enabled</td></tr><tr><td translate="no">show warm_restart state</td><td>state of each process after a warm restart; reconciled is normal</td></tr><tr><td translate="no">systemctl list-units --failed --plain --no-legend &quot;swss*&quot; &quot;syncd*&quot; &quot;bgp*&quot; &quot;teamd*&quot;</td><td>services that failed to start</td></tr><tr><td translate="no">df -h /host | tail -1</td><td>free space on /host; a warm reboot needs 100 MB</td></tr><tr><td translate="no">sudo sonic-installer list</td><td>the current image and the one for the next boot</td></tr><tr><td translate="no">show ip route 172.<wbr>16.<wbr>64.<wbr>2</td><td>next hops on a neighbour, used to verify a drain</td></tr><tr><td translate="no">./maint.<wbr>sh check spine1</td><td>whether this switch can be drained</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. Not verified</h2>
+<ul><li>ASIC forwarding during a warm reboot. The virtual switches have no ASIC. Verify it with a traffic generator on the platform you plan to use.</li><li>The boot time of a real switch, and when its links go down during a cold reboot.</li><li>A warm upgrade between two versions. The switches rebooted into the same image.</li><li>The effect on RDMA traffic and on training jobs. UDP flows were measured, with a load far below the link capacity.</li><li>The failover of a NIC with two planes. The test network has one plane.</li><li>The percentages and times in section 10 are calculated values.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Operations: <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">OpenAI: MRC (2026)</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC paper (arXiv 2605.04333)</a> · <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP training fabric reference architecture (2026)</a> · <a href="https://doi.org/10.1145/3651890.3672265" target="_blank" rel="noopener">Alibaba HPN (SIGCOMM 2024)</a> · <a href="https://engineering.fb.com/2024/06/12/production-engineering/maintaining-large-scale-ai-capacity-meta/" target="_blank" rel="noopener">Meta: maintaining AI capacity (2024)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">NVIDIA GB300 NVL72 reference architecture</a></span><span>Vendor documents: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/System-Power-and-Switch-Reboot/" target="_blank" rel="noopener">Cumulus Linux 5.19: reboot</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Installation-Management/Upgrading-Cumulus-Linux/" target="_blank" rel="noopener">Cumulus Linux 5.19: upgrade</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Maintenance-Mode/" target="_blank" rel="noopener">Cumulus Linux 5.19: maintenance mode</a> · <a href="https://cloudswit.ch/whitepapers/warm-reboot-for-ai-data-center-switches/" target="_blank" rel="noopener">Asterfusion: warm reboot white paper</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/warm-reboot/system-warmboot.md" target="_blank" rel="noopener">warm reboot design</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/fast-reboot" target="_blank" rel="noopener">warm-reboot script (202611)</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/reboot" target="_blank" rel="noopener">reboot script (202611)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/image_config/warmboot-finalizer/finalize-warmboot.sh" target="_blank" rel="noopener">warmboot-finalizer (202611)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/TS" target="_blank" rel="noopener">TSA script (202611)</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/doc/Command-Reference.md" target="_blank" rel="noopener">command reference (202611)</a></span><span>SONiC issues: <a href="https://github.com/sonic-net/sonic-mgmt/issues/28787" target="_blank" rel="noopener">sonic-mgmt 28787</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/29313" target="_blank" rel="noopener">sonic-mgmt 29313</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/29716" target="_blank" rel="noopener">sonic-mgmt 29716</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/29310" target="_blank" rel="noopener">buildimage 29310</a> · <a href="https://github.com/sonic-net/sonic-buildimage/pull/31412" target="_blank" rel="noopener">buildimage 31412</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/30517" target="_blank" rel="noopener">buildimage 30517</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/30416" target="_blank" rel="noopener">buildimage 30416</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31582" target="_blank" rel="noopener">buildimage 31582</a></span><span>Standards: <a href="https://www.rfc-editor.org/rfc/rfc8326" target="_blank" rel="noopener">RFC 8326 (graceful BGP session shutdown)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8327" target="_blank" rel="noopener">RFC 8327 (session culling)</a> · <a href="https://github.com/FRRouting/frr/blob/stable/10.7/bgpd/bgpd.h" target="_blank" rel="noopener">FRR 10.7 bgpd.h</a></span><span>Related pages: <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/bgp/">BGP</a> · <a href="/en/net/bfd/">BFD</a> · <a href="/en/net/lacp/">LACP</a> · <a href="/en/net/gateway/">Anycast gateway and DHCP relay</a> · <a href="/en/net/multihoming/">EVPN multihoming</a> · <a href="/en/net/sonic-lab/">Building a SONiC test network</a> · <a href="/en/ai-infra/slurm/">Slurm: draining nodes</a></span><span>Test setup: 2026-12-27, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, kernel 6.12). A script ran the commands shown with a prompt in the order of this page and recorded the output. The clocks of the switches show UTC.</span><span>Documents and sources were downloaded and checked on December 26 and 27, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="switch-maintenance-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 23 of 25</a> <a class="site-order-pn" href="/en/net/macsec/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">MACsec: inter-data-centre link encryption and hitless CAK rotation</span></a> <a class="site-order-pn" href="/en/net/switch-kubernetes/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">Switches as Kubernetes nodes: deploying and updating SONiC containers</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

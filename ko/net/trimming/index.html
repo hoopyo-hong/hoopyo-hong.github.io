@@ -1,0 +1,1205 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Packet trimming: payload 를 제거하고 헤더를 전달하는 손실 통지</title>
+<meta name="description" content="PFC 를 쓰지 않는 AI 망에서는 손실 감지 시간이 성능을 좌우한다. SONiC 에 trimming 을 설정해 timeout, OOO 감지와 복구 시간을 비교하고, queue threshold 가 1 MB 일 때와 55 KB 일 때의 지연을 측정한다. trimming 위치에 따라 경로를 변경하는 방법과, 스위치와 NIC 의 설정 불일치로 효과가 없는 경우를 재현한다."><meta property="og:title" content="Packet trimming: payload 를 제거하고 헤더를 전달하는 손실 통지"><meta property="og:description" content="PFC 를 쓰지 않는 AI 망에서는 손실 감지 시간이 성능을 좌우한다. SONiC 에 trimming 을 설정해 timeout, OOO 감지와 복구 시간을 비교하고, queue threshold 가 1 MB 일 때와 55 KB 일 때의 지연을 측정한다. trimming 위치에 따라 경로를 변경하는 방법과, 스위치와 NIC 의 설정 불일치로 효과가 없는 경우를 재현한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/trimming/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/trimming/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/trimming/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/trimming/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("trimming-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 17 · 혼잡과 손실</span>
+<h1>Packet trimming: payload 를 제거하고 헤더를 전달하는 손실 통지</h1><p class="lede">Packet trimming 은 queue 가 가득 찬 스위치가 packet 을 drop 하는 대신 <b>앞부분만 남겨 수신 NIC 로 우선 전달하는</b> 기능이다. payload 는 손실되지만 어느 packet 이 손실됐는지는 즉시 통지된다. 수신 NIC 는 해당 packet 의 재전송만 요청하고, 송신 NIC 는 timeout 을 기다리지 않는다. 최근의 AI 망에서 PFC 를 비활성화하고도 손실을 빨리 복구하는 방법 가운데 하나다. 이 글에서는 SONiC 이 제공하는 PFC 없는 설정에서 시작해 trimming 을 활성화하고, 복구가 얼마나 빨라지는지 측정한다. 이어서 trimming 을 전제로 queue threshold 를 얼마나 낮출 수 있는지, trim 위치를 경로 선택에 어떻게 쓰는지, 설정이 일치하지 않으면 어떻게 되는지 확인한다.</p>
+<div class="keep"><p><b>핵심 세 가지</b></p><ol class="keep3">
+<li><b>Trimming 은 혼잡을 줄이지 않는다. 손실을 즉시 통지할 뿐이다.</b> 같은 incast 의 완료 시간은 timeout 을 기다리면 97 µs, trim 하면 63 µs 였다. 이상적인 망에서는 62 µs 다. 재전송한 packet 의 수는 줄지 않았다.</li>
+<li><b>따라서 queue threshold 를 낮출 수 있다.</b> threshold 를 1 MB 에서 55 KB 로 낮추자 packet 의 P99 지연이 17 µs 에서 1.7 µs 로 줄었다. 완료 시간은 125 µs 에서 132 µs 로 조금 늘었다. Trimming 없이 낮추면 252 ~ 645 µs 가 걸린다.</li>
+<li><b>스위치와 NIC 에 같은 DSCP 가 설정되어야 한다.</b> 스위치가 trim 하더라도 NIC 가 그 DSCP 를 인식하지 못하면 효과가 없다. 링크에서 손상된 packet 처럼 혼잡이 아닌 원인의 손실은 trimming 으로 감지할 수 없다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">0</b><span>설계대로 rail 안에서 보낼 때의 trimmed packet</span></div><div><b class="k">4,042 → 256 B</b><span>trim 전후의 packet 크기. Cumulus Linux 의 기본값(256 B) 기준</span></div><div><b class="k">97 → 63 µs</b><span>메시지 192개 incast 의 완료 시간 (이상적인 망 62 µs)</span></div><div><b class="k">17 → 1.7 µs</b><span>queue threshold 를 1 MB 에서 55 KB 로 낮췄을 때 packet 의 P99 지연</span></div><div><b class="k">73 → 98 %</b><span>trim 없이 도착한 다른 작업의 packet. trim 위치로 경로를 회피하기 전과 후</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#why">사용 이유</a></li><li><a href="#plan">시험망과 IP plan</a></li><li><a href="#before">trimming 비활성화</a></li><li><a href="#set">설정</a></li><li><a href="#state">설정 후 상태</a></li><li><a href="#inside">trimmed packet 의 전달</a></li><li><a href="#short">shallow queue</a></li><li><a href="#where">trim 위치</a></li><li><a href="#wrong">설정 불일치</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">증상과 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 packet trimming 을 쓰는 이유</h2>
+<p><a href="/ko/net/ecn/">ECN 글</a>에서 다룬 혼잡 제어는 queue 가 길어진 뒤에 동작한다. 혼잡 제어가 반응하기 전에 buffer 가 가득 차면 packet 은 drop 되고, 수신 측은 후속 packet 이 도착하거나 timeout 이 만료되어야 손실을 감지한다. Trimming 을 쓰는 스위치는 <b>packet 을 drop 하는 대신 앞부분만 남겨 별도의 queue 로 보낸다.</b> 이 queue 는 거의 비어 있으므로 trimmed packet 은 queue 에 쌓인 데이터보다 먼저 전달된다. 남은 헤더에 packet 번호가 있으므로 수신 측은 해당 packet 의 재전송만 즉시 요청한다. payload 를 복구하는 기능이 아니라 손실된 packet 을 즉시 통지하는 기능이다.</p>
+<h3>손실 감지 방법 세 가지</h3>
+<p>PFC 를 활성화하면 buffer 가 가득 차기 전에 스위치가 송신을 중지시키므로 혼잡에 의한 손실이 없다. 대신 혼잡과 무관한 트래픽까지 정지한다. 그래서 PFC 를 쓰지 않는 AI 망도 운영되고 있다. OpenAI 와 Microsoft 등이 개발한 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC</a> 는 PFC 를 비활성화한 best-effort(lossy) Ethernet 을 전제로 한다. PFC 가 없으면 packet 이 손실될 수 있고, <b>손실을 얼마나 빨리 감지하느냐가 성능을 결정한다.</b> collective 는 마지막 packet 이 도착해야 끝나기 때문이다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 340" role="img" aria-label="timeout 은 65.5 µs 를 기다리고, OOO 감지는 후속 packet 의 ACK 가 필요하고, trimmed packet 을 받으면 즉시 NACK 을 보낸다" style="min-width:820px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="158.0" y="18.0" class="t tb keep" text-anchor="middle">timeout 을 기다린다</text><text x="158.0" y="35.0" class="t sm" text-anchor="middle">만료 전에는 손실을 알 수 없다</text><text x="48.0" y="58.0" class="t sm" text-anchor="middle">송신</text><line x1="48" y1="66" x2="48" y2="330" class="life"/><text x="158.0" y="58.0" class="t sm" text-anchor="middle">스위치</text><line x1="158" y1="66" x2="158" y2="330" class="life"/><text x="268.0" y="58.0" class="t sm" text-anchor="middle">수신</text><line x1="268" y1="66" x2="268" y2="330" class="life"/><text x="40.0" y="82.0" class="t sm tn" text-anchor="end">1</text><line x1="48.0" y1="78.0" x2="264.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><text x="40.0" y="99.0" class="t sm tn" text-anchor="end">2</text><line x1="48.0" y1="95.0" x2="153.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><path d="M153,108 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="40.0" y="116.0" class="t sm tn" text-anchor="end">3</text><line x1="48.0" y1="112.0" x2="264.0" y2="146.0" class="ar" marker-end="url(#ah-w)"/><path d="M268,146 L53,180" class="ar dash" marker-end="url(#ah-w)"/><rect x="43" y="112" width="10" height="176" class="bar hot"/><text x="62.0" y="238.0" class="t sm tb tn" text-anchor="start">65.5 µs</text><line x1="48.0" y1="288.0" x2="264.0" y2="322.0" class="ar" marker-end="url(#ah-w)"/><text x="40.0" y="292.0" class="t sm tb tn" text-anchor="end">2</text><text x="146.0" y="328.0" class="t sm hl" text-anchor="start">재전송 2</text><text x="470.0" y="18.0" class="t tb keep" text-anchor="middle">OOO 로 감지한다</text><text x="470.0" y="35.0" class="t sm" text-anchor="middle">후속 packet 이 있어야 감지한다</text><text x="360.0" y="58.0" class="t sm" text-anchor="middle">송신</text><line x1="360" y1="66" x2="360" y2="330" class="life"/><text x="470.0" y="58.0" class="t sm" text-anchor="middle">스위치</text><line x1="470" y1="66" x2="470" y2="330" class="life"/><text x="580.0" y="58.0" class="t sm" text-anchor="middle">수신</text><line x1="580" y1="66" x2="580" y2="330" class="life"/><text x="352.0" y="82.0" class="t sm tn" text-anchor="end">1</text><line x1="360.0" y1="78.0" x2="576.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="99.0" class="t sm tn" text-anchor="end">2</text><line x1="360.0" y1="95.0" x2="465.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><path d="M465,108 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="352.0" y="116.0" class="t sm tn" text-anchor="end">3</text><line x1="360.0" y1="112.0" x2="576.0" y2="146.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="133.0" class="t sm tn" text-anchor="end">4</text><line x1="360.0" y1="129.0" x2="576.0" y2="163.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="150.0" class="t sm tn" text-anchor="end">5</text><line x1="360.0" y1="146.0" x2="576.0" y2="180.0" class="ar" marker-end="url(#ah-w)"/><path d="M580,146 L365,180" class="ar dash" marker-end="url(#ah-w)"/><path d="M580,163 L365,197" class="ar dash" marker-end="url(#ah-w)"/><path d="M580,180 L365,214" class="ar dash" marker-end="url(#ah-w)"/><line x1="360.0" y1="226.0" x2="576.0" y2="260.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="230.0" class="t sm tb tn" text-anchor="end">2</text><text x="458.0" y="266.0" class="t sm hl" text-anchor="start">재전송 2</text><text x="782.0" y="18.0" class="t tb keep" text-anchor="middle">trimmed packet 을 받는다</text><text x="782.0" y="35.0" class="t sm" text-anchor="middle">1 RTT 뒤에 감지한다</text><text x="672.0" y="58.0" class="t sm" text-anchor="middle">송신</text><line x1="672" y1="66" x2="672" y2="330" class="life"/><text x="782.0" y="58.0" class="t sm" text-anchor="middle">스위치</text><line x1="782" y1="66" x2="782" y2="330" class="life"/><text x="892.0" y="58.0" class="t sm" text-anchor="middle">수신</text><line x1="892" y1="66" x2="892" y2="330" class="life"/><text x="664.0" y="82.0" class="t sm tn" text-anchor="end">1</text><line x1="672.0" y1="78.0" x2="888.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><text x="664.0" y="99.0" class="t sm tn" text-anchor="end">2</text><line x1="672.0" y1="95.0" x2="777.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><circle cx="782" cy="113" r="5" class="dot node"/><line x1="787" y1="113" x2="888" y2="127" class="ln a" stroke-dasharray="5 4" marker-end="url(#ah-w)"/><text x="664.0" y="116.0" class="t sm tn" text-anchor="end">3</text><line x1="672.0" y1="112.0" x2="888.0" y2="146.0" class="ar" marker-end="url(#ah-w)"/><path d="M892,128 L677,162" class="ar dash" marker-end="url(#ah-w)"/><text x="798.0" y="160.0" class="t sm tb tn hl" text-anchor="start">NACK 2</text><line x1="672.0" y1="170.0" x2="888.0" y2="204.0" class="ar" marker-end="url(#ah-w)"/><text x="664.0" y="174.0" class="t sm tb tn" text-anchor="end">2</text><text x="770.0" y="210.0" class="t sm hl" text-anchor="start">재전송 2</text></svg></div><figcaption>그림 1. 스위치가 2번 packet 을 전달하지 못했을 때 송신 NIC 가 손실을 감지하는 세 가지 방법. 시간축은 위에서 아래이고 비례하지 않는다. 가운데 방법은 후속 packet 이 충분해야 동작한다. 메시지의 끝부분이 손실되면 왼쪽처럼 timeout 을 기다린다.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">방법</th><th scope="col">감지 시점</th><th scope="col">한계</th></tr></thead><tbody><tr><th scope="row">timeout</th><td data-l="감지 시점"><span>65.5 µs 뒤. RTT 의 약 60배</span></td><td data-l="한계"><span>그동안 400G 링크로 3.3 MB 를 보낼 수 있다. 짧게 설정하면 지연된 packet 까지 재전송한다</span></td></tr><tr><th scope="row">OOO(out-of-order) 감지</th><td data-l="감지 시점"><span>후속 packet 이 여러 개 도착한 뒤</span></td><td data-l="한계"><span>packet spraying 에서는 정상일 때도 순서가 바뀐다. 메시지 끝부분에는 후속 packet 이 없다</span></td></tr><tr><th scope="row">trimming</th><td data-l="감지 시점"><span>1 RTT. 1.1 µs 와 queue 대기 시간</span></td><td data-l="한계"><span>혼잡으로 인한 손실만 감지한다. 스위치와 NIC 가 모두 지원해야 한다</span></td></tr></tbody></table></div>
+<h3>2026년의 적용 현황</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">구분</th><th scope="col">사용 방식</th></tr></thead><tbody><tr><th scope="row">MRC (OpenAI, Microsoft 등)</th><td data-l="사용 방식"><span>Microsoft 의 Fairwater 는 PFC 를 비활성화하고 MRC 를 쓴다. packet 을 여러 경로에 분산하고, trimmed packet 만 NACK 으로 재전송을 요청한다. <b>trim 없는 손실은 경로 장애로 판단한다</b></span></td></tr><tr><th scope="row">Ultra Ethernet 1.1</th><td data-l="사용 방식"><span>스위치에서는 선택 기능이고, NIC 는 trimmed packet 을 처리할 수 있어야 한다. 권장 queue threshold 는 trimming 이 있을 때 1 BDP, 없을 때 2 ~ 5 BDP 다</span></td></tr><tr><th scope="row">NVIDIA Spectrum (Cumulus Linux 5.19)</th><td data-l="사용 방식"><span>PFC 없는 RoCE profile(lossy multi TC)에서 기본으로 활성화된다. Spectrum-4 이상</span></td></tr><tr><th scope="row">SONiC 202511 ~</th><td data-l="사용 방식"><span>설정과 카운터를 제공한다. 기본값은 비활성화이고 운영자가 활성화한다</span></td></tr></tbody></table></div>
+<h3>Trimming 도 상시 동작을 전제로 하지 않는다</h3>
+<p>trimmed packet 은 앞 구간 링크의 대역폭을 이미 쓴 뒤 payload 를 잃은 packet 이다. 재전송하면 같은 링크를 한 번 더 쓴다. 트래픽을 rail 안에 두고 uplink 를 충분히 확보하면 trim 이 발생하지 않는다. <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> 글의 원칙은 여기에도 적용된다. <b>정상 운영 중에 trimmed packet 이 계속 발생하면 배치나 설정에 문제가 있다는 신호</b>다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>Fairwater 에 대한 내용의 출처는 <a href="https://techcommunity.microsoft.com/blog/azurehighperformancecomputingblog/building-resilient-networks-for-ai-supercomputers/4516919" target="_blank" rel="noopener">Microsoft 의 글</a>(2026년 5월)이다. MRC 가 손실을 구분하는 방법은 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a>(2026)과 <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">transport 논문</a>에 있다. 모든 손실이 장애는 아니므로, MRC 는 제외한 경로를 probe 로 다시 확인한다. <a href="https://www.opencompute.org/documents/ocp-mrc-1-0-pdf/" target="_blank" rel="noopener">OCP 의 MRC 1.0 규격</a>에서 trimmed packet 의 수신은 필수이고, NACK 생성은 협상으로 정하는 선택 기능이다.</li><li><a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격 1.1</a> 의 3.6.4.4절에 NIC 와 스위치의 요구 사항, 3.6.17절에 권장 threshold, 4.1절에 trimming 규칙이 있다. BDP(bandwidth-delay product)는 링크 속도 × RTT 다. 400 Gbit/s 와 1.1 µs 이면 55 KB 다. 규격 4.1절에는 trimming 의 연혁도 정리되어 있다. trimmed packet 을 데이터와 같은 queue 에 넣은 <a href="https://www.usenix.org/conference/nsdi14/technical-sessions/presentation/cheng" target="_blank" rel="noopener">Cutting Payload</a>(NSDI 2014) 다음에, 별도의 queue 로 우선 전달하는 NDP(SIGCOMM 2017)가 나왔다.</li><li>65.5 µs 는 <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">MRC 논문</a>의 timeout 식 1.024 × 2^n µs 에서 n = 6 인 값이다. <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격</a>에는 30 µs 를 초기값으로 쓰는 예가 있다. 실제 값은 망의 규모에 맞춰 정한다.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. 시험망과 IP plan: DSCP 와 queue 세 개</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 392" role="img" aria-label="tray1 의 두 NIC 에서 온 packet 이 leaf2 의 tray2 rail1 방향 포트에 집중된다" style="min-width:820px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="300.0" y1="60.0" x2="300.0" y2="142.0" class="wire r0"/><line x1="594.0" y1="60.0" x2="346.0" y2="142.0" class="wire r0"/><line x1="346.0" y1="60.0" x2="594.0" y2="142.0" class="wire r0"/><line x1="640.0" y1="60.0" x2="640.0" y2="142.0" class="wire r0"/><line x1="257.0" y1="190.0" x2="214.0" y2="268.0" class="wire r0"/><line x1="343.0" y1="190.0" x2="386.0" y2="268.0" class="wire"/><line x1="597.0" y1="190.0" x2="554.0" y2="268.0" class="wire r0"/><line x1="683.0" y1="190.0" x2="726.0" y2="268.0" class="wire r0"/><rect x="220.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="300.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="560.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="640.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="220.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="300.0" y="171.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="560.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="640.0" y="171.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="140.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="214.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="214.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><rect x="312.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="386.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail0</text><text x="386.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.2</text><rect x="480.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="554.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail1</text><text x="554.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.0</text><rect x="652.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="726.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="726.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><circle cx="700" cy="226" r="12" class="dot node"/><text x="700.0" y="230.0" class="t sm tb tn keep onfill" text-anchor="middle">1</text><circle cx="726" cy="350" r="12" class="dot node"/><text x="726.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">2</text><circle cx="214" cy="350" r="12" class="dot node"/><text x="214.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">3</text><circle cx="554" cy="350" r="12" class="dot node"/><text x="554.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">3</text><text x="214.0" y="380.0" class="t sm tb keep" text-anchor="middle">송신 NIC: 재전송</text><text x="554.0" y="380.0" class="t sm tb keep" text-anchor="middle">송신 NIC</text><text x="746.0" y="380.0" class="t sm tb keep" text-anchor="middle">수신 NIC: NACK</text><text x="724.0" y="222.0" class="t sm tb keep" text-anchor="start">queue 3이 가득 찬 포트:</text><text x="724.0" y="239.0" class="t sm tb keep" text-anchor="start">trim 또는 drop 한다</text><text x="14.0" y="28.0" class="t tb sm keep" text-anchor="start">DSCP → queue</text><text x="14.0" y="50.0" class="t sm tn" text-anchor="start">5</text><text x="62.0" y="50.0" class="t sm tn" text-anchor="start">→ 3</text><text x="94.0" y="50.0" class="t sm" text-anchor="start">데이터</text><text x="14.0" y="68.0" class="t sm tn" text-anchor="start">11, 21</text><text x="62.0" y="68.0" class="t sm tn" text-anchor="start">→ 4</text><text x="94.0" y="68.0" class="t sm" text-anchor="start">trimmed packet</text><text x="14.0" y="86.0" class="t sm tn" text-anchor="start">48</text><text x="62.0" y="86.0" class="t sm tn" text-anchor="start">→ 5</text><text x="94.0" y="86.0" class="t sm" text-anchor="start">ACK, NACK</text></svg></div><figcaption>그림 2. 시험망과 이 글의 incast. tray1 의 두 NIC 가 tray2 rail1 로 동시에 보내면, leaf2 의 tray2 rail1 방향 포트(1)에 packet 이 집중된다. trimmed packet 을 받은 NIC(2)가 NACK 을 보내고, 송신 NIC(3)가 해당 packet 만 재전송한다.</figcaption></figure>
+<p><a href="/ko/net/ip-plan/">기준망</a>의 E-W 망이다. 주소는 바꾸지 않는다. Trimming 에서 IP plan 과 함께 정해야 하는 것은 <b>DSCP plan</b> 이다. 데이터, trimmed packet, 제어 packet 이 서로 다른 DSCP 를 쓰고, 모든 스위치가 각 DSCP 를 같은 queue 에 매핑해야 한다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.2em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.0em"></colgroup><thead><tr><th scope="col">Packet</th><th scope="col">출발지 → 목적지</th><th scope="col">DSCP</th><th scope="col">Queue</th></tr></thead><tbody><tr><th scope="row">데이터 (4,042 B)</th><td data-l="출발지 → 목적지"><span>172.16.0.0 → 172.16.64.2</span></td><td data-l="DSCP"><span>5</span></td><td data-l="Queue"><span>3. 가득 차면 trim</span></td></tr><tr><th scope="row">trimmed packet (256 B)</th><td data-l="출발지 → 목적지"><span>데이터와 같다</span></td><td data-l="DSCP"><span>11 (8절에서는 21도)</span></td><td data-l="Queue"><span>4</span></td></tr><tr><th scope="row">ACK, NACK</th><td data-l="출발지 → 목적지"><span>172.16.64.2 → 172.16.0.0</span></td><td data-l="DSCP"><span>48</span></td><td data-l="Queue"><span>5</span></td></tr></tbody></table></div>
+<p>이 값은 <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/device/mellanox/x86_64-nvidia_sn5600-r0/Mellanox-SN5600-C256S1" target="_blank" rel="noopener">SONiC 이 SN5600 용으로 제공하는 template</a> 가운데 PFC 를 쓰지 않는 것(<code class="nb" translate="no">Mellanox-SN5600-C256S1</code>)에서 가져왔다. NVIDIA 의 Cumulus Linux 도 PFC 없는 RoCE profile 에 같은 값을 쓴다. 데이터 queue 하나는 shared buffer 의 잔여량에 따라 약 1 MB 까지 늘어날 수 있고, trim queue 와 데이터 queue 는 DWRR 로 링크 대역폭을 나눠 쓴다.</p>
+<p>스위치의 ASIC 과 서버의 NIC 는 <a href="/ko/net/ecn/">앞의 두 글</a>처럼 프로그램으로 대체한다. <code class="nb" translate="no">asic.py</code> 는 SONiC 이 ASIC_DB 에 쓴 설정대로 packet 을 trim 하고, <code class="nb" translate="no">nic.py</code> 는 최근 NIC 의 동작을 모사한다. packet 을 16개 경로에 분산하고, 손실된 packet 만 재전송하고, ACK 를 받지 못한 packet 의 수(window)를 제한한다. 링크는 400 Gbit/s 대신 20 Mbit/s 로 동작하지만, <b>출력의 시간은 모두 400 Gbit/s 로 환산한 값이다.</b></p>
+<p>파일 네 개를 기준망의 디렉터리에 저장한다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: 주소표에 DSCP 와 NIC 의 값을 추가한 것</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: packet trimming
+# switch  its role in SONiC&#x27;s templates  ports that carry RDMA: to trays / to other switches
+trim    leaf1   ToRRouter   Ethernet16=tray1  Ethernet20=tray2  Ethernet0=spine1  Ethernet4=spine2
+trim    leaf2   ToRRouter   Ethernet16=tray1  Ethernet20=tray2  Ethernet0=spine1  Ethernet4=spine2
+trim    spine1  LeafRouter  Ethernet0=leaf1   Ethernet4=leaf2
+trim    spine2  LeafRouter  Ethernet0=leaf1   Ethernet4=leaf2
+# DSCP: data goes into queue 3, control (ACK, NACK) into queue 5, cut packets into queue 4
+dscp    data 5  control 48  fabric 11  last 21
+# every cable carries 20 Mbit/s instead of 400 Gbit/s, so time runs 20,000 times slower.  One metre of cable takes 5.05 ns, here 101 us
+speed   bits 20000000
+cable   tray-leaf 5   leaf-spine 40
+# the NICs, in real units: us, and packets of 4,042 bytes.  start: what the longest round trip without queues (1.1 us) holds
+nic     start 14  target 1.1  timeout 65.5  avoid 100  paths 16
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">trim.sh</code>: template 을 적용하고, trimming 을 활성화⁠·비활성화하고, 카운터를 읽는다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-trim" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-trim" translate="no"><code>#!/bin/bash
+# trim.sh: packet trimming on the switches named in plan.txt.   (run as root, after bgp.sh)
+#   cables                     gives every cable its length, the time that a packet travels, and tells SONiC that the ports have 400 Gbit/s
+#   lossy                      the buffer and QoS settings that SONiC ships for an SN5600 without PFC
+#   asic                       starts asic.py on every switch, with all counters at 0
+#   on SIZE DSCP QUEUE [SWITCH]    cuts packets that do not fit into queue 3, instead of dropping them
+#   off [SWITCH]               drops them again
+#   ports SIZE TC QUEUE        the DSCP of a cut packet depends on the port: one for ports to trays, one for ports to switches
+#   depth BYTES                queue 3 holds at most so much, and ECN begins at a fifth of it; &quot;shipped&quot; goes back to SONiC&#x27;s values
+#   corrupt SWITCH:PORT N      this cable loses N percent of the packets, as a bad connector does
+#   cut                        what every switch has cut, sent and dropped since asic.py started
+#   stop                       stops asic.py
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+switches=$(awk &#x27;$1 == &quot;trim&quot; { print $2 }&#x27; plan.txt)
+ports() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;trim&quot; &amp;&amp; $2 == s { for (i = 4; i &lt;= NF; i++) { split($i, a, &quot;=&quot;); print a[1], a[2] } }&#x27; plan.txt; }
+word() { awk -v k=&quot;$1&quot; -v n=&quot;$2&quot; &#x27;$1 == k { print $n }&#x27; plan.txt; }
+each() { for s in ${2:-$switches}; do L &quot;$s&quot; &quot;$1&quot; &amp; done; wait; }
+long() { tc qdisc replace dev &quot;$1&quot; root netem delay &quot;$(($2 * 101))us&quot; limit 100000; }
+data=&#x27;$(sonic-db-cli CONFIG_DB KEYS &quot;BUFFER_PROFILE|queue3_*&quot; | cut -d&quot;|&quot; -f2)&#x27;                 # the profiles of queue 3
+case ${1:-} in
+cables)
+  for d in leaf1-p{1,2} leaf2-p{1,2} spine1-p{1,2} spine2-p{1,2}; do long &quot;$d&quot; &quot;$(word cable 5)&quot;; done
+  for d in leaf1-p{5,6} leaf2-p{5,6} tray1-p{1,2} tray2-p{1,2}; do long &quot;$d&quot; &quot;$(word cable 3)&quot;; done
+  for s in $switches; do L &quot;$s&quot; &quot;for p in $(ports &quot;$s&quot; | cut -d&#x27; &#x27; -f1 | paste -sd&#x27; &#x27;); do sudo config interface speed \$p 400000; done&quot; &amp; done; wait; sleep 5
+  for t in &quot;tray1 172.16.0.0 172.16.64.2&quot; &quot;tray2 172.16.0.2 172.16.64.0&quot;; do                # a new speed takes the port down and up
+    set -- $t; until ip netns exec &quot;$1&quot; ping -c 1 -W 1 -I &quot;$2&quot; &quot;$3&quot; &gt; /dev/null; do sleep 1; done; done ;;
+lossy)
+  for s in $switches; do
+    role=$(awk -v s=&quot;$s&quot; &#x27;$1 == &quot;trim&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt)
+    c=&quot;sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; type $role &gt; /dev/null&quot;
+    while read -r p n; do r=$(awk -v s=&quot;$n&quot; &#x27;$1 == &quot;trim&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt)
+      c+=&quot;; sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_NEIGHBOR|$p&#x27; name $n &gt; /dev/null; sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_NEIGHBOR_METADATA|$n&#x27; type ${r:-Server} &gt; /dev/null&quot;; done &lt; &lt;(ports &quot;$s&quot;)
+    L &quot;$s&quot; &quot;$c; X=/usr/share/sonic/device/x86_64-kvm_x86_64-r0/Mellanox-SN5600-C256S1
+      sudo sonic-cfggen -d -t \$X/buffers.json.j2,config-db -t \$X/qos.json.j2,config-db -y /etc/sonic/sonic_version.yml --write-to-db&quot; &amp; done; wait; sleep 10 ;;
+asic)
+  for s in $switches; do
+    L &quot;$s&quot; &quot;echo $(base64 -w0 asic.py) | base64 -d | sudo tee /usr/local/bin/asic.py &gt; /dev/null; sudo systemctl stop asic 2&gt; /dev/null; docker exec swss swssloglevel -l WARN -c syncd &gt; /dev/null
+      printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/asic.py $(word speed 3) $(ports &quot;$s&quot; | cut -d&#x27; &#x27; -f1 | paste -sd&#x27; &#x27;)\nRestart=on-failure\n&#x27; | sudo tee /etc/systemd/system/asic.service &gt; /dev/null
+      sudo counterpoll queue interval 1000 &gt; /dev/null; sudo counterpoll watermark interval 1000 &gt; /dev/null; sudo systemctl daemon-reload; sudo systemctl start asic; sleep 3&quot; &amp; done; wait; sleep 1 ;;
+on) each &quot;for p in $data; do sudo config mmu -p \$p -t on &gt; /dev/null; done; sudo config switch-trimming global --size $2 --dscp $3 --queue $4&quot; &quot;${5:-}&quot;; sleep 1 ;;
+off) each &quot;for p in $data; do sudo config mmu -p \$p -t off &gt; /dev/null; done&quot; &quot;${2:-}&quot;; sleep 1 ;;
+ports)
+  for s in $switches; do c=
+    while read -r p n; do case $n in tray*) m=TO_TRAY ;; *) m=TO_SWITCH ;; esac; c+=&quot;; sonic-db-cli CONFIG_DB HSET &#x27;PORT_QOS_MAP|$p&#x27; tc_to_dscp_map $m &gt; /dev/null&quot;; done &lt; &lt;(ports &quot;$s&quot;)
+    L &quot;$s&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;TC_TO_DSCP_MAP|TO_TRAY&#x27; $3 $(word dscp 9) &gt; /dev/null; sonic-db-cli CONFIG_DB HSET &#x27;TC_TO_DSCP_MAP|TO_SWITCH&#x27; $3 $(word dscp 7) &gt; /dev/null; sleep 1$c
+      sudo config switch-trimming global --size $2 --dscp from-tc --tc $3 --queue $4&quot; &amp; done; wait; sleep 1 ;;
+depth)
+  if [ &quot;$2&quot; = shipped ]; then c= e=&quot;166912 282624 5&quot;; else e=&quot;$(($2 / 5)) $(($2 * 4 / 5)) 100&quot;
+    c=&quot;t=\$(sonic-db-cli CONFIG_DB HGET &#x27;BUFFER_PROFILE|queue3_downlink_lossy_profile&#x27; packet_discard_action)
+      sonic-db-cli CONFIG_DB HSET &#x27;BUFFER_POOL|egress_fixed_pool&#x27; type egress mode static size 13221785 &gt; /dev/null; sleep 1
+      sonic-db-cli CONFIG_DB HSET &#x27;BUFFER_PROFILE|queue3_fixed&#x27; pool egress_fixed_pool size 0 static_th $2 packet_discard_action \${t:-drop} &gt; /dev/null; sleep 1&quot;
+  fi
+  read -r min max most &lt;&lt;&lt; &quot;$e&quot;; c+=$&#x27;\n&#x27;&quot;for w in DOWNLINK UPLINK; do sudo ecnconfig -p AZURE_LOSSY_\${w}_Q3 -gmin $min -gmax $max -gdrop $most &gt; /dev/null; done&quot;
+  for s in $switches; do q=
+    while read -r p n; do case $s-$n in leaf*-tray* | spine*) m=downlink ;; *) m=uplink ;; esac; m=queue3_${m}_lossy_profile; [ &quot;$2&quot; = shipped ] || m=queue3_fixed
+      q+=&quot;; sonic-db-cli CONFIG_DB HSET &#x27;BUFFER_QUEUE|$p|3&#x27; profile $m &gt; /dev/null&quot;; done &lt; &lt;(ports &quot;$s&quot;)
+    L &quot;$s&quot; &quot;$c$q&quot; &amp; done; wait; sleep 2 ;;
+corrupt) d=${2/:/-p}; e=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;); for x in &quot;$d&quot; &quot;${e/:/-p}&quot;; do tc qdisc replace dev &quot;$x&quot; root netem delay &quot;$(($(word cable 5) * 101))us&quot; loss &quot;$3%&quot; limit 100000; done ;;
+stop) each &quot;sudo systemctl stop asic 2&gt; /dev/null; true&quot; ;;
+cut)
+  for s in $switches; do
+    L &quot;$s&quot; &#x27;show queue counters --all&#x27; | awk -v s=&quot;$s&quot; &#x27;/^ *Ethernet/ { gsub(&quot;,&quot;, &quot;&quot;); if ($5 + $7 &gt; 0) printf &quot;%-7s %-11s queue %s: %d cut, %d of them sent, %d dropped; dropped whole: %d\n&quot;, s, $1, substr($2, 3), $7, $8, $9, $5 }&#x27;; done ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">asic.py</code>: ASIC 을 대체하는 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-asic" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-asic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;asic.py: the part of a switch ASIC that packet trimming needs, in software.   (trim.sh runs it on every switch, as root)
+It takes its settings from ASIC_DB, where SONiC writes them for a real chip, and carries the RoCE packets through the queues of every port.
+A packet that finds its queue full is dropped, or cut and sent on in the trim queue.  The counters go to the virtual chip of SONiC, so that `show queue counters` sees them.
+  asic.py BITS_PER_SECOND PORT...&quot;&quot;&quot;
+import collections
+import json
+import multiprocessing
+import random
+import re
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+from swsscommon.swsscommon import DBConnector, FieldValuePairs, NotificationProducer, SonicV2Connector
+
+SPEED, PORTS = float(sys.argv[1]), sys.argv[2:]
+QUEUE, PORT, TRIM, PROFILE = &quot;SAI_QUEUE_&quot;, &quot;SAI_PORT_&quot;, &quot;SAI_SWITCH_ATTR_PACKET_TRIM_&quot;, &quot;SAI_BUFFER_PROFILE_ATTR_&quot;
+
+
+def settings(db):                                                            # what SONiC has told the chip
+    asic = lambda kind, oid: (db.get_all(&quot;ASIC_DB&quot;, f&quot;ASIC_STATE:SAI_OBJECT_TYPE_{kind}:{oid}&quot;) or {}) if oid else {}
+    conf = lambda key: db.get_all(&quot;CONFIG_DB&quot;, key) or {}
+    name, seen = {k: db.get_all(&quot;COUNTERS_DB&quot;, f&quot;COUNTERS_{k}_NAME_MAP&quot;) or {} for k in (&quot;PORT&quot;, &quot;QUEUE&quot;)}, {}
+
+    def once(kind, oid, make):                                               # many queues share one profile
+        if (kind, oid) not in seen:
+            seen[kind, oid] = make(asic(kind, oid))
+        return seen[kind, oid]
+
+    def qos(a, b):
+        return lambda m: {x[&quot;key&quot;][a]: x[&quot;value&quot;][b] for x in json.loads(m.get(&quot;SAI_QOS_MAP_ATTR_MAP_TO_VALUE_LIST&quot;, &#x27;{&quot;list&quot;: []}&#x27;))[&quot;list&quot;]}
+
+    def buffer(b):                                                           # pool, its size, alpha, a fixed threshold instead of alpha, and whether to cut
+        n = lambda k: int(b.get(PROFILE + k, 0))
+        return (b.get(PROFILE + &quot;POOL_ID&quot;), once(&quot;BUFFER_POOL&quot;, b.get(PROFILE + &quot;POOL_ID&quot;), lambda x: int(x.get(&quot;SAI_BUFFER_POOL_ATTR_SIZE&quot;, 0))), 2.0 ** n(&quot;SHARED_DYNAMIC_TH&quot;),
+                n(&quot;SHARED_STATIC_TH&quot;) if b.get(PROFILE + &quot;THRESHOLD_MODE&quot;, &quot;&quot;).endswith(&quot;STATIC&quot;) else None, b.get(PROFILE + &quot;PACKET_ADMISSION_FAIL_ACTION&quot;, &quot;&quot;).endswith(&quot;TRIM&quot;))
+
+    def ecn(w):                                                              # from where to where the probability of CE grows, and how far
+        n = lambda k: int(w.get(&quot;SAI_WRED_ATTR_GREEN_&quot; + k, 0))
+        return (n(&quot;MIN_THRESHOLD&quot;), n(&quot;MAX_THRESHOLD&quot;), n(&quot;DROP_PROBABILITY&quot;) / 100) if re.search(&quot;GREEN|ALL&quot;, w.get(&quot;SAI_WRED_ATTR_ECN_MARK_MODE&quot;, &quot;&quot;)) else None
+
+    s = {&quot;oid&quot;: {**{p: name[&quot;PORT&quot;].get(p) for p in PORTS}, **{(p, n): name[&quot;QUEUE&quot;].get(f&quot;{p}:{n}&quot;) for p in PORTS for n in range(8)}}}
+    chip = next((db.get_all(&quot;ASIC_DB&quot;, k) for k in db.keys(&quot;ASIC_DB&quot;, &quot;ASIC_STATE:SAI_OBJECT_TYPE_SWITCH:*&quot;) or []), {})
+    s[&quot;trim&quot;] = (int(chip.get(TRIM + &quot;SIZE&quot;, 128)), int(chip[TRIM + &quot;QUEUE_INDEX&quot;]), chip.get(TRIM + &quot;DSCP_RESOLUTION_MODE&quot;, &quot;&quot;).endswith(&quot;FROM_TC&quot;),
+                 int(chip.get(TRIM + &quot;DSCP_VALUE&quot;, 0)), int(chip.get(TRIM + &quot;TC_VALUE&quot;, 0))) if TRIM + &quot;QUEUE_INDEX&quot; in chip else None
+    for p in PORTS:
+        port, q = asic(&quot;PORT&quot;, s[&quot;oid&quot;][p]), [asic(&quot;QUEUE&quot;, s[&quot;oid&quot;][p, n]) for n in range(8)]
+        to = lambda k, a, b: once(&quot;QOS_MAP&quot;, port.get(PORT + &quot;ATTR_QOS_&quot; + k), qos(a, b))
+        s[p] = {&quot;tc&quot;: to(&quot;DSCP_TO_TC_MAP&quot;, &quot;dscp&quot;, &quot;tc&quot;), &quot;q&quot;: to(&quot;TC_TO_QUEUE_MAP&quot;, &quot;tc&quot;, &quot;qidx&quot;), &quot;dscp&quot;: to(&quot;TC_AND_COLOR_TO_DSCP_MAP&quot;, &quot;tc&quot;, &quot;dscp&quot;),
+                &quot;out&quot;: [once(&quot;BUFFER_PROFILE&quot;, x.get(QUEUE + &quot;ATTR_BUFFER_PROFILE_ID&quot;), buffer) for x in q], &quot;mark&quot;: [once(&quot;WRED&quot;, x.get(QUEUE + &quot;ATTR_WRED_PROFILE_ID&quot;), ecn) for x in q],
+                &quot;weight&quot;: [int(conf(&quot;SCHEDULER|&quot; + conf(f&quot;QUEUE|{p}|{n}&quot;).get(&quot;scheduler&quot;, &quot;-&quot;)).get(&quot;weight&quot;, 1)) for n in range(8)]}
+    s[&quot;route&quot;] = []
+    for key in db.keys(&quot;APPL_DB&quot;, &quot;ROUTE_TABLE:172.16.*&quot;) or []:
+        r, net = db.get_all(&quot;APPL_DB&quot;, key) or {}, key.split(&quot;:&quot;, 1)[1]
+        addr, _, bits = net.partition(&quot;/&quot;)
+        hops = []
+        for port, hop in zip(r.get(&quot;ifname&quot;, &quot;&quot;).split(&quot;,&quot;), r.get(&quot;nexthop&quot;, &quot;&quot;).split(&quot;,&quot;)):
+            for k in [f&quot;NEIGH_TABLE:{port}:{hop}&quot;] if hop not in (&quot;&quot;, &quot;0.0.0.0&quot;) else db.keys(&quot;APPL_DB&quot;, f&quot;NEIGH_TABLE:{port}:172.16.*&quot;) or []:
+                mac = (db.get_all(&quot;APPL_DB&quot;, k) or {}).get(&quot;neigh&quot;)
+                if port in PORTS and mac and mac != &quot;00:00:00:00:00:00&quot;:
+                    hops.append((port, bytes.fromhex((mac + open(f&quot;/sys/class/net/{port}/address&quot;).read().strip()).replace(&quot;:&quot;, &quot;&quot;)) + b&quot;\x08\x00&quot;))
+        s[&quot;route&quot;].append((32 - int(bits or 32), struct.unpack(&quot;!I&quot;, socket.inet_aton(addr))[0], sorted(hops)))
+    s[&quot;route&quot;].sort()                                                        # the longest prefix first
+    return s
+
+
+def redis(*names):
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    db = SonicV2Connector()
+    for name in names:
+        db.connect(name)
+    return db
+
+
+def follow(pipe):                                                            # a process of its own: tells about every change of the settings
+    db, last = redis(&quot;ASIC_DB&quot;, &quot;APPL_DB&quot;, &quot;COUNTERS_DB&quot;, &quot;CONFIG_DB&quot;), None
+    while True:
+        s = settings(db)
+        if s != last:
+            pipe.send(s)
+            last = s
+        time.sleep(0.2)
+
+
+def report(pipe, oids):                                                      # another one: hands the counters to the virtual chip
+    db, told = redis(&quot;ASIC_DB&quot;), {}
+    real = {name: db.get(&quot;ASIC_DB&quot;, &quot;VIDTORID&quot;, oid) for name, oid in oids.items() if oid}
+    chip = NotificationProducer(DBConnector(&quot;ASIC_DB&quot;, 0, True), &quot;SAI_VS_UNITTEST_CHANNEL&quot;)     # the door through which SONiC&#x27;s own tests set counters
+    chip.send(&quot;enable_unittests&quot;, &quot;true&quot;, FieldValuePairs())
+    while True:
+        for name, stats in pipe.recv().items():
+            if name in real and told.get(name) != stats:
+                chip.send(&quot;set_stats&quot;, real[name], FieldValuePairs([(k, str(int(v))) for k, v in stats.items()]))
+                told[name] = stats
+
+
+def kernel(forwards):                                                        # while asic.py runs, the kernel must not forward the same packets
+    tc = lambda *a: subprocess.run([&quot;docker&quot;, &quot;exec&quot;, &quot;swss&quot;, &quot;tc&quot;, *a], stderr=subprocess.DEVNULL)
+    for p in PORTS:
+        tc(&quot;qdisc&quot;, &quot;replace&quot;, &quot;dev&quot;, p, &quot;clsact&quot;)
+        tc(&quot;filter&quot;, &quot;del&quot;, &quot;dev&quot;, p, &quot;ingress&quot;)
+        if not forwards:
+            tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, p, &quot;ingress&quot;, &quot;protocol&quot;, &quot;ip&quot;, &quot;flower&quot;, &quot;ip_proto&quot;, &quot;udp&quot;, &quot;dst_port&quot;, &quot;4791&quot;, &quot;action&quot;, &quot;drop&quot;)
+
+
+def leave(*_):
+    kernel(True)
+    for h in helpers:
+        h.kill()
+    sys.exit(0)
+
+
+here, there = multiprocessing.Pipe()
+counters, chip = multiprocessing.Pipe()
+helpers = [multiprocessing.Process(target=follow, args=(there,), daemon=True)]
+helpers[0].start()
+s = here.recv()
+helpers.append(multiprocessing.Process(target=report, args=(chip, s[&quot;oid&quot;]), daemon=True))
+helpers[1].start()
+kernel(False)
+signal.signal(signal.SIGTERM, leave)
+wire, ports = {}, {}
+for p in PORTS:
+    w = wire[p] = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))    # ETH_P_ALL: sees a packet before the tc filter drops it
+    w.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 25)                             # SO_RCVBUFFORCE
+    w.bind((p, 0))
+    ports[w.fileno()] = p
+poll = select.poll()
+for fd in ports:
+    poll.register(fd, select.POLLIN)
+queue = {(p, n): collections.deque() for p in PORTS for n in range(8)}       # packets waiting to leave
+waiting, used, free = collections.Counter(), collections.Counter(), collections.Counter()    # bytes in a queue, in a pool; when a port has time again
+served, clock = collections.Counter(), collections.Counter()                 # fair queueing by weight, as DWRR does it
+kinds = [&quot;PACKETS&quot;, &quot;BYTES&quot;, &quot;DROPPED_PACKETS&quot;, &quot;TRIM_PACKETS&quot;, &quot;TX_TRIM_PACKETS&quot;, &quot;DROPPED_TRIM_PACKETS&quot;, &quot;WRED_ECN_MARKED_PACKETS&quot;, &quot;SHARED_WATERMARK_BYTES&quot;]
+count = {**{(p, n): dict.fromkeys([QUEUE + &quot;STAT_&quot; + k for k in kinds], 0) for p, n in queue}, **{p: dict.fromkeys([PORT + &quot;STAT_&quot; + k for k in kinds[3:6]], 0) for p in PORTS}}
+high = [collections.Counter(), collections.Counter()]
+tick = told = time.monotonic()
+
+
+def add(p, q, what, n=1):                                                    # one more in a counter of the queue, and for trimming also of the port
+    count[p, q][QUEUE + &quot;STAT_&quot; + what] += n
+    if &quot;TRIM&quot; in what:
+        count[p][PORT + &quot;STAT_&quot; + what] += n
+
+
+def fits(p, q, size):                                                        # admission: a fixed threshold, or alpha times what is still free in the pool
+    pool, total, alpha, fixed, _ = s[p][&quot;out&quot;][q]
+    return waiting[p, q] + size &lt;= (alpha * max(0, total - used[pool]) if fixed is None else fixed)
+
+
+def plus(packet, tos, hops):                                                 # another DSCP/ECN byte, fewer hops, and the checksum that goes with it
+    x = struct.unpack(&quot;!H&quot;, packet[24:26])[0] + 0x100 * hops + packet[15] - tos + 0xFFFF
+    x = (x &amp; 0xFFFF) + (x &gt;&gt; 16)
+    return packet[:15] + bytes([tos]) + packet[16:22] + bytes([packet[22] - hops, 17]) + struct.pack(&quot;!H&quot;, (x &amp; 0xFFFF) + (x &gt;&gt; 16)) + packet[26:]
+
+
+def arrive(p, packet):
+    if packet[12:14] != b&quot;\x08\x00&quot; or packet[23] != 17 or packet[36:38] != b&quot;\x12\xb7&quot;:
+        return                                                               # only RoCE: UDP to port 4791
+    to = struct.unpack(&quot;!I&quot;, packet[30:34])[0]
+    hops = next((h for bits, net, h in s[&quot;route&quot;] if to &gt;&gt; bits == net &gt;&gt; bits and h), None)
+    if not hops or packet[22] &lt; 2:
+        return
+    out, head = hops[struct.unpack(&quot;!H&quot;, packet[34:36])[0] % len(hops)]      # the source port chooses the cable: even ports the first one
+    q = s[p][&quot;q&quot;].get(s[p][&quot;tc&quot;].get(packet[15] &gt;&gt; 2, 0), 0)
+    packet, was = head + plus(packet, packet[15], 1)[14:], None
+    if not fits(out, q, len(packet)):
+        if not (s[&quot;trim&quot;] and s[out][&quot;out&quot;][q][4]):
+            add(out, q, &quot;DROPPED_PACKETS&quot;)
+            return
+        size, queue_index, from_tc, dscp, tc = s[&quot;trim&quot;]                     # cut it; the length in the IP header stays as it was, as on the ASICs that SONiC supports
+        packet, was = plus(packet, (s[out][&quot;dscp&quot;].get(tc, 0) if from_tc else dscp) &lt;&lt; 2 | packet[15] &amp; 3, 0)[:size], q
+        add(out, was, &quot;TRIM_PACKETS&quot;)
+        q = queue_index
+        if not fits(out, q, len(packet)):                                    # the trim queue is full as well
+            add(out, was, &quot;DROPPED_TRIM_PACKETS&quot;)
+            return
+    if not queue[out, q]:
+        served[out, q] = max(served[out, q], clock[out])
+    waiting[out, q] += len(packet)
+    used[s[out][&quot;out&quot;][q][0]] += len(packet)
+    high[0][out, q] = max(high[0][out, q], waiting[out, q])
+    queue[out, q].append((packet, s[out][&quot;out&quot;][q][0], was))
+
+
+def leave_port(p, now):                                                      # sends what may be sent; returns when to look again
+    while free[p] &lt;= now:
+        q = min((n for n in range(8) if queue[p, n]), key=lambda n: served[p, n], default=None)
+        if q is None:
+            return now + 1
+        packet, pool, was = queue[p, q].popleft()
+        size, mark = len(packet), s[p][&quot;mark&quot;][q]
+        if mark and packet[15] &amp; 3 and (waiting[p, q] &gt;= mark[1] or waiting[p, q] &gt; mark[0] and random.random() &lt; mark[2] * (waiting[p, q] - mark[0]) / (mark[1] - mark[0])):
+            packet = plus(packet, packet[15] | 3, 0)                         # CE is set when a packet leaves, as switches do
+            add(p, q, &quot;WRED_ECN_MARKED_PACKETS&quot;)
+        wire[p].send(packet)
+        clock[p] = served[p, q]
+        served[p, q] += size / s[p][&quot;weight&quot;][q]
+        free[p] = max(free[p], now - 0.003) + size * 8 / SPEED
+        waiting[p, q] -= size
+        used[pool] -= size
+        add(p, q, &quot;PACKETS&quot;)
+        add(p, q, &quot;BYTES&quot;, size)
+        if was is not None:
+            add(p, was, &quot;TX_TRIM_PACKETS&quot;)
+    return free[p]
+
+
+while True:
+    now = time.monotonic()
+    wake = min(leave_port(p, now) for p in PORTS)
+    for fd, _ in poll.poll(max(0.0, min(wake, tick + 0.05) - time.monotonic()) * 1000):
+        for _ in range(8):
+            try:
+                packet, where = wire[ports[fd]].recvfrom(10000, socket.MSG_DONTWAIT)
+            except BlockingIOError:
+                break
+            if where[2] != socket.PACKET_OUTGOING:
+                arrive(ports[fd], packet)
+    now = time.monotonic()
+    if now - tick &gt;= 0.05:
+        tick = now
+        for key in queue:
+            count[key][QUEUE + &quot;STAT_SHARED_WATERMARK_BYTES&quot;] = max(high[0][key], high[1][key])
+        counters.send({k: dict(v) for k, v in count.items()})
+        while here.poll():
+            s = here.recv()
+        if now - told &gt; 1:
+            told, high = now, [collections.Counter(waiting), high[0]]
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">nic.py</code>: NIC 를 대체하는 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-nic" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-nic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;nic.py: NICs in the trays that spread the packets of a message over all paths and send single packets again.   (run as root)
+  nic.py ROUNDS WHAT...      WHAT is one of
+    tray1/rail0:tray2/rail1:N:PACKETS    N messages of so many packets of 4,000 bytes; in every round all messages start together
+    steady:tray2/rail0:tray1/rail1       another job: one path, the full speed of the cable, no congestion control
+    gap:N                                a packet also counts as lost when N packets that were sent later have been acknowledged
+    avoid                                after a cut in the fabric the sender does not use that path for a while
+Every packet is acknowledged.  A NIC that receives a cut packet asks for it at once.  When neither happens, the sender waits for its timeout.&quot;&quot;&quot;
+import collections
+import multiprocessing
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+plan = [line.split() for line in open(&quot;plan.txt&quot;) if line.strip() and line[0] != &quot;#&quot;]
+ADDR = {f&quot;{w[1]}/{w[2]}&quot;: w[3].split(&quot;/&quot;)[0] for w in plan if w[0] == &quot;host&quot;}
+SPEED, DSCP, NIC = ({k: float(v) for k, v in zip(w[1::2], w[2::2])} for kind in (&quot;speed&quot;, &quot;dscp&quot;, &quot;nic&quot;) for w in plan if w[0] == kind)
+DSCP, SPEED, SIZE, PATHS = {k: int(v) for k, v in DSCP.items()}, SPEED[&quot;bits&quot;], 4000, int(NIC[&quot;paths&quot;])
+US = 1e-6 * 400e9 / SPEED                                                    # a microsecond in a network of 400 Gbit/s takes so long here
+TIME = lambda size: (size + 42) * 8 / SPEED                                  # the time of a packet on the cable
+DATA, ACK, NACK, ASK, HERE = range(5)
+HEAD = struct.Struct(&quot;!BBHHIHd&quot;)                                             # what, the DSCP of a cut packet, round, message, packet, try, time of sending
+
+
+class Message:
+    &quot;&quot;&quot;The sender&#x27;s side: which packets are on their way, which are to be sent again, and how many may be on their way.
+    The last is NSCC of Ultra Ethernet 1.1, simplified: ECN tells when, delay tells how much, and every lost packet takes one away.&quot;&quot;&quot;
+    def __init__(self, number, peer, packets):
+        self.number, self.peer, self.packets = number, ADDR[peer], packets
+        self.fresh()
+
+    def fresh(self):
+        self.next, self.size, self.wait, self.flying, self.again = 0, NIC[&quot;start&quot;], 0.0, {}, collections.deque()
+        self.tries, self.waits = collections.Counter(), collections.Counter()
+
+    def take(self):                                                          # the next packet to send, if one may be sent
+        if len(self.flying) &gt;= int(self.size) or not self.again and self.next == self.packets:
+            return None
+        if self.again:
+            return self.again.popleft()
+        self.next += 1
+        return self.next - 1
+
+    def acked(self, k, trial, trip, base, ce, now):
+        late = (trip - base) / (NIC[&quot;target&quot;] * US)                          # what the queues have added, 1 = the target
+        if not ce:
+            self.size = min(1.5 * NIC[&quot;start&quot;], self.size + max(4 * (1 - late), 0.25) / self.size)
+        elif late &gt; 1 and now &gt;= self.wait:
+            self.size, self.wait = max(1.0, self.size * max(0.5, 1 - 0.8 * (1 - 1 / late))), now + trip
+        if k in self.again:                                                  # it was not lost after all
+            self.again.remove(k)
+        return self.flying.pop(k, None)
+
+    def lost(self, k):
+        del self.flying[k]
+        self.again.append(k)
+        self.size = max(1.0, self.size - 1)
+
+
+def nic(name, sends, lengths, steady, gap, avoid, start, left, done, results):
+    space, dev = name.split(&quot;/&quot;)
+    os.setns(os.open(f&quot;/run/netns/{space}&quot;, os.O_RDONLY))
+    wire = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x800))     # sees cut packets as well; the kernel throws them away
+    wire.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 26)                          # SO_RCVBUFFORCE
+    wire.bind((dev, 0))
+    deaf = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)                  # keeps the kernel from answering &quot;port unreachable&quot;
+    deaf.bind((ADDR[name], 4791))
+    out = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+    out.bind((ADDR[name], 0))
+
+    def send(peer, path, dscp, *head, size=HEAD.size):                       # the source port chooses the path
+        nonlocal free
+        ip = struct.pack(&quot;!BBHHHBBH4s4s&quot;, 0x45, dscp &lt;&lt; 2 | 2 * (dscp == DSCP[&quot;data&quot;]), 28 + size, 0, 0x4000, 64, 17, 0, socket.inet_aton(ADDR[name]), socket.inet_aton(peer))
+        out.sendto(ip + struct.pack(&quot;!HHHH&quot;, 49152 + path, 4791, 8 + size, 0) + HEAD.pack(*head) + bytes(size - HEAD.size), (peer, 0))
+        free = max(free, time.monotonic() - 0.003) + TIME(size)              # when the cable is free for the next packet
+
+    free, messages = 0.0, [Message(*x) for x in sends]
+    at = {m.number: m for m in messages}
+    base, bad, got, delays, tally = {}, {}, collections.defaultdict(set), [], collections.Counter()
+    for peer in {m.peer for m in messages}:                                  # the round trip without queues
+        for path in range(PATHS):
+            send(peer, path, DSCP[&quot;control&quot;], ASK, 0, 0, 0, path, 0, time.monotonic())
+            time.sleep(0.02)
+    look, path, turn, now_in = 0.0, 0, 0, -1
+    poll = select.poll()
+    poll.register(wire, select.POLLIN)
+    while not done.value:
+        now = time.monotonic()
+        if now_in + 1 &lt; len(start) and 0 &lt; start[now_in + 1] &lt;= now:         # the next round
+            now_in += 1
+            for m in messages:
+                m.fresh()
+        if now &gt;= look:                                                      # is anything overdue?  Every further timeout of a packet is twice as long
+            look = now + 0.005
+            for m in messages:
+                for k, (sent, trial, _, _) in list(m.flying.items()):
+                    if now &gt; sent + NIC[&quot;timeout&quot;] * US * 2 ** m.waits[k]:
+                        m.lost(k)
+                        m.waits[k] += 1
+                        tally[&quot;timeout&quot;] += 1
+        if free &lt;= now and now_in &gt;= 0:
+            peer = None
+            for i in range(len(messages)):                                   # the messages in turn
+                m = messages[(turn + i) % len(messages)]
+                if (k := m.take()) is not None:
+                    for _ in range(PATHS):                                   # the next path that is not to be avoided
+                        path = (path + 1) % PATHS
+                        if bad.get((m.peer, path), 0.0) &lt;= now:
+                            break
+                    m.tries[k] += 1
+                    m.flying[k] = [now, m.tries[k], path, 0]
+                    peer, head, turn = m.peer, (DATA, 0, now_in, m.number, k, m.tries[k], now), (turn + i + 1) % len(messages)
+                    break
+            if steady:
+                peer, path, head = ADDR[steady], 0, (DATA, 0, now_in, 0xFFFF, 0, 1, now)
+            if peer:
+                send(peer, path, DSCP[&quot;data&quot;], *head, size=SIZE)
+                tally[&quot;sent&quot;] += 1
+        poll.poll(max(0.0, min(free if free &gt; now else now + 0.002, now + 0.005) - time.monotonic()) * 1000)
+        for _ in range(32):
+            try:
+                packet = wire.recv(9000, socket.MSG_DONTWAIT)
+            except BlockingIOError:
+                break
+            if packet[9] != 17 or packet[22:24] != b&quot;\x12\xb7&quot; or len(packet) &lt; 28 + HEAD.size:
+                continue
+            what, code, r, number, k, trial, born = HEAD.unpack_from(packet, 28)
+            now, dscp, peer = time.monotonic(), packet[1] &gt;&gt; 2, socket.inet_ntoa(packet[12:16])
+            if what == ASK:
+                send(peer, k, DSCP[&quot;control&quot;], HERE, 0, 0, 0, k, 0, born)
+            elif what == HERE:
+                base[peer] = min(base.get(peer, 9.0), now - born)
+            elif what == DATA and len(packet) &lt; struct.unpack(&quot;!H&quot;, packet[2:4])[0]:                    # cut on the way
+                tally[&quot;cut&quot;, dscp] += 1
+                if dscp in (DSCP[&quot;fabric&quot;], DSCP[&quot;last&quot;]):                 # a NIC knows it by its DSCP and asks for the whole packet at once
+                    send(peer, k % PATHS, DSCP[&quot;control&quot;], NACK, dscp, r, number, k, trial, born)
+            elif what == DATA:
+                if number == 0xFFFF:
+                    tally[&quot;steady&quot;] += 1
+                    continue
+                delays.append(now - born)
+                send(peer, k % PATHS, DSCP[&quot;control&quot;], ACK, packet[1] &amp; 3 == 3, r, number, k, trial, born)
+                tally[&quot;marked&quot;] += packet[1] &amp; 3 == 3
+                tally[&quot;twice&quot;] += k in got[r, number]
+                got[r, number].add(k)
+                if len(got[r, number]) == lengths[number]:
+                    got[r, number].add(-1)                                   # complete
+                    with left.get_lock():
+                        left.value -= 1
+            elif r == now_in and number in at:
+                m = at[number]
+                if what == ACK:
+                    was = m.acked(k, trial, now - born, base.get(peer, 0.0), code, now)
+                    for x, f in list(m.flying.items()) if gap and was else ():
+                        f[3] += f[0] &lt; was[0]
+                        if f[3] &gt;= gap:
+                            m.lost(x)
+                            tally[&quot;gap&quot;] += 1
+                elif k in m.flying and m.flying[k][1] == trial:
+                    if avoid and code == DSCP[&quot;fabric&quot;]:
+                        tally[&quot;avoided&quot;] += bad.get((peer, m.flying[k][2]), 0.0) &lt;= now
+                        bad[peer, m.flying[k][2]] = now + NIC[&quot;avoid&quot;] * US
+                    m.lost(k)
+                    tally[&quot;nack&quot;] += 1
+    results.put((name, tally, delays))
+
+
+def main():
+    rounds, sends, steady, gap, avoid = int(sys.argv[1]), [], {}, 0, False
+    for what in sys.argv[2:]:
+        w = what.split(&quot;:&quot;)
+        if w[0] == &quot;steady&quot;:
+            steady[w[1]] = w[2]
+        elif w[0] == &quot;gap&quot;:
+            gap = int(w[1])
+        elif w[0] == &quot;avoid&quot;:
+            avoid = True
+        else:
+            sends += [(w[0], w[1], int(w[3]))] * int(w[2])
+    start, left, done = multiprocessing.Array(&quot;d&quot;, rounds), multiprocessing.Value(&quot;i&quot;, 0), multiprocessing.Value(&quot;i&quot;, 0)
+    results, jobs = multiprocessing.SimpleQueue(), []
+    for name in sorted({x for s in sends for x in s[:2]} | set(steady) | set(steady.values())):
+        mine = [(n, peer, packets) for n, (a, peer, packets) in enumerate(sends) if a == name]
+        lengths = {n: packets for n, (_, b, packets) in enumerate(sends) if b == name}
+        jobs.append(multiprocessing.Process(target=nic, args=(name, mine, lengths, steady.get(name), gap, avoid, start, left, done, results), daemon=True))
+    for j in jobs:
+        j.start()
+    time.sleep(2)
+    took = []
+    for r in range(rounds):
+        left.value = len(sends)
+        start[r] = begin = time.monotonic() + 0.1
+        while left.value &gt; 0 and time.monotonic() &lt; begin + 5000 * US:
+            time.sleep(0.001)
+        took.append((time.monotonic() - begin) / US if left.value &lt;= 0 else float(&quot;inf&quot;))
+        time.sleep(20 * US)
+    done.value = 1
+    got = dict((n, (t, d)) for n, t, d in (results.get() for _ in jobs))
+    into = collections.Counter()
+    for _, b, packets in sends:
+        into[b] += packets
+    best = max(into.values()) * TIME(SIZE) / US
+    delays = sorted(x / US for _, d in got.values() for x in d)
+    at = lambda v, part: sorted(v)[int(part * (len(v) - 1))]
+    size = SIZE * sum(x[2] for x in sends) / 1e6
+    print(f&quot;{len(sends)} messages, {size:.1f} MB, {rounds} times.  With an ideal network they would take {best:.0f} us&quot;)
+    print(f&quot;all messages complete after    {at(took, 0.5):6.0f} us   best {min(took):.0f}   worst {max(took):.0f}&quot;)
+    print(f&quot;a packet arrives after         {at(delays, 0.5):6.1f} us   P99 {at(delays, 0.99):.1f}&quot;)
+    print(f&quot;{&#x27;NIC&#x27;:13}{&#x27;sent&#x27;:&gt;6} | again after {&#x27;NACK&#x27;:&gt;6}{&#x27;gap&#x27;:&gt;6}{&#x27;timeout&#x27;:&gt;9} | whole ones received | cut ones received, by DSCP&quot;)
+    for n, (t, d) in sorted(got.items()):
+        cut = &quot;  &quot;.join(f&quot;{k[1]}: {v}&quot; for k, v in sorted((k, v) for k, v in t.items() if isinstance(k, tuple)))
+        print(f&quot;{n.replace(&#x27;/&#x27;, &#x27; &#x27;):13}{t[&#x27;sent&#x27;]:6} | {t[&#x27;nack&#x27;]:18}{t[&#x27;gap&#x27;]:6}{t[&#x27;timeout&#x27;]:9} | {len(d) + t[&#x27;steady&#x27;]:19} | {cut or &#x27;-&#x27;}&quot;)
+    twice = sum(t[&quot;twice&quot;] for t, _ in got.values())
+    if twice:
+        print(f&quot;{twice} packets arrived twice&quot;)
+    if avoid:
+        print(f&quot;a path was avoided {sum(t[&#x27;avoided&#x27;] for t, _ in got.values())} times&quot;)
+    for a, b in steady.items():
+        print(f&quot;the other job: {100 * got[b][0][&#x27;steady&#x27;] / max(1, got[a][0][&#x27;sent&#x27;]):.1f} % of its packets arrived whole&quot;)
+
+
+main()
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x trim.sh
+</code></pre></div>
+<details class="exact fold"><summary>재현 방법: 실행 순서와 절 사이에 필요한 명령</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./trim.sh cables
+./trim.sh lossy
+./trim.sh asic
+
+# section 4, at the end: the same settings on all four switches, and all counters at 0 again
+./trim.sh on 256 11 4
+./trim.sh asic
+
+# section 7, before the first run. To repeat the removed and the refused setting of section 9 as shown,
+# run those commands now: they need a switch that has never had --tc (section 8)
+./trim.sh asic
+
+# section 7: queue 3 holds one BDP
+./trim.sh depth 55000
+./trim.sh asic
+
+# section 7, before the runs without trimming
+./trim.sh off
+./trim.sh asic
+
+# section 7, before the run with five BDPs
+./trim.sh depth 275000
+./trim.sh asic
+
+# section 8, before the first run
+./trim.sh depth 55000
+./trim.sh on 256 11 4
+./trim.sh asic
+
+# section 8, before the last two runs
+./trim.sh asic
+
+# section 9, cut packets stay in the data queue
+./trim.sh on 256 11 3
+./trim.sh asic
+
+# section 9, a DSCP that the NICs do not know
+./trim.sh on 256 48 6
+./trim.sh asic
+
+# section 9, one switch without trimming
+./trim.sh on 256 11 4
+./trim.sh off leaf2
+./trim.sh asic
+
+# section 9, a cable that loses packets
+./trim.sh on 256 11 4 leaf2
+./trim.sh corrupt leaf1:1 1
+./trim.sh asic
+
+# section 9, the cable is replaced
+./trim.sh corrupt leaf1:1 0
+./trim.sh asic
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>먼저 설계대로 전송한다. NIC 네 개가 같은 rail 의 목적지 NIC 로 128 KB 메시지를 여덟 개씩 동시에 보내고, 이를 열 번 반복한다. trimming 은 아직 비활성화 상태다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9; ./bgp.sh advertise; ./trim.sh cables; ./trim.sh lossy; ./trim.sh asic</b>
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail0:8:128 tray2/rail0:tray1/rail0:8:128 tray1/rail1:tray2/rail1:8:128 tray2/rail1:tray1/rail1:8:128; ./trim.sh cut</b>
+32 messages, 16.4 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 84
+a packet arrives after            0.1 us   P99 0.3
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10240 |                  0     0        0 |               10240 | -
+tray1 rail1   10240 |                  0     0        0 |               10240 | -
+tray2 rail0   10240 |                  0     0        0 |               10240 | -
+tray2 rail1   10240 |                  0     0        0 |               10240 | -</pre></div>
+<p>이상적인 망의 83 µs 와 거의 같은 84 µs 에 끝났고, 재전송한 packet 은 없다. <code class="nb" translate="no">trim.sh cut</code> 의 출력도 비어 있다. trim 하거나 drop 한 packet 이 없다는 뜻이다. <b>이것이 정상 상태다. 이후의 절은 설계를 벗어난 경우를 다룬다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>template 의 원본은 <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/device/mellanox/x86_64-nvidia_sn5600-r0/Mellanox-SN5600-C256S1" target="_blank" rel="noopener">sonic-buildimage</a>, Cumulus 의 값은 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE/" target="_blank" rel="noopener">RoCE 문서</a>의 “Lossy Multi TC Profile” 에 있다. DSCP 5와 6이 queue 3, 11 ~ 40이 queue 4, 41 ~ 50이 queue 5에 매핑되고, DWRR 가중치는 queue 3과 4가 22로 같다.</li><li>queue 하나의 threshold 는 고정값이 아니라 잔여 buffer 의 1/128 이다(alpha 2^−7). buffer 는 132,217,856 B 이고, 혼잡한 queue 가 하나뿐이면 1.02 MB, packet 254개까지 늘어난다.</li><li>“이상적인 망” 은 부하가 가장 높은 수신 NIC 의 링크가 처음부터 끝까지 유휴 없이 데이터만 수신할 때의 소요 시간이다. 헤더와 경로 지연은 포함하지 않았다.</li><li>NIC 의 window 는 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet</a> 의 NSCC 를 단순화한 것이다. packet 14개(1 BDP)로 시작하고, 손실된 packet 하나마다 한 개씩 줄인다. 특정 제품의 동작이 아니다.</li></ul></details>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. trimming 비활성화 상태: timeout 과 유휴 링크</h2>
+<p>tray1 의 두 NIC 가 tray2 rail1 로 16 KB 메시지를 96개씩, 모두 192개를 동시에 보낸다. 작은 메시지가 동시에 한 NIC 로 집중되는 incast 다. 메시지 하나가 packet 네 개뿐이므로 혼잡 제어가 반응하기 전에 모두 송신된다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        97 us   best 97   worst 97
+a packet arrives after           10.5 us   P99 21.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    4575 |                  0     0      735 |                   0 | -
+tray1 rail1    4337 |                  0     0      497 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 1232</pre></div>
+<p>packet 8,912개 가운데 1,232개가 leaf2 에서 drop 됐다. queue 가 threshold 인 약 1 MB 에 도달했기 때문이다. drop 된 packet 은 65.5 µs 의 timeout 이 지난 뒤에야 재전송됐고, 완료 시간은 97 µs 였다. 이상적인 망의 62 µs 보다 56 % 길다. <b>수신 측 링크는 유휴 상태인데, 송신 NIC 는 손실을 감지하지 못해 timeout 을 기다렸다.</b></p>
+<p>sequence 의 gap 으로 손실을 감지하는 방법(OOO 감지)도 시험했다. 후속 packet 여덟 개의 ACK 를 받으면 손실로 판단하도록 바꿔 같은 incast 를 다시 보냈다. 여덟 개는 이 시험에서 정한 값이다. packet spraying 에서는 정상일 때도 순서가 바뀌므로 어느 정도의 여유가 필요하다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4 gap:8</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        97 us   best 97   worst 97
+a packet arrives after           10.5 us   P99 21.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    4480 |                  0     0      640 |                   0 | -
+tray1 rail1    4434 |                  0     0      594 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | -</pre></div>
+<p>결과는 같다. 메시지 하나가 packet 네 개이므로 <b>후속 packet 이 여덟 개에 미치지 못한다.</b> 짧은 메시지와 긴 메시지의 끝부분에는 이 방법이 동작하지 않는다. 1,234개 모두 timeout 까지 기다렸다.</p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. 설정: trim size, DSCP, trim queue</h2>
+<p>leaf2 가 trimming 을 지원하는지, queue 3에 현재 어떤 profile 이 연결되어 있는지 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;show switch-trimming global; redis-cli -n 6 HGETALL &quot;SWITCH_CAPABILITY|switch&quot; | paste -d&quot; &quot; - - | grep TRIM; sonic-db-cli CONFIG_DB HGETALL &quot;BUFFER_QUEUE|Ethernet20|3&quot;; sonic-db-cli CONFIG_DB HGETALL &quot;BUFFER_PROFILE|queue3_downlink_lossy_profile&quot;&#x27;</b>
+No configuration is present in CONFIG DB
+SWITCH|PACKET_TRIMMING_DSCP_RESOLUTION_MODE DSCP_VALUE,FROM_TC
+SWITCH_TRIMMING_CAPABLE true
+SWITCH|PACKET_TRIMMING_QUEUE_RESOLUTION_MODE STATIC,DYNAMIC
+{&#x27;profile&#x27;: &#x27;queue3_downlink_lossy_profile&#x27;}
+{&#x27;dynamic_th&#x27;: &#x27;-7&#x27;, &#x27;pool&#x27;: &#x27;egress_lossy_pool&#x27;, &#x27;size&#x27;: &#x27;0&#x27;}</pre></div>
+<p>STATE_DB 의 <code class="nb" translate="no">SWITCH_TRIMMING_CAPABLE</code> 이 <code class="nb" translate="no">true</code> 다. SAI 가 보고한 지원 여부로, 가상 스위치에서도 <code class="nb" translate="no">true</code> 로 나온다. 나머지 두 줄은 DSCP 와 queue 를 결정하는 방식 가운데 지원하는 값이다. queue 3은 <code translate="no">queue3_downlink_lossy_profile</code> 을 쓰고, 아직 trimming 설정은 없다. 두 가지를 추가한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;for p in queue3_downlink_lossy_profile queue3_uplink_lossy_profile; do sudo config mmu -p $p -t on; done; sudo config switch-trimming global --size 256 --dscp 11 --queue 4; show switch-trimming global&#x27;</b>
++-----------------------------+---------+
+| Configuration               | Value   |
++=============================+=========+
+| Packet trimming size        | 256     |
++-----------------------------+---------+
+| Packet trimming DSCP value  | 11      |
++-----------------------------+---------+
+| Packet trimming TC value    | N/A     |
++-----------------------------+---------+
+| Packet trimming queue index | 4       |
++-----------------------------+---------+</pre></div>
+<ol class="steps">
+<li><b>trim 대상</b>: <code class="nb" translate="no">config mmu -p … -t on</code> 은 buffer profile 에 <code translate="no">packet_discard_action = trim</code> 을 설정한다. 이 profile 을 쓰는 queue 는 가득 차면 drop 하지 않고 trim 한다.</li>
+<li><b>trim 방식</b>: <code translate="no">config switch-trimming global</code> 은 스위치 전체에 하나만 있는 설정이다. 앞의 256 B 를 남기고, DSCP 를 11로 바꾸고, queue 4로 보낸다.</li>
+</ol>
+<p>재시작은 필요 없다. ASIC_DB 에서 두 설정이 모두 반영됐는지 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;redis-cli -n 1 HGETALL &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; | paste -d&quot; &quot; - - | grep TRIM; q=$(sonic-db-cli COUNTERS_DB HGET COUNTERS_QUEUE_NAME_MAP Ethernet20:3); b=$(sonic-db-cli ASIC_DB HGET ASIC_STATE:SAI_OBJECT_TYPE_QUEUE:$q SAI_QUEUE_ATTR_BUFFER_PROFILE_ID); redis-cli -n 1 HGETALL ASIC_STATE:SAI_OBJECT_TYPE_BUFFER_PROFILE:$b | paste -d&quot; &quot; - - | grep -E &quot;TH |FAIL&quot;&#x27;</b>
+SAI_SWITCH_ATTR_PACKET_TRIM_QUEUE_RESOLUTION_MODE SAI_PACKET_TRIM_QUEUE_RESOLUTION_MODE_STATIC
+SAI_SWITCH_ATTR_PACKET_TRIM_DSCP_VALUE 11
+SAI_SWITCH_ATTR_PACKET_TRIM_QUEUE_INDEX 4
+SAI_SWITCH_ATTR_PACKET_TRIM_SIZE 256
+SAI_SWITCH_ATTR_PACKET_TRIM_DSCP_RESOLUTION_MODE SAI_PACKET_TRIM_DSCP_RESOLUTION_MODE_DSCP_VALUE
+SAI_BUFFER_PROFILE_ATTR_SHARED_DYNAMIC_TH -7
+SAI_BUFFER_PROFILE_ATTR_PACKET_ADMISSION_FAIL_ACTION SAI_BUFFER_PROFILE_PACKET_ADMISSION_FAIL_ACTION_DROP_AND_TRIM</pre></div>
+<p>마지막 줄의 <code class="nb" translate="no">DROP_AND_TRIM</code> 은 buffer profile 의 설정이고, 나머지 <code class="nb" translate="no">PACKET_TRIM</code> 으로 시작하는 줄이 스위치 전체의 설정이다. 같은 설정을 네 스위치에 모두 적용한다. <code class="nb" translate="no">trim.sh on 256 11 4</code> 로 실행한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>설정의 구조는 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/packet_trimming/packet-trimming-design.md" target="_blank" rel="noopener">SONiC 의 설계 문서</a>에 있다. queue 를 번호가 아니라 <code class="nb" translate="no">dynamic</code> 으로 설정하면 바뀐 DSCP 를 QoS map 에서 찾아 queue 를 정한다. lossless queue 에서는 trim 하지 않는다. ACL action <code class="nb" translate="no">DISABLE_TRIM</code> 으로 일부 packet 을 trim 대상에서 제외할 수도 있다.</li><li>trim size 는 헤더를 모두 포함할 만큼 커야 한다. NACK 을 생성하려면 어느 연결의 몇 번째 packet 인지 알아야 하기 때문이다. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/Packet-Trimming/" target="_blank" rel="noopener">Cumulus Linux</a> 는 256 ~ 1,024 B 를 허용하고 기본값은 256 B 다. ASIC 에 따라서는 크기를 선택할 수 없다(10절).</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. 설정 후 상태: timeout 없는 재전송</h2>
+<p>3절과 같은 incast 를 다시 보낸다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        63 us   best 63   worst 63
+a packet arrives after           15.4 us   P99 22.1
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    5064 |               1224     0        0 |                   0 | -
+tray1 rail1    4940 |               1100     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 11: 2324
+leaf2   Ethernet20  queue 3: 2324 cut, 2324 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>97 µs 가 63 µs 로 줄어 이상적인 망의 62 µs 와 거의 같아졌다. timeout 은 0이고, 재전송한 packet 은 모두 NACK 을 받은 것이다. leaf2 가 trim 한 2,324개, 전달한 2,324개, tray2 rail1 이 DSCP 11로 수신한 2,324개가 일치한다.</p>
+<p>한 가지를 더 확인해야 한다. <b>온전히 도착하지 못한 packet 은 오히려 늘었다.</b> 3절에서는 1,232개였고 이번에는 2,324개다. NACK 을 받은 송신 NIC 가 즉시 재전송하는데, 그때도 queue 가 가득 차 있어 다시 trim 되는 packet 이 있기 때문이다. 수신 측 링크는 유휴 없이 동작했으므로 완료 시간에는 손해가 없다. 그러나 그만큼 tray1 과 leaf, spine 사이의 링크 대역폭을 더 썼다. <b>Trimming 은 혼잡을 없앤 것이 아니라 복구를 앞당긴 것이다.</b></p>
+<p>운영 중인 스위치에서는 SONiC 의 카운터로 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;show queue counters Ethernet20 --all | grep -E &quot;Port|---|UC[345] &quot;; show interfaces counters trim | grep -E &quot;IFACE|Ethernet20&quot;&#x27;</b>
+      Port    TxQ    Counter/pkts    Counter/bytes    Drop/pkts    Drop/bytes    Trim/pkts    TrimSent/pkts    TrimDrop/pkts
+----------  -----  --------------  ---------------  -----------  ------------  -----------  ---------------  ---------------
+Ethernet20    UC3            7680         31042560            0             0         2324             2324                0
+Ethernet20    UC4            2324           594944            0             0            0                0                0
+Ethernet20    UC5              32             1984            0             0            0                0                0
+      IFACE    STATE    TRIM_PKTS    TRIM_TX_PKTS    TRIM_DRP_PKTS
+ Ethernet20        U        2,324           2,324                0</pre></div>
+<p>queue 3(UC3)의 <code class="nb" translate="no">Trim</code> 이 trim 한 packet, <code class="nb" translate="no">TrimSent</code> 가 그중 전달한 packet, <code class="nb" translate="no">TrimDrop</code> 이 queue 4도 가득 차서 drop 된 packet 이다. trimmed packet 은 queue 4(UC4)로 송신됐다. 2,324개가 594,944 B 이므로 하나에 256 B 다. <b><code class="nb" translate="no">Trim</code> 이 늘고 <code class="nb" translate="no">Drop</code> 이 0이면 정상 동작이고, <code class="nb" translate="no">TrimDrop</code> 이 늘면 timeout 이 다시 발생한다.</b></p>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">6. packet walk: trimmed packet</h2>
+<p>packet 을 세 곳에서 하나씩 캡처했다. tray1 rail0 에서 나가는 데이터, tray2 rail1 에 도착한 trimmed packet(tray1 rail1 이 보낸 것), tray1 rail0 으로 돌아온 NACK 이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>cap() { ip netns exec $1 timeout 14 tcpdump -tnvi $2 --immediate-mode -c 1 &quot;src portrange 49153-49167 and udp[8] = $3 and ip[1] &amp; 0xfc = $4&quot; 2&gt; /dev/null &amp; }; cap tray1 rail0 0 20; cap tray2 rail1 0 44; cap tray1 rail0 2 192; sleep 1; python3 nic.py 2 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4 &gt; /dev/null; sleep 1; ip netns exec tray2 nstat -az IpExtInTruncatedPkts</b>
+IP (tos 0x16,ECT(0), ttl 64, id 0, offset 0, flags [DF], proto UDP (17), length 4028)
+    172.16.0.0.49153 &gt; 172.16.64.2.4791: UDP, length 4000
+IP truncated-ip - 3786 bytes missing! (tos 0x2e,ECT(0), ttl 63, id 0, offset 0, flags [DF], proto UDP (17), length 4028)
+    172.16.64.0.49160 &gt; 172.16.64.2.4791: UDP, length 4000
+IP (tos 0xc0, ttl 61, id 0, offset 0, flags [DF], proto UDP (17), length 48)
+    172.16.64.2.49154 &gt; 172.16.0.0.4791: UDP, length 20
+#kernel
+IpExtInTruncatedPkts            2783               0.0</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 236" role="img" aria-label="4,042 B 의 packet 이 256 B 로 trim 되고 DSCP 가 5에서 11로 바뀐다" style="min-width:820px"><text x="14.0" y="56.0" class="t sm tb keep" text-anchor="start">원본 packet</text><text x="14.0" y="74.0" class="t sm tn" text-anchor="start">4,042 B</text><rect x="150" y="34" width="92" height="52" rx="4" class="cell e"/><text x="196.0" y="56.0" class="t sm" text-anchor="middle">Ethernet</text><text x="196.0" y="72.0" class="t sm tn" text-anchor="middle">14</text><rect x="246" y="34" width="150" height="52" rx="4" class="cell c"/><text x="321.0" y="56.0" class="t sm tb" text-anchor="middle">IP</text><text x="321.0" y="72.0" class="t sm tb tn" text-anchor="middle">DSCP 5</text><rect x="400" y="34" width="70" height="52" rx="4" class="cell c"/><text x="435.0" y="56.0" class="t sm" text-anchor="middle">UDP</text><text x="435.0" y="72.0" class="t sm tn" text-anchor="middle">8</text><rect x="474" y="34" width="120" height="52" rx="4" class="cell c"/><text x="534.0" y="56.0" class="t sm" text-anchor="middle">번호, 시간</text><text x="534.0" y="72.0" class="t sm tn" text-anchor="middle">20</text><rect x="598" y="34" width="330" height="52" rx="4" class="cell a"/><text x="763.0" y="56.0" class="t sm" text-anchor="middle">데이터</text><text x="763.0" y="72.0" class="t sm tn" text-anchor="middle">3,980</text><text x="14.0" y="172.0" class="t sm tb keep" text-anchor="start">trimmed packet</text><text x="14.0" y="190.0" class="t sm tn" text-anchor="start">256 B</text><rect x="150" y="150" width="92" height="52" rx="4" class="cell e"/><text x="196.0" y="172.0" class="t sm" text-anchor="middle">Ethernet</text><text x="196.0" y="188.0" class="t sm tn" text-anchor="middle">14</text><rect x="246" y="150" width="150" height="52" rx="4" class="cell b"/><text x="321.0" y="172.0" class="t sm tb" text-anchor="middle">IP</text><text x="321.0" y="188.0" class="t sm tb tn" text-anchor="middle">DSCP 11</text><rect x="400" y="150" width="70" height="52" rx="4" class="cell c"/><text x="435.0" y="172.0" class="t sm" text-anchor="middle">UDP</text><text x="435.0" y="188.0" class="t sm tn" text-anchor="middle">8</text><rect x="474" y="150" width="120" height="52" rx="4" class="cell c"/><text x="534.0" y="172.0" class="t sm" text-anchor="middle">번호, 시간</text><text x="534.0" y="188.0" class="t sm tn" text-anchor="middle">20</text><rect x="598" y="150" width="74" height="52" rx="4" class="cell a"/><text x="635.0" y="172.0" class="t sm" text-anchor="middle">데이터</text><text x="635.0" y="188.0" class="t sm tn" text-anchor="middle">194</text><rect x="676" y="150" width="252" height="52" rx="4" class="bx none2"/><text x="802.0" y="181.0" class="t sm" text-anchor="middle">3,786 B 는 제거한다</text><text x="246.0" y="222.0" class="t sm tb" text-anchor="start">길이는 4,028 그대로, checksum 은 갱신한다</text><text x="246.0" y="106.0" class="t sm" text-anchor="start">길이 4,028</text></svg></div><figcaption>그림 3. 캡처한 packet 의 trim 전과 후. 앞의 256 B 만 남기고 DSCP 를 바꾼다. 메시지 번호와 packet 번호가 남은 헤더에 있으므로 수신 NIC 가 손실된 packet 을 정확히 식별한다. 칸의 너비는 비례하지 않는다.</figcaption></figure>
+<p>tcpdump 출력에 <code translate="no">truncated-ip - 3786 bytes missing!</code> 경고가 있다. IP 헤더의 길이는 4,028 그대로인데 실제로 수신한 것은 242 B 이기 때문이다. <code class="nb" translate="no">tos</code> 는 0x16(DSCP 5)에서 0x2e(DSCP 11)로 바뀌었고, 하위 2 bit(ECT)는 그대로다. TTL 이 64에서 63이 되었으므로 leaf2 한 대를 거쳤다. <b>leaf2 는 packet 을 trim 한 뒤에도 원래 목적지로 전달했다.</b> NACK 의 TTL 은 61이다. leaf2, spine, leaf1 을 거쳐 돌아왔다.</p>
+<p>마지막 줄은 Linux kernel 의 카운터다. kernel 은 이 packet 을 비정상으로 판단해 drop 했다(<code class="nb" translate="no">IpExtInTruncatedPkts</code> 2,783). <b>수신 측이 Linux kernel 의 TCP⁠·UDP 이면 trimmed packet 이 도착해도 재전송으로 이어지지 않는다.</b> trimmed packet 을 인식하고 NACK 을 생성하는 NIC(MRC, Ultra Ethernet)가 필요하다.</p>
+<h3>SONiC 내부</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 292" role="img" aria-label="SWITCH_TRIMMING 은 SwitchOrch 를 거쳐 SWITCH object 로, BUFFER_PROFILE 은 BufferOrch 를 거쳐 BUFFER_PROFILE object 로 간다" style="min-width:820px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="117.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="394.0" y="20.0" class="t tb keep" text-anchor="middle">swss container</text><text x="628.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC_DB</text><text x="836.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC</text><rect x="14" y="40" width="206" height="56" rx="4" class="cell e"/><text x="117.0" y="64.0" class="t tb sm keep" text-anchor="middle">SWITCH_TRIMMING</text><text x="117.0" y="80.0" class="t sm" text-anchor="middle">크기, DSCP, queue</text><rect x="316" y="40" width="156" height="56" rx="4" class="cell c"/><text x="394.0" y="72.0" class="t tb sm keep" text-anchor="middle">SwitchOrch</text><rect x="540" y="40" width="176" height="56" rx="4" class="cell c"/><text x="628.0" y="64.0" class="t tb sm keep" text-anchor="middle">SWITCH</text><text x="628.0" y="80.0" class="t sm tn" text-anchor="middle">PACKET_TRIM_*</text><line x1="220.0" y1="68.0" x2="313.0" y2="68.0" class="ar" marker-end="url(#ah-v)"/><line x1="472.0" y1="68.0" x2="537.0" y2="68.0" class="ar" marker-end="url(#ah-v)"/><line x1="716.0" y1="68.0" x2="759.0" y2="98.8" class="ar" marker-end="url(#ah-v)"/><rect x="14" y="128" width="206" height="56" rx="4" class="cell e"/><text x="117.0" y="152.0" class="t tb sm keep" text-anchor="middle">BUFFER_PROFILE</text><text x="117.0" y="168.0" class="t sm" text-anchor="middle">packet_discard_action</text><rect x="316" y="128" width="156" height="56" rx="4" class="cell c"/><text x="394.0" y="160.0" class="t tb sm keep" text-anchor="middle">BufferOrch</text><rect x="540" y="128" width="176" height="56" rx="4" class="cell c"/><text x="628.0" y="152.0" class="t tb sm keep" text-anchor="middle">BUFFER_PROFILE</text><text x="628.0" y="168.0" class="t sm tn" text-anchor="middle">DROP_AND_TRIM</text><line x1="220.0" y1="156.0" x2="313.0" y2="156.0" class="ar" marker-end="url(#ah-v)"/><line x1="472.0" y1="156.0" x2="537.0" y2="156.0" class="ar" marker-end="url(#ah-v)"/><line x1="716.0" y1="156.0" x2="759.0" y2="125.2" class="ar" marker-end="url(#ah-v)"/><rect x="762" y="56" width="164" height="112" rx="4" class="cell b"/><text x="844.0" y="92.0" class="t sm" text-anchor="middle">queue 가 가득 차면</text><text x="844.0" y="108.0" class="t sm" text-anchor="middle">앞의 256 B 만 남기고</text><text x="844.0" y="124.0" class="t sm" text-anchor="middle">DSCP 를 바꿔</text><text x="844.0" y="140.0" class="t sm" text-anchor="middle">queue 4에 넣는다</text><rect x="540" y="232" width="176" height="48" rx="4" class="cell e"/><text x="628.0" y="252.0" class="t tb sm keep" text-anchor="middle">COUNTERS_DB</text><text x="628.0" y="268.0" class="t sm tn" text-anchor="middle">Trim, TrimSent, TrimDrop</text><path d="M844,168 L844,256 L719,256" class="ar" marker-end="url(#ah-v)"/><line x1="540.0" y1="256.0" x2="475.0" y2="256.0" class="ar" marker-end="url(#ah-v)"/><rect x="316" y="232" width="156" height="48" rx="4" class="cell c"/><text x="394.0" y="252.0" class="t tb sm keep" text-anchor="middle">show queue counters</text><text x="394.0" y="268.0" class="t sm tn" text-anchor="middle">--all</text></svg></div><figcaption>그림 4. trimming 설정은 두 곳에 있다. trim 방식은 스위치 전체에 하나이고(위), trim 대상은 buffer profile 마다 정한다(아래). 둘 중 하나만 있으면 trim 하지 않는다. 시험에서는 ASIC 의 동작을 asic.py 가 대체하고, 나머지는 실제 SONiC 이다.</figcaption></figure>
+<h3>준비부터 재전송까지</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 634" role="img" aria-label="스위치가 packet 7을 trim 해 전달하고, 수신 NIC 가 NACK 을 보내고, 송신 NIC 가 packet 7만 재전송한다" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="120.0" y="20.0" class="t tb keep" text-anchor="middle">송신 NIC</text><text x="120.0" y="38.0" class="tm keep" text-anchor="middle">tray1 rail0</text><line x1="120" y1="46" x2="120" y2="626" class="life"/><text x="480.0" y="20.0" class="t tb keep" text-anchor="middle">혼잡한 스위치</text><text x="480.0" y="38.0" class="tm keep" text-anchor="middle">leaf2</text><line x1="480" y1="46" x2="480" y2="626" class="life"/><text x="836.0" y="20.0" class="t tb keep" text-anchor="middle">수신 NIC</text><text x="836.0" y="38.0" class="tm keep" text-anchor="middle">tray2 rail1</text><line x1="836" y1="46" x2="836" y2="626" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 준비</text><text x="14.0" y="114.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="91.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="480.0" y="107.0" class="t" text-anchor="middle">queue, map, scheduler</text><text x="480.0" y="123.0" class="tm sm" text-anchor="middle">SN5600 lossy template</text><text x="14.0" y="158.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="135.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="480.0" y="151.0" class="t" text-anchor="middle">SWITCH_TRIMMING, trim</text><text x="480.0" y="167.0" class="tm sm" text-anchor="middle">256 B, DSCP 11, queue 4</text><text x="14.0" y="202.0" class="t tn" text-anchor="start"></text><rect x="750.0" y="179.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="836.0" y="203.0" class="t" text-anchor="middle">DSCP 11과 21을 설정</text><rect x="8" y="220" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="234.0" class="t tb sm keep" text-anchor="start">2. queue 가 가득 차면</text><text x="14.0" y="272.0" class="t tn" text-anchor="start"></text><line x1="124.0" y1="268.0" x2="476.0" y2="268.0" class="ar" marker-end="url(#ah-q)"/><rect x="246.6" y="250.0" width="106.8" height="14" class="bg"/><text x="300.0" y="261.0" class="t" text-anchor="middle">packet 7, DSCP 5</text><rect x="274.9" y="272.0" width="50.2" height="14" class="bg"/><text x="300.0" y="283.0" class="tm sm" text-anchor="middle">4,042 B</text><text x="14.0" y="316.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="293.0" width="172.0" height="38.0" rx="6" class="bx node"/><text x="480.0" y="309.0" class="t" text-anchor="middle">앞의 256 B 만 남긴다</text><text x="480.0" y="325.0" class="tm sm" text-anchor="middle">queue 3 → queue 4</text><text x="14.0" y="360.0" class="t tn" text-anchor="start"></text><line x1="484.0" y1="356.0" x2="832.0" y2="356.0" class="ar" marker-end="url(#ah-q)"/><rect x="600.9" y="338.0" width="114.2" height="14" class="bg"/><text x="658.0" y="349.0" class="t" text-anchor="middle">packet 7, DSCP 11</text><rect x="638.6" y="360.0" width="38.7" height="14" class="bg"/><text x="658.0" y="371.0" class="tm sm" text-anchor="middle">256 B</text><text x="14.0" y="404.0" class="t tn" text-anchor="start"></text><line x1="832.0" y1="400.0" x2="124.0" y2="400.0" class="ar" marker-end="url(#ah-q)"/><rect x="453.0" y="382.0" width="50.0" height="14" class="bg"/><text x="478.0" y="393.0" class="t" text-anchor="middle">NACK 7</text><rect x="428.1" y="404.0" width="99.9" height="14" class="bg"/><text x="478.0" y="415.0" class="tm sm" text-anchor="middle">DSCP 48, queue 5</text><text x="14.0" y="448.0" class="t tn" text-anchor="start"></text><rect x="34.0" y="425.0" width="172.0" height="38.0" rx="6" class="bx node"/><text x="120.0" y="441.0" class="t" text-anchor="middle">window 를 하나 줄인다</text><text x="120.0" y="457.0" class="tm sm" text-anchor="middle">packet 7을 먼저 보낸다</text><text x="14.0" y="492.0" class="t tn" text-anchor="start"></text><line x1="124.0" y1="488.0" x2="476.0" y2="488.0" class="ar" marker-end="url(#ah-q)"/><rect x="246.6" y="470.0" width="106.8" height="14" class="bg"/><text x="300.0" y="481.0" class="t" text-anchor="middle">packet 7, DSCP 5</text><rect x="258.1" y="492.0" width="83.8" height="14" class="bg"/><text x="300.0" y="503.0" class="tm sm" text-anchor="middle">다른 spine 으로</text><text x="14.0" y="536.0" class="t tn" text-anchor="start"></text><line x1="484.0" y1="532.0" x2="832.0" y2="532.0" class="ar" marker-end="url(#ah-q)"/><rect x="629.6" y="514.0" width="56.8" height="14" class="bg"/><text x="658.0" y="525.0" class="t" text-anchor="middle">packet 7</text><rect x="638.3" y="536.0" width="39.4" height="14" class="bg"/><text x="658.0" y="547.0" class="tm sm" text-anchor="middle">ACK 7</text><rect x="8" y="554" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="568.0" class="t tb sm keep" text-anchor="start">3. trimmed packet 도 drop 되면</text><text x="14.0" y="606.0" class="t tn" text-anchor="start"></text><rect x="34.0" y="583.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="120.0" y="599.0" class="t" text-anchor="middle">timeout 뒤에 재전송한다</text><text x="120.0" y="615.0" class="tm sm" text-anchor="middle">65.5 µs, 131 µs, …</text></svg></div><figcaption>그림 5. 준비부터 재전송까지의 순서. trimmed packet 도 queue 를 거치므로 drop 될 수 있다. 따라서 trimming 을 활성화해도 timeout 은 유지한다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>Ultra Ethernet 4.1절에 따르면 스위치는 trim 한 뒤 IP 길이와 checksum 을 갱신하고, IPv4 checksum 은 유효해야 한다(MUST). 반면 SONiC 의 <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testplan/Packet_Trimming_Testplan.md" target="_blank" rel="noopener">test plan</a>에는 두 값을 다시 계산하지 않는다고 적혀 있다. 시험 환경의 <code class="nb" translate="no">asic.py</code> 는 길이는 그대로 두고, TTL 과 DSCP 의 변경분만 checksum 에 반영한다. 규격에서 수신 NIC 가 DSCP 로만 판단하고 길이는 확인하지 않도록 정한 것도 이런 구현 차이를 고려한 것으로 보인다(내 해석).</li><li>시험의 packet 은 InfiniBand 헤더(BTH) 대신 20 B 의 단순한 헤더를 쓴다. 헤더에는 메시지 번호, packet 번호, 송신 시각이 있다. UDP 목적지 포트, DSCP, 경로 선택은 실제와 같은 방식이다.</li><li>혼잡으로 trim 된 packet 에는 CE 를 추가로 마킹하지 않는 것이 Ultra Ethernet 의 규칙이다. trim 자체가 더 강한 혼잡 신호이기 때문이다. template 의 queue 4에서도 ECN min threshold 는 사실상 도달할 수 없는 값(158 MB)이다.</li></ul></details>
+</section>
+<section id="short" aria-labelledby="h-short"><h2 id="h-short">7. shallow queue 로 충분한 이유</h2>
+<p>5절에서 완료 시간은 이상적인 망과 거의 같아졌지만, queue 가 1 MB 까지 차면서 packet 의 <code class="nb" translate="no">P99</code> 지연은 22 µs 였다. 같은 링크를 쓰는 다른 작업의 packet 도 같은 지연을 겪는다. queue threshold 를 높이면 손실이 줄고 지연이 늘며, 낮추면 그 반대다. <b>Trimming 을 쓰면 손실의 비용이 작아지므로 threshold 를 낮은 쪽으로 정할 수 있다.</b></p>
+<p>이번에는 128 KB 메시지를 48개 보낸다. 먼저 template 그대로(최대 1 MB), 다음으로 queue 3의 threshold 를 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 이 trimming 과 함께 권장하는</a> 1 BDP, 즉 55 KB 로 낮춰서 보낸다. ECN 의 min, max threshold 도 권장 비율(20 %, 80 %)에 맞춘다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       125 us   best 124   worst 125
+a packet arrives after            5.4 us   P99 17.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    7680 |                  0     0        0 |                   0 | -
+tray1 rail1    7680 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       132 us   best 132   worst 134
+a packet arrives after            1.2 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   15937 |               8257     0        0 |                   0 | -
+tray1 rail1   15467 |               7787     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | 11: 16044
+leaf2   Ethernet20  queue 3: 16044 cut, 16044 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 264" role="img" aria-label="55 KB threshold 에서 trim 하면 지연은 짧고 완료 시간은 비슷하며, drop 하면 완료 시간이 두 배를 넘는다" style="min-width:820px"><text x="355.0" y="18.0" class="t sm tb keep" text-anchor="middle">메시지 48개의 완료 시간 (µs)</text><text x="755.0" y="18.0" class="t sm tb keep" text-anchor="middle">packet 의 P99 지연 (µs)</text><text x="182.0" y="55.0" class="t sm" text-anchor="end">1 MB, trim</text><rect x="190" y="38" width="80.9" height="24" rx="3" class="bar solidtask"/><text x="277.9" y="55.0" class="t sm tb tn" text-anchor="start">125</text><rect x="640" y="38" width="230.0" height="24" rx="3" class="bar solidtask"/><text x="877.0" y="55.0" class="t sm tb tn" text-anchor="start">17.0</text><text x="182.0" y="95.0" class="t sm tb" text-anchor="end">55 KB, trim</text><rect x="190" y="78" width="85.4" height="24" rx="3" class="bar solid"/><text x="282.4" y="95.0" class="t sm tb tn" text-anchor="start">132</text><rect x="640" y="78" width="23.0" height="24" rx="3" class="bar solid"/><text x="670.0" y="95.0" class="t sm tb tn" text-anchor="start">1.7</text><text x="182.0" y="135.0" class="t sm" text-anchor="end">55 KB, drop, timeout</text><rect x="190" y="118" width="330.0" height="24" rx="3" class="bar grey"/><text x="527.0" y="135.0" class="t sm tb tn" text-anchor="start">510</text><rect x="640" y="118" width="21.6" height="24" rx="3" class="bar grey"/><text x="668.6" y="135.0" class="t sm tb tn" text-anchor="start">1.6</text><text x="182.0" y="175.0" class="t sm" text-anchor="end">55 KB, drop, OOO 감지</text><rect x="190" y="158" width="167.6" height="24" rx="3" class="bar grey"/><text x="364.6" y="175.0" class="t sm tb tn" text-anchor="start">259</text><rect x="640" y="158" width="21.6" height="24" rx="3" class="bar grey"/><text x="668.6" y="175.0" class="t sm tb tn" text-anchor="start">1.6</text><text x="182.0" y="215.0" class="t sm" text-anchor="end">275 KB, drop, OOO 감지</text><rect x="190" y="198" width="96.4" height="24" rx="3" class="bar grey"/><text x="293.4" y="215.0" class="t sm tb tn" text-anchor="start">149</text><rect x="640" y="198" width="81.2" height="24" rx="3" class="bar grey"/><text x="728.2" y="215.0" class="t sm tb tn" text-anchor="start">6.0</text><line x1="270.2" y1="30" x2="270.2" y2="238" class="life" style="stroke:var(--ink)"/><text x="270.2" y="254.0" class="t sm" text-anchor="middle">이상적인 망 124</text></svg></div><figcaption>그림 6. 같은 incast(128 KB 메시지 48개)를 queue threshold 와 손실 감지 방법만 바꿔 보낸 결과. threshold 를 55 KB 로 낮추면 packet 의 지연은 약 10분의 1이 된다. trim 하면 완료 시간이 거의 같고, drop 하면 두 배 넘게 걸린다.</figcaption></figure>
+<p>P99 지연이 17.0 µs 에서 1.7 µs 로 줄었다. 대신 완료 시간은 6 % 늘었다. trimmed packet 16,044개도 같은 링크의 대역폭을 쓰기 때문이다. 16,044 × 256 B 는 도착한 데이터의 6.6 % 다.</p>
+<p>같은 55 KB 에서 trimming 을 비활성화하고 비교한다. timeout 만 쓸 때, OOO 감지를 함께 쓸 때, 그리고 trimming 이 없는 망에 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 이 권장하는</a> 5 BDP(275 KB)로 높였을 때다.</p>
+<details class="exact fold"><summary>세 실행의 전체 출력</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       510 us   best 252   worst 645
+a packet arrives after            1.1 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   11160 |                  0     0     3480 |                   0 | -
+tray1 rail1   10673 |                  0     0     2993 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 6473
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32 gap:8</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       259 us   best 146   worst 382
+a packet arrives after            1.1 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   11009 |                  0  1237     2092 |                   0 | -
+tray1 rail1   10598 |                  0  1828     1090 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32 gap:8; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       149 us   best 146   worst 219
+a packet arrives after            2.3 us   P99 6.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    8372 |                  0    25      667 |                   0 | -
+tray1 rail1    8191 |                  0   141      370 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 1203</pre></div></details>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:30.3em"><colgroup><col style="--w:8.7em"><col style="--w:5.3em"><col style="--w:5.9em"><col style="--w:5.3em"><col style="--w:5.0em"></colgroup><thead><tr><th scope="col">threshold 와 방법</th><th scope="col" class="r">완료 시간</th><th scope="col" class="r">P99 지연</th><th scope="col" class="r">trim 또는 drop</th><th scope="col" class="r">Timeout</th></tr></thead><tbody><tr><th scope="row">1 MB, trim</th><td data-l="완료 시간" class="r"><span>125 µs</span></td><td data-l="P99 지연" class="r"><span>17.0 µs</span></td><td data-l="trim 또는 drop" class="r"><span>0</span></td><td data-l="Timeout" class="r"><span>0</span></td></tr><tr><th scope="row"><b>55 KB, trim</b></th><td data-l="완료 시간" class="r"><span>132 µs</span></td><td data-l="P99 지연" class="r"><span>1.7 µs</span></td><td data-l="trim 또는 drop" class="r"><span>16,044</span></td><td data-l="Timeout" class="r"><span>0</span></td></tr><tr><th scope="row">55 KB, drop, timeout</th><td data-l="완료 시간" class="r"><span>510 µs</span></td><td data-l="P99 지연" class="r"><span>1.6 µs</span></td><td data-l="trim 또는 drop" class="r"><span>6,473</span></td><td data-l="Timeout" class="r"><span>6,473</span></td></tr><tr><th scope="row">55 KB, drop, OOO 감지</th><td data-l="완료 시간" class="r"><span>259 µs</span></td><td data-l="P99 지연" class="r"><span>1.6 µs</span></td><td data-l="trim 또는 drop" class="r"><span>6,247</span></td><td data-l="Timeout" class="r"><span>3,182</span></td></tr><tr><th scope="row">275 KB, drop, OOO 감지</th><td data-l="완료 시간" class="r"><span>149 µs</span></td><td data-l="P99 지연" class="r"><span>6.0 µs</span></td><td data-l="trim 또는 drop" class="r"><span>1,203</span></td><td data-l="Timeout" class="r"><span>1,037</span></td></tr></tbody></table></div>
+<p>Trimming 이 없으면 queue threshold 를 높여도 149 µs 가 걸렸다. OOO 감지는 긴 메시지에서 3,065개를 감지했지만, 혼잡으로 window 가 packet 한두 개로 줄면 후속 packet 이 부족해 3,182개는 다시 timeout 까지 기다렸다. <b>손실이 많을수록 OOO 감지의 효과는 작다.</b> 두 방법 모두 결과의 편차가 컸다. 10회 실행의 완료 시간은 timeout 만 쓸 때 252 ~ 645 µs, OOO 감지를 쓸 때 146 ~ 382 µs 였다. Trimming 을 활성화하면 132 ~ 134 µs 다.</p>
+<p>설계대로 rail 안에서 보낼 때도 55 KB 로 충분한지 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail0:8:128 tray2/rail0:tray1/rail0:8:128 tray1/rail1:tray2/rail1:8:128 tray2/rail1:tray1/rail1:8:128</b>
+32 messages, 16.4 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 84
+a packet arrives after            0.1 us   P99 0.2
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10240 |                  0     0        0 |               10240 | -
+tray1 rail1   10240 |                  0     0        0 |               10240 | -
+tray2 rail0   10240 |                  0     0        0 |               10240 | -
+tray2 rail1   10240 |                  0     0        0 |               10240 | -</pre></div>
+<p>84 µs, trimmed packet 은 0이다. shallow queue 는 정상 트래픽에 영향을 주지 않는다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>55 KB 에서는 송신한 packet 31,404개의 절반이 trim 됐다. 연결이 48개이므로 window 를 최소값인 packet 하나로 줄여도 동시에 48개가 in-flight 상태인데, 링크와 queue 가 수용하는 것은 그보다 적은 27개(2 BDP) 정도이기 때문이다. 이런 incast 는 송신 측 window 로는 해소할 수 없다. <a href="/ko/net/ecn/">ECN 글</a> 9절의 credit 처럼 수신 측이 송신량을 정하는 방식이 필요하다. <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격</a> 3.6.14절에 따르면 RCCC 는 trimming 과 함께 쓸 때 이점이 있다. incast 중에도 수신 측이 trimmed packet 을 받아 송신 측마다 보낼 양을 정확히 파악하기 때문이다.</li><li>SONiC 의 dynamic threshold 에서 가장 작은 alpha 는 2^−8 이고, 이 buffer 에서는 약 515 KB 다. 55 KB 로 설정하려면 static threshold 를 쓰는 pool 과 profile 이 별도로 필요하다. <code class="nb" translate="no">trim.sh depth 55000</code> 으로 생성한다. template 에는 없는 설정이므로 실제 ASIC 이 허용하는지는 확인이 필요하다.</li><li>권장값은 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격</a> 3.6.17절에 있다. 규격에는 시뮬레이션에서 얻은 값이며 실제 망에서 조정이 필요할 수 있다고 적혀 있다.</li></ul></details>
+</section>
+<section id="where" aria-labelledby="h-where"><h2 id="h-where">8. trim 위치: 경로 변경과 전송률 감소</h2>
+<p>지금까지는 서버에 직접 연결된 포트에서 trim 됐다. 어느 경로로 보내도 마지막 링크는 같으므로 경로를 바꿔도 효과가 없다. fabric 내부에서 trim 됐다면 다른 spine 으로 우회할 수 있다. 이 상황을 두 가지 트래픽으로 재현한다. 하나는 tray1 rail0 이 16개 경로에 분산해 tray2 rail1 로 보내는 메시지다. 다른 하나는 tray2 rail0 이 spine1 만 거쳐 tray1 rail1 로 line rate 로 계속 보내는 트래픽(표의 other job)이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128 steady:tray2/rail0:tray1/rail1; ./trim.sh cut</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after       105 us   best 102   worst 123
+a packet arrives after            0.6 us   P99 2.1
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   12454 |               2214     0        0 |                   0 | -
+tray1 rail1       0 |                  0     0        0 |               11931 | 11: 4400
+tray2 rail0   16355 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10240 | 11: 2214
+the other job: 73.0 % of its packets arrived whole
+leaf1   Ethernet0   queue 3: 6614 cut, 6614 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>leaf1 의 spine1 방향 포트(Ethernet0)에서 혼잡이 발생했다. 다른 작업은 packet 의 73.0 % 만 trim 없이 도착했고, tray1 rail0 도 이상적인 망에서 83 µs 인 전송에 105 µs 가 걸렸다. tray1 rail0 이 packet 의 절반을 계속 spine1 로 보냈기 때문이다. NACK 은 받았지만 trim 위치는 알 수 없었다.</p>
+<h3>포트별로 다른 DSCP</h3>
+<p>SONiC 에서는 trimmed packet 의 DSCP 를 egress 포트별로 다르게 설정할 수 있다(asymmetric DSCP). 값을 직접 지정하는 대신 <code class="nb" translate="no">from-tc</code> 로 설정하고, 포트마다 연결된 <code class="nb" translate="no">TC_TO_DSCP_MAP</code> 에서 DSCP 를 조회하게 한다. 스위치 방향 포트는 11, 서버 방향 포트는 21이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./trim.sh ports 256 8 4; ./lab.sh sh leaf2 &#x27;show switch-trimming global; for p in 0 20; do m=$(sonic-db-cli CONFIG_DB HGET &quot;PORT_QOS_MAP|Ethernet$p&quot; tc_to_dscp_map); echo &quot;Ethernet$p $m $(sonic-db-cli CONFIG_DB HGETALL &quot;TC_TO_DSCP_MAP|$m&quot;)&quot;; done&#x27;</b>
++-----------------------------+---------+
+| Configuration               | Value   |
++=============================+=========+
+| Packet trimming size        | 256     |
++-----------------------------+---------+
+| Packet trimming DSCP value  | from-tc |
++-----------------------------+---------+
+| Packet trimming TC value    | 8       |
++-----------------------------+---------+
+| Packet trimming queue index | 4       |
++-----------------------------+---------+
+Ethernet0 TO_SWITCH {&#x27;8&#x27;: &#x27;11&#x27;}
+Ethernet20 TO_TRAY {&#x27;8&#x27;: &#x27;21&#x27;}</pre></div>
+<figure class="plate"><div class="legend"><span><i class="node"></i>tray1 rail0 → tray2 rail1</span><span><i class="ctl"></i>다른 작업 (spine1 만)</span></div><div class="fig-scroll"><svg viewBox="0 0 940 330" role="img" aria-label="leaf1 의 spine1 방향 포트에서 trim 되면 DSCP 11, leaf2 의 서버 방향 포트에서 trim 되면 DSCP 21" style="min-width:820px"><defs><marker id="ah-x" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="300.0" y1="60.0" x2="300.0" y2="142.0" class="wire r0"/><line x1="594.0" y1="60.0" x2="346.0" y2="142.0" class="wire r0"/><line x1="346.0" y1="60.0" x2="594.0" y2="142.0" class="wire r0"/><line x1="640.0" y1="60.0" x2="640.0" y2="142.0" class="wire r0"/><line x1="257.0" y1="190.0" x2="214.0" y2="268.0" class="wire r0"/><line x1="343.0" y1="190.0" x2="386.0" y2="268.0" class="wire r1"/><line x1="597.0" y1="190.0" x2="554.0" y2="268.0" class="wire r1"/><line x1="683.0" y1="190.0" x2="726.0" y2="268.0" class="wire r0"/><rect x="220.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="300.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="560.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="640.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="220.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="300.0" y="171.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="560.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="640.0" y="171.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="140.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="214.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="214.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><rect x="312.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="386.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail0</text><text x="386.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.2</text><rect x="480.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="554.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail1</text><text x="554.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.0</text><rect x="652.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="726.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="726.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><circle cx="300" cy="126" r="12" class="dot node"/><text x="300.0" y="130.0" class="t sm tb tn keep onfill" text-anchor="middle">1</text><circle cx="700" cy="226" r="12" class="dot node"/><text x="700.0" y="230.0" class="t sm tb tn keep onfill" text-anchor="middle">2</text><text x="14.0" y="108.0" class="t sm tb keep" text-anchor="start">1: spine 방향 포트 혼잡</text><text x="14.0" y="126.0" class="t sm tb tn" text-anchor="start">DSCP 11</text><text x="14.0" y="143.0" class="t sm" text-anchor="start">다른 spine 으로 우회한다</text><text x="730.0" y="210.0" class="t sm tb keep" text-anchor="start">2: 서버 방향 포트 혼잡</text><text x="730.0" y="228.0" class="t sm tb tn" text-anchor="start">DSCP 21</text><text x="730.0" y="245.0" class="t sm" text-anchor="start">경로 변경은 효과가 없다</text></svg></div><figcaption>그림 7. 같은 스위치에서도 trim 한 포트에 따라 DSCP 가 다르다. 스위치 방향 포트에서 trim 하면(1) 11, 서버 방향 포트에서 trim 하면(2) 21이다. 보라색은 다른 작업의 송신 측과 수신 측 링크다. 이 작업은 spine1 만 쓴다.</figcaption></figure>
+<p>NIC 는 NACK 에 담긴 DSCP 에 따라 다르게 동작한다. 11이면 그 경로를 100 µs 동안 쓰지 않고, 21이면 window 만 줄인다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128 steady:tray2/rail0:tray1/rail1 avoid; ./trim.sh cut</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 85
+a packet arrives after            0.6 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10335 |                 95     0        0 |                   0 | -
+tray1 rail1       0 |                  0     0        0 |               13172 | 11: 265
+tray2 rail0   13457 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10240 | 11: 95
+a path was avoided 80 times
+the other job: 97.9 % of its packets arrived whole
+leaf1   Ethernet0   queue 3: 360 cut, 360 of them sent, 0 dropped; dropped whole: 0
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4 avoid; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        66 us   best 66   worst 67
+a packet arrives after            1.2 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    7970 |               4130     0        0 |                   0 | -
+tray1 rail1    7548 |               3708     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 21: 7838
+a path was avoided 0 times
+leaf1   Ethernet0   queue 3: 360 cut, 360 of them sent, 0 dropped; dropped whole: 0
+leaf2   Ethernet20  queue 3: 7838 cut, 7838 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>105 µs 가 84 µs 로 줄어 이상적인 83 µs 와 거의 같아졌다. 다른 작업도 97.9 % 가 trim 없이 도착했다. trimmed packet 은 6,614개에서 360개로 줄었다. 아래의 incast 에서는 7,838개가 모두 DSCP 21이고, 경로는 한 번도 바뀌지 않았다(leaf1 의 360개는 앞 실행에서 누적된 값이다). <b>같은 trim 통지라도 trim 위치에 따라 송신 측의 대응이 달라야 한다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet</a> 의 명칭으로는 11이 DSCP_TRIMMED, 21이 DSCP_TRIMMED_LASTHOP 이다. 값은 운영자가 정하며, 이 글은 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE/" target="_blank" rel="noopener">Cumulus Linux</a> 와 SONiC 의 SN6600 template 에 있는 값을 썼다. traffic class 8은 포트별 DSCP 를 찾는 용도로만 쓰는 번호다.</li><li>“경로” 는 UDP source port 다. 스위치는 이 값으로 spine 을 선택한다. 시험에서는 번호가 짝수면 spine1, 홀수면 spine2 로 간다. 다른 작업은 짝수 번호 하나만 쓴다. 100 µs 는 이 시험에서 정한 값이다. MRC 와 Ultra Ethernet 도 문제가 있는 경로를 일시적으로 회피하지만, 기간과 방법은 구현마다 다르다.</li></ul></details>
+</section>
+<section id="wrong" aria-labelledby="h-wrong"><h2 id="h-wrong">9. trimming 의 효과가 없는 설정</h2>
+<p>queue threshold 는 계속 55 KB 다. 3절의 incast 를 설정을 하나씩 바꿔 다시 보낸다. 올바르게 설정했을 때는 66 µs 였다.</p>
+<h3>trimmed packet 을 데이터와 같은 queue 로 보낼 때</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after       108 us   best 106   worst 109
+a packet arrives after            1.1 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    6680 |               1667     0     1173 |                   0 | -
+tray1 rail1    6233 |               1424     0      969 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 11: 3091
+leaf2   Ethernet20  queue 3: 5233 cut, 3091 of them sent, 2142 dropped; dropped whole: 0</pre></div>
+<p><code class="nb" translate="no">--queue 3</code> 으로 바꿨다. trim 한 packet 5,233개 가운데 2,142개가 다시 drop 됐다. 데이터로 가득 차서 trim 한 queue 에 trimmed packet 을 다시 넣으려 했기 때문이다. trimmed packet 까지 drop 되면 timeout 을 기다린다. 66 µs 가 108 µs 로 늘었다. <b><code class="nb" translate="no">TrimDrop</code> 이 늘면 이 설정을 먼저 확인한다.</b></p>
+<h3>NIC 에 설정되지 않은 DSCP 를 쓸 때</h3>
+<p>스위치를 SONiC 설계 문서의 예에 나온 값(DSCP 48, queue 6)으로 설정했다. NIC 의 설정은 11과 21 그대로다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after       227 us   best 225   worst 228
+a packet arrives after            1.2 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    5976 |                  0     0     2136 |                   0 | -
+tray1 rail1    5694 |                  0     0     1854 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 48: 3990
+leaf2   Ethernet20  queue 3: 3990 cut, 3990 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>스위치의 카운터는 정상이다. trim 한 3,990개를 모두 전달했다. 그러나 NACK 은 하나도 없고, 완료 시간은 227 µs 로 3절에서 drop 했을 때의 97 µs 보다도 길다. 도착한 trimmed packet 이 링크 대역폭만 쓰고 NACK 으로 이어지지 않았기 때문이다. <b>스위치의 카운터만으로는 정상으로 보인다. NIC 의 NACK 수와 함께 확인해야 한다.</b></p>
+<h3>스위치 한 대만 trim 하지 않을 때</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        97 us   best 97   worst 97
+a packet arrives after            0.8 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    5921 |                  0     0     2081 |                   0 | -
+tray1 rail1    5387 |                  0     0     1547 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 3628</pre></div>
+<p>leaf2 에서만 <code class="nb" translate="no">packet_discard_action</code> 을 <code class="nb" translate="no">drop</code> 으로 되돌렸다. 나머지 세 대의 설정은 그대로지만, 혼잡 지점이 leaf2 이므로 효과가 없다. 완료 시간은 97 µs 다. MRC 를 쓰는 망에서는 영향이 더 크다. <b>trim 없이 손실된 packet 을 경로 장애로 해석하므로</b>, 혼잡했을 뿐인 경로를 제외하게 된다.</p>
+<h3>혼잡이 아닌 링크 오류로 손실될 때</h3>
+<p>leaf1 과 spine1 사이의 링크에서 packet 의 1 % 가 손실되게 했다. 커넥터 오염이나 광모듈 열화로 생기는 손실을 재현한 것이고, 비율은 시험용으로 크게 정했다. 네 스위치의 trimming 설정은 모두 정상이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128; ./trim.sh cut</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after       139 us   best 113   worst 149
+a packet arrives after            0.5 us   P99 0.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10340 |                  0     0      100 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10286 | -
+46 packets arrived twice
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128 gap:8</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 147
+a packet arrives after            0.5 us   P99 0.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10338 |                  0    95        3 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10296 | -
+56 packets arrived twice
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        83 us   best 83   worst 84
+a packet arrives after            0.5 us   P99 0.9
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10240 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10240 | -</pre></div>
+<p>83 µs 에 끝날 전송이 139 µs 걸렸다. <b>trim 할 스위치에 도달하기 전에 손실됐으므로 통지되지 않는다.</b> OOO 감지를 함께 쓰면 84 µs 로 줄었다. 손실이 드물고 메시지가 길어 후속 packet 이 충분하기 때문이다. 두 방법은 서로를 대체하지 않는다. 혼잡에는 trimming, 드문 손상에는 OOO 감지나 링크 구간에서 재전송하는 LLR(link-level retry)이 적합하다. LLR 은 다음 글에서 다룬다.</p>
+<h3>설정을 삭제해도 ASIC 은 계속 trim 할 때</h3>
+<p>이어지는 두 항목은 SONiC 구현의 문제다. 먼저 generic config updater 로 trimming 설정을 삭제한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;echo &quot;[{\&quot;op\&quot;:\&quot;remove\&quot;,\&quot;path\&quot;:\&quot;/SWITCH_TRIMMING\&quot;}]&quot; &gt; /tmp/off.json; sudo config apply-patch /tmp/off.json 2&gt;&amp;1 | tail -1; show switch-trimming global; a() { sonic-db-cli ASIC_DB HGET &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; SAI_SWITCH_ATTR_PACKET_TRIM_$1; }; echo &quot;ASIC: size $(a SIZE), queue $(a QUEUE_INDEX)&quot;; sudo grep -a &quot;ERR.*rimming&quot; /var/log/syslog | tail -1&#x27;</b>
+Patch applied successfully.
+No configuration is present in CONFIG DB
+ASIC: size 256, queue 4
+2026 Dec 26 19:38:36.731039 leaf2 ERR swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to remove switch trimming: operation is not supported: ASIC and CONFIG DB are diverged</pre></div>
+<p>patch 는 성공했고 CONFIG_DB 의 항목은 삭제됐다. 그러나 ASIC 은 여전히 256 B, queue 4로 trim 한다. orchagent 에는 이 설정의 삭제 처리가 없어 syslog 에 <code translate="no">ASIC and CONFIG DB are diverged</code> 만 남긴다. checkpoint 로 rollback 할 때도 같다. <b>trimming 을 비활성화하려면 설정을 삭제하지 말고 buffer profile 에서 <code class="nb" translate="no">-t off</code> 로 바꿔야 한다.</b></p>
+<h3>거부된 설정을 되돌려도 ASIC 에 반영되지 않을 때</h3>
+<p>이번에는 trim size 512와 존재하지 않는 queue 12를 함께 설정하고, 오류를 확인한 뒤 원래 값으로 되돌린다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;a() { sonic-db-cli ASIC_DB HGET &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; SAI_SWITCH_ATTR_PACKET_TRIM_$1; }; echo &quot;[{\&quot;op\&quot;:\&quot;add\&quot;,\&quot;path\&quot;:\&quot;/SWITCH_TRIMMING\&quot;,\&quot;value\&quot;:{\&quot;GLOBAL\&quot;:{\&quot;size\&quot;:\&quot;512\&quot;,\&quot;dscp_value\&quot;:\&quot;11\&quot;,\&quot;queue_index\&quot;:\&quot;12\&quot;}}}]&quot; &gt; /tmp/bad.json; sudo config apply-patch /tmp/bad.json 2&gt;&amp;1 | tail -1; sleep 1; sudo config switch-trimming global --size 256 --dscp 11 --queue 4; sleep 1; show switch-trimming global | grep size; echo &quot;ASIC: size $(a SIZE), queue $(a QUEUE_INDEX)&quot;; sudo grep -a &quot;orchagent.*rimming&quot; /var/log/syslog | tail -3&#x27;</b>
+Patch applied successfully.
+| Packet trimming size        | 256     |
+ASIC: size 512, queue 4
+2026 Dec 26 19:38:41.816359 leaf2 ERR swss#orchagent: :- setSwitchTrimming: Failed to validate switch trimming queue index: capability is not supported
+2026 Dec 26 19:38:41.816366 leaf2 ERR swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to set switch trimming: ASIC and CONFIG DB are diverged
+2026 Dec 26 19:38:44.596533 leaf2 NOTICE swss#orchagent: :- setSwitchTrimming: Switch trimming in SAI is up-to-date</pre></div>
+<p><code class="nb" translate="no">show</code> 의 출력은 256이지만 <b>ASIC 은 512로 trim 한다.</b> orchagent 는 size 를 먼저 ASIC 에 쓴 다음 queue 12를 거부했고, 내부 상태는 갱신하지 않았다. 그래서 256을 다시 설정했을 때 <code class="nb" translate="no">up-to-date</code> 로 판단하고 ASIC 에 쓰지 않았다. 다른 값을 한 번 설정한 뒤 256으로 되돌리면 ASIC 까지 반영된다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;a() { sonic-db-cli ASIC_DB HGET &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; SAI_SWITCH_ATTR_PACKET_TRIM_$1; }; for n in 257 256; do sudo config switch-trimming global --size $n --dscp 11 --queue 4; sleep 1; done; echo &quot;ASIC: size $(a SIZE), queue $(a QUEUE_INDEX)&quot;&#x27;</b>
+ASIC: size 256, queue 4</pre></div>
+<p>8절에서 쓴 <code class="nb" translate="no">--tc</code> 도 한 번 설정하면 ASIC 에서 제거할 수 없다. 설정을 삭제한 다음 <code class="nb" translate="no">--tc</code> 없이 다시 설정하면 orchagent 가 TC 제거에 실패했다는 오류를 남기고 CONFIG_DB 와 ASIC 이 일치하지 않는 상태가 된다(위). <code class="nb" translate="no">--tc 8</code> 을 함께 지정하면 정상 적용된다(아래).</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;sudo config apply-patch /tmp/off.json 2&gt;&amp;1 | tail -1; for tc in &quot;&quot; &quot;--tc 8&quot;; do sudo config switch-trimming global --size 256 --dscp 11 --queue 4 $tc; sleep 1; sudo grep -a &quot;orchagent.*rimming&quot; /var/log/syslog | tail -2 | cut -d&quot; &quot; -f7-; echo; done&#x27;</b>
+Patch applied successfully.
+swss#orchagent: :- setSwitchTrimming: Failed to remove switch trimming TC configuration: operation is not supported
+swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to set switch trimming: ASIC and CONFIG DB are diverged
+
+swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to set switch trimming: ASIC and CONFIG DB are diverged
+swss#orchagent: :- setSwitchTrimming: Switch trimming in SAI is up-to-date</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>SONiC 이슈 <a href="https://github.com/sonic-net/sonic-buildimage/issues/31612" target="_blank" rel="noopener">#31612</a>(patch 와 rollback)와 <a href="https://github.com/sonic-net/sonic-buildimage/issues/31679" target="_blank" rel="noopener">#31679</a>(거부된 설정, TC 제거)에 보고된 문제이고, 2026년 12월 26일 현재 둘 다 open 상태다. #31679에는 config reload 나 재부팅으로만 복구된다고 되어 있지만, 시험에서는 다른 값을 한 번 설정하는 방법으로도 복구됐다.</li><li>DSCP 가 일치하지 않을 때 227 µs 가 걸린 이유는 timeout 이 두 번 연속 발생했기 때문이다. trimmed packet 이 링크 대역폭의 약 6 % 를 써서 재전송한 packet 의 일부가 다시 trim 됐고, 두 번째 timeout 은 131 µs 다.</li><li><a href="https://arxiv.org/abs/2610.41707" target="_blank" rel="noopener">“Ordered Chaos” 논문</a>(2026년 10월)도 같은 점을 지적한다. 손상으로 손실되는 packet 은 queue 에 들어가기 전에 drop 되므로 trimmed packet 이 생기지 않는다. 저자들은 trimming 없이 수신 측에서 손실을 빨리 감지하는 방법을 제안하고, 여러 경로를 쓰는 방식에서는 trimming 의 추가 이득이 작다고 보고했다.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. 실제 규모</h2>
+<h3>trimmed packet 만으로 링크가 포화될 수 있다</h3>
+<p>시험망에서는 NIC 두 대가 한 대로 보냈다. 더 많은 NIC 가 line rate 로 동시에 송신을 시작하면 trimmed packet 의 양이 늘어난다. trimmed packet 을 항상 먼저 송신한다고 가정하고, 마지막 링크에서 trimmed packet 이 차지하는 비율을 계산했다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">incast</th><th scope="col" class="r">trimmed</th><th scope="col" class="r">데이터</th></tr></thead><tbody><tr><th scope="row">2대 → 1대</th><td data-l="trimmed" class="r"><span>7 %</span></td><td data-l="데이터" class="r"><span>93 %</span></td></tr><tr><th scope="row">4대 → 1대</th><td data-l="trimmed" class="r"><span>20 %</span></td><td data-l="데이터" class="r"><span>80 %</span></td></tr><tr><th scope="row">8대 → 1대</th><td data-l="trimmed" class="r"><span>47 %</span></td><td data-l="데이터" class="r"><span>53 %</span></td></tr><tr><th scope="row">16대 → 1대</th><td data-l="trimmed" class="r"><span>100 %</span></td><td data-l="데이터" class="r"><span>0 %</span></td></tr></tbody></table></div>
+<p>NIC 약 16대이면 trimmed packet 만으로 링크가 포화되어 데이터는 전혀 전달되지 못한다. 따라서 두 가지가 필요하다. 첫째, <b>trim queue 를 strict priority 가 아니라 DWRR 로 설정한다.</b> SONiC template 의 가중치는 22:22 이므로, 두 queue 만 경쟁하면 데이터가 최소 절반을 쓴다. 둘째, 송신 측이 NACK 을 받으면 window 를 즉시 줄여야 한다. 그래야 이 상태가 첫 NACK 이 돌아올 때까지만 지속된다.</p>
+<h3>trim size 가 ASIC 에 고정된 경우도 있다</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">ASIC / OS</th><th scope="col">크기</th><th scope="col">제약 사항</th></tr></thead><tbody><tr><th scope="row">NVIDIA Spectrum-4 이상, Cumulus Linux 5.19</th><td data-l="크기"><span>256 ~ 1,024 B, 기본 256 B</span></td><td data-l="제약 사항"><span>Spectrum-4 는 service port 하나를 trimming 에 쓴다. VXLAN 과 multicast 는 trim 하지 않는다</span></td></tr><tr><th scope="row">Broadcom Tomahawk 5 계열, Juniper QFX5240</th><td data-l="크기"><span>206 B 이하</span></td><td data-l="제약 사항"><span>DSCP rewrite rule 이 있으면 trim DSCP 를 덮어쓴다</span></td></tr><tr><th scope="row">Broadcom Tomahawk 6, SONiC</th><td data-l="크기"><span>392 B 고정</span></td><td data-l="제약 사항"><span>256 을 설정하면 SAI 가 거부한다</span></td></tr><tr><th scope="row">Nokia 7220 IXR-H5, H6, SR Linux 26.7</th><td data-l="크기"><span>고정</span></td><td data-l="제약 사항"><span>같은 인터페이스에서 PFC 와 함께 쓸 수 없다</span></td></tr></tbody></table></div>
+<p>multi-vendor 환경에서 trim size 는 달라도 된다. 그러나 <b>trimmed packet 의 DSCP 는 모든 스위치와 NIC 에서, DSCP 별 queue 매핑은 모든 스위치에서 일치해야 한다.</b> GB300 참조 설계의 plane 하나에는 스위치 22대와 NIC 포트 576개가 있다. 9절의 결과처럼 한 대가 일치하지 않아도 오류는 발생하지 않는다.</p>
+<h3>back-to-sender: trimmed packet 을 송신 측으로 직접 반환</h3>
+<p>trimmed packet 은 목적지까지 전달된 뒤 NACK 으로 돌아온다. 시험망에서는 왕복에 1.1 µs 가 걸리지만, 100 km 떨어진 데이터센터 사이에서는 광케이블의 왕복 전파 지연만 약 1 ms 다. Cumulus Linux 5.19는 Spectrum-6 에서 <b>trimmed packet 을 목적지가 아니라 송신 NIC 로 직접 반환하는</b> 기능(back-to-sender)을 추가했다. 혼잡한 스위치가 송신 측에 가까울수록 이득이 크다. 같은 방식의 통지를 링크 장애에도 쓴다. routing 이 갱신되기 전에 down 된 링크로 향하는 packet 이 도착하면 송신 NIC 로 반환하므로, NIC 는 control plane 의 수렴을 기다리지 않고 다른 경로를 쓸 수 있다. Ultra Ethernet 1.1에는 이 기능이 없다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>비율의 계산식은 다음과 같다. packet 하나의 전송 시간에 n개가 도착하고, x개는 trim 없이, 나머지 n − x개는 256 B 로 송신된다. 4,042x + 256(n − x) = 4,042 에서 x 를 구한다. queue 가 이미 가득 찬 뒤의 상태이고, 첫 RTT 동안에만 해당한다.</li><li>출처: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/Packet-Trimming/" target="_blank" rel="noopener">Cumulus Linux 5.19</a>(back-to-sender 포함), <a href="https://www.juniper.net/documentation/us/en/software/junos/traffic-mgmt-qfx/topics/topic-map/drop-congestion-notification.html" target="_blank" rel="noopener">Junos 의 drop congestion notification</a>, Tomahawk 6 은 <a href="https://github.com/sonic-net/sonic-mgmt/pull/29812" target="_blank" rel="noopener">SONiC 시험 코드의 변경</a>에 적힌 SAI 오류, <a href="https://documentation.nokia.com/srlinux/26-7/books/qos/packet-trimming.html" target="_blank" rel="noopener">Nokia SR Linux</a>. Ultra Ethernet 규격에는 trim queue 의 가중치로 75 %(3.6.17절), 50 % 와 25 %(4.1절)가 예로 나온다. 25 % 로 두면 데이터의 몫이 커지지만 대규모 incast 에서 trimmed packet 이 일부 손실된다고 설명한다.</li><li>스위치와 포트의 수는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a> 에서 랙 8대, plane 하나(leaf 16대, spine 6대)를 기준으로 계산한 값이다. 광케이블의 전파 지연은 1 km 당 약 5 µs 로 계산했다.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. 권장 설정</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:34.9em"><colgroup><col style="--w:8.7em"><col style="--w:12.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">NIC</th><td data-l="값"><span>trimmed packet 을 처리하는 transport (MRC, Ultra Ethernet 등)</span></td><td data-l="이유"><span>일반 NIC 와 kernel 은 trimmed packet 을 drop 한다 (6절)</span></td></tr><tr><th scope="row">DSCP</th><td data-l="값"><span>데이터, trimmed packet, 제어 packet 에 서로 다른 값. 예: 5, 11과 21, 48</span></td><td data-l="이유"><span>NIC 는 DSCP 로만 식별한다 (9절)</span></td></tr><tr><th scope="row">trim size</th><td data-l="값"><span>ASIC 이 허용하는 값 가운데 헤더를 모두 포함하는 최소값. 예: 256 B</span></td><td data-l="이유"><span>작을수록 대규모 incast 에서 데이터가 쓰는 대역폭 비율이 커진다 (10절)</span></td></tr><tr><th scope="row">trim queue</th><td data-l="값"><span>데이터와 다른 queue, DWRR. SONiC template 은 데이터와 같은 가중치(22:22)</span></td><td data-l="이유"><span>같은 queue 에서는 trimmed packet 도 drop 된다 (9절)</span></td></tr><tr><th scope="row">데이터 queue threshold</th><td data-l="값"><span>1 BDP 에서 시작해 조정</span></td><td data-l="이유"><span>shallow queue 가 trimming 의 가장 큰 이득이다 (7절)</span></td></tr><tr><th scope="row">적용 범위</th><td data-l="값"><span>모든 leaf 와 spine, 모든 데이터 queue 의 profile</span></td><td data-l="이유"><span>한 대만 누락돼도 그 스위치의 손실은 통지되지 않는다 (9절)</span></td></tr><tr><th scope="row">timeout</th><td data-l="값"><span>유지한다</span></td><td data-l="이유"><span>trimmed packet 이 drop 되거나 메시지의 끝부분이 링크에서 손실되면 timeout 으로만 복구된다 (3, 9절)</span></td></tr><tr><th scope="row">모니터링</th><td data-l="값"><span>Trim, TrimDrop, NIC 의 NACK 과 timeout. 정상 상태에서는 모두 0</span></td><td data-l="이유"><span>Trim 이 계속 증가하면 배치나 경로를 먼저 확인한다 (1절)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. 장애 증상과 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.2em"><colgroup><col style="--w:8.7em"><col style="--w:13.0em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">확인과 조치</th></tr></thead><tbody><tr><th scope="row">Trim 은 증가하는데 NIC 의 NACK 이 0이다</th><td data-l="원인"><span>NIC 에 그 DSCP 가 설정되지 않았거나 NIC 가 trimming 을 지원하지 않는다</span></td><td data-l="확인과 조치"><span><code translate="no">show switch-trimming global</code> 의 DSCP 를 NIC 의 설정과 비교한다 (9절)</span></td></tr><tr><th scope="row">TrimDrop 이 증가한다</th><td data-l="원인"><span>trim queue 가 데이터 queue 와 같거나 가중치가 작다. 또는 incast 규모가 과도하다</span></td><td data-l="확인과 조치"><span>queue 번호와 scheduler 를 확인한다. 정상이면 incast 규모를 줄인다 (9, 10절)</span></td></tr><tr><th scope="row">한 스위치에서만 Drop 이 증가하고 Trim 은 0이다</th><td data-l="원인"><span>buffer profile 에 trimming 이 활성화되어 있지 않다</span></td><td data-l="확인과 조치"><span>그 queue 의 <code translate="no">BUFFER_QUEUE</code> 가 가리키는 profile 에서 <code translate="no">packet_discard_action</code> 을 확인한다 (4, 9절)</span></td></tr><tr><th scope="row">timeout 이 발생하지만 Drop 과 Trim 은 모두 0이다</th><td data-l="원인"><span>케이블이나 커넥터에서 손실된다</span></td><td data-l="확인과 조치"><span>포트의 FEC 와 CRC 오류를 확인한다. trimming 으로는 감지할 수 없다 (9절)</span></td></tr><tr><th scope="row"><code translate="no">show</code> 의 값과 실제 trim size 가 다르다</th><td data-l="원인"><span>설정이 거부된 뒤 ASIC 이 이전 값으로 복원되지 않았다</span></td><td data-l="확인과 조치"><span>ASIC_DB 의 <code translate="no">PACKET_TRIM_SIZE</code> 를 확인하고 다른 값을 한 번 거쳐 다시 설정한다 (9절)</span></td></tr><tr><th scope="row">설정을 삭제했는데 계속 trim 한다</th><td data-l="원인"><span>SONiC 은 이 설정을 ASIC 에서 삭제하지 못한다</span></td><td data-l="확인과 조치"><span>profile 에서 <code translate="no">config mmu -p … -t off</code> 로 비활성화한다 (9절)</span></td></tr><tr><th scope="row">rail 안에서만 보내는데 Trim 이 증가한다</th><td data-l="원인"><span>작업 배치나 경로가 설계와 다르다</span></td><td data-l="확인과 조치"><span>trim 이 발생하는 포트를 찾는다. 서버 방향이면 incast, spine 방향이면 경로 편중이다 (8절)</span></td></tr></tbody></table></div>
+<p><b>카운터 네 개를 함께 확인한다: Drop, Trim, TrimDrop, NIC 의 NACK.</b> Trim 과 NACK 이 같으면 trimming 이 정상 동작하는 것이다. Trim 이 있는데 NACK 이 없으면 NIC, Drop 만 있으면 스위치의 설정, 모두 0인데 timeout 이 있으면 케이블을 확인한다.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. 주요 명령어</h2>
+<p>8개 모두 leaf2 에서 실행해 확인했다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">동작</th></tr></thead><tbody><tr><td translate="no">sonic-db-cli STATE_DB HGET &quot;SWITCH_CAPABILITY|<wbr>switch&quot; SWITCH_TRIMMING_CAPABLE</td><td>ASIC 의 trimming 지원 여부</td></tr><tr><td translate="no">show switch-trimming global</td><td>trim size, DSCP, trim queue. CONFIG_DB 의 값이다</td></tr><tr><td translate="no">sudo config switch-trimming global --size 256 --dscp 11 --queue 4</td><td>스위치 전체의 설정을 바꾼다</td></tr><tr><td translate="no">sudo config mmu -p queue3_downlink_lossy_profile -t on</td><td>이 buffer profile 을 쓰는 queue 에서 drop 대신 trim 한다</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGET &quot;BUFFER_PROFILE|<wbr>queue3_downlink_lossy_profile&quot; packet_discard_action</td><td>profile 의 동작이 trim 인지 drop 인지</td></tr><tr><td translate="no">show queue counters Ethernet20 --all</td><td>queue 별 trim 한 packet, 그중 전달한 수와 drop 된 수</td></tr><tr><td translate="no">show interfaces counters trim</td><td>같은 카운터를 포트별로</td></tr><tr><td translate="no">sudo sonic-clear queuecounters</td><td>카운터를 초기화한다</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. 확인하지 못한 것</h2>
+<ul><li>실제 ASIC. trimming 과 queue 는 스위치 안의 Python 프로그램이 처리했다. SONiC 의 가상 스위치에는 packet 을 trim 하는 data plane 이 없다. ASIC 별 trim size, service port 의 제약, 카운터의 차이는 문서로만 확인했다.</li><li>실제 NIC. MRC 와 Ultra Ethernet 을 지원하는 NIC 가 없어 <code class="nb" translate="no">nic.py</code> 로 대체했다. 재전송과 window 의 규칙은 규격을 단순화한 것이다.</li><li>NIC 수십 대의 incast. 10절의 비율은 계산값이다.</li><li>PFC 와 함께 쓰는 경우와 lossless queue. 이 글의 queue 는 모두 lossy 다.</li><li>back-to-sender. 문서로만 확인했다.</li><li>LLR 과 CBFC. 링크 구간에서 손실 자체를 없애는 방법이다. 다음 글에서 다룬다.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>규격과 논문: <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet specification 1.1</a> · <a href="https://www.opencompute.org/documents/ocp-mrc-1-0-pdf/" target="_blank" rel="noopener">OCP MRC 1.0</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC and SRv6 paper (2026)</a> · <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">MRC transport paper (2026)</a> · <a href="https://www.usenix.org/conference/nsdi14/technical-sessions/presentation/cheng" target="_blank" rel="noopener">Cheng et al.: Catch the Whole Lot in an Action (NSDI 2014)</a> · <a href="https://arxiv.org/abs/2610.41707" target="_blank" rel="noopener">Ordered Chaos (2026)</a></span><span>AI 데이터센터: <a href="https://techcommunity.microsoft.com/blog/azurehighperformancecomputingblog/building-resilient-networks-for-ai-supercomputers/4516919" target="_blank" rel="noopener">Microsoft: Fairwater network (2026)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA: logical architecture</a></span><span>제품 문서: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/Packet-Trimming/" target="_blank" rel="noopener">Cumulus Linux 5.19: Packet Trimming</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE/" target="_blank" rel="noopener">Cumulus Linux 5.19: RoCE</a> · <a href="https://www.juniper.net/documentation/us/en/software/junos/traffic-mgmt-qfx/topics/topic-map/drop-congestion-notification.html" target="_blank" rel="noopener">Junos: drop congestion notification</a> · <a href="https://documentation.nokia.com/srlinux/26-7/books/qos/packet-trimming.html" target="_blank" rel="noopener">Nokia SR Linux 26.7: packet trimming</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/packet_trimming/packet-trimming-design.md" target="_blank" rel="noopener">packet trimming design</a> · <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/device/mellanox/x86_64-nvidia_sn5600-r0/Mellanox-SN5600-C256S1" target="_blank" rel="noopener">SN5600-C256S1 settings</a> · <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testplan/Packet_Trimming_Testplan.md" target="_blank" rel="noopener">test plan</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/29812" target="_blank" rel="noopener">test for Tomahawk 6</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31612" target="_blank" rel="noopener">issue #31612</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31679" target="_blank" rel="noopener">issue #31679</a></span><span>관련 글: <a href="/ko/net/ecn/">ECN 과 DCQCN</a> · <a href="/ko/net/pfc/">PFC 와 watchdog</a> · <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> · <a href="/ko/net/adaptive-routing/">Adaptive routing</a> · <a href="/ko/net/ip-plan/">기준망과 IP 설계</a></span><span>시험 환경: 2026-12-26, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 스위치를 새로 생성한 뒤 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다. 순서가 다른 부분은 하나다. 9절의 설정 삭제와 거부된 설정은 --tc 를 설정한 적이 없는 스위치에서 확인해야 하므로 6절 다음에 실행했다.</span><span>문서와 소스는 2026년 12월 26일에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="trimming-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 17 / 25</a> <a class="site-order-pn" href="/ko/net/ecn/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">ECN 과 DCQCN: 송신 속도 제어로 PFC 를 줄이는 방법</span></a> <a class="site-order-pn" href="/ko/net/llr-cbfc/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">LLR 과 CBFC: 링크 단위의 재전송과 credit 기반 흐름 제어</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

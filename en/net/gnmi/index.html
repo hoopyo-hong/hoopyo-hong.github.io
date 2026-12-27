@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>gNMI: ON_CHANGE and SAMPLE subscriptions, and connection monitoring</title>
+<meta name="description" content="A collector on the management network subscribes to four switches over gNMI. Measurements cover how quickly ON_CHANGE and SAMPLE report a link failure, how often the databases inside the switch are refreshed, and how to detect a management network failure or a lost subscription. Certificates and roles, gNMI Set, and collection intervals at real scale are also covered."><meta property="og:title" content="gNMI: ON_CHANGE and SAMPLE subscriptions, and connection monitoring"><meta property="og:description" content="A collector on the management network subscribes to four switches over gNMI. Measurements cover how quickly ON_CHANGE and SAMPLE report a link failure, how often the databases inside the switch are refreshed, and how to detect a management network failure or a lost subscription. Certificates and roles, gNMI Set, and collection intervals at real scale are also covered."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/gnmi/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/gnmi/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/gnmi/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9} .legend i.nodefill{background:var(--node);opacity:.25} .legend i.solid{background:var(--node)} .legend i.solidctl{background:var(--ctl)}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/gnmi/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("gnmi-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 19 · operation</span>
+<h1>gNMI: ON_CHANGE and SAMPLE subscriptions, and connection monitoring</h1><p class="lede">Failure response starts with detection. <b>gNMI (gRPC Network Management Interface)</b> is a protocol for subscribing to the state and counters of a switch and for changing its configuration. Changed values are delivered immediately, without polling each switch. On this page, a collector on the management network of the reference network subscribes to four switches. A link is brought down, the management network is disconnected and a config reload is run on a switch, and the page measures what the collector detects, and when. It also identifies what gNMI cannot observe.</p>
+<div class="keep"><p><b>Key points</b></p><ol class="keep3">
+<li><b>Subscribe to state with ON_CHANGE and to counters with SAMPLE.</b> ON_CHANGE reported a link-down event of 5.4 s within 0.08 s. The event did not appear in a SAMPLE subscription with a 30 s interval.</li>
+<li><b>gNMI exposes only the values written to the internal DBs of the switch.</b> If a DB is refreshed every 10 s, a subscription with a 1 s interval still yields one new value every 10 s. The BGP state is refreshed every 15 s. A burst of 200 µs is not observed.</li>
+<li><b>The absence of messages must not be interpreted as a normal state.</b> When the management network is disconnected or a subscription is closed, no error occurs for some time. Add one periodically delivered value to every subscription, and raise an alarm when it stops.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">0.08 s</b><span>from link down to the ON_CHANGE message</span></div><div><b class="k">5 → 0</b><span>times the BGP session actually went down, and times the collector observed it; varies between runs</span></div><div><b class="k">243 → 2.4 Mbit/s</b><span>actual rate during a burst of 10 ms, and the one-second average from gNMI</span></div><div><b class="k">45 → 14 s</b><span>time to detect a management network disconnection, without and with keepalive</span></div><div><b class="k">3 → 1</b><span>subscriptions that remained when three were sent over one connection; no error message</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Why it is used</a></li><li><a href="#plan">Management network, IP plan</a></li><li><a href="#before">Default state</a></li><li><a href="#set">Configuration</a></li><li><a href="#read">Available data</a></li><li><a href="#change">Link failure</a></li><li><a href="#fresh">Refresh interval</a></li><li><a href="#silence">Connection monitoring</a></li><li><a href="#collector">The collector</a></li><li><a href="#who">Certificates and roles</a></li><li><a href="#write">gNMI Set</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres use gNMI</h2>
+<p>Switch state is collected by polling or by streaming. With polling, as in SNMP, the collector requests each value at a fixed interval, so a state that changes and reverts between two requests is not recorded. With <a href="https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md#35152-stream-subscriptions" target="_blank" rel="noopener">gNMI streaming</a>, the collector subscribes once and the switch sends the values. Values that change rarely, such as port state, are subscribed with <b>ON_CHANGE</b> and sent when they change; values that change continuously, such as counters, are subscribed with <b>SAMPLE</b> and sent at a fixed interval. ON_CHANGE has one caveat. <b>When no message arrives, it is not possible to distinguish between no change and a closed connection.</b> Sections 8 and 9 cover this issue.</p>
+<h3>A single link delays the entire job</h3>
+<p>In AI training, hundreds of GPUs must all complete the same step before the next step starts. If the quality of one cable degrades, all GPUs wait. The affected cable must therefore be identified quickly. NVIDIA has published a case from its Israel-1 supercomputer in which RoCE retransmissions increased sharply. <a href="https://developer.nvidia.com/blog/next-generation-ai-factory-telemetry-with-nvidia-spectrum-x-ethernet/" target="_blank" rel="noopener">Telemetry showed that the cause was an increase in symbol errors on one spine port, and the bandwidth recovered when that port was shut down</a>. To identify one port among thousands of ports on dozens of switches, the values of all ports must already be collected in one place.</p>
+<p>SNMP and the CLI can also collect values. gNMI is used for three reasons. <b>First, a value is delivered when it changes</b>, without waiting for the polling interval. <b>Second, every value has a path defined by a schema.</b> The output of <code class="nb" translate="no">show</code> is formatted for human readers and changes between versions, and the parsing script must be updated each time. The DB paths of SONiC also change when their schema changes, so they must be verified after an upgrade (section 5). <b>Third, reading state and changing the configuration use the same protocol and the same authentication.</b> Certificates and roles separate the programs that read state from those that change the configuration.</p>
+<h3>Published use cases</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Case</th><th scope="col">Use</th></tr></thead><tbody><tr><th scope="row">OCP reference design of an AI training network (Hedgehog + SONiC)</th><td data-l="Use"><span>gNMI for both the configuration and the telemetry of the switches</span></td></tr><tr><th scope="row">NVIDIA DSX</th><td data-l="Use"><span>gNMI/OpenConfig for the network, DCGM for the GPUs; through an OpenTelemetry collector and Kafka to Prometheus (1 to 2 weeks) and a data lake (months)</span></td></tr><tr><th scope="row">Juniper&#x27;s validated AI data centre design</th><td data-l="Use"><span>two collectors; the intervals in the example range from 2 s to 120 s</span></td></tr><tr><th scope="row">Meta (2022 paper)</th><td data-l="Use"><span>production switches reported traffic statistics only once a minute; a separate server tool measures bursts at 1 ms resolution</span></td></tr></tbody></table></div>
+<h3>What gNMI cannot observe</h3>
+<figure class="plate"><div class="legend"><span><i class="node"></i>event</span><span><i class="ctl"></i>gNMI</span><span><i class="task"></i>other methods</span></div><div class="fig-scroll"><svg viewBox="0 0 940 300" role="img" aria-label="Bursts last up to 200 µs and gNMI SAMPLE starts at 1 s, so they do not overlap" style="min-width:820px"><line x1="232.0" y1="30" x2="232.0" y2="292" class="life"/><text x="232.0" y="22.0" class="t sm tn" text-anchor="middle">10 µs</text><line x1="308.0" y1="30" x2="308.0" y2="292" class="life"/><text x="308.0" y="22.0" class="t sm tn" text-anchor="middle">100 µs</text><line x1="384.0" y1="30" x2="384.0" y2="292" class="life"/><text x="384.0" y="22.0" class="t sm tn" text-anchor="middle">1 ms</text><line x1="460.0" y1="30" x2="460.0" y2="292" class="life"/><text x="460.0" y="22.0" class="t sm tn" text-anchor="middle">10 ms</text><line x1="536.0" y1="30" x2="536.0" y2="292" class="life"/><text x="536.0" y="22.0" class="t sm tn" text-anchor="middle">100 ms</text><line x1="612.0" y1="30" x2="612.0" y2="292" class="life"/><text x="612.0" y="22.0" class="t sm tn" text-anchor="middle">1 s</text><line x1="688.0" y1="30" x2="688.0" y2="292" class="life"/><text x="688.0" y="22.0" class="t sm tn" text-anchor="middle">10 s</text><line x1="764.0" y1="30" x2="764.0" y2="292" class="life"/><text x="764.0" y="22.0" class="t sm tn" text-anchor="middle">100 s</text><line x1="840.0" y1="30" x2="840.0" y2="292" class="life"/><text x="840.0" y="22.0" class="t sm tn" text-anchor="middle">17 min</text><text x="14.0" y="54.0" class="t sm tb keep" text-anchor="start">Events in the network</text><text x="222.0" y="79.0" class="t sm" text-anchor="end">bursts</text><rect x="232.0" y="64" width="98.9" height="20" rx="3" class="bar solid"/><text x="222.0" y="109.0" class="t sm" text-anchor="end">link flap</text><rect x="460.0" y="94" width="228.0" height="20" rx="3" class="bar solid"/><text x="222.0" y="139.0" class="t sm" text-anchor="end">cable degradation</text><rect x="764.0" y="124" width="76.0" height="20" rx="3" class="bar solid"/><text x="846.0" y="139.0" class="t sm" text-anchor="start">days →</text><text x="14.0" y="168.0" class="t sm tb keep" text-anchor="start">Observed with</text><text x="222.0" y="193.0" class="t sm" text-anchor="end">high-frequency telemetry</text><rect x="308.0" y="178" width="160.0" height="20" rx="3" class="bar solidtask"/><text x="476.0" y="193.0" class="t sm hl" text-anchor="start">dedicated feature</text><text x="222.0" y="223.0" class="t sm" text-anchor="end">gNMI ON_CHANGE</text><rect x="505.6" y="208" width="53.2" height="20" rx="3" class="bar solidctl"/><text x="566.8" y="223.0" class="t sm hl" text-anchor="start">delay from event to arrival</text><text x="222.0" y="253.0" class="t sm" text-anchor="end">gNMI SAMPLE</text><rect x="612.0" y="238" width="158.1" height="20" rx="3" class="bar solidctl"/><text x="778.1" y="253.0" class="t sm hl" text-anchor="start">every 1 to 120 s</text><text x="222.0" y="283.0" class="t sm" text-anchor="end">SNMP and legacy polling</text><rect x="747.1" y="268" width="45.8" height="20" rx="3" class="bar solidtask"/><text x="800.9" y="283.0" class="t sm hl" text-anchor="start">every 1 to 4 min</text></svg></div><figcaption>Figure 1. Observation methods on a time scale (logarithmic). Most bursts end within 200 µs. The minimum interval of gNMI in SONiC is one second, so gNMI cannot observe bursts. gNMI is used for state changes and for changes that last several seconds or more.</figcaption></figure>
+<p>In a study that measured Facebook data centres at a granularity of 25 µs, 90 % of the bursts ended within 200 µs. The minimum interval of gNMI in SONiC, one second, is 5,000 times as long. The roles are therefore separated. <b>State changes and trends that last several seconds or more are observed with gNMI.</b> Bursts are observed with high-frequency telemetry (HFT), which the ASIC exports directly, and with watermarks, which record the maximum queue occupancy. <a href="/en/net/switch-burst/">The page on bursts</a> shows that bursts themselves are handled by design. gNMI is then used to verify continuously, with the PFC, ECN and drop counters, that the design holds.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">the OCP reference design</a> (April 2026), <a href="https://docs.nvidia.com/dsx/part-1-software-reference-guide/telemetry-and-observability.md" target="_blank" rel="noopener">the telemetry chapter of NVIDIA DSX</a>, <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/telemetry_and_monitoring.html" target="_blank" rel="noopener">the validated design of Juniper</a> and section 7.2 of <a href="https://par.nsf.gov/servlets/purl/10357712" target="_blank" rel="noopener">the Millisampler paper of Meta</a> (IMC 2022). I found no public numbers on the intervals that large operators use today.</li><li>The length of bursts is from <a href="https://homes.cs.washington.edu/~arvind/papers/uburst.pdf" target="_blank" rel="noopener">the IMC 2017 paper on Facebook</a>: on all three types of racks, 90 % were shorter than 200 µs. These were web, cache and Hadoop servers in 2017, not AI training.</li><li>The HFT in the figure uses <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-516/Monitoring-and-Troubleshooting/High-Frequency-Telemetry/" target="_blank" rel="noopener">the values of Cumulus Linux</a>: one record every 100 to 12,750 µs, 5,000 µs by default. Arista uses 100 µs in <a href="https://www.arista.com/assets/data/pdf/Whitepapers/Network-Observability-in-Scale-Out-AI-Fabrics-Whitepaper.pdf" target="_blank" rel="noopener">AI Analyzer</a>. SONiC has <a href="https://github.com/sonic-net/SONiC/blob/master/doc/high-frequency-telemetry/high-frequency-telemetry-hld.md" target="_blank" rel="noopener">an HLD for the same function</a>, in which the ASIC exports the values as IPFIX. Because of the data volume, the function is not meant to be enabled permanently. According to the Cumulus documentation, recording one counter of one port every 100 µs for 10 s produces about 90 MB.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. Management network and IP plan: direction of the dial-in connection</h2>
+<figure class="plate"><div class="legend"><span><i class="node"></i>servers that this page adds</span><span><i class="ctl"></i>switches</span></div><div class="fig-scroll"><svg viewBox="0 0 940 314" role="img" aria-label="mon1 and conf1 connect over the management network to TCP 9339 of the four switches" style="min-width:820px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="14" y="128" width="912" height="34" rx="6" class="bar grey"/><text x="470.0" y="150.0" class="t tb keep" text-anchor="middle">management network 10.80.0.0/24</text><rect x="140.0" y="20.0" width="220.0" height="66.0" rx="6" class="bx node"/><text x="250.0" y="40.0" class="t tb keep" text-anchor="middle">mon1</text><text x="250.0" y="58.0" class="t sm tn" text-anchor="middle">10.80.0.5</text><text x="250.0" y="76.0" class="t sm" text-anchor="middle">collector: read-only</text><line x1="250.0" y1="86.0" x2="250.0" y2="128.0" class="wire"/><rect x="580.0" y="20.0" width="220.0" height="66.0" rx="6" class="bx node"/><text x="690.0" y="40.0" class="t tb keep" text-anchor="middle">conf1</text><text x="690.0" y="58.0" class="t sm tn" text-anchor="middle">10.80.0.6</text><text x="690.0" y="76.0" class="t sm" text-anchor="middle">changes the configuration</text><line x1="690.0" y1="86.0" x2="690.0" y2="128.0" class="wire"/><line x1="128.0" y1="162.0" x2="128.0" y2="204.0" class="wire"/><rect x="28.0" y="204.0" width="200.0" height="100.0" rx="6" class="bx ctl"/><text x="128.0" y="222.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="38" y="230" width="180" height="40" rx="4" class="cell c"/><text x="128.0" y="246.0" class="t sm tn keep" text-anchor="middle">eth0 10.80.0.11</text><text x="128.0" y="262.0" class="t sm tb keep" text-anchor="middle">VRF mgmt, TCP 9339</text><text x="128.0" y="290.0" class="t sm" text-anchor="middle">data ports: VRF default</text><line x1="356.0" y1="162.0" x2="356.0" y2="204.0" class="wire"/><rect x="256.0" y="204.0" width="200.0" height="100.0" rx="6" class="bx ctl"/><text x="356.0" y="222.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="266" y="230" width="180" height="40" rx="4" class="cell c"/><text x="356.0" y="246.0" class="t sm tn keep" text-anchor="middle">eth0 10.80.0.12</text><text x="356.0" y="262.0" class="t sm tb keep" text-anchor="middle">VRF mgmt, TCP 9339</text><text x="356.0" y="290.0" class="t sm" text-anchor="middle">data ports: VRF default</text><line x1="584.0" y1="162.0" x2="584.0" y2="204.0" class="wire"/><rect x="484.0" y="204.0" width="200.0" height="100.0" rx="6" class="bx ctl"/><text x="584.0" y="222.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="494" y="230" width="180" height="40" rx="4" class="cell c"/><text x="584.0" y="246.0" class="t sm tn keep" text-anchor="middle">eth0 10.80.0.21</text><text x="584.0" y="262.0" class="t sm tb keep" text-anchor="middle">VRF mgmt, TCP 9339</text><text x="584.0" y="290.0" class="t sm" text-anchor="middle">data ports: VRF default</text><line x1="812.0" y1="162.0" x2="812.0" y2="204.0" class="wire"/><rect x="712.0" y="204.0" width="200.0" height="100.0" rx="6" class="bx ctl"/><text x="812.0" y="222.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="722" y="230" width="180" height="40" rx="4" class="cell c"/><text x="812.0" y="246.0" class="t sm tn keep" text-anchor="middle">eth0 10.80.0.22</text><text x="812.0" y="262.0" class="t sm tb keep" text-anchor="middle">VRF mgmt, TCP 9339</text><text x="812.0" y="290.0" class="t sm" text-anchor="middle">data ports: VRF default</text><path d="M250,86 C250,112 140,100 140,201" class="ar big" marker-end="url(#ah-n)"/><text x="262.0" y="112.0" class="t sm tb hl" text-anchor="start">the collector opens the connections (dial-in)</text></svg></div><figcaption>Figure 2. The network used by gNMI. The gNMI server listens only on the management port eth0 in the VRF mgmt, not on the ports that carry GPU traffic. The state can therefore be read even when the data network has a failure or congestion. Conversely, if the management network is disconnected, no telemetry can be received.</figcaption></figure>
+<p><a href="/en/net/ip-plan/">The reference network</a> has four switches, each with one management port <code class="nb" translate="no">eth0</code> in addition to its data ports. The addresses are in 10.80.0.0/24 and belong to the VRF <code class="nb" translate="no">mgmt</code>, which separates them from the routing of the data network. The gNMI server listens only on these addresses. This page adds two servers to this network. The key element of the plan is <b>separating the server that reads from the server that writes.</b></p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:50.0em"><colgroup><col style="--w:8.7em"><col style="--w:9.4em"><col style="--w:8.7em"><col style="--w:13.6em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Name</th><th scope="col">Address</th><th scope="col">Certificate</th><th scope="col">Role</th><th scope="col">Task</th></tr></thead><tbody><tr><th scope="row">leaf1, leaf2</th><td data-l="Address"><span>10.80.0.11, .12</span></td><td data-l="Certificate"><span>leaf1, leaf2</span></td><td data-l="Role"><span>server</span></td><td data-l="Task"><span>listens on TCP 9339</span></td></tr><tr><th scope="row">spine1, spine2</th><td data-l="Address"><span>10.80.0.21, .22</span></td><td data-l="Certificate"><span>spine1, spine2</span></td><td data-l="Role"><span>server</span></td><td data-l="Task"><span>the same</span></td></tr><tr><th scope="row">mon1</th><td data-l="Address"><span>10.80.0.5</span></td><td data-l="Certificate"><span>mon1</span></td><td data-l="Role"><span>gnmi_readonly</span></td><td data-l="Task"><span>always subscribed to four switches</span></td></tr><tr><th scope="row">conf1</th><td data-l="Address"><span>10.80.0.6</span></td><td data-l="Certificate"><span>conf1</span></td><td data-l="Role"><span>gnmi_config_db_readwrite</span></td><td data-l="Task"><span>connects only to change the configuration</span></td></tr></tbody></table></div>
+<p>The connection direction must also be decided. Here, <b>the collector connects to the switches (dial-in).</b> Dial-out, in which the switch connects to the collector, is used when the switches are behind a firewall or NAT. Implementations differ between vendors: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Monitoring-and-Troubleshooting/gNMI-Streaming/" target="_blank" rel="noopener">Cumulus Linux</a> connects through a gRPC tunnel server, and <a href="https://github.com/sonic-net/sonic-gnmi/blob/master/doc/dialout.md" target="_blank" rel="noopener">SONiC</a> sends the values through a service that it defines itself. This page does not cover dial-out. With dial-in, the firewall of the management network only has to permit connections from mon1 and conf1 to TCP 9339 of the switches.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: the plan of the reference network, extended by the management network</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: gNMI over the management network 10.80.0.0/24
+# name    address      what it does there
+mgmt    leaf1   10.80.0.11   gNMI server, TCP port 9339, in the VRF mgmt
+mgmt    leaf2   10.80.0.12   gNMI server, TCP port 9339, in the VRF mgmt
+mgmt    spine1  10.80.0.21   gNMI server, TCP port 9339, in the VRF mgmt
+mgmt    spine2  10.80.0.22   gNMI server, TCP port 9339, in the VRF mgmt
+mgmt    mon1    10.80.0.5    collector: connects to every switch, may only read
+mgmt    conf1   10.80.0.6    changes the configuration: connects when there is something to change
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">mon.sh</code>: servers, certificates, gNMI configuration, management cables</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-mon" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-mon" translate="no"><code>#!/bin/bash
+# mon.sh: a collector on the management network, and gNMI with certificates on the switches.   (run as root, next to lab.sh)
+#  host NAME                    the server NAME of plan.txt, on the management network
+#  ca                           a certificate authority of our own, in pki/
+#  cert NAME [SECONDS]          a certificate for NAME and its address, valid for a year or for SECONDS
+#  gnmi SWITCH                  copies its certificate and key to the switch, writes GNMI to CONFIG_DB, restarts the gnmi container
+#  allow SWITCH NAME [ROLE]     the client certificate NAME may connect and do what ROLE allows; without ROLE it is removed again
+#  as NAME SWITCH ...           gnmic on the server NAME with its certificate, connected to SWITCH
+#  cut NAME    join NAME        the management cable of a server or switch
+#  start    stop                the collector with gnmic.yaml in the background
+cd &quot;$(dirname &quot;$0&quot;)&quot; || exit 1
+ip_of() { awk -v n=&quot;$1&quot; &#x27;$1 == &quot;mgmt&quot; &amp;&amp; $2 == n { print $3 }&#x27; plan.txt; }
+tap() { ip link show &quot;$1-m&quot; &gt; /dev/null 2&gt;&amp;1 &amp;&amp; echo &quot;$1-m&quot;; }
+case &quot;$1&quot; in
+host)
+  ip netns add &quot;$2&quot;; ip link add &quot;$2-m&quot; type veth peer name eth0 netns &quot;$2&quot;; ip link set &quot;$2-m&quot; master mgmt up
+  ip -n &quot;$2&quot; addr add &quot;$(ip_of &quot;$2&quot;)/24&quot; dev eth0; ip -n &quot;$2&quot; link set lo up; ip -n &quot;$2&quot; link set eth0 up ;;
+ca)
+  mkdir -p pki; chmod 700 pki; : &gt; pki/index; echo 01 &gt; pki/serial
+  printf &#x27;[ca]\ndefault_ca = lab\n[lab]\ndatabase = pki/index\nserial = pki/serial\nnew_certs_dir = pki\ncertificate = pki/ca.cer\nprivate_key = pki/ca.key\ndefault_md = sha256\nunique_subject = no\npolicy = any\n[any]\ncommonName = supplied\n&#x27; &gt; pki/ca.cnf
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj &quot;/CN=lab-ca&quot; -keyout pki/ca.key -out pki/ca.cer 2&gt; /dev/null ;;
+cert)
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj &quot;/CN=$2&quot; -keyout &quot;pki/$2.key&quot; -out &quot;pki/$2.csr&quot; 2&gt; /dev/null
+  t() { date -u -d &quot;$1&quot; +%Y%m%d%H%M%SZ; }                                       # valid from ten minutes ago: the clocks of the switches differ
+  openssl ca -batch -notext -config pki/ca.cnf -in &quot;pki/$2.csr&quot; -out &quot;pki/$2.cer&quot; -startdate &quot;$(t &#x27;-10 min&#x27;)&quot; -enddate &quot;$(t &quot;+${3:-31536000} sec&quot;)&quot; \
+    -extfile &lt;(echo &quot;subjectAltName = DNS:$2, IP:$(ip_of &quot;$2&quot;)&quot;; echo &quot;extendedKeyUsage = serverAuth, clientAuth&quot;) 2&gt; /dev/null
+  openssl x509 -in &quot;pki/$2.cer&quot; -noout -subject -ext subjectAltName -enddate | tr -d &#x27;\n&#x27; | sed &#x27;s/ *X509v3 Subject Alternative Name: */   /; s/notAfter=/   until /&#x27;; echo ;;
+gnmi)
+  d=/etc/sonic/telemetry
+  for f in ca.cer &quot;$2.cer&quot; &quot;$2.key&quot;; do ./lab.sh sh &quot;$2&quot; &quot;sudo mkdir -p $d; sudo tee $d/$f &gt; /dev/null; sudo chmod 600 $d/$f&quot; &lt; &quot;pki/$f&quot;; done
+  ./lab.sh sh &quot;$2&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;GNMI|certs&#x27; ca_crt $d/ca.cer server_crt $d/$2.cer server_key $d/$2.key &gt; /dev/null
+    sonic-db-cli CONFIG_DB HSET &#x27;GNMI|gnmi&#x27; port 9339 client_auth true user_auth cert vrf mgmt log_level 2 &gt; /dev/null
+    sudo systemctl restart gnmi&quot; ;;
+allow)
+  if [ -n &quot;$4&quot; ]; then ./lab.sh sh &quot;$2&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;GNMI_CLIENT_CERT|$3&#x27; role@ $4 &gt; /dev/null&quot;
+  else ./lab.sh sh &quot;$2&quot; &quot;sonic-db-cli CONFIG_DB DEL &#x27;GNMI_CLIENT_CERT|$3&#x27; &gt; /dev/null&quot;; fi ;;
+as)
+  n=$2; a=$(ip_of &quot;$3&quot;); shift 3
+  exec ip netns exec &quot;$n&quot; gnmic -a &quot;$a:9339&quot; --tls-ca pki/ca.cer --tls-cert &quot;pki/$n.cer&quot; --tls-key &quot;pki/$n.key&quot; --timeout 60s &quot;$@&quot; ;;
+cut) ip link set &quot;$(tap &quot;$2&quot;)&quot; down ;;
+join) ip link set &quot;$(tap &quot;$2&quot;)&quot; up ;;
+start) ip netns exec mon1 gnmic --config gnmic.yaml --log subscribe &gt; run/gnmic.log 2&gt;&amp;1 &lt; /dev/null &amp; echo $! &gt; run/gnmic.pid ;;
+stop) kill &quot;$(cat run/gnmic.pid)&quot;; rm run/gnmic.pid ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">seen.py</code>: subscribes in several modes simultaneously and prints the received values and their arrival times</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-seen" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-seen" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;seen.py: when does the collector see it?   (run as root, next to mon.sh)
+  seen.py [--one] SECONDS SWITCH &#x27;command&#x27; NAME=MODE,DATABASE,PATH ...
+MODE: change, or the seconds between two samples.   NAME=events: the events of SONiC
+NAME+ping: the client checks the connection every 10 seconds (gRPC keepalive).   NAME+ping+10s: the same request also asks for a sample every 10 seconds
+--one: all subscriptions over one connection; without it, every subscription has its own
+After the command it prints what was new: when it arrived, and what its time stamp says, in seconds after the command began.
+The clock of the switch is not the clock of the collector. The time stamps are corrected by the difference, which the first samples show.&quot;&quot;&quot;
+import json, re, statistics, subprocess, sys, threading, time
+
+one = sys.argv[1] == &quot;--one&quot; and sys.argv.pop(1)
+seconds, switch, command, subs = float(sys.argv[1]), sys.argv[2], sys.argv[3], dict(a.split(&quot;=&quot;, 1) for a in sys.argv[4:])
+address = next(x.split()[2] for x in open(&quot;plan.txt&quot;) if x.startswith(&quot;mgmt&quot;) and x.split()[1] == switch)
+target = {&quot;address&quot;: address + &quot;:9339&quot;, &quot;tls-ca&quot;: &quot;pki/ca.cer&quot;, &quot;tls-cert&quot;: &quot;pki/mon1.cer&quot;, &quot;tls-key&quot;: &quot;pki/mon1.key&quot;, &quot;retry-timer&quot;: &quot;2s&quot;}
+config = {&quot;targets&quot;: {}, &quot;subscriptions&quot;: {}}
+for name, spec in subs.items():
+    ping = {&quot;grpc-keepalive&quot;: {&quot;time&quot;: &quot;10s&quot;, &quot;timeout&quot;: &quot;5s&quot;}} if &quot;+ping&quot; in name else {}
+    config[&quot;targets&quot;][name] = {**target, **ping, &quot;subscriptions&quot;: [name]}
+    mode, db, path = (&quot;change&quot;, &quot;EVENTS&quot;, &quot;all[heartbeat=10]&quot;) if spec == &quot;events&quot; else spec.split(&quot;,&quot;, 2)
+    asked = [{&quot;paths&quot;: [path], &quot;stream-mode&quot;: &quot;on-change&quot;}] if mode == &quot;change&quot; else [{&quot;paths&quot;: [path], &quot;stream-mode&quot;: &quot;sample&quot;, &quot;sample-interval&quot;: mode + &quot;s&quot;}]
+    if name.endswith(&quot;+10s&quot;):
+        asked.append({&quot;paths&quot;: [path], &quot;stream-mode&quot;: &quot;sample&quot;, &quot;sample-interval&quot;: &quot;10s&quot;})
+    config[&quot;subscriptions&quot;][name] = {&quot;target&quot;: db, &quot;stream-subscriptions&quot;: asked}
+if one:
+    config[&quot;targets&quot;] = {&quot;one&quot;: {**target, &quot;subscriptions&quot;: list(subs)}}
+json.dump(config, open(&quot;run/seen.yaml&quot;, &quot;w&quot;))
+start, seen, last, count, clock, came = None, [], {}, dict.fromkeys(subs, 0), [], {n: [] for n in subs}
+
+
+def values():
+    buffer = &quot;&quot;
+    for text in gnmic.stdout:
+        buffer += text
+        if text.rstrip() != &quot;]&quot;:
+            continue
+        now, news, buffer = time.time(), json.loads(buffer), &quot;&quot;
+        for e in news:
+            name, stamp, got = e[&quot;name&quot;], e[&quot;timestamp&quot;] / 1e9, e.get(&quot;values&quot;) or {}
+            count[name] += 1
+            came[name].append(now)
+            if subs[name] == &quot;events&quot;:                                           # one line for all the fields of an event
+                kind = next(iter(got)).split(&quot;/&quot;)[2].split(&quot;:&quot;)[-1]
+                if kind != &quot;heartbeat&quot;:
+                    seen.append((now, stamp, name, kind + &quot; &quot; + &quot; &quot;.join(v for k, v in sorted(got.items()) if v and not k.endswith(&quot;timestamp&quot;))))
+                continue
+            if not start:
+                clock.append(now - stamp)
+            for k, v in got.items():
+                if last.get((name, k), v) != v:
+                    seen.append((now, stamp, name, f&quot;{k.split(&#x27;/&#x27;)[-1]}: {last[name, k]} -&gt; {v}&quot;))
+                last[name, k] = v
+
+
+def errors():
+    down = set()
+    for text in gnmic.stderr:
+        if m := re.search(r&#x27;level=ERROR .*target=(\S+) subscription=(\S+) err=&quot;(.*)&quot;&#x27;, text):
+            why = next((w for k, w in ((&quot;too_many_pings&quot;, &quot;the switch closed it: too many pings&quot;), (&quot;keepalive ping&quot;, &quot;no answer to the ping&quot;), (&quot;refused&quot;, &quot;&quot;), (&quot;retry&quot;, &quot;&quot;)) if k in m[3]), m[3].split(&quot;desc = &quot;)[-1][:70])
+            if why and m[2] not in down:
+                seen.append((time.time(), None, m[2], &quot;CONNECTION LOST, &quot; + why)); down.add(m[2])
+        elif m := re.search(r&#x27;sending gNMI SubscribeRequest.*target=(\S+)&#x27;, text):
+            down.discard(m[1])
+
+
+gnmic = subprocess.Popen([&quot;ip&quot;, &quot;netns&quot;, &quot;exec&quot;, &quot;mon1&quot;, &quot;gnmic&quot;, &quot;--config&quot;, &quot;run/seen.yaml&quot;, &quot;--log&quot;, &quot;subscribe&quot;, &quot;--format&quot;, &quot;event&quot;], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+for f in (values, errors):
+    threading.Thread(target=f, daemon=True).start()
+limit = time.time() + (5 if one else 15)
+while not all(count.values()) and time.time() &lt; limit:
+    time.sleep(0.05)
+time.sleep(1)
+start = time.time()
+subprocess.run(command, shell=True, stdout=subprocess.DEVNULL)
+time.sleep(max(0, start + seconds - time.time()))
+gnmic.terminate()
+ahead = -statistics.median(clock) if clock else 0
+print(f&quot;{&#x27;arrived&#x27;:&gt;9} {&#x27;time stamp&#x27;:&gt;11}   {&#x27;subscription&#x27;:14} what is new&quot;)
+for now, stamp, name, text in seen:
+    if now &gt; start and (stamp is None or stamp - ahead &gt; start - 0.5):
+        print(f&quot;{now - start:7.2f} s &quot; + (f&quot;{stamp - ahead - start:9.2f} s&quot; if stamp else &quot; &quot; * 11) + f&quot;   {name:14} {text}&quot;)
+for name, spec in subs.items():
+    if spec[0].isdigit() and len(came[name]) &lt; 9 and not any(x[2] == name for x in seen):
+        print(f&quot;{name}: always the same value, at &quot; + &quot;, &quot;.join(f&quot;{t - start:.1f}&quot; for t in came[name]) + &quot; s&quot;)
+print(&quot;messages: &quot; + &quot;, &quot;.join(f&quot;{n} {c}&quot; for n, c in count.items()) + (f&quot;      the clock of {switch} is {abs(ahead):.2f} s {&#x27;ahead&#x27; if ahead &gt; 0 else &#x27;behind&#x27;}&quot; if clock else &quot;&quot;))
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">rate.py</code>: calculates a rate from a counter</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-rate" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-rate" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;rate.py: the rate that a collector calculates from a counter   (run as root, next to mon.sh)
+  rate.py SAMPLES INTERVAL SWITCH PATH [PATH ...]      paths in COUNTERS_DB; INTERVAL in seconds
+Every line: the time stamp of the notification, the value, and (value - last value) / (time - last time).&quot;&quot;&quot;
+import json, subprocess, sys
+
+samples, interval, switch, paths = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+p = subprocess.Popen([&quot;./mon.sh&quot;, &quot;as&quot;, &quot;mon1&quot;, switch, &quot;subscribe&quot;, &quot;--target&quot;, &quot;COUNTERS_DB&quot;, *[x for q in paths for x in (&quot;--path&quot;, q)],
+                      &quot;--stream-mode&quot;, &quot;sample&quot;, &quot;--sample-interval&quot;, interval + &quot;s&quot;, &quot;--format&quot;, &quot;event&quot;], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+last, first, seen, buffer = {}, None, 0, &quot;&quot;
+for line in p.stdout:
+    buffer += line
+    if line.rstrip() != &quot;]&quot;:
+        continue
+    events, buffer = json.loads(buffer), &quot;&quot;
+    for e in events:
+        for k, v in (e.get(&quot;values&quot;) or {}).items():
+            t, v = e[&quot;timestamp&quot;] / 1e9, int(v)
+            first = first or t
+            if k in last:
+                dt, dv = t - last[k][0], v - last[k][1]
+                print(f&quot;{t - first:7.2f} s  {k.split(&#x27;_STAT_&#x27;)[-1]:16} {v:12,} {dv * 8 / dt / 1e6:8.2f} Mbit/s&quot;, flush=True)
+                seen += 1
+            last[k] = t, v
+    if seen &gt;= samples * len(paths):
+        break
+p.terminate()
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">burst.py</code>: sends short bursts at regular intervals</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-burst" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-burst" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;burst.py NAMESPACE DESTINATION PACKETS MILLISECONDS COUNT: once a second, PACKETS of 1,500 bytes evenly over MILLISECONDS, then silence.   (run as root)&quot;&quot;&quot;
+import os, socket, sys, time
+
+os.setns(os.open(f&quot;/run/netns/{sys.argv[1]}&quot;, os.O_RDONLY), 0)
+s, data, packets, seconds = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), bytes(1472), int(sys.argv[3]), float(sys.argv[4]) / 1000
+begin = time.time()
+for n in range(int(sys.argv[5])):
+    start = begin + n
+    while time.time() &lt; start:
+        time.sleep(0.001)
+    for i in range(packets):
+        while time.time() &lt; start + i * seconds / packets:
+            pass
+        s.sendto(data, (sys.argv[2], 9))
+    took = time.time() - start
+    print(f&quot;burst {n + 1:2}: {packets:,} packets in {took * 1000:.0f} ms = {packets * 1514 * 8 / took / 1e6:.0f} Mbit/s&quot;, flush=True)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">collect.py</code>: writes gnmic.yaml, the configuration of the collector</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-collect" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-collect" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;collect.py: writes gnmic.yaml, what the collector mon1 asks of the switches in plan.txt.   One connection for every switch and database.&quot;&quot;&quot;
+import json
+
+NEEDED = [&quot;Ethernet0&quot;, &quot;Ethernet4&quot;, &quot;Ethernet16&quot;, &quot;Ethernet20&quot;]                 # the ports of plan.txt; &quot;COUNTERS/Ethernet*&quot; gives all of them, but under their alias
+switches = {x.split()[1]: x.split()[2] for x in open(&quot;plan.txt&quot;) if x.startswith(&quot;mgmt&quot;) and &quot;gNMI server&quot; in x}
+subscriptions = {
+    # name       database       sampled every 10 seconds               sent when it changes                     output
+    &quot;counters&quot;: (&quot;COUNTERS_DB&quot;, [f&quot;COUNTERS/{p}&quot; for p in NEEDED],     [],                                      &quot;prom&quot;),
+    &quot;ports&quot;:    (&quot;APPL_DB&quot;,     [&quot;PORT_TABLE&quot;],                        [f&quot;PORT_TABLE/{p}&quot; for p in NEEDED],     &quot;prom&quot;),
+    &quot;bgp&quot;:      (&quot;STATE_DB&quot;,    [&quot;NEIGH_STATE_TABLE&quot;],                 [&quot;NEIGH_STATE_TABLE&quot;],                   &quot;prom&quot;),
+    &quot;events&quot;:   (&quot;EVENTS&quot;,      [],                                    [&quot;all[heartbeat=10]&quot;],                   &quot;log&quot;),
+}
+ROWS = &#x27;&#x27;&#x27;def apply(*events):
+  out = []
+  for e in events:
+    rows = {}
+    for path, value in e.values.items():
+      parts = path.strip(&quot;/&quot;).split(&quot;/&quot;)
+      if parts[-1] in (&quot;oper_status&quot;, &quot;admin_status&quot;, &quot;state&quot;):
+        value = 1 if value in (&quot;up&quot;, &quot;Established&quot;) else 0
+      if parts[1].startswith(&quot;Ethernet&quot;) and str(value).isdigit():
+        rows.setdefault(parts[1], {})[parts[-1]] = int(value)
+    for port, fields in rows.items():
+      n = Event(e.name)
+      n.timestamp, n.tags, n.values = e.timestamp, {&quot;switch&quot;: e.tags[&quot;switch&quot;], &quot;port&quot;: port}, fields
+      out.append(n)
+  return out
+&#x27;&#x27;&#x27;
+config = {
+    &quot;tls-ca&quot;: &quot;pki/ca.cer&quot;, &quot;tls-cert&quot;: &quot;pki/mon1.cer&quot;, &quot;tls-key&quot;: &quot;pki/mon1.key&quot;,
+    &quot;targets&quot;: {f&quot;{switch}-{name}&quot;: {&quot;address&quot;: address + &quot;:9339&quot;, &quot;subscriptions&quot;: [name], &quot;outputs&quot;: [output], &quot;event-tags&quot;: {&quot;switch&quot;: switch},
+                                     &quot;retry-timer&quot;: &quot;5s&quot;, &quot;grpc-keepalive&quot;: {&quot;time&quot;: &quot;10s&quot;, &quot;timeout&quot;: &quot;5s&quot;}}
+                for switch, address in switches.items() for name, (_, _, _, output) in subscriptions.items()},
+    &quot;subscriptions&quot;: {name: {&quot;target&quot;: db, &quot;stream-subscriptions&quot;: [m for m in (                            # both in one RPC: the samples show that the stream is alive
+                                 {&quot;paths&quot;: sampled, &quot;stream-mode&quot;: &quot;sample&quot;, &quot;sample-interval&quot;: &quot;10s&quot;}, {&quot;paths&quot;: changed, &quot;stream-mode&quot;: &quot;on-change&quot;}) if m[&quot;paths&quot;]]}
+                      for name, (db, sampled, changed, _) in subscriptions.items()},
+    &quot;processors&quot;: {&quot;rows&quot;: {&quot;event-starlark&quot;: {&quot;source&quot;: ROWS}}},                # port names become a label, up and Established become 1
+    &quot;outputs&quot;: {&quot;prom&quot;: {&quot;type&quot;: &quot;prometheus&quot;, &quot;listen&quot;: &quot;:9804&quot;, &quot;metric-prefix&quot;: &quot;sonic&quot;, &quot;expiration&quot;: &quot;30s&quot;, &quot;event-processors&quot;: [&quot;rows&quot;]},
+                &quot;log&quot;: {&quot;type&quot;: &quot;file&quot;, &quot;filename&quot;: &quot;run/changes.json&quot;, &quot;format&quot;: &quot;event&quot;, &quot;multiline&quot;: False}},
+}
+json.dump(config, open(&quot;gnmic.yaml&quot;, &quot;w&quot;), indent=1)                             # JSON is YAML too
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">look.py</code>: periodically prints the values that the collector exposes to Prometheus</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-look" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-look" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;look.py: what the collector tells Prometheus about one port, while something happens   (run as root; mon.sh start comes first)
+  look.py SECONDS EVERY SWITCH PORT &#x27;command&#x27; METRIC ...&quot;&quot;&quot;
+import re, subprocess, sys, time
+
+seconds, every, switch, port, command, metrics = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6:]
+print(f&quot;{&#x27;&#x27;:7}&quot; + &quot;&quot;.join(f&quot;{m:&gt;{max(12, len(m) + 2)}}&quot; for m in metrics), flush=True)
+start = time.time()
+subprocess.Popen(command, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+while (now := time.time() - start) &lt; seconds:
+    page = subprocess.run([&quot;ip&quot;, &quot;netns&quot;, &quot;exec&quot;, &quot;mon1&quot;, &quot;curl&quot;, &quot;-s&quot;, &quot;http://127.0.0.1:9804/metrics&quot;], capture_output=True, text=True).stdout
+    row = [re.search(rf&#x27;^sonic_{m}{{port=&quot;{port}&quot;,switch=&quot;{switch}&quot;}} (\S+)&#x27;, page, re.M) for m in metrics]
+    print(f&quot;{now:5.0f} s&quot; + &quot;&quot;.join(f&quot;{f&#x27;{float(v[1]):,.0f}&#x27; if v else &#x27;-&#x27;:&gt;{max(12, len(m) + 2)}}&quot; for m, v in zip(metrics, row)), flush=True)
+    time.sleep(max(0, start + now + every - time.time()))
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x mon.sh
+</code></pre></div>
+<details class="exact fold"><summary>How to reproduce: the execution order and the commands needed between sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./mon.sh host mon1
+./mon.sh host conf1
+
+# section 7, before the burst: every second again
+./lab.sh sh leaf1 &#x27;sudo counterpoll port interval 1000&#x27;; sleep 12
+
+# section 9, at the end: stop the collector
+./mon.sh stop
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>The switches are those of <a href="/en/net/sonic-lab/">the SONiC test network</a>, and BGP uses the same configuration as <a href="/en/net/bgp/">the page on BGP</a>. The client is <code class="nb" translate="no">gnmic</code> 0.50 from the OpenConfig project. Commands are run as root on the test PC; mon1 and conf1 are network namespaces connected to the management network.</p>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. Default state: no connection without certificates</h2>
+<p>SONiC includes a gNMI server by default, and it runs in the container <code class="nb" translate="no">gnmi</code>. A connection from mon1 is nevertheless refused.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo ss -ltnp | grep telemetry&#x27;; ip netns exec mon1 curl -sS http://10.80.0.11:8080</b>
+LISTEN 0      512        127.0.0.1:8080      0.0.0.0:*    users:((&quot;telemetry&quot;,pid=14923,fd=25))
+curl: (7) Failed to connect to 10.80.0.11 port 8080 after 0 ms: Couldn&#x27;t connect to server</pre>
+<p>The reason is that the server listens only on <code class="nb" translate="no">127.0.0.1:8080</code>. Only the switch itself can connect. <b>By default, the server is not exposed externally without a certificate.</b> This is a reasonable default, because gNMI can also change the configuration. Before external use, the trusted parties must be defined.</p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. Configuration: mutual TLS and roles</h2>
+<p>gNMI runs over TLS. This page uses mTLS, where the client presents a certificate as well, so no password is needed. One CA signs the certificates, one for each of the four switches and the two servers.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./mon.sh ca; for n in leaf1 leaf2 spine1 spine2 mon1 conf1; do ./mon.sh cert $n; done</b>
+subject=CN = leaf1   DNS:leaf1, IP Address:10.80.0.11   until Dec 26 23:26:17 2027 GMT
+subject=CN = leaf2   DNS:leaf2, IP Address:10.80.0.12   until Dec 26 23:26:17 2027 GMT
+subject=CN = spine1   DNS:spine1, IP Address:10.80.0.21   until Dec 26 23:26:17 2027 GMT
+subject=CN = spine2   DNS:spine2, IP Address:10.80.0.22   until Dec 26 23:26:17 2027 GMT
+subject=CN = mon1   DNS:mon1, IP Address:10.80.0.5   until Dec 26 23:26:18 2027 GMT
+subject=CN = conf1   DNS:conf1, IP Address:10.80.0.6   until Dec 26 23:26:18 2027 GMT</pre>
+<p>A certificate contains a name and an IP address. The collector connects by address and <b>refuses the connection if the certificate does not contain that address.</b> For this reason, the certificates must be reissued when the IP plan of the management network changes. Next, the certificates are copied to the switches, the port and the VRF are configured, and mon1 is granted read access.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>for s in leaf1 leaf2 spine1 spine2; do ./mon.sh gnmi $s; ./mon.sh allow $s mon1 gnmi_readonly; done; sleep 15; ./lab.sh sh leaf1 &#x27;sudo ss -ltnp | grep telemetry; sonic-db-cli CONFIG_DB HGETALL &quot;GNMI|gnmi&quot;; sonic-db-cli CONFIG_DB HGETALL &quot;GNMI_CLIENT_CERT|mon1&quot;&#x27;</b>
+LISTEN 0      512           *%mgmt:9339            *:*    users:((&quot;telemetry&quot;,pid=15995,fd=29))
+{&#x27;port&#x27;: &#x27;9339&#x27;, &#x27;client_auth&#x27;: &#x27;true&#x27;, &#x27;user_auth&#x27;: &#x27;cert&#x27;, &#x27;vrf&#x27;: &#x27;mgmt&#x27;, &#x27;log_level&#x27;: &#x27;2&#x27;}
+{&#x27;role@&#x27;: &#x27;gnmi_readonly&#x27;}</pre>
+<p>The server now listens on port 9339 in the VRF <code class="nb" translate="no">mgmt</code>; 9339 is the port that IANA has assigned to gNMI. After a configuration change the container must be restarted, and it takes about 10 s until connections are accepted again. A client without a certificate is refused, and so is conf1, which has a certificate but is not registered.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec mon1 gnmic -a 10.80.0.11:9339 --tls-ca pki/ca.cer capabilities 2&gt;&amp;1 | grep -o &#x27;desc = .*&#x27; | head -1; ./mon.sh as conf1 leaf1 get --target APPL_DB --path &#x27;PORT_TABLE/Ethernet0&#x27; --format flat 2&gt;&amp;1 | grep -o &#x27;desc = .*&#x27; | head -1</b>
+desc = connection error: desc = &quot;error reading server preface: remote error: tls: certificate required&quot;
+desc = Unauthenticated</pre>
+<p>The two refusals occur at different stages: the first by TLS, the second by the gNMI server. <b>A certificate signed by the CA does not by itself grant any permission.</b> Its name must be registered in <code class="nb" translate="no">GNMI_CLIENT_CERT</code>.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Without <code class="nb" translate="no">vrf</code> set to <code class="nb" translate="no">mgmt</code>, the server listens in the VRF default. It then does not accept connections that arrive on the management port, but it does accept connections to addresses of the data network.</li><li>With <code class="nb" translate="no">user_auth</code> set to <code class="nb" translate="no">cert</code>, the name in the certificate is verified. Authentication by password or JWT is also available. If the value is absent, the startup script of 202611 uses <code class="nb" translate="no">cert</code>.</li><li>The test CA is a file on the PC. In production, use the corporate CA and do not export the key of a switch from that switch.</li></ul></details>
+</section>
+<section id="read" aria-labelledby="h-read"><h2 id="h-read">5. Available data and paths</h2>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec mon1 gnmic -a 10.80.0.11:9339 --tls-ca pki/ca.cer --tls-cert pki/mon1.cer --tls-key pki/mon1.key get --target APPL_DB --path PORT_TABLE/Ethernet0/oper_status</b>
+[
+  {
+    &quot;source&quot;: &quot;10.80.0.11:9339&quot;,
+    &quot;timestamp&quot;: 1798327616417139581,
+    &quot;time&quot;: &quot;2026-12-26T23:26:56.417139581Z&quot;,
+    &quot;target&quot;: &quot;APPL_DB&quot;,
+    &quot;updates&quot;: [
+      {
+        &quot;Path&quot;: &quot;PORT_TABLE/Ethernet0/oper_status&quot;,
+        &quot;values&quot;: {
+          &quot;PORT_TABLE/Ethernet0/oper_status&quot;: &quot;up&quot;
+        }
+      }
+    ]
+  }
+]</pre>
+<p>The <b>target</b> specifies the DB, and the <b>path</b> specifies the value to read in it. <code translate="no">PORT_TABLE/Ethernet0/oper_status</code> is the field <code class="nb" translate="no">oper_status</code> of the key <code class="nb" translate="no">PORT_TABLE:Ethernet0</code> in APPL_DB. gNMI in SONiC thus uses the names in the redis DBs almost unchanged as paths. In the following commands, <code class="nb" translate="no">mon.sh as</code> stands for the certificate options.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./mon.sh as mon1 leaf1 get --target APPL_DB --path &#x27;PORT_TABLE/Ethernet0/flap_count&#x27; --format flat | grep .; ./mon.sh as mon1 leaf1 get --target COUNTERS_DB --path &#x27;COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS&#x27; --format flat | grep .; ./mon.sh as mon1 leaf1 get --target COUNTERS_DB --path &#x27;COUNTERS/Ethernet*/SAI_PORT_STAT_PFC_3_RX_PKTS&#x27; --format flat | grep . | head -2; ./mon.sh as mon1 leaf1 get --target STATE_DB --path &#x27;NEIGH_STATE_TABLE/Ethernet0&#x27; --format flat | grep .; ./mon.sh as mon1 leaf1 get --target OC-YANG --path &#x27;openconfig-interfaces:interfaces/interface[name=Ethernet0]/state/oper-status&#x27; --format flat | grep .</b>
+/PORT_TABLE/Ethernet0/flap_count: 1
+/COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS: 490
+/COUNTERS/Ethernet*/SAI_PORT_STAT_PFC_3_RX_PKTS/fortyGigE0/0/SAI_PORT_STAT_PFC_3_RX_PKTS: 0
+/COUNTERS/Ethernet*/SAI_PORT_STAT_PFC_3_RX_PKTS/fortyGigE0/100/SAI_PORT_STAT_PFC_3_RX_PKTS: 0
+/NEIGH_STATE_TABLE/Ethernet0/peerType: e-BGP
+/NEIGH_STATE_TABLE/Ethernet0/state: Established
+/openconfig-interfaces:interfaces/interface[name=Ethernet0]/state/oper-status/openconfig-interfaces:oper-status: UP</pre>
+<div class="tbl-scroll"><table class="stk" style="--tw:38.5em"><colgroup><col style="--w:15.3em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Target</th><th scope="col">Content</th><th scope="col">Refreshed</th></tr></thead><tbody><tr><th scope="row">APPL_DB PORT_TABLE</th><td data-l="Content"><span>up or down, the number of transitions (flap_count), the time of the last down</span></td><td data-l="Refreshed"><span>at every change</span></td></tr><tr><th scope="row">COUNTERS_DB COUNTERS/Ethernet*</th><td data-l="Content"><span>bytes, packets, drops, errors and PFC of a port</span></td><td data-l="Refreshed"><span>1 s</span></td></tr><tr><th scope="row">COUNTERS_DB COUNTERS/Ethernet*/Queues</th><td data-l="Content"><span>per-queue transmit and drop counters</span></td><td data-l="Refreshed"><span>10 s</span></td></tr><tr><th scope="row">STATE_DB NEIGH_STATE_TABLE</th><td data-l="Content"><span>the state of BGP sessions</span></td><td data-l="Refreshed"><span>15 s</span></td></tr><tr><th scope="row">CONFIG_DB</th><td data-l="Content"><span>the configuration</span></td><td data-l="Refreshed"><span>at every change</span></td></tr><tr><th scope="row">EVENTS</th><td data-l="Content"><span>event records (SONiC-specific)</span></td><td data-l="Refreshed"><span>on occurrence</span></td></tr><tr><th scope="row">OC-YANG</th><td data-l="Content"><span>values under OpenConfig paths</span></td><td data-l="Refreshed"><span>minimum counter interval 30 s</span></td></tr></tbody></table></div>
+<p><b>OpenConfig</b> is a common set of YANG models that provides the same paths regardless of vendor. With switches from two or more vendors, the recommended approach is to use OpenConfig paths as the baseline and vendor-specific paths only for values that OpenConfig lacks (my assessment). In SONiC, OpenConfig still supports only a subset of the values, and its minimum interval for counters is long, so this page mainly uses DB paths.</p>
+<h3>Typing errors in a path that do not return an error</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>timeout -k 1 3 ./mon.sh as mon1 leaf1 subscribe --target COUNTERS_DB --path COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTET --stream-mode sample --sample-interval 2s --format flat | grep .; ./mon.sh as mon1 leaf1 get --target STATE_DB --path &#x27;NEIGH_STATE_TABEL&#x27; --format flat | grep .; ./mon.sh as mon1 leaf1 get --target APPL_DB --path &#x27;PORT_TABLE/Ethernet99&#x27; --format flat 2&gt;&amp;1 | grep -o &#x27;desc = .*&#x27; | head -1</b>
+/COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTET:
+/COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTET:
+received signal &#x27;terminated&#x27;. terminating...
+/NEIGH_STATE_TABEL: {}
+desc = No valid entry found on APPL_DB with key PORT_TABLE:Ethernet99</pre>
+<p>If the final S of the field name is omitted, an empty value is returned. If the table name is wrong, <code class="nb" translate="no">{}</code> is returned. Only a wrong port name returns an error. <b>For every new subscription, verify once that values are actually received</b>, and verify again after a SONiC upgrade. Otherwise a nonexistent value is monitored and the absence of data is interpreted as a normal state.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>With <code class="nb" translate="no">*</code> in a path, the response identifies a port by its alias (<code class="nb" translate="no">fortyGigE0/0</code>); with an explicit port name, it returns <code class="nb" translate="no">Ethernet0</code>. If both forms are used, the same port appears as two ports in the collector.</li><li>A virtual switch has no values for temperature, transceivers or FEC. On a hardware switch, they are in STATE_DB and COUNTERS_DB.</li><li>A subscription to OpenConfig counters with an interval of 20 s is refused with <code translate="no">Invalid SampleInterval 20s, minimum interval is 30s</code>. Port up/down can be subscribed with ON_CHANGE.</li></ul></details>
+</section>
+<section id="change" aria-labelledby="h-change"><h2 id="h-change">6. A five-second link failure: polling versus ON_CHANGE</h2>
+<p>The link between leaf1 and spine1 is brought down for five seconds and then restored. Five subscriptions of different types monitor the same port simultaneously. <code class="nb" translate="no">arrived</code> is the time at which a message reached mon1, and <code class="nb" translate="no">time stamp</code> is the time recorded in the message. Both are given in seconds, with 0 at the moment the link was brought down.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 seen.py 36 leaf1 &#x27;./lab.sh cut leaf1:1; sleep 5; ./lab.sh join leaf1:1&#x27; on-change=change,APPL_DB,PORT_TABLE/Ethernet0 field=change,APPL_DB,PORT_TABLE/Ethernet0/oper_status openconfig=change,OC-YANG,&#x27;openconfig-interfaces:interfaces/interface[name=Ethernet0]/state/oper-status&#x27; sample=30,APPL_DB,PORT_TABLE/Ethernet0/oper_status events=events</b>
+  arrived  time stamp   subscription   what is new
+   0.08 s      0.08 s   on-change      flap_count: 1 -&gt; 2
+   0.08 s      0.08 s   on-change      oper_status: up -&gt; down
+   0.08 s      0.08 s   openconfig     oper-status: UP -&gt; DOWN
+   0.08 s      0.08 s   events         if-state Ethernet0 down
+   0.16 s      0.16 s   field          oper_status: up -&gt; down
+   5.43 s      5.43 s   on-change      oper_status: down -&gt; up
+   5.43 s      5.43 s   on-change      flap_count: 2 -&gt; 3
+   5.43 s      5.43 s   on-change      last_up_time: Sat Dec 26 23:25:48 2026 -&gt; Sat Dec 26 23:27:07 2026
+   5.43 s      5.43 s   events         if-state Ethernet0 up
+   5.43 s      5.43 s   openconfig     oper-status: DOWN -&gt; UP
+   5.58 s      5.58 s   field          oper_status: down -&gt; up
+sample: always the same value, at -2.0, 28.0 s
+messages: on-change 4, field 3, openconfig 3, sample 2, events 6      the clock of leaf1 is 0.21 s ahead</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>a new value arrives</span><span><i class="nodefill"></i>link down period</span></div><div class="fig-scroll"><svg viewBox="0 0 940 228" role="img" aria-label="The three ON_CHANGE subscriptions and the events report both changes, the SAMPLE reports none" style="min-width:820px"><rect x="190.0" y="30" width="105.6" height="150" class="bar nodefill"/><text x="242.8" y="20.0" class="t sm tb" text-anchor="middle">down</text><text x="190.0" y="200.0" class="t sm tn" text-anchor="middle">0</text><text x="287.2" y="200.0" class="t sm tn" text-anchor="middle">5</text><text x="384.4" y="200.0" class="t sm tn" text-anchor="middle">10</text><text x="481.7" y="200.0" class="t sm tn" text-anchor="middle">15</text><text x="578.9" y="200.0" class="t sm tn" text-anchor="middle">20</text><text x="676.1" y="200.0" class="t sm tn" text-anchor="middle">25</text><text x="773.3" y="200.0" class="t sm tn" text-anchor="middle">30</text><text x="870.6" y="200.0" class="t sm tn" text-anchor="middle">35</text><text x="540.0" y="218.0" class="t sm" text-anchor="middle">time after link down (s)</text><text x="178.0" y="50.0" class="t sm tb" text-anchor="end">ON_CHANGE</text><line x1="190.0" y1="46.0" x2="890.0" y2="46.0" class="wire"/><circle cx="191.6" cy="46" r="6" class="dot ctl"/><circle cx="295.6" cy="46" r="6" class="dot ctl"/><text x="178.0" y="80.0" class="t sm tb" text-anchor="end">ON_CHANGE, OpenConfig</text><line x1="190.0" y1="76.0" x2="890.0" y2="76.0" class="wire"/><circle cx="191.6" cy="76" r="6" class="dot ctl"/><circle cx="295.6" cy="76" r="6" class="dot ctl"/><text x="178.0" y="110.0" class="t sm tb" text-anchor="end">ON_CHANGE, one field</text><line x1="190.0" y1="106.0" x2="890.0" y2="106.0" class="wire"/><circle cx="193.1" cy="106" r="6" class="dot ctl"/><circle cx="298.5" cy="106" r="6" class="dot ctl"/><text x="178.0" y="140.0" class="t sm tb" text-anchor="end">events</text><line x1="190.0" y1="136.0" x2="890.0" y2="136.0" class="wire"/><circle cx="191.6" cy="136" r="6" class="dot ctl"/><circle cx="295.6" cy="136" r="6" class="dot ctl"/><text x="178.0" y="170.0" class="t sm tb" text-anchor="end">SAMPLE, 30 s</text><line x1="190.0" y1="166.0" x2="890.0" y2="166.0" class="wire"/><circle cx="734.4" cy="166" r="6" class="dot none2x"/><text x="724.4" y="157.0" class="t sm hl" text-anchor="end">reads up</text><text x="309.6" y="40.0" class="t sm tb hl" text-anchor="start">both changes received</text></svg></div><figcaption>Figure 3. A link-down event of 5.4 s as observed by five subscriptions (measured). A dot marks the arrival of a new value. The 30-second SAMPLE received up before the link went down and up after recovery. No value is incorrect, but the failure does not appear in this record.</figcaption></figure>
+<p>ON_CHANGE reported the link-down event within 0.08 s. <b>SAMPLE did not send an incorrect value. The port was simply up at both sampling instants.</b> In a real network, BGP would change routes and RoCE would retransmit packets during these five seconds, but a SAMPLE subscription with an interval of 30 s shows no change at all. With an interval of 1 s, SAMPLE would show this failure but would still miss shorter ones. State must be subscribed with ON_CHANGE.</p>
+<p>A subscription to <code class="nb" translate="no">flap_count</code> and <code class="nb" translate="no">last_down_time</code> is recommended as well. <code class="nb" translate="no">flap_count</code> increments at every state change, so one down and its recovery add 2. Because the value is cumulative, a change can still be confirmed later even if the message was missed.</p>
+<h3>DB refresh interval of the BGP state: 15 seconds</h3>
+<p>Next, the link is brought down five times for 4 s each. Both the port state and the BGP state are subscribed with ON_CHANGE.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 seen.py 80 leaf1 &#x27;for i in 1 2 3 4 5; do ./lab.sh cut leaf1:1; sleep 4; ./lab.sh join leaf1:1; sleep 9; done&#x27; link=change,APPL_DB,PORT_TABLE/Ethernet0/oper_status bgp=change,STATE_DB,NEIGH_STATE_TABLE/Ethernet0 | grep -vE &#x27;field&#x27;</b>
+  arrived  time stamp   subscription   what is new
+   0.19 s      0.19 s   link           oper_status: up -&gt; down
+   4.61 s      4.61 s   link           oper_status: down -&gt; up
+  13.86 s     13.86 s   link           oper_status: up -&gt; down
+  18.28 s     18.28 s   link           oper_status: down -&gt; up
+  27.73 s     27.73 s   link           oper_status: up -&gt; down
+  31.95 s     31.95 s   link           oper_status: down -&gt; up
+  41.40 s     41.40 s   link           oper_status: up -&gt; down
+  45.82 s     45.82 s   link           oper_status: down -&gt; up
+  55.06 s     55.06 s   link           oper_status: up -&gt; down
+  59.49 s     59.49 s   link           oper_status: down -&gt; up
+messages: link 11, bgp 1      the clock of leaf1 is 0.21 s ahead</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>a new value arrives</span><span><i class="nodefill"></i>link down period</span></div><div class="fig-scroll"><svg viewBox="0 0 940 164" role="img" aria-label="The port state shows all five down events; the BGP state shows none" style="min-width:820px"><rect x="151.8" y="24" width="40.9" height="92" class="bar nodefill"/><rect x="278.2" y="24" width="40.9" height="92" class="bar nodefill"/><rect x="406.5" y="24" width="39.0" height="92" class="bar nodefill"/><rect x="533.0" y="24" width="40.9" height="92" class="bar nodefill"/><rect x="659.3" y="24" width="41.0" height="92" class="bar nodefill"/><text x="150.0" y="136.0" class="t sm tn" text-anchor="middle">0</text><text x="242.5" y="136.0" class="t sm tn" text-anchor="middle">10</text><text x="335.0" y="136.0" class="t sm tn" text-anchor="middle">20</text><text x="427.5" y="136.0" class="t sm tn" text-anchor="middle">30</text><text x="520.0" y="136.0" class="t sm tn" text-anchor="middle">40</text><text x="612.5" y="136.0" class="t sm tn" text-anchor="middle">50</text><text x="705.0" y="136.0" class="t sm tn" text-anchor="middle">60</text><text x="797.5" y="136.0" class="t sm tn" text-anchor="middle">70</text><text x="890.0" y="136.0" class="t sm tn" text-anchor="middle">80</text><text x="520.0" y="154.0" class="t sm" text-anchor="middle">time (s)</text><text x="138.0" y="50.0" class="t sm tb" text-anchor="end">PORT_TABLE</text><line x1="150.0" y1="46.0" x2="890.0" y2="46.0" class="wire"/><circle cx="151.8" cy="46" r="6" class="dot ctl"/><circle cx="192.6" cy="46" r="6" class="dot ctl"/><circle cx="278.2" cy="46" r="6" class="dot ctl"/><circle cx="319.1" cy="46" r="6" class="dot ctl"/><circle cx="406.5" cy="46" r="6" class="dot ctl"/><circle cx="445.5" cy="46" r="6" class="dot ctl"/><circle cx="533.0" cy="46" r="6" class="dot ctl"/><circle cx="573.8" cy="46" r="6" class="dot ctl"/><circle cx="659.3" cy="46" r="6" class="dot ctl"/><circle cx="700.3" cy="46" r="6" class="dot ctl"/><text x="138.0" y="94.0" class="t sm tb" text-anchor="end">NEIGH_STATE_TABLE</text><path d="M150.0,82 L890.0,82" class="flow c"/><text x="896.0" y="86.0" class="t sm" text-anchor="start">up</text><text x="896.0" y="108.0" class="t sm" text-anchor="start">down</text></svg></div><figcaption>Figure 4. Port state and BGP state observed by the collector while the link was brought down five times for about 4 s each (shaded; measured). The port state shows all five down events correctly, 22 s in total. The BGP state is read once every 15 s inside the switch, and in this run all five fell between two reads, so none was observed.</figcaption></figure>
+<p>All ten state changes of the port were received: five down events, 22 s in total. BGP appeared <b>never to have gone down.</b> In an earlier run of the same test, it appeared instead as a single failure of 45 s. The cause is not gNMI but the DB. Inside the switch, <code class="nb" translate="no">bgpmon</code> queries FRR for the BGP state every 15 s and writes it to the DB, so only the state at the time of each query is retained. The observed result varies between runs, depending on the timing of the queries relative to the failures. Even with a gNMI subscription, the limitations of polling remain when the preceding stage is polling.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>the gNMI server</span><span><i class="task"></i>source of the value</span></div><div class="fig-scroll"><svg viewBox="0 0 940 236" role="img" aria-label="syncd writes the counters of the ASIC, orchagent the state of ports and bgpmon the state of BGP to a DB, and gnmi reads the DBs" style="min-width:820px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="14" y="20" width="104" height="50" rx="4" class="cell a"/><text x="66.0" y="41.0" class="t tb sm keep" text-anchor="middle">ASIC</text><text x="66.0" y="57.0" class="t sm" text-anchor="middle">counters</text><line x1="118.0" y1="45.0" x2="405.0" y2="45.0" class="ar" marker-end="url(#ah-i)"/><text x="130.0" y="37.0" class="t tb sm keep" text-anchor="start">syncd</text><text x="130.0" y="62.0" class="t sm tb" text-anchor="start">ports 1 s, queues 10 s, watermarks 60 s</text><rect x="408" y="20" width="118" height="50" rx="4" class="cell e"/><text x="467.0" y="49.0" class="t tb sm keep" text-anchor="middle">COUNTERS_DB</text><line x1="526.0" y1="45.0" x2="597.0" y2="99.0" class="ar" marker-end="url(#ah-i)"/><rect x="14" y="92" width="104" height="50" rx="4" class="cell a"/><text x="66.0" y="113.0" class="t tb sm keep" text-anchor="middle">port</text><text x="66.0" y="129.0" class="t sm" text-anchor="middle">up / down</text><line x1="118.0" y1="117.0" x2="405.0" y2="117.0" class="ar" marker-end="url(#ah-i)"/><text x="130.0" y="109.0" class="t tb sm keep" text-anchor="start">orchagent</text><text x="130.0" y="134.0" class="t sm" text-anchor="start">as soon as it changes</text><rect x="408" y="92" width="118" height="50" rx="4" class="cell e"/><text x="467.0" y="121.0" class="t tb sm keep" text-anchor="middle">APPL_DB</text><line x1="526.0" y1="117.0" x2="597.0" y2="117.0" class="ar" marker-end="url(#ah-i)"/><rect x="14" y="164" width="104" height="50" rx="4" class="cell a"/><text x="66.0" y="185.0" class="t tb sm keep" text-anchor="middle">FRR</text><text x="66.0" y="201.0" class="t sm" text-anchor="middle">BGP sessions</text><line x1="118.0" y1="189.0" x2="405.0" y2="189.0" class="ar" marker-end="url(#ah-i)"/><text x="130.0" y="181.0" class="t tb sm keep" text-anchor="start">bgpmon</text><text x="130.0" y="206.0" class="t sm tb" text-anchor="start">every 15 s</text><rect x="408" y="164" width="118" height="50" rx="4" class="cell e"/><text x="467.0" y="193.0" class="t tb sm keep" text-anchor="middle">STATE_DB</text><line x1="526.0" y1="189.0" x2="597.0" y2="135.0" class="ar" marker-end="url(#ah-i)"/><rect x="600" y="70" width="112" height="94" rx="4" class="cell c"/><text x="656.0" y="105.0" class="t tb sm keep" text-anchor="middle">gnmi</text><text x="656.0" y="121.0" class="t sm" text-anchor="middle">reads the DB</text><text x="656.0" y="137.0" class="t sm" text-anchor="middle">sends over TLS</text><line x1="712.0" y1="117.0" x2="813.0" y2="117.0" class="ar" marker-end="url(#ah-i)"/><text x="762.0" y="108.0" class="t sm tb keep" text-anchor="middle">gNMI</text><text x="762.0" y="136.0" class="t sm" text-anchor="middle">change / ≥ 1 s</text><rect x="816" y="88" width="110" height="58" rx="4" class="cell b"/><text x="871.0" y="113.0" class="t tb sm keep" text-anchor="middle">gnmic</text><text x="871.0" y="129.0" class="t sm" text-anchor="middle">collector</text><rect x="4" y="6" width="718" height="222" rx="8" class="bx none2"/><text x="712.0" y="221.0" class="t sm" text-anchor="end">inside the switch</text></svg></div><figcaption>Figure 5. The path of a value to the collector. gNMI is only the last stage. A value that an earlier stage refreshes every 15 s can be delayed by up to 15 s, regardless of the gNMI subscription interval.</figcaption></figure>
+<p>Therefore, even with an ON_CHANGE subscription, verify <b>which process writes the value to the DB, and at what interval.</b> To detect a BGP failure quickly, monitor the port state first and use the BGP state for confirmation. Rerouting is independent of gNMI. It is performed inside the switch by link-down detection and BFD.</p>
+<p>BFD has <a href="/en/net/bfd/">its own page</a>.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Whether the BGP session actually went down each time the link was brought down was verified separately in FRR: connectionsDropped incremented by one each time, and the session returned to Established within a few seconds after the link was restored.</li><li>If an ON_CHANGE subscription specifies a single field, the server <a href="https://github.com/sonic-net/sonic-gnmi/blob/202611/sonic_data_client/db_client.go" target="_blank" rel="noopener">reads and compares the value every 200 ms</a>. If the path ends at the key of a table, the server receives a redis notification and sends the update immediately. This is why <code translate="no">field</code> took 0.16 s in the result above. A change that reverts to the original value within 200 ms is not delivered.</li><li><a href="https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md" target="_blank" rel="noopener">The gNMI specification</a> defines the timestamp as the time at which the device collected the value. For DB values, SONiC sets the timestamp to the time at which the message was sent; <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/gnmi/gNMI_Subscription_for_YangData.md" target="_blank" rel="noopener">the SONiC HLD</a> states this inaccuracy as a limitation. The timestamp of EVENTS is the time at which the event occurred.</li><li><code class="nb" translate="no">seen.py</code> estimates the offset between the two clocks from the SAMPLE messages and corrects the timestamps. In the test environment, which did not use NTP, the clock of leaf1 was 0.21 s ahead and the clock of leaf2 was 0.09 s behind. To sort the records of several switches in time order, the clocks must first be synchronized with NTP or PTP.</li></ul></details>
+</section>
+<section id="fresh" aria-labelledby="h-fresh"><h2 id="h-fresh">7. Counter refresh interval and data freshness</h2>
+<p>Counters are also subject to the refresh interval of the DB. <code class="nb" translate="no">syncd</code> reads the ASIC counters at a configured interval and writes them to COUNTERS_DB. The default differs for each counter group.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &quot;counterpoll show | grep -E &#x27;Type|---|^PORT_STAT|QUEUE_STAT|WATERMARK|PG_DROP|PORT_BUFFER&#x27;&quot;</b>
+Type                        Interval (in ms)    Status
+--------------------------  ------------------  --------
+QUEUE_STAT                  default (10000)     enable
+PORT_STAT                   default (1000)      enable
+PORT_BUFFER_DROP            default (60000)     enable
+QUEUE_WATERMARK_STAT        default (60000)     enable
+PG_WATERMARK_STAT           default (60000)     enable
+PG_DROP_STAT                default (10000)     enable
+BUFFER_POOL_WATERMARK_STAT  default (60000)     enable</pre>
+<p>Ports are read every second, queues every 10 s and watermarks every 60 s (60,000 ms). The next test shows the result when the refresh interval of the DB differs from the subscription interval. tray1 transmits continuously at a constant rate, and mon1 receives the counter every second and calculates the rate.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ping -q -i 0.01 -s 1400 -I rail0 -c 1400 172.16.0.2 &gt; /dev/null &amp; sleep 2; python3 rate.py 6 1 leaf1 COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS; wait</b>
+   1.00 s  IF_IN_OCTETS          198,184     1.09 Mbit/s
+   2.00 s  IF_IN_OCTETS          335,174     1.09 Mbit/s
+   3.00 s  IF_IN_OCTETS          475,048     1.12 Mbit/s
+   4.00 s  IF_IN_OCTETS          613,480     1.11 Mbit/s
+   5.01 s  IF_IN_OCTETS          746,186     1.06 Mbit/s
+   6.01 s  IF_IN_OCTETS          878,850     1.06 Mbit/s</pre>
+<p>The result matches the actual rate, 1.09 Mbit/s. Next, only the counter refresh interval of the switch is changed to 10 s. The traffic and the subscription are unchanged.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo counterpoll port interval 10000&#x27;; ip netns exec tray1 ping -q -i 0.01 -s 1400 -I rail0 -c 4200 172.16.0.2 &gt; /dev/null &amp; sleep 2; sleep 10; python3 rate.py 22 1 leaf1 COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS; wait</b>
+   1.00 s  IF_IN_OCTETS        2,019,472     0.00 Mbit/s
+   2.00 s  IF_IN_OCTETS        2,019,472     0.00 Mbit/s
+   3.00 s  IF_IN_OCTETS        2,019,472     0.00 Mbit/s
+   4.00 s  IF_IN_OCTETS        2,019,472     0.00 Mbit/s
+   5.01 s  IF_IN_OCTETS        2,019,472     0.00 Mbit/s
+   6.01 s  IF_IN_OCTETS        2,019,472     0.00 Mbit/s
+   7.01 s  IF_IN_OCTETS        2,019,472     0.00 Mbit/s
+   8.01 s  IF_IN_OCTETS        3,327,366    10.45 Mbit/s
+   9.01 s  IF_IN_OCTETS        3,327,366     0.00 Mbit/s
+  10.01 s  IF_IN_OCTETS        3,327,366     0.00 Mbit/s
+  11.02 s  IF_IN_OCTETS        3,327,366     0.00 Mbit/s
+  12.02 s  IF_IN_OCTETS        3,327,366     0.00 Mbit/s
+<span class="cut">… (6 more lines)</span>
+  19.02 s  IF_IN_OCTETS        4,658,332     0.00 Mbit/s
+  20.02 s  IF_IN_OCTETS        4,658,332     0.00 Mbit/s
+  21.03 s  IF_IN_OCTETS        4,658,332     0.00 Mbit/s
+  22.03 s  IF_IN_OCTETS        4,658,332     0.00 Mbit/s</pre>
+<figure class="plate"><div class="legend"><span><i class="solidctl"></i>calculated rate</span><span><i class="solid"></i>actual burst</span></div><div class="fig-scroll"><svg viewBox="0 0 940 236" role="img" aria-label="With a DB refreshed every 10 s, the calculated rate alternates between 0 and ten times the actual rate. A burst of 10 ms does not appear in the one-second average" style="min-width:820px"><text x="80.0" y="18.0" class="t sm tb keep" text-anchor="start">DB every 10 s, SAMPLE every 1 s</text><text x="80.0" y="36.0" class="t sm" text-anchor="start">Mbit/s</text><line x1="80" y1="190.0" x2="460" y2="190.0" class="life"/><text x="72.0" y="194.0" class="t sm tn" text-anchor="end">0</text><line x1="80" y1="129.0" x2="460" y2="129.0" class="life"/><text x="72.0" y="133.0" class="t sm tn" text-anchor="end">5</text><line x1="80" y1="68.1" x2="460" y2="68.1" class="life"/><text x="72.0" y="72.1" class="t sm tn" text-anchor="end">10</text><rect x="81.5" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="98.8" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="116.0" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="133.3" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="150.8" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="168.0" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="185.3" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="202.6" y="62.6" width="14.3" height="127.4" class="bar solidctl"/><rect x="219.9" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="237.1" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="254.6" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="271.8" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="289.1" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="306.4" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="323.7" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="340.9" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="358.2" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="375.5" y="60.4" width="14.3" height="129.6" class="bar solidctl"/><rect x="392.8" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="410.0" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="427.5" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><rect x="444.7" y="189.0" width="14.3" height="1.0" class="bar solidctl"/><line x1="80" y1="176.7" x2="460" y2="176.7" class="ln a"/><text x="228.0" y="168.7" class="t sm tb hl" text-anchor="start">actual: constant 1.09</text><text x="80.0" y="208.0" class="t sm tn" text-anchor="middle">0</text><text x="252.7" y="208.0" class="t sm tn" text-anchor="middle">10</text><text x="425.5" y="208.0" class="t sm tn" text-anchor="middle">20</text><text x="270.0" y="226.0" class="t sm" text-anchor="middle">time (s)</text><text x="560.0" y="18.0" class="t sm tb keep" text-anchor="start">a burst of 10 ms once a second</text><text x="560.0" y="36.0" class="t sm" text-anchor="start">Mbit/s</text><line x1="560" y1="190.0" x2="890" y2="190.0" class="life"/><text x="552.0" y="194.0" class="t sm tn" text-anchor="end">0</text><line x1="560" y1="136.7" x2="890" y2="136.7" class="life"/><text x="552.0" y="140.7" class="t sm tn" text-anchor="end">100</text><line x1="560" y1="83.3" x2="890" y2="83.3" class="life"/><text x="552.0" y="87.3" class="t sm tn" text-anchor="end">200</text><rect x="613.4" y="60.4" width="3.2" height="129.6" class="bar solid"/><rect x="723.4" y="60.4" width="3.2" height="129.6" class="bar solid"/><rect x="833.4" y="60.4" width="3.2" height="129.6" class="bar solid"/><text x="623.0" y="72.4" class="t sm tb tn" text-anchor="start">243</text><line x1="560" y1="188.7" x2="890" y2="188.7" class="ln c"/><text x="733.0" y="178.7" class="t sm tb hl" text-anchor="start">gNMI shows 2.4</text><text x="560.0" y="208.0" class="t sm tn" text-anchor="middle">0</text><text x="670.0" y="208.0" class="t sm tn" text-anchor="middle">1</text><text x="780.0" y="208.0" class="t sm tn" text-anchor="middle">2</text><text x="890.0" y="208.0" class="t sm tn" text-anchor="middle">3</text><text x="725.0" y="226.0" class="t sm" text-anchor="middle">time (s)</text></svg></div><figcaption>Figure 6. Two cases in which the rate calculated from counters differs from the actual rate (measured). Left: the traffic is constant, but the DB is refreshed every 10 s, which yields 0 nine times and ten times the actual rate once. Right: 243 Mbit/s is sent for 10 ms, but in the one-second average the port appears lightly loaded at 2.4 Mbit/s.</figcaption></figure>
+<p>The result is 0 nine times and 10.6 Mbit/s once. It appears as if the traffic stopped and was then sent all at once, but the traffic was constant. <b>Do not set the subscription interval shorter than the refresh interval of the DB, and calculate rates over a window longer than twice that interval.</b> Conversely, to observe queues every second, the refresh interval in the switch must be shortened first, which increases the CPU usage of the switch.</p>
+<h3>A burst that does not appear in the one-second average</h3>
+<p>The interval is set back to 1 s. This time, traffic is sent for only 10 ms once a second.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 burst.py tray1 172.16.0.2 200 10 8 &amp; sleep 1; python3 rate.py 6 1 leaf1 COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS; wait</b>
+burst  1: 200 packets in 10 ms = 243 Mbit/s
+burst  2: 200 packets in 10 ms = 243 Mbit/s
+burst  3: 200 packets in 10 ms = 243 Mbit/s
+   1.00 s  IF_IN_OCTETS        8,378,714     2.42 Mbit/s
+burst  4: 200 packets in 10 ms = 243 Mbit/s
+   2.00 s  IF_IN_OCTETS        8,681,514     2.42 Mbit/s
+burst  5: 200 packets in 10 ms = 243 Mbit/s
+   3.00 s  IF_IN_OCTETS        8,984,314     2.42 Mbit/s
+burst  6: 200 packets in 10 ms = 243 Mbit/s
+   4.00 s  IF_IN_OCTETS        9,212,928     1.83 Mbit/s
+burst  7: 200 packets in 10 ms = 243 Mbit/s
+   5.00 s  IF_IN_OCTETS        9,429,430     1.73 Mbit/s
+burst  8: 200 packets in 10 ms = 243 Mbit/s
+   6.01 s  IF_IN_OCTETS        9,645,932     1.73 Mbit/s</pre>
+<p>During transmission the rate is about 243 Mbit/s, but the values received over gNMI give 1.7 to 2.4 Mbit/s for every second. Even the highest value is 1/100 of the actual rate. Applied to a 400G link, transmission at line rate for 10 ms in every second yields a utilization of 1 %. <b>Low link utilization is not evidence that there are no bursts.</b> In SONiC, the subscription interval also cannot be set shorter than 1 s:</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>timeout -k 1 3 ./mon.sh as mon1 leaf1 --log subscribe --target COUNTERS_DB --path COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS --stream-mode sample --sample-interval 100ms 2&gt;&amp;1 | grep -o &#x27;desc = .*&#x27; | head -1</b>
+desc = invalid interval: 100ms. It cannot be less than 1s&quot;</pre>
+<p>The evidence of a burst is therefore found not in averages but in <b>cumulative counters.</b> The counters for drops, ECN-marked packets and PFC PAUSE frames retain their count until the switch restarts. The watermark of a queue also retains the peak of a burst until it is next cleared.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><a href="https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md" target="_blank" rel="noopener">The gNMI specification</a> contains the same caution: if the timestamp differs from the time of collection, the calculated rate shows spikes and dips even when the traffic is constant. According to the specification, an interval that the device cannot support must be refused with InvalidArgument. SONiC refuses intervals shorter than 1 s for DB paths in this way, but it does not refuse a 1 s subscription that is shorter than the refresh interval of the DB.</li><li>Each burst contained 200 packets, but the port counter increased by 143 to 200 per second. The missing packets appear to have been dropped between the server and the port of the virtual switch: a burst concentrated in a short time can overflow an intermediate buffer. This is why the values differ slightly from second to second.</li><li>On a hardware switch with many ports, one read cycle takes time even if the PORT_STAT interval is 1 s. The counters of a virtual switch are read from the kernel, so this time was not verified.</li></ul></details>
+</section>
+<section id="silence" aria-labelledby="h-silence"><h2 id="h-silence">8. Connection monitoring: distinguishing no change from a lost connection</h2>
+<p>An ON_CHANGE subscription sends nothing while there is no change, so a normal state cannot be distinguished from a failure. In the tests, messages stopped for three reasons.</p>
+<h3>Cause 1: a new subscription on the same connection closes the previous one</h3>
+<p>The same three subscriptions are sent first over a single connection (<code class="nb" translate="no">--one</code>) and then over three connections. The messages received within 12 s are counted.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 seen.py --one 12 leaf1 true link=change,APPL_DB,PORT_TABLE/Ethernet0 bgp=change,STATE_DB,NEIGH_STATE_TABLE/Ethernet0 octets=2,COUNTERS_DB,COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS; python3 seen.py 12 leaf1 true link=change,APPL_DB,PORT_TABLE/Ethernet0 bgp=change,STATE_DB,NEIGH_STATE_TABLE/Ethernet0 octets=2,COUNTERS_DB,COUNTERS/Ethernet16/SAI_PORT_STAT_IF_IN_OCTETS | tail -1; ./lab.sh sh leaf1 &#x27;sonic-db-cli STATE_DB HGETALL TELEMETRY_CONNECTIONS | tr &quot;,&quot; &quot;\n&quot;&#x27;</b>
+  arrived  time stamp   subscription   what is new
+messages: link 0, bgp 0, octets 9      the clock of leaf1 is 0.21 s ahead
+messages: link 1, bgp 1, octets 7      the clock of leaf1 is 0.21 s ahead
+{&#x27;10.80.0.5:34518|OC-YANG|2026-12-26T23:27:00Z&#x27;: &#x27;active&#x27;
+ &#x27;10.80.0.5:45860|STATE_DB|2026-12-26T23:30:25Z&#x27;: &#x27;active&#x27;
+ &#x27;10.80.0.5:45860|APPL_DB|2026-12-26T23:30:25Z&#x27;: &#x27;active&#x27;}</pre>
+<p>Over a single connection, <code class="nb" translate="no">octets</code> received 9 messages, <code class="nb" translate="no">link</code> 0 and <code class="nb" translate="no">bgp</code> 0. With separate connections, all three are received normally (<code class="nb" translate="no">link</code> 1, <code class="nb" translate="no">bgp</code> 1, <code class="nb" translate="no">octets</code> 7). The server of SONiC 202611 identifies a client by its IP address and TCP port. When a new subscription arrives on the same connection, <b>it closes the previous one without notification.</b> No error is logged on the client or on the switch, and the connection records in STATE_DB still show the closed subscriptions as <code class="nb" translate="no">active</code>. By default, <code class="nb" translate="no">gnmic</code> carries all subscriptions over one connection.</p>
+<p>There are two solutions: a separate connection for each DB, or all paths of the same DB in one subscription. The collector on this page uses both.</p>
+<h3>Cause 2: the server closes a connection that carries pings but no data</h3>
+<p>gRPC provides keepalive to check the state of a connection: when no data is exchanged, it sends a ping and waits for the response. Three configurations are compared. <code class="nb" translate="no">link</code> does not use keepalive, <code class="nb" translate="no">link+ping</code> sends a ping every 10 s, and <code class="nb" translate="no">link+ping+10s</code> additionally includes a SAMPLE every 10 s in the same subscription. leaf2 has no state change for 70 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 seen.py 70 leaf2 true link=change,APPL_DB,PORT_TABLE/Ethernet0 link+ping=change,APPL_DB,PORT_TABLE/Ethernet0 link+ping+10s=change,APPL_DB,PORT_TABLE/Ethernet0</b>
+  arrived  time stamp   subscription   what is new
+  29.96 s               link+ping      CONNECTION LOST, the switch closed it: too many pings
+messages: link 1, link+ping 2, link+ping+10s 9      the clock of leaf2 is 0.09 s behind</pre>
+<p><b>A normal connection was closed after 30 s, and it was closed by the switch.</b> When pings arrive on a connection without data more often than the permitted interval, a gRPC server treats the client as misbehaving and closes the connection with <code class="nb" translate="no">too many pings</code>. The third connection, which carries a value every 10 s, stays up, because the server resets the ping count whenever it sends data.</p>
+<h3>Cause 3: the management network is disconnected</h3>
+<p>The management cable of mon1 is disconnected for about 40 s. During this time, a link of leaf1 goes down for 4 s and recovers.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 seen.py 100 leaf1 &#x27;./mon.sh cut mon1; sleep 5; ./lab.sh cut leaf1:1; sleep 4; ./lab.sh join leaf1:1; sleep 31; ./mon.sh join mon1&#x27; link=change,APPL_DB,PORT_TABLE/Ethernet0 link+ping=change,APPL_DB,PORT_TABLE/Ethernet0 link+ping+10s=change,APPL_DB,PORT_TABLE/Ethernet0</b>
+  arrived  time stamp   subscription   what is new
+  14.00 s               link+ping      CONNECTION LOST, no answer to the ping
+  14.00 s               link+ping+10s  CONNECTION LOST, no answer to the ping
+  44.72 s               link           CONNECTION LOST, error reading from server: read tcp 10.80.0.5:40510-&gt;10.80.0.11:9339:
+  46.73 s     46.73 s   link           flap_count: 13 -&gt; 15
+  46.73 s     46.73 s   link           last_down_time: Sat Dec 26 23:28:34 2026 -&gt; Sat Dec 26 23:32:15 2026
+  46.73 s     46.73 s   link           last_up_time: Sat Dec 26 23:28:39 2026 -&gt; Sat Dec 26 23:32:19 2026
+  47.08 s     47.08 s   link+ping      flap_count: 13 -&gt; 15
+  47.08 s     47.08 s   link+ping      last_down_time: Sat Dec 26 23:28:34 2026 -&gt; Sat Dec 26 23:32:15 2026
+  47.08 s     47.08 s   link+ping      last_up_time: Sat Dec 26 23:28:39 2026 -&gt; Sat Dec 26 23:32:19 2026
+  47.08 s     47.08 s   link+ping+10s  flap_count: 13 -&gt; 15
+  47.08 s     47.08 s   link+ping+10s  last_down_time: Sat Dec 26 23:28:34 2026 -&gt; Sat Dec 26 23:32:15 2026
+  47.08 s     47.08 s   link+ping+10s  last_up_time: Sat Dec 26 23:28:39 2026 -&gt; Sat Dec 26 23:32:19 2026
+messages: link 2, link+ping 3, link+ping+10s 9      the clock of leaf1 is 0.21 s ahead</pre>
+<figure class="plate"><div class="legend"><span><i class="nodefill"></i>management cable disconnected</span></div><div class="fig-scroll"><svg viewBox="0 0 940 174" role="img" aria-label="With pings only, the connection is closed after 30 s although there is no failure; without keepalive, the disconnection is not detected for more than 40 s" style="min-width:820px"><text x="150.0" y="18.0" class="t sm tb keep" text-anchor="start">no failure</text><text x="150.0" y="146.0" class="t sm tn" text-anchor="middle">0</text><text x="191.4" y="146.0" class="t sm tn" text-anchor="middle">10</text><text x="232.9" y="146.0" class="t sm tn" text-anchor="middle">20</text><text x="274.3" y="146.0" class="t sm tn" text-anchor="middle">30</text><text x="315.7" y="146.0" class="t sm tn" text-anchor="middle">40</text><text x="357.1" y="146.0" class="t sm tn" text-anchor="middle">50</text><text x="398.6" y="146.0" class="t sm tn" text-anchor="middle">60</text><text x="440.0" y="146.0" class="t sm tn" text-anchor="middle">70</text><text x="295.0" y="164.0" class="t sm" text-anchor="middle">time (s)</text><text x="138.0" y="48.0" class="t sm tb keep" text-anchor="end">link</text><line x1="150.0" y1="44.0" x2="440.0" y2="44.0" class="wire"/><text x="138.0" y="80.0" class="t sm tb keep" text-anchor="end">link+ping</text><line x1="150.0" y1="76.0" x2="440.0" y2="76.0" class="wire"/><path d="M269.1,71 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="283.1" y="70.0" class="t sm tb tn hl" text-anchor="start">30 s</text><text x="138.0" y="112.0" class="t sm tb keep" text-anchor="end">link+ping+10s</text><line x1="150.0" y1="108.0" x2="440.0" y2="108.0" class="wire"/><text x="630.0" y="18.0" class="t sm tb keep" text-anchor="start">management cable disconnected</text><rect x="630.0" y="28" width="197.5" height="100" class="bar nodefill"/><text x="630.0" y="146.0" class="t sm tn" text-anchor="middle">0</text><text x="678.3" y="146.0" class="t sm tn" text-anchor="middle">10</text><text x="726.7" y="146.0" class="t sm tn" text-anchor="middle">20</text><text x="775.0" y="146.0" class="t sm tn" text-anchor="middle">30</text><text x="823.3" y="146.0" class="t sm tn" text-anchor="middle">40</text><text x="871.7" y="146.0" class="t sm tn" text-anchor="middle">50</text><text x="920.0" y="146.0" class="t sm tn" text-anchor="middle">60</text><text x="775.0" y="164.0" class="t sm" text-anchor="middle">time (s)</text><line x1="630.0" y1="44.0" x2="920.0" y2="44.0" class="wire"/><path d="M841.1,39 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="855.1" y="38.0" class="t sm tb tn hl" text-anchor="start">45 s</text><line x1="630.0" y1="76.0" x2="920.0" y2="76.0" class="wire"/><path d="M692.7,71 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="706.7" y="70.0" class="t sm tb tn hl" text-anchor="start">14 s</text><line x1="630.0" y1="108.0" x2="920.0" y2="108.0" class="wire"/><path d="M692.7,103 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="706.7" y="102.0" class="t sm tb tn hl" text-anchor="start">14 s</text></svg></div><figcaption>Figure 7. Three connections that subscribe to the same state (measured). × marks the time at which the collector detected that its connection was closed. link does not use keepalive, link+ping sends a ping to the server every 10 s, and link+ping+10s adds a SAMPLE every 10 s. Only the third stays up in the normal state and detects a failure quickly.</figcaption></figure>
+<p>The connections with pings detected the disconnection after 14 s. The connection without pings took 45 s, that is, it detected it <b>only after the cable was reconnected.</b> During this time, the collector continued to show the last received value, up. If the cable had not been reconnected, detection would have taken even longer.</p>
+<p>After reconnection, only the <b>current values</b> are delivered. Changes during the disconnection are not delivered. That the port went down can be determined only from <code class="nb" translate="no">flap_count</code>, which increased by two, and from <code class="nb" translate="no">last_down_time</code>. This is why both values are included in the subscription.</p>
+<h3>EVENTS: cache replay and its limits</h3>
+<p>SONiC EVENTS can cache the events that occur while no client is connected and send them on the next connection. The same test is repeated four times. Each run should deliver two lines, one down and one up.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>for i in 1 2 3 4; do echo &quot;round $i&quot;; python3 seen.py 52 leaf1 &#x27;./mon.sh cut mon1; sleep 5; ./lab.sh cut leaf1:1; sleep 4; ./lab.sh join leaf1:1; sleep 28; ./mon.sh join mon1&#x27; events+ping=events | grep if-state; done</b>
+round 1
+round 2
+  45.48 s      5.31 s   events+ping    if-state Ethernet0 down
+  45.48 s      9.67 s   events+ping    if-state Ethernet0 up
+round 3
+  43.52 s      5.31 s   events+ping    if-state Ethernet0 down
+  43.52 s      9.70 s   events+ping    if-state Ethernet0 up
+round 4
+  40.70 s      5.27 s   events+ping    if-state Ethernet0 down
+  40.70 s      9.68 s   events+ping    if-state Ethernet0 up</pre>
+<p>Three of the four runs delivered both lines; one delivered neither. The number of runs is too small to determine the loss rate. The server starts caching only <b>after it has detected</b> that the connection to the previous client is closed. Events that occur before that point may be sent on the closed connection and lost. EVENTS are intended for fast notification. For a complete record, send syslog separately.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Support for several subscriptions over one connection <a href="https://github.com/sonic-net/sonic-gnmi/pull/644" target="_blank" rel="noopener">was added in April 2026</a>, but it is disabled in 202611 and cannot be enabled through CONFIG_DB. Still open as of December 26, 2026: <a href="https://github.com/sonic-net/sonic-gnmi/issues/869" target="_blank" rel="noopener">a proposal to enable it by default</a>, <a href="https://github.com/sonic-net/sonic-gnmi/pull/890" target="_blank" rel="noopener">a change that always enables it</a> and <a href="https://github.com/sonic-net/sonic-buildimage/pull/31733" target="_blank" rel="noopener">a change that enables it through CONFIG_DB</a>.</li><li>According to <a href="https://github.com/grpc/grpc/blob/master/doc/keepalive.md" target="_blank" rel="noopener">the gRPC documentation</a>, the default ping interval that a server permits without data is 5 minutes, and the server closes the connection when more than two pings arrive more frequently than that. With a ping every 10 s, the third ping therefore caused the connection to be closed. TCP keepalive is not subject to this rule.</li><li>For subscriptions with infrequent changes, the gNMI specification defines <code translate="no">heartbeat_interval</code>. For DB paths, this version of SONiC ignored the value without returning an error. Only EVENTS support a heartbeat, in a separate form such as <code translate="no">all[heartbeat=10]</code>. <a href="https://github.com/sonic-net/SONiC/blob/master/doc/event-alarm-framework/events-producer.md" target="_blank" rel="noopener">The EVENTS HLD</a> states that events can be lost when the cache overflows or a process terminates abnormally.</li><li>In this version, a BGP session going down was not reported through EVENTS. Events are generated from log messages, and the pattern that is matched differs from the log message of FRR 10.7.</li></ul></details>
+</section>
+<section id="collector" aria-labelledby="h-collector"><h2 id="h-collector">9. Collecting telemetry from several switches</h2>
+<p>The findings so far are applied to the configuration of the collector. <code class="nb" translate="no">collect.py</code> reads plan.txt and creates four connections per switch: counters, ports, BGP and events. Each of the first three combines a SAMPLE every 10 s and ON_CHANGE in one subscription and sends a ping every 10 s. The received values are exposed over HTTP for Prometheus to scrape, and the events are written to a file.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 collect.py; ./mon.sh start; sleep 25; ip netns exec mon1 curl -s http://127.0.0.1:9804/metrics &gt; run/metrics; grep -c &#x27;^sonic&#x27; run/metrics; grep -E &#x27;^sonic_(oper_status|state|SAI_PORT_STAT_IF_IN_OCTETS).port=&quot;Ethernet0&quot;&#x27; run/metrics</b>
+1560
+sonic_SAI_PORT_STAT_IF_IN_OCTETS{port=&quot;Ethernet0&quot;,switch=&quot;leaf1&quot;} 98107
+sonic_SAI_PORT_STAT_IF_IN_OCTETS{port=&quot;Ethernet0&quot;,switch=&quot;leaf2&quot;} 59376
+sonic_SAI_PORT_STAT_IF_IN_OCTETS{port=&quot;Ethernet0&quot;,switch=&quot;spine1&quot;} 104225
+sonic_SAI_PORT_STAT_IF_IN_OCTETS{port=&quot;Ethernet0&quot;,switch=&quot;spine2&quot;} 60677
+sonic_oper_status{port=&quot;Ethernet0&quot;,switch=&quot;leaf1&quot;} 1
+sonic_oper_status{port=&quot;Ethernet0&quot;,switch=&quot;leaf2&quot;} 1
+sonic_oper_status{port=&quot;Ethernet0&quot;,switch=&quot;spine1&quot;} 1
+sonic_oper_status{port=&quot;Ethernet0&quot;,switch=&quot;spine2&quot;} 1
+sonic_state{port=&quot;Ethernet0&quot;,switch=&quot;leaf1&quot;} 1
+sonic_state{port=&quot;Ethernet0&quot;,switch=&quot;leaf2&quot;} 1
+sonic_state{port=&quot;Ethernet0&quot;,switch=&quot;spine1&quot;} 1
+sonic_state{port=&quot;Ethernet0&quot;,switch=&quot;spine2&quot;} 1</pre>
+<p>All 1,560 values use names of the same format, with the switch and the port as labels. The ports that are down can now be found with a single query, without logging in to each switch. Up is converted to 1 and down to 0.</p>
+<h3>When a switch is unreachable, its values must expire</h3>
+<p>The management cable of leaf1 is disconnected for 45 s. The data network operates normally.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 look.py 80 10 leaf1 Ethernet0 &#x27;./mon.sh cut leaf1; sleep 45; ./mon.sh join leaf1&#x27; oper_status state flap_count SAI_PORT_STAT_IF_IN_OCTETS</b>
+         oper_status       state  flap_count  SAI_PORT_STAT_IF_IN_OCTETS
+    0 s            1           1          23                      98,107
+   10 s            1           1          23                      98,107
+   20 s            1           1          23                      98,107
+   30 s            -           -           -                           -
+   40 s            -           -           -                           -
+   50 s            -           -           -                           -
+   60 s            1           1          23                     102,478
+   70 s            1           1          23                     103,403</pre>
+<p>After about 30 s, the values were gone, because the collector is configured to remove values that have not been updated for 30 s (<code class="nb" translate="no">expiration: 30s</code>). Without removal, the last value, 1 (up), would remain indefinitely, and a switch whose telemetry has stopped would appear normal. <b>A missing value must also be an alarm condition.</b> The alarm should report loss of telemetry from the switch, not port down. The traffic may be unaffected.</p>
+<h3>After a restart, counters begin at 0</h3>
+<p>A config reload is run on leaf1. Before that, the configuration is saved with <code class="nb" translate="no">config save</code>, because settings that exist only in the running DB are not retained by the reload. When the reload was run without saving, the <code class="nb" translate="no">GNMI</code> configuration was also removed: the server reverted to <code class="nb" translate="no">127.0.0.1:8080</code>, as in section 3, and the values did not recover. <b>The telemetry configuration must also be saved, or no values are received after a reboot.</b></p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config save -y &gt; /dev/null&#x27;; python3 look.py 110 10 leaf1 Ethernet0 &#x27;./lab.sh sh leaf1 &quot;sudo systemd-run --collect -q config reload -y -f&quot;&#x27; oper_status state flap_count SAI_PORT_STAT_IF_IN_OCTETS</b>
+         oper_status       state  flap_count  SAI_PORT_STAT_IF_IN_OCTETS
+    0 s            1           1          23                     104,896
+   10 s            1           1          23                     104,896
+   20 s            1           1          23                     104,896
+   30 s            1           1          23                           -
+   40 s            -           -           -                           -
+   50 s            -           -           -                           -
+   60 s            1           1           1                       3,869
+   70 s            1           1           1                       4,536
+   80 s            1           1           1                       4,929
+   90 s            1           1           1                       5,427
+  100 s            1           1           1                       6,094</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>the value that the collector shows</span><span><i class="none2"></i>no value</span></div><div class="fig-scroll"><svg viewBox="0 0 940 204" role="img" aria-label="Stale values remain for a while and then expire, and the counters start again from small values" style="min-width:820px"><text x="210.0" y="176.0" class="t sm tn" text-anchor="middle">0</text><text x="270.0" y="176.0" class="t sm tn" text-anchor="middle">10</text><text x="330.0" y="176.0" class="t sm tn" text-anchor="middle">20</text><text x="390.0" y="176.0" class="t sm tn" text-anchor="middle">30</text><text x="450.0" y="176.0" class="t sm tn" text-anchor="middle">40</text><text x="510.0" y="176.0" class="t sm tn" text-anchor="middle">50</text><text x="570.0" y="176.0" class="t sm tn" text-anchor="middle">60</text><text x="630.0" y="176.0" class="t sm tn" text-anchor="middle">70</text><text x="690.0" y="176.0" class="t sm tn" text-anchor="middle">80</text><text x="750.0" y="176.0" class="t sm tn" text-anchor="middle">90</text><text x="810.0" y="176.0" class="t sm tn" text-anchor="middle">100</text><text x="870.0" y="176.0" class="t sm tn" text-anchor="middle">110</text><text x="540.0" y="194.0" class="t sm" text-anchor="middle">seconds after config reload began</text><text x="198.0" y="35.0" class="t sm tb" text-anchor="end">oper_status</text><rect x="211.0" y="18" width="238.0" height="28" rx="3" class="bar ctl"/><text x="330.0" y="36.0" class="t sm tn" text-anchor="middle">1</text><rect x="451.0" y="18" width="118.0" height="28" rx="3" class="bx none2"/><text x="510.0" y="36.0" class="t sm tn" text-anchor="middle">none</text><rect x="571.0" y="18" width="298.0" height="28" rx="3" class="bar ctl"/><text x="720.0" y="36.0" class="t sm tn" text-anchor="middle">1</text><text x="198.0" y="83.0" class="t sm tb" text-anchor="end">BGP state</text><rect x="211.0" y="66" width="238.0" height="28" rx="3" class="bar ctl"/><text x="330.0" y="84.0" class="t sm tn" text-anchor="middle">1</text><rect x="451.0" y="66" width="118.0" height="28" rx="3" class="bx none2"/><text x="510.0" y="84.0" class="t sm tn" text-anchor="middle">none</text><rect x="571.0" y="66" width="298.0" height="28" rx="3" class="bar ctl"/><text x="720.0" y="84.0" class="t sm tn" text-anchor="middle">1</text><text x="198.0" y="131.0" class="t sm tb" text-anchor="end">IF_IN_OCTETS</text><rect x="211.0" y="114" width="178.0" height="28" rx="3" class="bar ctl"/><text x="300.0" y="132.0" class="t sm tn" text-anchor="middle">104,896</text><rect x="391.0" y="114" width="178.0" height="28" rx="3" class="bx none2"/><text x="480.0" y="132.0" class="t sm tn" text-anchor="middle">none</text><rect x="571.0" y="114" width="58.0" height="28" rx="3" class="bar ctl"/><text x="600.0" y="132.0" class="t sm tn" text-anchor="middle">3,869</text><rect x="631.0" y="114" width="58.0" height="28" rx="3" class="bar ctl"/><text x="660.0" y="132.0" class="t sm tn" text-anchor="middle">4,536</text><rect x="691.0" y="114" width="58.0" height="28" rx="3" class="bar ctl"/><text x="720.0" y="132.0" class="t sm tn" text-anchor="middle">4,929</text><rect x="751.0" y="114" width="58.0" height="28" rx="3" class="bar ctl"/><text x="780.0" y="132.0" class="t sm tn" text-anchor="middle">5,427</text><rect x="811.0" y="114" width="58.0" height="28" rx="3" class="bar ctl"/><text x="840.0" y="132.0" class="t sm tn" text-anchor="middle">6,094</text></svg></div><figcaption>Figure 8. Values shown by the collector during a config reload (measured, checked every 10 s). At first, the stale values of a switch that no longer responds are still shown. Then the values expire. After recovery, the counters start again from 0. If a counter decreases, suspect a restart of the switch, not the traffic.</figcaption></figure>
+<p>At first, <b>a switch that no longer responds still appears as up.</b> Then the values expire, and after recovery the counter is not 104,896 but 3,869. <code class="nb" translate="no">flap_count</code> also changed from 23 to 1. A direct subtraction of the two values gives a negative number. <code class="nb" translate="no">rate()</code> in Prometheus treats a decrease as a counter reset and is not affected, but a custom script must handle this case.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The collector is <a href="https://github.com/openconfig/gnmic/releases/tag/v0.50.0" target="_blank" rel="noopener">gnmic 0.50</a>; Prometheus itself was not run. The output is the content of the endpoint that Prometheus would scrape. A value received only through ON_CHANGE expires after 30 s without a change, which is a further reason for adding the SAMPLE to the same subscription.</li><li><code class="nb" translate="no">sonic-clear counters</code> does not change the values in the DB. The CLI only stores a baseline separately and displays the difference, so the counters received over gNMI do not decrease.</li></ul></details>
+</section>
+<section id="who" aria-labelledby="h-who"><h2 id="h-who">10. When certificate replacement and permission changes take effect</h2>
+<p>A certificate has a validity period. mon1 is issued a certificate that is valid for 45 s and subscribes for 90 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./mon.sh cert mon1 45; python3 seen.py 90 leaf1 true octets=15,COUNTERS_DB,COUNTERS/Ethernet0/SAI_PORT_STAT_IF_IN_OCTETS; ./mon.sh as mon1 leaf1 get --target APPL_DB --path &#x27;PORT_TABLE/Ethernet0/oper_status&#x27; --format flat 2&gt;&amp;1 | grep -oE &#x27;desc = .*|remote error.*&#x27; | head -1; ./mon.sh cert mon1; ./mon.sh as mon1 leaf1 get --target APPL_DB --path &#x27;PORT_TABLE/Ethernet0/oper_status&#x27; --format flat | grep .</b>
+subject=CN = mon1   DNS:mon1, IP Address:10.80.0.5   until Dec 26 23:42:17 2026 GMT
+  arrived  time stamp   subscription   what is new
+  13.99 s     13.99 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 6592 -&gt; 7469
+  28.99 s     28.99 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 7469 -&gt; 8150
+  43.99 s     43.99 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 8150 -&gt; 9027
+  58.99 s     58.99 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 9027 -&gt; 9708
+  73.99 s     73.99 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 9708 -&gt; 10585
+  88.99 s     88.99 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 10585 -&gt; 11266
+messages: octets 7      the clock of leaf1 is 0.21 s ahead
+desc = connection error: desc = &quot;error reading server preface: remote error: tls: expired certificate&quot;
+subject=CN = mon1   DNS:mon1, IP Address:10.80.0.5   until Dec 26 23:43:03 2027 GMT
+/PORT_TABLE/Ethernet0/oper_status: up</pre>
+<p>Values continued to be received after the certificate had expired, because the certificate is verified <b>only when a connection is established.</b> A new connection is refused. Expiry therefore does not become visible on the expiry date. Weeks later, when the collector is restarted, <b>the telemetry of all switches may stop at the same time.</b> The remaining validity of the certificates must also be monitored.</p>
+<p>Roles behave differently. The role of mon1 is removed, and the test waits.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 seen.py 90 leaf1 &#x27;./mon.sh allow leaf1 mon1&#x27; octets=5,COUNTERS_DB,COUNTERS/Ethernet0/SAI_PORT_STAT_IF_IN_OCTETS | tail -4; ./mon.sh allow leaf1 mon1 gnmi_readonly</b>
+  48.98 s     48.98 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 13701 -&gt; 13989
+  53.98 s     53.98 s   octets         SAI_PORT_STAT_IF_IN_OCTETS: 13989 -&gt; 14199
+  58.97 s               octets         CONNECTION LOST, Unauthenticated
+messages: octets 12      the clock of leaf1 is 0.21 s ahead</pre>
+<p>The subscription in progress was also terminated within a minute, because the server rechecks the permissions of open subscriptions once a minute. <b>To block a specific client, delete its entry in <code class="nb" translate="no">GNMI_CLIENT_CERT</code> instead of waiting for the certificate to expire.</b> Subscriptions in progress are blocked within a minute as well. Finally, the scope of read access is checked.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config snmp community add lab-secret ro &gt; /dev/null&#x27;; ./mon.sh as mon1 leaf1 --encoding json_ietf get --path sonic-db:/CONFIG_DB/localhost/SNMP_COMMUNITY --format flat | grep .; ./mon.sh as mon1 leaf1 --encoding json_ietf set --update-path &#x27;sonic-db:/CONFIG_DB/localhost/PORT/Ethernet16/description&#x27; --update-value to-tray1 2&gt;&amp;1 | grep -E &#x27;operation|desc&#x27;</b>
+/sonic-db:/CONFIG_DB/localhost/SNMP_COMMUNITY/lab-secret/TYPE: RO
+target &quot;10.80.0.11:9339&quot; set request failed: target &quot;10.80.0.11:9339&quot; SetRequest failed: rpc error: code = PermissionDenied desc = mon1 does not have write access, target gnmi_CONFIG_DB</pre>
+<p>The configuration change was refused. However, <b>read access also allows the SNMP community to be read.</b> This role grants read access to the entire DB. The certificate and key of the collector must therefore be protected at the same level as the configuration files of the switches.</p>
+</section>
+<section id="write" aria-labelledby="h-write"><h2 id="h-write">11. gNMI Set: the entire configuration is saved</h2>
+<p>conf1 is granted write access and changes the description of a port. Before that, the following situation is prepared: another operator has changed the MTU of Ethernet20 to 9000 through the CLI and has <b>not saved</b> it.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./mon.sh allow leaf1 conf1 gnmi_config_db_readwrite; ./lab.sh sh leaf1 &#x27;sudo config interface mtu Ethernet20 9000; grep -A9 Ethernet20.: /etc/sonic/config_db.json | grep mtu&#x27;; time ./mon.sh as conf1 leaf1 --encoding json_ietf set --update-path &#x27;sonic-db:/CONFIG_DB/localhost/PORT/Ethernet16/description&#x27; --update-value to-tray1 2&gt;&amp;1 | grep -E &#x27;operation|desc&#x27;; ./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HGET &quot;PORT|Ethernet16&quot; description; grep -A9 Ethernet20.: /etc/sonic/config_db.json | grep mtu&#x27;</b>
+            &quot;mtu&quot;: &quot;9100&quot;,
+      &quot;operation&quot;: &quot;UPDATE&quot;,
+      &quot;path&quot;: &quot;sonic-db:/CONFIG_DB/localhost/PORT/Ethernet16/description&quot;
+
+real	0m6.246s
+user	0m0.063s
+sys	0m0.043s
+to-tray1
+            &quot;mtu&quot;: &quot;9000&quot;,</pre>
+<p>The Set took about 6 s, and the description was changed. However, the MTU in the file also changed, from 9100 to 9000. <b>When a Set completes, SONiC saves not only the changed part but the entire running configuration to <code class="nb" translate="no">config_db.json</code>.</b> A setting that another operator applied temporarily therefore also persists after a reboot. If the configuration is managed through gNMI, the rule should be that it is not changed directly through the CLI.</p>
+<p>The handling of invalid values is also checked. The test sets the MTU to 99999 and also sets a nonexistent field, <code class="nb" translate="no">mtuu</code>.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./mon.sh as conf1 leaf1 --encoding json_ietf set --update-path &#x27;sonic-db:/CONFIG_DB/localhost/PORT/Ethernet16/mtu&#x27; --update-value &#x27;&quot;99999&quot;&#x27; 2&gt;&amp;1 | grep -E &#x27;operation|desc&#x27;; ./mon.sh as conf1 leaf1 --encoding json_ietf set --update-path &#x27;sonic-db:/CONFIG_DB/localhost/PORT/Ethernet16/mtuu&#x27; --update-value &#x27;&quot;9000&quot;&#x27; 2&gt;&amp;1 | grep -E &#x27;operation|desc&#x27;; ./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HGET &quot;PORT|Ethernet16&quot; mtu&#x27;</b>
+target &quot;10.80.0.11:9339&quot; set request failed: target &quot;10.80.0.11:9339&quot; SetRequest failed: rpc error: code = Unknown desc = Error: Validate json patch: [{&#x27;op&#x27;: &#x27;add&#x27;, &#x27;path&#x27;: &#x27;/PORT/Ethernet16/mtu&#x27;, &#x27;value&#x27;: &#x27;99999&#x27;}] failed due to: Data Loading Failed
+target &quot;10.80.0.11:9339&quot; set request failed: target &quot;10.80.0.11:9339&quot; SetRequest failed: rpc error: code = Unknown desc = Error: Validate json patch: [{&#x27;op&#x27;: &#x27;add&#x27;, &#x27;path&#x27;: &#x27;/PORT/Ethernet16/mtuu&#x27;, &#x27;value&#x27;: &#x27;9000&#x27;}] failed due to: Data Loading Failed
+9100</pre>
+<p>Both were refused, and the MTU is unchanged. Before applying a change, SONiC validates the entire configuration against its YANG models. On reads, a typing error passed without an error; on writes, it is caught by validation. YANG validation, however, covers only rules such as field names, value ranges and references between tables. Whether 9000 is the correct value for this network must be decided by the operator.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>As described in <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/gnmi/SONiC_GNMI_Server_Interface_Design.md" target="_blank" rel="noopener">the HLD</a>, a Set runs <code translate="no">config apply-patch</code> on the host. The changes are applied in order, and on failure the configuration is rolled back to the initial state. Concurrent Sets are processed one at a time. When the configuration of dozens of switches is changed at the same time, allow for a few seconds per switch.</li><li>A Set with OpenConfig paths does not save by default (<code class="nb" translate="no">save_on_set</code>), unlike a Set with the CONFIG_DB paths used here. This was confirmed in the source code and was not tested.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">12. At real scale</h2>
+<p>This section estimates how many switches one collector can serve. First, the volume of data sent by one switch is measured. The test switches have 32 ports.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>for p in &#x27;COUNTERS/Ethernet*&#x27; &#x27;COUNTERS/Ethernet*/Queues&#x27; &#x27;COUNTERS/Ethernet*/SAI_PORT_STAT_IF_IN_OCTETS&#x27; &#x27;RATES/Ethernet*&#x27;; do ./mon.sh as mon1 leaf1 get --target COUNTERS_DB --path &quot;$p&quot; --format flat &gt; run/size; echo &quot;$p: $(grep -c . run/size) values, $(./mon.sh as mon1 leaf1 get --target COUNTERS_DB --path &quot;$p&quot; --values-only | tr -d &#x27; \n&#x27; | wc -c) bytes of JSON&quot;; done</b>
+COUNTERS/Ethernet*: 1312 values, 49160 bytes of JSON
+COUNTERS/Ethernet*/Queues: 5760 values, 242723 bytes of JSON
+COUNTERS/Ethernet*/SAI_PORT_STAT_IF_IN_OCTETS: 32 values, 1655 bytes of JSON
+RATES/Ethernet*: 320 values, 11022 bytes of JSON
+<span class="pr">pc# </span><b>cpu() { ./lab.sh sh leaf1 &#x27;sudo cat /proc/$(pidof telemetry)/stat&#x27; | awk &#x27;{print $14 + $15}&#x27;; }; sent() { cat /sys/class/net/mon1-m/statistics/tx_bytes; }; timeout -k 1 70 ./mon.sh as mon1 leaf1 subscribe --target COUNTERS_DB --path &#x27;COUNTERS/Ethernet*&#x27; --stream-mode sample --sample-interval 1s &gt; /dev/null &amp; sleep 5; a=$(cpu); x=$(sent); sleep 50; y=$(sent); b=$(cpu); wait; echo &quot;$(( (y - x) / 50 )) bytes a second, $(awk &quot;BEGIN { print ($b - $a) / 50 }&quot;) % of one CPU&quot;</b>
+49936 bytes a second, 1.62 % of one CPU</pre>
+<p>The complete set of port counters is 1,312 values, 49 kB as JSON. Received every second, this amounts to 50 kB per second from one switch, and it used 2 % of one CPU core of the virtual switch. Including queues adds 5,760 values.</p>
+<p><a href="/en/net/ip-plan/">The E-W network for 576 GPUs of GB300</a> has 32 leaf switches and 12 spine switches, 44 in total. Assuming 128 ports of 400G per switch, the result is as follows:</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:26.6em"><colgroup><col style="--w:8.7em"><col style="--w:6.7em"><col style="--w:5.5em"><col style="--w:5.7em"></colgroup><thead><tr><th scope="col">Scope</th><th scope="col">Values</th><th scope="col">Interval</th><th scope="col">New values per second</th></tr></thead><tbody><tr><th scope="row">all port counters</th><td data-l="Values"><span>230,912</span></td><td data-l="Interval"><span>1 s</span></td><td data-l="New values per second"><span>230,912</span></td></tr><tr><th scope="row">all port counters</th><td data-l="Values"><span>230,912</span></td><td data-l="Interval"><span>10 s</span></td><td data-l="New values per second"><span>23,091</span></td></tr><tr><th scope="row">including queues</th><td data-l="Values"><span>1,244,672</span></td><td data-l="Interval"><span>10 s</span></td><td data-l="New values per second"><span>124,467</span></td></tr><tr><th scope="row">the 12 required counters</th><td data-l="Values"><span>67,584</span></td><td data-l="Interval"><span>10 s</span></td><td data-l="New values per second"><span>6,758</span></td></tr></tbody></table></div>
+<p>Even if all port counters are received every second, the traffic on the management network is only about 70 Mbit/s, so 1G management ports are sufficient. <b>The load increases not on the management network but in the system that stores and queries the values.</b> Therefore, instead of collecting everything at a short interval, select the required values and collect each at an appropriate interval. For about 50 switches, <a href="https://docs.nvidia.com/networking-ethernet-software/knowledge-base/Configuration-and-Usage/Monitoring/OpenTelemetry-Best-Practices/" target="_blank" rel="noopener">NVIDIA recommends</a> starting with intervals of 15 to 30 s and one or two collectors.</p>
+<h3>Values to collect and methods</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Value</th><th scope="col">Method</th><th scope="col">Alarm when</th></tr></thead><tbody><tr><th scope="row">port up/down, flap_count</th><td data-l="Method"><span>ON_CHANGE and SAMPLE every 10 s</span></td><td data-l="Alarm when"><span>down, or flap_count up by 4 or more in an hour</span></td></tr><tr><th scope="row">BGP sessions</th><td data-l="Method"><span>ON_CHANGE and SAMPLE every 10 s; delay up to 15 s</span></td><td data-l="Alarm when"><span>not Established</span></td></tr><tr><th scope="row">drops, errors, FEC</th><td data-l="Method"><span>SAMPLE every 10 to 30 s</span></td><td data-l="Alarm when"><span>increasing; FEC: more than on other ports</span></td></tr><tr><th scope="row">PFC PAUSE, trims, LLR replays</th><td data-l="Method"><span>SAMPLE every 10 to 30 s</span></td><td data-l="Alarm when"><span>deviates from near 0</span></td></tr><tr><th scope="row">ECN marking</th><td data-l="Method"><span>SAMPLE every 10 to 30 s</span></td><td data-l="Alarm when"><span>persistently higher than on other ports</span></td></tr><tr><th scope="row">queue watermarks</th><td data-l="Method"><span>SAMPLE every 60 s</span></td><td data-l="Alarm when"><span>approaches the threshold</span></td></tr><tr><th scope="row">temperature, power, transceivers</th><td data-l="Method"><span>SAMPLE every 60 s</span></td><td data-l="Alarm when"><span>thresholds set by the device</span></td></tr><tr><th scope="row">receipt of the above values</th><td data-l="Method"><span>checked at the collector</span></td><td data-l="Alarm when"><span>no new value for 30 s</span></td></tr></tbody></table></div>
+<p>The counters in the fourth and fifth rows are each covered on an earlier page of this series: <a href="/en/net/pfc/">PFC</a>, <a href="/en/net/ecn/">ECN</a>, <a href="/en/net/trimming/">trimming</a>, <a href="/en/net/llr-cbfc/">LLR</a>. PFC, trimming and LLR are functions for exceptional conditions. With a correct design their counters should stay close to 0, and an increase indicates a problem in the design or in a cable. ECN marking also occurs during normal operation of congestion control such as DCQCN, so evaluate the difference between ports and the trend rather than whether the value is 0.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The collector recommendation is taken from <a href="https://docs.nvidia.com/networking-ethernet-software/knowledge-base/Configuration-and-Usage/Monitoring/OpenTelemetry-Best-Practices/" target="_blank" rel="noopener">the NVIDIA OpenTelemetry best practices</a>, which assume that the switches export over OTLP, not gNMI. The number of switches is the value calculated on the reference network page. The 128 ports correspond to 64 ports of 800G, each broken out into two.</li><li>The values in the table are the 41 values per port and the 180 queue values per port measured in the test, multiplied by the number of ports and switches. A real ASIC has additional counters such as FEC, so the actual numbers are higher. The 12 required counters are an example: bytes and packets in both directions, drops and errors, PFC for two priorities, ECN and FEC.</li><li>The alarm conditions are proposals based on the results of this page. They are not recommended values from a specification or a vendor.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">13. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead><tbody><tr><th scope="row">GNMI|gnmi</th><td data-l="Value"><span>port 9339, vrf mgmt, client_auth true, user_auth cert</span></td><td data-l="Why"><span>only from the management network, only registered certificates (section 4)</span></td></tr><tr><th scope="row">certificates</th><td data-l="Value"><span>with name and management IP; monitor remaining validity</span></td><td data-l="Why"><span>expiry becomes visible only at reconnection (section 10)</span></td></tr><tr><th scope="row">roles</th><td data-l="Value"><span>gnmi_readonly for collectors; write access only for the configuration server</span></td><td data-l="Why"><span>a leaked collector certificate allows no changes (section 10)</span></td></tr><tr><th scope="row">states</th><td data-l="Value"><span>ON_CHANGE + SAMPLE every 10 s, in one subscription</span></td><td data-l="Why"><span>immediate notification; connection check when idle (sections 6 and 8)</span></td></tr><tr><th scope="row">counters</th><td data-l="Value"><span>SAMPLE, interval ≥ DB refresh interval</span></td><td data-l="Why"><span>a shorter interval distorts the rate (section 7)</span></td></tr><tr><th scope="row">connections</th><td data-l="Value"><span>one for every DB</span></td><td data-l="Why"><span>on one connection, only the last subscription remains (section 8)</span></td></tr><tr><th scope="row">grpc-keepalive</th><td data-l="Value"><span>10 s, timeout 5 s, together with a regular SAMPLE</span></td><td data-l="Why"><span>without it, a disconnection is not detected; without the SAMPLE, the switch closes the connection (section 8)</span></td></tr><tr><th scope="row">expiration</th><td data-l="Value"><span>three times the SAMPLE interval (30 s)</span></td><td data-l="Why"><span>prevents stale values from appearing normal (section 9)</span></td></tr><tr><th scope="row">syslog</th><td data-l="Value"><span>sent separately from gNMI</span></td><td data-l="Why"><span>gNMI does not recover all events from a disconnection (section 8)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">14. Failure symptoms and actions</h2>
+<div class="tbl-scroll"><table class="stk" style="--tw:35.6em"><colgroup><col style="--w:9.5em"><col style="--w:12.6em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">connection refused</th><td data-l="Cause"><span>the server listens on 127.0.0.1 or in another VRF</span></td><td data-l="Action"><span>run <code translate="no">ss -ltnp</code> on the switch; check the certificates and <code translate="no">vrf</code> (sections 3 and 4)</span></td></tr><tr><th scope="row">tls: certificate required, expired certificate</th><td data-l="Cause"><span>the client sent no certificate, or an expired one</span></td><td data-l="Action"><span>issue a new certificate for the client; check the clock of the switch, too (section 10)</span></td></tr><tr><th scope="row">Unauthenticated</th><td data-l="Cause"><span>the name in the certificate is not registered</span></td><td data-l="Action"><span>add the name and its role to <code translate="no">GNMI_CLIENT_CERT</code> (section 4)</span></td></tr><tr><th scope="row">the subscription succeeds, but some values are not received</th><td data-l="Cause"><span>several subscriptions on one connection, or a typing error in the path</span></td><td data-l="Action"><span>use separate connections, and test the path with <code translate="no">get</code> (sections 5 and 8)</span></td></tr><tr><th scope="row">the connection is closed and re-established every 30 s</th><td data-l="Cause"><span>pings without data (too many pings)</span></td><td data-l="Action"><span>add a SAMPLE every 10 s to the subscription (section 8)</span></td></tr><tr><th scope="row">the rate alternates between 0 and a large value</th><td data-l="Cause"><span>DB refresh interval exceeds subscription interval</span></td><td data-l="Action"><span>check <code translate="no">counterpoll show</code> and use a longer subscription interval (section 7)</span></td></tr><tr><th scope="row">a counter suddenly decreases</th><td data-l="Cause"><span>the switch, swss or syncd has restarted</span></td><td data-l="Action"><span>check the uptime of the switch and its syslog (section 9)</span></td></tr><tr><th scope="row">all values of one switch are missing</th><td data-l="Cause"><span>the management network, the gnmi container or a certificate</span></td><td data-l="Action"><span>check in this order: ping to the management IP, port 9339, certificate; do not suspect the data network first (section 9)</span></td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">15. Key commands</h2>
+<p>All 10 commands were run and verified. Those that start with <code class="nb" translate="no">mon.sh as</code> are run on the test PC, the others on the switch. <code class="nb" translate="no">mon.sh as mon1 leaf1</code> is short for <code translate="no">gnmic -a 10.80.0.11:9339 --tls-ca … --tls-cert … --tls-key …</code>.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Function</th></tr></thead><tbody><tr><td translate="no">./mon.<wbr>sh as mon1 leaf1 capabilities | head -4</td><td>the quickest test of the connection and the certificates</td></tr><tr><td translate="no">./mon.<wbr>sh as mon1 leaf1 get --target APPL_DB --path PORT_TABLE/<wbr>Ethernet0 --format flat</td><td>reads the present values once</td></tr><tr><td translate="no">timeout 5 ./mon.<wbr>sh as mon1 leaf1 subscribe --target APPL_DB --path PORT_TABLE/<wbr>Ethernet0 --stream-mode on-change --format event | head -20</td><td>gets a message at every change</td></tr><tr><td translate="no">timeout 5 ./mon.<wbr>sh as mon1 leaf1 subscribe --target COUNTERS_DB --path COUNTERS/<wbr>Ethernet16 --stream-mode sample --sample-interval 2s --format event | head -20</td><td>gets the values every 2 s</td></tr><tr><td translate="no">sudo ss -ltnp | grep telemetry</td><td>on which address and in which VRF the server listens</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGETALL &quot;GNMI|<wbr>gnmi&quot;</td><td>port, authentication and VRF</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB KEYS &quot;GNMI_CLIENT_CERT|<wbr>*&quot;</td><td>the names of the clients that may connect</td></tr><tr><td translate="no">counterpoll show</td><td>how often the counters in the DB are refreshed</td></tr><tr><td translate="no">sonic-db-cli STATE_DB HGETALL TELEMETRY_CONNECTIONS</td><td>a list of connections, including some that have ended</td></tr><tr><td translate="no">sudo grep -a telemetry /var/<wbr>log/<wbr>syslog | tail -5</td><td>the log of gnmi, with the reasons for refusals</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">16. Not verified</h2>
+<ul><li>Counters and load of a real ASIC. A virtual switch has no values for FEC, temperature or transceivers, and the CPU load on a switch that reads hundreds of ports every second was not verified.</li><li>High-frequency telemetry (HFT). It is a function of the ASIC and does not work on a virtual switch.</li><li>Dial-out and gRPC tunnels. For connections initiated by the switch, only the HLDs were read.</li><li>Collector redundancy. If two collectors subscribe at the same time, the load on the switches doubles; an active/standby pair needs a failover method.</li><li>Large-scale environments. The values for 44 switches were calculated by scaling the values measured on four.</li><li>Set with OpenConfig paths.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Specifications: <a href="https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md" target="_blank" rel="noopener">gNMI specification (OpenConfig)</a> · <a href="https://github.com/grpc/grpc/blob/master/doc/keepalive.md" target="_blank" rel="noopener">gRPC keepalive</a></span><span>Designs for AI data centres: <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP aligned AI training fabric (2026)</a> · <a href="https://docs.nvidia.com/dsx/part-1-software-reference-guide/telemetry-and-observability.md" target="_blank" rel="noopener">NVIDIA DSX: telemetry</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/telemetry_and_monitoring.html" target="_blank" rel="noopener">Juniper validated design: telemetry</a> · <a href="https://developer.nvidia.com/blog/next-generation-ai-factory-telemetry-with-nvidia-spectrum-x-ethernet/" target="_blank" rel="noopener">NVIDIA: Spectrum-X telemetry</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/knowledge-base/Configuration-and-Usage/Monitoring/OpenTelemetry-Best-Practices/" target="_blank" rel="noopener">NVIDIA: OpenTelemetry best practices</a></span><span>Bursts and high-speed measurement: <a href="https://homes.cs.washington.edu/~arvind/papers/uburst.pdf" target="_blank" rel="noopener">Microbursts at Facebook (IMC 2017)</a> · <a href="https://par.nsf.gov/servlets/purl/10357712" target="_blank" rel="noopener">Millisampler at Meta (IMC 2022)</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-516/Monitoring-and-Troubleshooting/High-Frequency-Telemetry/" target="_blank" rel="noopener">Cumulus Linux: high frequency telemetry</a> · <a href="https://www.arista.com/assets/data/pdf/Whitepapers/Network-Observability-in-Scale-Out-AI-Fabrics-Whitepaper.pdf" target="_blank" rel="noopener">Arista: observability in AI fabrics</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/gnmi/SONiC_GNMI_Server_Interface_Design.md" target="_blank" rel="noopener">gNMI server design</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/gnmi/gNMI_Subscription_for_YangData.md" target="_blank" rel="noopener">subscriptions</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/event-alarm-framework/events-producer.md" target="_blank" rel="noopener">events</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/high-frequency-telemetry/high-frequency-telemetry-hld.md" target="_blank" rel="noopener">high frequency telemetry</a> · <a href="https://github.com/sonic-net/sonic-gnmi/blob/202611/sonic_data_client/db_client.go" target="_blank" rel="noopener">db_client.go (202611)</a> · <a href="https://github.com/sonic-net/sonic-gnmi/pull/644" target="_blank" rel="noopener">sonic-gnmi #644</a> · <a href="https://github.com/sonic-net/sonic-gnmi/issues/869" target="_blank" rel="noopener">#869</a> · <a href="https://github.com/sonic-net/sonic-gnmi/pull/890" target="_blank" rel="noopener">#890</a> · <a href="https://github.com/sonic-net/sonic-buildimage/pull/31733" target="_blank" rel="noopener">sonic-buildimage #31733</a></span><span>Client: <a href="https://github.com/openconfig/gnmic/releases/tag/v0.50.0" target="_blank" rel="noopener">gnmic 0.50</a></span><span>Related pages: <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/bgp/">BGP</a> · <a href="/en/net/bfd/">BFD</a> · <a href="/en/net/pfc/">PFC and its watchdog</a> · <a href="/en/net/llr-cbfc/">LLR and CBFC</a> · <a href="/en/net/switch-burst/">Bursts at the switch</a></span><span>Test setup: 2026-12-26, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12). Starting from new switches, a script ran the commands with a prompt in the order of this page and recorded the output.</span><span>Documents and sources were downloaded and checked on December 26, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="gnmi-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 19 of 25</a> <a class="site-order-pn" href="/en/net/llr-cbfc/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">LLR and CBFC: link-level retry and credit-based flow control</span></a> <a class="site-order-pn" href="/en/net/sflow/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">sFlow: flow analysis and drop tracing with packet sampling</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

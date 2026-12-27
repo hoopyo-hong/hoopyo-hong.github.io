@@ -1,0 +1,1212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Anycast gateway and DHCP relay: a redundant default gateway</title>
+<meta name="description" content="Two ToRs are configured with the same gateway IP and MAC address, and the loss when a ToR fails and recovers is measured and reduced. Captures show how a server that boots with PXE obtains its address from a DHCP server in another rack. Tests cover why the loopback is used as giaddr and which faults the show commands do not reveal."><meta property="og:title" content="Anycast gateway and DHCP relay: a redundant default gateway"><meta property="og:description" content="Two ToRs are configured with the same gateway IP and MAC address, and the loss when a ToR fails and recovers is measured and reduced. Captures show how a server that boots with PXE obtains its address from a DHCP server in another rack. Tests cover why the loopback is used as giaddr and which faults the show commands do not reveal."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/gateway/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/gateway/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/gateway/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/gateway/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("gw-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 12 · overlay</span>
+<h1>Anycast gateway and DHCP relay: a redundant default gateway</h1>
+<p class="lede"><a href="/en/net/multihoming/">The page on EVPN multihoming</a> connected one server to two ToRs. The default gateway of that server, however, is still the address of tor1. When tor1 goes down, the server cannot reach other subnets even though one link remains. This page configures an anycast gateway, in which both ToRs share the IP address and the MAC address of the gateway, and measures the loss while a ToR is powered off and on again. It then configures a DHCP relay so that a server that has just been powered on is assigned its address by a DHCP server in another rack, through this gateway. The two features are covered on one page because, once both ToRs share the gateway address, it is not determined to which ToR a DHCP reply returns.</p>
+<div class="keep"><b>Key points</b>
+<ol class="keep3">
+<li>Both ToRs are configured with <b>the same gateway address and the same MAC address</b>. Whichever ToR receives a packet from the server routes it locally, so the server configuration does not have to change when one ToR goes down. The shared MAC, however, must be blocked from being advertised to the other ToR through EVPN.</li>
+<li>A shared address cannot distinguish the two ToRs. Therefore <b>the DHCP relay receives its replies on the loopback address, which is different on every ToR</b>, and conveys the client subnet separately in option 82. A ping sent from a ToR must also use the loopback as its source address.</li>
+<li>A ToR causes more loss when it <b>is powered on again</b> than when it is powered off. On the virtual switches, traffic was interrupted for up to 0.06 s at power-off and for up to 10.1 s at power-on, because LACP, BGP and EVPN become ready at different times. Delaying the link-up of the server-facing port and configuring the core not to use the newly powered-on ToR for one minute eliminated the loss.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">one</b><span>gateway address required per subnet, regardless of the number of ToRs</span></div><div><b class="k">lost</b><span>traffic after tor1 powers off when only tor1 has the gateway address, until tor1 returns</span></div><div><b class="k">0.06 s</b><span>the same failure when both ToRs share the gateway</span></div><div><b class="k">10.1 → 0 s</b><span>interruption when a ToR is powered on again, before and after the delay settings</span></div><div><b class="k">four</b><span>DHCP messages for one address: DISCOVER, OFFER, REQUEST, ACK</span></div><div><b class="k">144</b><span>trays in eight GB300 NVL72 racks; after a power failure all of them request an address simultaneously</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Why it is needed</a></li><li><a href="#plan">The IP plan</a></li><li><a href="#set">Gateway configuration</a></li><li><a href="#state">Resulting state</a></li><li><a href="#relay">DHCP relay</a></li><li><a href="#back">Reply path</a></li><li><a href="#order">Server boot sequence</a></li><li><a href="#fail">Failures</a></li><li><a href="#harm">Faults not visible in show</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why an AI data centre needs a redundant gateway</h2>
+<p>Even with links to two ToRs, a server loses connectivity to every other subnet when its default gateway address is on one ToR only and that ToR goes down. An <b>anycast gateway</b> prevents this: both ToRs are configured with the same gateway IP address and the same MAC address. Whichever ToR receives a packet routes it locally, so there is no gateway failover to wait for when a failure occurs. This differs from VRRP, where only one router is active.</p>
+<p>The gateway address also affects DHCP. The DHCP relay on the ToR forwards a DISCOVER as unicast and records <b>the subnet of the client</b> and <b>the relay address that receives the reply</b> (giaddr). If giaddr is the anycast address, it is not determined which of the two ToRs receives the reply. Section 6 covers this problem.</p>
+<h3>When only one ToR has the gateway</h3>
+<p>A server sends every packet destined outside its own subnet to its default gateway. All communication with the scheduler, the container registry and the monitoring servers in other subnets uses this path. In <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA&#x27;s reference design for GB300 NVL72</a> (Enterprise RA), one leaf connects two racks with 36 trays. Even though every tray has a second link to another leaf, all 36 trays lose connectivity to other subnets if the gateway address is only on the leaf that restarts. <b>Link redundancy is complete only when the gateway is redundant as well.</b></p>
+<h3>Four methods</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Method</th><th scope="col">Addresses per subnet (two ToRs)</th><th scope="col">Trade-offs</th></tr></thead><tbody><tr><th scope="row">each server uses the address of one ToR</th><td data-l="Addresses per subnet (two ToRs)">.2, .3 (two)</td><td data-l="Trade-offs">the simplest configuration; when a ToR goes down, the servers that use its address cannot reach other subnets (section 2)</td></tr><tr><th scope="row">VRRP</th><td data-l="Addresses per subnet (two ToRs)">.2, .3 and a virtual .1 (three)</td><td data-l="Trade-offs">a standard, so multi-vendor configurations are possible; only the active router routes, and the backup router takes over after it detects the failure</td></tr><tr><th scope="row">VRR (Cumulus Linux)</th><td data-l="Addresses per subnet (two ToRs)">.2, .3 and a shared .1 (three)</td><td data-l="Trade-offs">no election; all ToRs reply for .1; each ToR also has a unique address that distinguishes it, at the cost of one more address per subnet for each added ToR</td></tr><tr><th scope="row">anycast gateway (this page)</th><td data-l="Addresses per subnet (two ToRs)">a shared .1 (one)</td><td data-l="Trade-offs">the configuration is identical on every ToR and is unaffected when a server moves to another rack; no address in the subnet distinguishes the ToRs (sections 4 and 6)</td></tr></tbody></table></div>
+<h3>Why server addresses are assigned by DHCP</h3>
+<p>Eight GB300 NVL72 racks hold 144 trays. A newly delivered tray has no OS and is installed by network boot. The firmware of its NIC obtains an address and the location of the boot file by DHCP, downloads that file and installs the OS. The management server identifies the tray by its MAC address and assigns the reserved address. A DHCP DISCOVER is a broadcast and does not reach a management server in another subnet. The <b>DHCP relay</b> on the ToR therefore receives the DISCOVER and forwards it to the management server as unicast.</p>
+<h3>Configuration in the latest AI data centres</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Design</th><th scope="col">Gateway</th><th scope="col">DHCP</th></tr></thead><tbody><tr><th scope="row">NVIDIA Mission Control 2.5 (GB200, GB300), N-S network</th><td data-l="Gateway">VRR: .2 and .3 on the two ToRs, .1 shared</td><td data-l="DHCP">the ToRs relay requests from in-band and out-of-band VLANs to the head nodes</td></tr><tr><th scope="row">NVIDIA DGX B300 deployment guide</th><td data-l="Gateway">VRR: .2 and a shared .1 in the two server VLANs</td><td data-l="DHCP">requests from both VLANs relayed to two head nodes</td></tr><tr><th scope="row">NVIDIA infra-controller (NICo)</th><td data-l="Gateway">one address registered per subnet</td><td data-l="DHCP">the switches only relay; the DHCP service assigns from the subnet containing the giaddr</td></tr><tr><th scope="row">SONiC design for EVPN multihoming</th><td data-l="Gateway">anycast gateway (SAG) only; VRRP is not supported</td><td data-l="DHCP">—</td></tr><tr><th scope="row">Cumulus Linux 5.17</th><td data-l="Gateway">VRR or anycast gateway</td><td data-l="DHCP">with an anycast gateway, the loopback is specified as giaddr</td></tr></tbody></table></div>
+<p>In summary, three points:</p>
+<ul>
+<li><b>Both ToRs act as the gateway at the same time.</b> None of the designs above keeps one in standby. With VRR each ToR also has its own IP and MAC address beside the shared pair; with an anycast gateway there is only the shared pair.</li>
+<li><b>The switches do not act as the DHCP server.</b> Addresses are assigned by the system that manages the server inventory, and the ToR only relays.</li>
+<li><b>The GPU network does not need it.</b> Its NICs are connected to a single leaf only, and the port of that leaf is the gateway. Both features are used on the management and storage networks, where a server is connected to two ToRs.</li>
+</ul>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">the N-S example configurations of Mission Control</a> (.2/.3 and <code class="nb" translate="no">vrr address</code> .1 on <code class="nb" translate="no">vlan100</code>, <code class="nb" translate="no">service dhcp-relay INBAND</code>), <a href="https://docs.nvidia.com/dgx-basepod/deployment-guides/dgx-basepod-b200/latest/b300/b300-network.html" target="_blank" rel="noopener">the SN5600 configuration for DGX B300</a> (<code translate="no">dhcp-relay default downstream-interface vlan102-103</code>), <a href="https://github.com/dsx-ai-factory/infra-controller/blob/main/docs/provisioning/ip-and-network-configuration.md" target="_blank" rel="noopener">IP and DHCP in the documentation of NICo</a> (“giaddr does not need to equal the configured gateway”), sections 1.1.1 and 2.2.6 of <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VxLAN_Multihoming.md" target="_blank" rel="noopener">the SONiC design for EVPN multihoming</a>, <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-517/Layer-1-and-Switch-Ports/DHCP/DHCP-Relays/" target="_blank" rel="noopener">DHCP relay</a> in Cumulus Linux 5.17 and <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Virtual-Router-Redundancy-VRR/" target="_blank" rel="noopener">VRR</a>. Two racks per leaf is from the <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a>.</li><li>VRRP is defined in <a href="https://www.rfc-editor.org/rfc/rfc9568" target="_blank" rel="noopener">RFC 9568</a>, which replaced the term master with active router. A backup router takes over when it has received no advertisement from the active router (sent every second by default) for three advertisement intervals plus the skew time. The statement about the GPU network is based on the IP plan on the reference network page.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. IP plan: shared addresses and one address per ToR</h2>
+<p>The management network of the page on EVPN multihoming is reused (VLAN 101, 192.168.1.0/24): tray1 is connected to tor1 and tor2 through a bond, tray2 to tor2 only. <b>A rack with a different subnet</b> is added. tor3 has 192.168.0.0/24, and the management server head1 provides DHCP and HTTP in this subnet.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="tor1 and tor2 share the gateway 192.168.1.1; head1 is in 192.168.0.0/24 on tor3" style="min-width:780px"><line x1="470" y1="52" x2="160" y2="88" class="wire"/><line x1="470" y1="52" x2="440" y2="88" class="wire"/><line x1="470" y1="52" x2="780" y2="88" class="wire"/><rect x="350.0" y="8.0" width="240.0" height="44.0" rx="6" class="bx task"/><text x="470.0" y="27.0" class="t tb keep" text-anchor="middle">core1  (AS 65040)</text><text x="470.0" y="44.0" class="t sm tn" text-anchor="middle">lo 10.0.0.41/32</text><rect x="30.0" y="88.0" width="260.0" height="50.0" rx="6" class="bx ctl"/><text x="160.0" y="108.0" class="t tb keep" text-anchor="middle">tor1  (AS 65031)</text><text x="160.0" y="127.0" class="t sm tn" text-anchor="middle">Loopback0 10.0.0.31/32</text><rect x="310.0" y="88.0" width="260.0" height="50.0" rx="6" class="bx ctl"/><text x="440.0" y="108.0" class="t tb keep" text-anchor="middle">tor2  (AS 65032)</text><text x="440.0" y="127.0" class="t sm tn" text-anchor="middle">Loopback0 10.0.0.32/32</text><rect x="650.0" y="88.0" width="260.0" height="50.0" rx="6" class="bx ctl"/><text x="780.0" y="108.0" class="t tb keep" text-anchor="middle">tor3  (AS 65033)</text><text x="780.0" y="127.0" class="t sm tn" text-anchor="middle">Loopback0 10.0.0.33/32</text><rect x="30" y="150" width="540" height="58" rx="10" class="cell b"/><text x="300.0" y="171.0" class="t tb keep" text-anchor="middle">gateway 192.168.1.1/24 (Vlan101)</text><text x="300.0" y="194.0" class="t sm" text-anchor="middle">MAC 02:00:5e:00:01:01, the same on both ToRs</text><rect x="650" y="150" width="260" height="58" rx="10" class="cell a"/><text x="780.0" y="171.0" class="t tb sm keep" text-anchor="middle">gateway 192.168.0.1/24 (Vlan100)</text><text x="780.0" y="194.0" class="t sm" text-anchor="middle">the rack of the management servers</text><line x1="160" y1="138" x2="160" y2="150" class="wire"/><line x1="440" y1="138" x2="440" y2="150" class="wire"/><line x1="780" y1="138" x2="780" y2="150" class="wire"/><line x1="160" y1="208" x2="160" y2="262" class="wire r0"/><line x1="380" y1="208" x2="330" y2="262" class="wire r0"/><rect x="90.0" y="262.0" width="300.0" height="66.0" rx="6" class="bx node"/><text x="160.0" y="279.0" class="t sm tn" text-anchor="middle">inband</text><text x="330.0" y="279.0" class="t sm tn" text-anchor="middle">inband2</text><text x="240.0" y="298.0" class="t tb keep" text-anchor="middle">tray1  bond0</text><text x="240.0" y="317.0" class="t sm tn" text-anchor="middle">192.168.1.11/24</text><line x1="510" y1="208" x2="510" y2="276" class="wire"/><rect x="430.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="510.0" y="298.0" class="t tb keep" text-anchor="middle">tray2</text><text x="510.0" y="317.0" class="t sm tn" text-anchor="middle">192.168.1.12/24</text><line x1="780" y1="208" x2="780" y2="276" class="wire"/><rect x="670.0" y="276.0" width="220.0" height="52.0" rx="6" class="bx task"/><text x="780.0" y="298.0" class="t tb keep" text-anchor="middle">head1: DHCP, HTTP</text><text x="780.0" y="317.0" class="t sm tn" text-anchor="middle">192.168.0.11/24</text></svg></div><figcaption>Figure 1. The N-S network used on this page. Both ToRs share the gateway address and MAC of 192.168.1.0/24, and the loopback is the only address that distinguishes the ToRs. The DHCP server is in another rack and another subnet.</figcaption></figure>
+<div class="tbl-scroll"><table class="stk" style="--tw:34.0em"><colgroup><col style="--w:10.8em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Address</th><th scope="col">Location</th><th scope="col">Purpose</th></tr></thead><tbody><tr><th scope="row">192.168.1.1/24, MAC 02:00:5e:00:01:01</th><td data-l="Location">Vlan101 on tor1 and tor2 (same value)</td><td data-l="Purpose">default gateway of the servers, shared by both ToRs</td></tr><tr><th scope="row">10.0.0.31/32, 10.0.0.32/32</th><td data-l="Location">Loopback0 of tor1 and tor2</td><td data-l="Purpose">the only address that differs between the ToRs; advertised by BGP, used by VTEP and DHCP relay</td></tr><tr><th scope="row">192.168.1.11/24, 192.168.1.12/24</th><td data-l="Location">bond0 of tray1, inband of tray2</td><td data-l="Purpose">tray addresses; reserved by MAC on the DHCP server</td></tr><tr><th scope="row">192.168.1.150 – .254</th><td data-l="Location">pool of the DHCP server</td><td data-l="Purpose">temporary addresses for servers that are not registered yet</td></tr><tr><th scope="row">192.168.0.11/24</th><td data-l="Location">head1 (tor3)</td><td data-l="Purpose">DHCP server, and HTTP server for the boot file</td></tr></tbody></table></div>
+<p><b>The address in the first row must be the same on every ToR, and the address in the second row must be different on each ToR.</b> The first is the gateway address that servers use. The second is the address that other devices use to send a reply to a specific ToR.</p>
+<p>There are seven files. Save them in the folder of the reference network page, run <code class="nb" translate="no">./refnet.sh ns</code>, and then start. The test PC needs the packages <code class="nb" translate="no">kea-dhcp4-server</code>, <code class="nb" translate="no">qemu-system-x86</code> and <code class="nb" translate="no">ipxe-qemu</code> (with the Kea service stopped).</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: the address plan of the reference network, with the management server head1 on tor3</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan-txt" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan-txt" translate="no"><code>cat &gt; plan.txt &lt;&lt;&#x27;END_OF_PLAN&#x27;
+# switch  AS     loopback   cables to other switches  ports with an address
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch tor3   65033  10.0.0.33  Ethernet0            Vlan100=192.168.0.1/24=Ethernet8
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4,Ethernet8
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+host   tray1  inband2  -                 tor2:2    -             -
+# this page: the management server in another rack, in a subnet of its own
+host   head1  inband   192.168.0.11/24   tor3:3    192.168.0.1   default
+END_OF_PLAN
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">refnet.sh</code>: builds the reference network</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-refnet-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-refnet-sh" translate="no"><code>cat &gt; refnet.sh &lt;&lt;&#x27;END_OF_REFNET&#x27;
+#!/bin/bash
+# refnet.sh: builds the reference network from plan.txt: addresses only, no routing protocol.   (run as root, after fabric.sh)
+#   ew             gives leaf1 leaf2 spine1 spine2 their addresses and connects the rail ports of the trays
+#   ns             starts tor1 tor2 tor3 core1 and connects the in-band and storage ports
+#   cut HOST NIC   takes the cable of a NIC down at both ends      join HOST NIC   brings it back
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+num() { grep &quot;^host  *$1 &quot; plan.txt | awk &#x27;{print $3}&#x27; | grep -nx &quot;$2&quot; | cut -d: -f1; }                             # the port number of a NIC
+switch() { local sw=$1; shift
+  L &quot;$sw&quot; &#x27;cat &gt; addr.py&#x27; &lt; addr.py; L &quot;$sw&quot; &#x27;sudo tee /usr/local/bin/carrier.py &gt; /dev/null&#x27; &lt; carrier.py
+  L &quot;$sw&quot; &quot;printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/carrier.py\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n&#x27; | sudo tee /etc/systemd/system/carrier.service &gt; /dev/null
+    sudo systemctl enable --now carrier 2&gt; /dev/null; sudo python3 addr.py $sw $*; rm -f reload.done
+    nohup sh -c &#x27;sudo config reload -y -f; touch reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;        # moving eth0 to its VRF cuts open SSH sessions
+  sleep 5; until timeout 10 ./lab.sh sh &quot;$sw&quot; test -e reload.done 2&gt; /dev/null; do sleep 2; done; echo &quot;$sw has its addresses&quot;; }
+nic() { local host=$1 dev=$2 ip=$3 cable=$4 gw=$5 dst=$6 n t; n=$(num &quot;$host&quot; &quot;$dev&quot;); t=$((100 + n))
+  [ -e &quot;/run/netns/$host&quot; ] || { ip netns add &quot;$host&quot;; ip -n &quot;$host&quot; link set lo up; }
+  ip link del &quot;$host-p$n&quot; 2&gt; /dev/null || true
+  ip link add &quot;$host-p$n&quot; mtu 9216 type veth peer name &quot;$dev&quot; netns &quot;$host&quot;; ip link set &quot;$host-p$n&quot; up; ./lab.sh wire &quot;$host:$n&quot; &quot;$cable&quot; &gt; /dev/null
+  ip netns exec &quot;$host&quot; ethtool -K &quot;$dev&quot; tx off &gt; /dev/null
+  ip -n &quot;$host&quot; link set &quot;$dev&quot; mtu 9000 up; [ &quot;$ip&quot; != - ] || return 0                                            # a NIC for a bond has no address of its own
+  ip -n &quot;$host&quot; addr add &quot;$ip&quot; dev &quot;$dev&quot;
+  ip -n &quot;$host&quot; route add &quot;$dst&quot; via &quot;$gw&quot; dev &quot;$dev&quot; metric &quot;$t&quot;
+  case $dev in rail*) ip -n &quot;$host&quot; route add default via &quot;$gw&quot; dev &quot;$dev&quot; table &quot;$t&quot;                                 # what comes from this address
+                      ip -n &quot;$host&quot; rule del table &quot;$t&quot; 2&gt; /dev/null || true; ip -n &quot;$host&quot; rule add from &quot;${ip%/*}&quot; table &quot;$t&quot; ;; esac; }     # leaves by this NIC
+case ${1:-} in
+ew) sws=&quot;leaf1 leaf2 spine1 spine2&quot;; devs=&quot;rail&quot; ;;
+ns) sws=&quot;tor1 tor2 tor3 core1&quot;; devs=&quot;inband|storage&quot;
+    ./lab.sh start tor1 31 6 || true; ./lab.sh start tor2 32 6 || true; ./lab.sh start tor3 33 6 || true; ./lab.sh start core1 41 4 || true
+    ./lab.sh wire tor1:1 core1:1; ./lab.sh wire tor2:1 core1:2; ./lab.sh wire tor3:1 core1:3; ./lab.sh wait $sws ;;
+cut | join) n=$(num &quot;$2&quot; &quot;$3&quot;); far=$(grep &quot;^host  *$2 *$3 &quot; plan.txt | awk &#x27;{print $5}&#x27;)
+    ip link set &quot;$2-p$n&quot; &quot;$([ &quot;$1&quot; = cut ] &amp;&amp; echo down || echo up)&quot;; ./lab.sh &quot;$1&quot; &quot;$far&quot; one; exit ;;
+*)  grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3-; exit ;;
+esac
+for s in $sws; do switch $(grep &quot;^switch $s &quot; plan.txt | cut -d&#x27; &#x27; -f2-) &amp; done; wait
+grep -E &quot;^host .* ($devs)&quot; plan.txt | while read -r _ host dev ip cable gw dst; do nic &quot;$host&quot; &quot;$dev&quot; &quot;$ip&quot; &quot;$cable&quot; &quot;$gw&quot; &quot;$dst&quot; &lt; /dev/null; done
+for h in tray1 tray2; do for gw in $(grep -E &quot;^host  *$h .*($devs)&quot; plan.txt | awk &#x27;$6 != &quot;-&quot; {print $6}&#x27;); do
+  until ip netns exec $h ping -c 1 -W 1 &quot;$gw&quot; &gt; /dev/null; do sleep 1; done; done; done
+echo &quot;every tray reaches its gateways after $SECONDS s&quot;
+END_OF_REFNET
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">gw.sh</code>: configures the gateway and the DHCP relay, shows their state and reproduces the faults</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-gw-sh" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-gw-sh" translate="no"><code>cat &gt; gw.sh &lt;&lt;&#x27;END_OF_GW&#x27;
+#!/bin/bash
+# gw.sh: one gateway address on two ToRs, and addresses from a DHCP server in another rack.   (run as root, after refnet.sh ns)
+#   base                     the network of the pages before this one: BGP, VLAN 101 over VXLAN, tray1 on both ToRs
+#   sag [open]               192.168.1.1 with the same MAC on both ToRs; the trays use it as their gateway (open: without the filter)
+#   state                    the gateway on both ToRs, as SONiC, the kernel, the ASIC and the MAC table know it
+#   relay loopback|vlan|isc  DHCP relay on both ToRs: answers to the loopback of the ToR, answers to the gateway address, or the older relay
+#   server [CONFIG]          head1 gives out addresses (Kea, kea.json) and a boot script (HTTP)
+#   reply SWITCH             core1 sends what head1 answers to 192.168.1.1 to this ToR
+#   boot                     an empty server on the cable of tray2 starts from the network (iPXE in QEMU)
+#   plain | bond             tray1 without its bond, like a server that is just starting | with its bond
+#   fallback                 PortChannel1 works without LACP too
+#   hold [port]              a ToR that starts waits: 30 s before its port to tray1 goes up, 60 s before core1 uses its routes (port: only the first)
+#   drain SWITCH             moves the traffic to the other ToR, before this one is switched off for work
+#   filter on|off            the gateway MAC does not go out in EVPN, or it does
+#   repair SWITCH            switches the gateway of the VLAN off and on
+#   off SWITCH               a ToR loses its power        on SWITCH   and gets it back (waits until tray1 uses both cables)
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+VLAN=101; TORS=&quot;tor1 tor2&quot;; ALL=&quot;tor1 tor2 tor3 core1&quot;; ESMAC=02:00:00:00:01:01; GW=192.168.1.1; GWMAC=02:00:5e:00:01:01; HEAD=192.168.0.11
+declare -A PORT=([tor1]=Ethernet8 [tor2]=Ethernet4) NIC=([tor1]=inband [tor2]=inband2) OWN=([tor1]=192.168.1.2 [tor2]=192.168.1.3)
+L() { ./lab.sh sh &quot;$@&quot; &lt; /dev/null; }
+plan() { awk -v s=&quot;$1&quot; -v n=&quot;$2&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $n }&#x27; plan.txt; }
+give() { echo &quot;$1 $2&quot; &gt;&gt; run/commands; L &quot;$1&quot; &quot;$2&quot; 2&gt;&amp;1 | grep -vE &#x27;^$|^% Configuration applied|setting saved to ConfigDB|^Added DHCP|^Restarting DHCP|^Removed DHCP&#x27; || true; }
+vt() { local s=$1 a=&quot;&quot;; shift; for c in &quot;$@&quot;; do a+=&quot; -c &#x27;$c&#x27;&quot;; done; give &quot;$s&quot; &quot;vtysh$a&quot;; }
+likeasic() { L &quot;$1&quot; &quot;printf &#x27;net.ipv4.conf.%s.rp_filter = 0\n&#x27; all default &#x27;*&#x27; | sudo tee /etc/sysctl.d/99-asic.conf &gt; /dev/null; echo net.ipv4.fib_multipath_hash_policy = 1 | sudo tee -a /etc/sysctl.d/99-asic.conf &gt; /dev/null
+  sudo sysctl -qp /etc/sysctl.d/99-asic.conf&quot;; }     # a switch ASIC does not check source addresses, and its ECMP hash includes the ports
+neighbor() { L &quot;$1&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$2&#x27; asn $(plan &quot;$3&quot; 3) name $3 admin_status up &gt; /dev/null&quot;; }
+gateway() { ip -n tray2 route del default 2&gt; /dev/null || true; ip -n tray1 route replace default via &quot;$1&quot; dev bond0; ip -n tray2 route replace default via &quot;$2&quot; dev inband; }
+keep() { for s in &quot;$@&quot;; do L $s &quot;sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; docker_routing_config_mode split-unified &gt; /dev/null; docker exec bgp sh -c &#x27;echo service integrated-vtysh-config &gt; /etc/frr/vtysh.conf&#x27;
+  vtysh -c &#x27;write memory&#x27; &gt; /dev/null; sudo config save -y &gt; /dev/null
+  [ ! -f /etc/systemd/system/drain.service ] || docker exec bgp sed -i &#x27;/^router bgp/a \ bgp graceful-shutdown&#x27; /etc/frr/frr.conf; sync&quot;; done; }     # the settings survive a power cut
+channel() { L $1 &quot;sudo config portchannel add PortChannel1 --fast-rate true ${2:-}; sudo config portchannel member add PortChannel1 ${PORT[$1]}; sudo config vlan member add -u $VLAN PortChannel1
+  sudo config interface sys-mac add PortChannel1 $ESMAC; sudo config interface evpn-esi add PortChannel1 auto-system-mac&quot;; }
+bond() { ip -n tray1 link set bond0 down; for d in inband inband2; do ip -n tray1 link set $d down; ip -n tray1 link set $d master bond0; done; ip -n tray1 link set bond0 up; }
+both() { local n=0; while [ $n -lt 5 ]; do if ip netns exec tray1 cat /proc/net/bonding/bond0 | grep -q &#x27;Number of ports: 2&#x27;; then n=$((n + 1)); else n=0; fi; sleep 2; done; }     # for 10 s in a row
+case ${1:-} in
+base)
+  n=0; for s in $TORS tor3; do neighbor $s Ethernet0 core1; neighbor core1 Ethernet$n $s; n=$((n + 4)); done; for s in $ALL; do likeasic $s; done
+  until [ &quot;$(vt core1 &#x27;show bgp ipv4 unicast summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 3 ]; do sleep 1; done
+  vt tor3 &#x27;configure terminal&#x27; &quot;router bgp $(plan tor3 3)&quot; &#x27;address-family ipv4 unicast&#x27; &#x27;network 192.168.0.0/24&#x27;
+  vt core1 &#x27;configure terminal&#x27; &quot;router bgp $(plan core1 3)&quot; &#x27;bgp bestpath as-path multipath-relax&#x27; &#x27;address-family l2vpn evpn&#x27; &#x27;neighbor Ethernet0 activate&#x27; &#x27;neighbor Ethernet4 activate&#x27;
+  vt core1 &#x27;configure terminal&#x27; &#x27;no zebra nexthop kernel enable&#x27;      # without this the kernel sends to a ToR as soon as its cable is up, before BGP is; the ASIC does not
+  for s in $TORS; do
+    L $s &quot;sudo config vxlan add vtep $(plan $s 4); sudo config vxlan evpn_nvo add nvo vtep; sudo config vxlan map add vtep $VLAN $VLAN&quot;
+    vt $s &#x27;configure terminal&#x27; &quot;router bgp $(plan $s 3)&quot; &#x27;address-family ipv4 unicast&#x27; &#x27;network 192.168.1.0/24&#x27; &#x27;exit-address-family&#x27; &#x27;address-family l2vpn evpn&#x27; &#x27;neighbor Ethernet0 activate&#x27; &#x27;advertise-all-vni&#x27;; done
+  ip -n tray1 link set inband address 02:00:00:01:00:11; ip -n tray2 link set inband address 02:00:00:01:00:12; ip -n tray1 addr flush dev inband
+  ip -n tray1 link add bond0 type bond mode 802.3ad lacp_rate fast miimon 100 xmit_hash_policy layer3+4; bond
+  ip -n tray1 link set bond0 mtu 9000; ip -n tray1 addr add 192.168.1.11/24 dev bond0; L tor1 &quot;sudo config vlan member del $VLAN ${PORT[tor1]}&quot;
+  for s in $TORS; do channel $s
+    ./lab.sh sh $s &#x27;sudo tee /usr/local/bin/mhasic.py &gt; /dev/null&#x27; &lt; mhasic.py
+    L $s &quot;printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/mhasic.py filter backup\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n&#x27; | sudo tee /etc/systemd/system/mhasic.service &gt; /dev/null
+          sudo systemctl daemon-reload; sudo systemctl enable --now mhasic 2&gt; /dev/null&quot;; done
+  gateway 192.168.1.2 192.168.1.3; both; sleep 10; rm -f run/commands; keep $ALL
+  for t in tray1 tray2; do ip netns exec $t ping -c 5 -i 0.5 $HEAD &gt; run/ping || true; echo &quot;$t reaches head1 through $(ip -n $t route show default | awk &#x27;{print $3}&#x27;): $(grep -oE &#x27;[0-9]+ received&#x27; run/ping)&quot;; done ;;
+sag)
+  [ &quot;${2:-}&quot; = open ] || &quot;$0&quot; filter on
+  for s in $TORS; do give $s &quot;sudo config interface ip add Vlan$VLAN $GW/24&quot;
+    give $s &quot;sudo config static-anycast-gateway mac_address add $GWMAC; sudo config vlan static-anycast-gateway enable $VLAN&quot;
+    give $s &quot;sudo config interface ip remove Vlan$VLAN ${OWN[$s]}/24&quot;; done
+  keep $TORS; gateway $GW $GW; sleep 3 ;;
+repair) give $2 &quot;sudo config vlan static-anycast-gateway disable $VLAN; sleep 1; sudo config vlan static-anycast-gateway enable $VLAN&quot;; sleep 3 ;;
+state)
+  for s in $TORS; do echo &quot;$s  Vlan$VLAN $(L $s &quot;ip -4 -br addr show Vlan$VLAN&quot; | awk &#x27;{print $3}&#x27;)  MAC in SONiC $(L $s &#x27;sonic-db-cli CONFIG_DB HGET &quot;SAG|GLOBAL&quot; gateway_mac&#x27;)  kernel $(L $s &quot;ip -br link show Vlan$VLAN&quot; | awk &#x27;{print $3}&#x27;)  ASIC $(
+      L $s &#x27;for k in $(sonic-db-cli ASIC_DB KEYS &quot;*ROUTER_INTERFACE:*&quot;); do sonic-db-cli ASIC_DB HGETALL &quot;$k&quot; | grep -a INTERFACE_TYPE_VLAN | grep -oE &quot;([0-9A-F]{2}:){5}[0-9A-F]{2}&quot;; done&#x27; | tr &#x27;A-F\n&#x27; &#x27;a-f &#x27;)&quot;
+    at=$(L $s &quot;docker exec swss bridge fdb show | grep -i $GWMAC&quot;); case $at in *dst*) at=&quot;behind $(grep -oE &#x27;dst \S+&#x27; &lt;&lt;&lt; &quot;$at&quot; | cut -d&#x27; &#x27; -f2 | sort -u)&quot; ;; *&quot;master Bridge permanent&quot;*) at=here ;; *) at=missing ;; esac
+    echo &quot;      in the MAC table this MAC is $at&quot;; done ;;
+filter)
+  for s in $TORS; do [ &quot;$2&quot; = off ] || vt $s &#x27;configure terminal&#x27; &quot;mac access-list GATEWAY seq 5 permit $GWMAC&quot; &#x27;route-map FABRIC deny 10&#x27; &#x27;match mac address GATEWAY&#x27; &#x27;exit&#x27; &#x27;route-map FABRIC permit 20&#x27;
+    vt $s &#x27;configure terminal&#x27; &quot;router bgp $(plan $s 3)&quot; &#x27;address-family l2vpn evpn&#x27; &quot;$([ &quot;$2&quot; = on ] || echo &quot;no &quot;)neighbor Ethernet0 route-map FABRIC out&quot;; done; sleep 3 ;;
+hold)
+  for s in $TORS; do L $s &quot;printf &#x27;[Unit]\nAfter=bgp.service\n[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/mhasic.py hold ${PORT[$s]}\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n&#x27; | sudo tee /etc/systemd/system/mhhold.service &gt; /dev/null
+      sudo systemctl daemon-reload; sudo systemctl enable --now mhhold 2&gt; /dev/null&quot;
+    [ &quot;${2:-}&quot; = port ] || L $s &quot;printf &#x27;#!/bin/sh\nsleep 60; docker exec bgp vtysh -c conf\ t -c router\ bgp -c no\ bgp\ graceful-shutdown\n&#x27; | sudo tee /usr/local/bin/drain.sh &gt; /dev/null; sudo chmod +x /usr/local/bin/drain.sh
+      printf &#x27;[Unit]\nAfter=bgp.service\n[Service]\nExecStart=/usr/local/bin/drain.sh\nRestart=on-failure\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n&#x27; | sudo tee /etc/systemd/system/drain.service &gt; /dev/null
+      sudo systemctl daemon-reload; sudo systemctl enable drain 2&gt; /dev/null&quot;
+    vt $s &#x27;configure terminal&#x27; &#x27;evpn mh startup-delay 30&#x27; &#x27;interface Ethernet0&#x27; &#x27;evpn mh uplink&#x27;; done; sleep 45; both; keep $TORS ;;
+drain)
+  vt $2 &#x27;configure terminal&#x27; &quot;router bgp $(plan $2 3)&quot; &#x27;bgp graceful-shutdown&#x27;; sleep 5                                                   # core1 leaves this ToR,
+  ./refnet.sh cut tray1 ${NIC[$2]} &gt; /dev/null; give $2 &quot;sudo config interface shutdown ${PORT[$2]}&quot;; sleep 5 ;;                      # then tray1
+relay)
+  native=True; [ &quot;$2&quot; != isc ] || native=False
+  for s in $TORS; do
+    L $s &quot;sonic-db-cli CONFIG_DB DEL &#x27;DHCPV4_RELAY|Vlan$VLAN&#x27; &gt; /dev/null; sonic-db-cli CONFIG_DB HGETALL &#x27;VLAN|Vlan$VLAN&#x27; | grep -q dhcp_servers &amp;&amp; sudo config vlan dhcp_relay del $VLAN $HEAD &gt; /dev/null
+          sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; has_sonic_dhcpv4_relay $native &gt; /dev/null&quot; || true
+    give $s &#x27;sudo config feature state dhcp_relay enabled&#x27;
+    case $2 in loopback) give $s &quot;sudo config dhcpv4_relay add Vlan$VLAN --dhcpv4-servers $HEAD --source-interface Loopback0 --link-selection enable --server-id-override enable&quot; ;;
+      vlan) give $s &quot;sudo config dhcpv4_relay add Vlan$VLAN --dhcpv4-servers $HEAD&quot; ;; isc) give $s &quot;sudo config vlan dhcp_relay add $VLAN $HEAD&quot; ;; esac; done
+  want=dhcp4relay; [ &quot;$2&quot; != isc ] || want=dhcrelay
+  for s in $TORS; do until L $s &#x27;docker exec dhcp_relay ps ax 2&gt; /dev/null&#x27; | grep -q &quot;sbin/$want&quot;; do sleep 2; done; done; sleep 10; keep $TORS ;;
+server)
+  mkdir -p run/www /run/kea /var/log/kea; for p in run/keapid run/httppid; do [ ! -f $p ] || kill &quot;$(cat $p)&quot; 2&gt; /dev/null || true; done; sleep 1
+  chown -R root:root /run/kea /var/log/kea; rm -f /var/log/kea/*; cp &quot;${2:-kea.json}&quot; /etc/kea/kea-dhcp4.conf; chmod 644 /etc/kea/kea-dhcp4.conf          # AppArmor lets Kea use only its own folders
+  printf &#x27;#!ipxe\necho this script came over HTTP\nsleep 1\nexit\n&#x27; &gt; run/www/boot.ipxe
+  ip netns exec head1 env KEA_LOCKFILE_DIR=none kea-dhcp4 -c /etc/kea/kea-dhcp4.conf &gt; run/kea.out 2&gt;&amp;1 &amp; echo $! &gt; run/keapid
+  ip netns exec head1 python3 -m http.server 80 --directory run/www &gt; run/http.log 2&gt;&amp;1 &amp; echo $! &gt; run/httppid
+  sleep 2; ip netns exec head1 ss -lunH &#x27;sport = 67&#x27; | awk &#x27;{print &quot;head1 answers DHCP on &quot; $4}&#x27; ;;
+reply)
+  want=$([ &quot;$2&quot; = tor1 ] &amp;&amp; echo Ethernet0 || echo Ethernet4)
+  for seed in $(seq 50); do L core1 &quot;sudo sh -c &#x27;echo $seed &gt; /proc/sys/net/ipv4/fib_multipath_hash_seed&#x27;; ip route get $GW from $HEAD iif Ethernet8 ipproto udp sport 67 dport 67&quot; | grep -q &quot;dev $want &quot; &amp;&amp; break; done
+  echo &quot;core1 sends $HEAD &gt; $GW to $2&quot; ;;
+boot)
+  N=&quot;ip -n tray2&quot;; mac=$($N -br link show inband | awk &#x27;{print $3}&#x27;); $N addr flush dev inband scope global; $N link set inband address 02:00:00:01:00:fe             # the empty server takes over the cable and the MAC
+  $N link add br0 type bridge; $N link set br0 up; $N link set inband master br0; $N tuntap add tap0 mode tap; $N link set tap0 master br0 up
+  timeout 25 ip netns exec tray2 qemu-system-x86_64 -enable-kvm -m 512 -nographic -no-reboot -boot n -netdev tap,id=n,ifname=tap0,script=no,downscript=no -device virtio-net-pci,netdev=n,mac=$mac &lt; /dev/null 2&gt;&amp;1 |
+    sed &#x27;s/\x1b\[[0-9;?]*[a-zA-Z]//g&#x27; | tr -d &#x27;\r&#x27; | grep -E &#x27;^Configuring|^net0: [0-9]|^Filename|^http|^this script&#x27; || true
+  $N link del br0; $N link del tap0; $N link set inband address $mac; $N addr add 192.168.1.12/24 dev inband; $N route replace default via $GW ;;
+plain) for d in inband inband2; do ip -n tray1 link set $d nomaster; done; ip -n tray1 link set bond0 down; for d in inband inband2; do ip -n tray1 link set $d up; done; sleep &quot;${2:-12}&quot;
+  for s in $TORS; do echo &quot;$s  $(L $s &#x27;show interfaces portchannel | tail -1&#x27;)&quot;; done ;;
+bond) bond; both; ip -n tray1 route replace default via $GW dev bond0; sleep 3 ;;
+fallback)
+  for s in $TORS; do L $s &quot;sudo config interface evpn-esi del PortChannel1; sudo config vlan member del $VLAN PortChannel1; sudo config portchannel member del PortChannel1 ${PORT[$s]}
+      sudo config interface sys-mac remove PortChannel1 $ESMAC; sudo config portchannel del PortChannel1; sleep 2&quot;; channel $s &#x27;--fallback true&#x27;; done; both; sleep 5; keep $TORS ;;
+off)
+  ports=$(grep -E &quot;^host .* $2:&quot; plan.txt | awk &#x27;{print $2, $3}&#x27;); while read -r h d; do ./refnet.sh cut $h $d &gt; /dev/null &amp; done &lt;&lt;&lt; &quot;$ports&quot;      # the other ends of its cables lose their light
+  far=$(grep -oE &quot;\b$2:1 \S+&quot; run/wires | tail -1 | cut -d&#x27; &#x27; -f2); ./lab.sh cut &quot;$far&quot; one &gt; /dev/null &amp; wait; ./lab.sh stop $2 ;;
+on)
+  read -r _ n p &lt;&lt;&lt; &quot;$(grep -oE &quot;start $2 [0-9]+ [0-9]+&quot; refnet.sh | cut -d&#x27; &#x27; -f2-)&quot;; ./lab.sh start $2 &quot;$n&quot; &quot;$p&quot;
+  far=$(grep -oE &quot;\b$2:1 \S+&quot; run/wires | tail -1 | cut -d&#x27; &#x27; -f2); ./lab.sh join &quot;$far&quot; one &gt; /dev/null
+  grep -E &quot;^host .* $2:&quot; plan.txt | awk &#x27;{print $2, $3}&#x27; | while read -r h d; do ip link set &quot;$h-p$(grep &quot;^host  *$h &quot; plan.txt | awk &#x27;{print $3}&#x27; | grep -nx &quot;$d&quot; | cut -d: -f1)&quot; up; done
+  both; sleep 10 ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+END_OF_GW
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">mhasic.py</code>: from the page on EVPN multihoming: emulates the ASIC behavior in the kernel</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-mhasic-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-mhasic-py" translate="no"><code>cat &gt; mhasic.py &lt;&lt;&#x27;END_OF_MHASIC&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;mhasic.py: what the switch ASIC was told about EVPN multihoming.   (run on the switch, as root)
+  show              prints it: the filters for broadcasts out of the bonds of servers, and what is behind every MAC address
+  filter [backup]   the Linux kernel of the virtual switch does not have these filters: this sets them there and keeps them up to date.
+                    backup: also gives every bond the way over the other ToR that FRR has found and that orchagent does not read
+  hold PORT         takes PORT down while FRR has a reason to keep the bonds of servers down: just started, or no uplink&quot;&quot;&quot;
+import json
+import subprocess
+import sys
+import time
+
+from swsscommon.swsscommon import SonicV2Connector
+
+db = SonicV2Connector()
+for name in (&quot;ASIC_DB&quot;, &quot;COUNTERS_DB&quot;, &quot;APPL_DB&quot;):
+    db.connect(name)
+
+
+def sai(kind):
+    p = f&quot;ASIC_STATE:SAI_OBJECT_TYPE_{kind}:&quot;
+    return {k[len(p):]: {f.split(&quot;_ATTR_&quot;, 1)[-1]: v for f, v in (db.get_all(&quot;ASIC_DB&quot;, k) or {}).items()} for k in db.keys(&quot;ASIC_DB&quot;, p + &quot;*&quot;) or []}
+
+
+def names():
+    out = {}
+    for t in (&quot;COUNTERS_PORT_NAME_MAP&quot;, &quot;COUNTERS_LAG_NAME_MAP&quot;):
+        out.update({v: k for k, v in (db.get_all(&quot;COUNTERS_DB&quot;, t) or {}).items() if k})
+    return out
+
+
+def bonds():
+    &quot;&quot;&quot;bond -&gt; (role for broadcasts from the overlay, VTEPs whose broadcasts it must not get)&quot;&quot;&quot;
+    port, bp, tun = names(), sai(&quot;BRIDGE_PORT&quot;), sai(&quot;TUNNEL&quot;)
+    of = lambda b: port.get(bp.get(b, {}).get(&quot;PORT_ID&quot;))
+    out = {of(m[&quot;BRIDGE_PORT_ID&quot;]): [m[&quot;TUNNEL_TERM_BUM_TX_DROP&quot;], set()] for m in sai(&quot;VLAN_MEMBER&quot;).values() if &quot;TUNNEL_TERM_BUM_TX_DROP&quot; in m}
+    group = {}
+    for m in sai(&quot;ISOLATION_GROUP_MEMBER&quot;).values():
+        group.setdefault(m[&quot;ISOLATION_GROUP_ID&quot;], []).append(of(m[&quot;ISOLATION_OBJECT&quot;]))
+    for b in bp.values():
+        for name in group.get(b.get(&quot;ISOLATION_GROUP&quot;), []):
+            if name in out:
+                out[name][1].add(tun.get(b.get(&quot;TUNNEL_ID&quot;), {}).get(&quot;ENCAP_DST_IP&quot;, &quot;?&quot;))
+    return {k: (v[0] == &quot;true&quot;, sorted(v[1])) for k, v in out.items() if k}
+
+
+def show():
+    for name, (drop, peers) in bonds().items():
+        print(f&quot;{name}: broadcasts from the overlay: {&#x27;drop&#x27; if drop else &#x27;forward&#x27;}; from {&#x27;, &#x27;.join(peers) or &#x27;nobody&#x27;}: always drop&quot;)
+    port, bp, hop, vlan = names(), sai(&quot;BRIDGE_PORT&quot;), sai(&quot;NEXT_HOP&quot;), sai(&quot;VLAN&quot;)
+    member = {}
+    for m in sai(&quot;NEXT_HOP_GROUP_MEMBER&quot;).values():
+        member.setdefault(m[&quot;NEXT_HOP_GROUP_ID&quot;], []).append(hop.get(m[&quot;NEXT_HOP_ID&quot;], {}).get(&quot;IP&quot;, &quot;?&quot;))
+    for k, v in sorted(sai(&quot;FDB_ENTRY&quot;).items()):
+        k, b = json.loads(k), bp.get(v.get(&quot;BRIDGE_PORT_ID&quot;), {})
+        far = v.get(&quot;ENDPOINT_IP&quot;) or &quot;a group: &quot; + &quot;, &quot;.join(sorted(member.get(b.get(&quot;BRIDGE_PORT_NEXT_HOP_GROUP_ID&quot;), []))) if &quot;PORT_ID&quot; not in b else port.get(b[&quot;PORT_ID&quot;], &quot;?&quot;)
+        print(f&quot;VLAN {vlan.get(k[&#x27;bvid&#x27;], {}).get(&#x27;VLAN_ID&#x27;, &#x27;?&#x27;)}  {k[&#x27;mac&#x27;].lower()}  {far}&quot;)
+
+
+def swss(*a):
+    subprocess.run([&quot;docker&quot;, &quot;exec&quot;, &quot;swss&quot;, *a], stderr=subprocess.DEVNULL)
+
+
+def tc(*a):
+    swss(&quot;tc&quot;, *a)
+
+
+def backups():
+    &quot;&quot;&quot;bond -&gt; next hop group with the other VTEPs of this bond, as FRR writes it to APPL_DB; the _ says that nobody has read it&quot;&quot;&quot;
+    p = &quot;_EVPN_ES_BACKUP_NHG_TABLE:&quot;
+    return {k[len(p):]: (db.get_all(&quot;APPL_DB&quot;, k) or {}).get(&quot;nexthop_group&quot;) for k in db.keys(&quot;APPL_DB&quot;, p + &quot;*&quot;) or []}
+
+
+def put(state):
+    &quot;&quot;&quot;Marks what comes out of the tunnels (1), or out of the tunnel of a VTEP with the same bond (2), and drops by the mark on the way to the bond.&quot;&quot;&quot;
+    peers = sorted({p for _, x in state.values() for p in x})
+    tc(&quot;qdisc&quot;, &quot;replace&quot;, &quot;dev&quot;, &quot;Ethernet0&quot;, &quot;clsact&quot;)
+    tc(&quot;filter&quot;, &quot;del&quot;, &quot;dev&quot;, &quot;Ethernet0&quot;, &quot;ingress&quot;)
+    for n, p in enumerate(peers):
+        tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, &quot;Ethernet0&quot;, &quot;ingress&quot;, &quot;pref&quot;, str(n + 1), &quot;protocol&quot;, &quot;ip&quot;, &quot;flower&quot;, &quot;src_ip&quot;, p, &quot;ip_proto&quot;, &quot;udp&quot;, &quot;dst_port&quot;, &quot;4789&quot;, &quot;action&quot;, &quot;skbedit&quot;, &quot;mark&quot;, &quot;2&quot;)
+    tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, &quot;Ethernet0&quot;, &quot;ingress&quot;, &quot;pref&quot;, &quot;90&quot;, &quot;protocol&quot;, &quot;ip&quot;, &quot;flower&quot;, &quot;ip_proto&quot;, &quot;udp&quot;, &quot;dst_port&quot;, &quot;4789&quot;, &quot;action&quot;, &quot;skbedit&quot;, &quot;mark&quot;, &quot;1&quot;)
+    for name, (drop, _) in state.items():
+        tc(&quot;qdisc&quot;, &quot;replace&quot;, &quot;dev&quot;, name, &quot;clsact&quot;)
+        tc(&quot;filter&quot;, &quot;del&quot;, &quot;dev&quot;, name, &quot;egress&quot;)
+        for mark in (&quot;2&quot;, &quot;1&quot;)[:1 + drop]:
+            tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, name, &quot;egress&quot;, &quot;pref&quot;, mark, &quot;protocol&quot;, &quot;all&quot;, &quot;u32&quot;, &quot;match&quot;, &quot;mark&quot;, mark, &quot;0xff&quot;, &quot;match&quot;, &quot;u8&quot;, &quot;0x01&quot;, &quot;0x01&quot;, &quot;at&quot;, &quot;-14&quot;, &quot;action&quot;, &quot;drop&quot;)
+
+
+if sys.argv[1:2] == [&quot;filter&quot;]:
+    last = None
+    while True:
+        try:
+            now = bonds(), backups() if &quot;backup&quot; in sys.argv else {}
+        except (KeyError, RuntimeError):                                      # caught orchagent in the middle of a change
+            continue
+        if now != last:
+            put(now[0])
+            for bond, group in now[1].items():
+                swss(&quot;bridge&quot;, &quot;link&quot;, &quot;set&quot;, &quot;dev&quot;, bond, &quot;backup_port&quot;, &quot;vtep-101&quot;, &quot;backup_nhid&quot;, group)
+            print(time.strftime(&quot;%T&quot;), now, flush=True)
+            last = now
+        time.sleep(0.05)
+elif sys.argv[1:2] == [&quot;hold&quot;]:
+    held = None
+    while True:
+        out = subprocess.run([&quot;docker&quot;, &quot;exec&quot;, &quot;bgp&quot;, &quot;vtysh&quot;, &quot;-c&quot;, &quot;show evpn json&quot;], capture_output=True, text=True).stdout
+        why = json.loads(out).get(&quot;protodownReasons&quot;, []) if out.startswith(&quot;{&quot;) else [&quot;no FRR yet&quot;]
+        if bool(why) != held:
+            held = bool(why)
+            subprocess.run([&quot;config&quot;, &quot;interface&quot;, &quot;shutdown&quot; if held else &quot;startup&quot;, sys.argv[2]])
+            print(sys.argv[2], &quot;down: &quot; + &quot;, &quot;.join(why) if held else &quot;up&quot;, flush=True)
+        time.sleep(0.5)
+else:
+    show()
+END_OF_MHASIC
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">flows.py</code>: sends 16 UDP flows in each direction between two servers and measures the traffic interruption</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-flows-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-flows-py" translate="no"><code>cat &gt; flows.py &lt;&lt;&#x27;END_OF_FLOWS&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;flows.py SECONDS A B [COMMAND]: 16 UDP flows from server A to server B and 16 back, a packet of each every 10 ms.   (run as root)
+COMMAND runs two seconds after the start. Prints what was lost in each direction, and which cable of tray1 the flows used.&quot;&quot;&quot;
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+sec, hosts, command = float(sys.argv[1]), sys.argv[2:4], sys.argv[4:]
+N, STEP = 16, 0.01
+ip, tx, rx = {}, {}, {}
+
+
+def inside(host, make):
+    &quot;&quot;&quot;Runs make() in the network of a server.&quot;&quot;&quot;
+    out = []
+    def run():
+        os.setns(os.open(f&quot;/run/netns/{host}&quot;, os.O_RDONLY))
+        out.append(make())
+    t = threading.Thread(target=run); t.start(); t.join()
+    return out[0]
+
+
+def address(host):
+    text = subprocess.run([&quot;ip&quot;, &quot;-n&quot;, host, &quot;-4&quot;, &quot;-br&quot;, &quot;addr&quot;], capture_output=True, text=True).stdout
+    return (re.search(r&quot;^lo .* (10\.0\.1\.\d+)&quot;, text, re.M) or re.search(r&quot;^(?:bond0|inband)\S*\s+\S+\s+(192\.168\.[01]\.\d+)&quot;, text, re.M))[1]
+
+
+def udp(host, port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind((ip[host], port)); s.setblocking(False)
+    return s
+
+
+def tap(dev):
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 &lt;&lt; 24); s.bind((dev, 0)); s.setblocking(False)
+    return s
+
+
+a, b = hosts
+for h in hosts:
+    ip[h] = address(h)
+port = lambda h, i: 41000 + i if h == a else 42000 + 7 * i                    # both ports differ from flow to flow, for the hashes
+socks = {(h, i): inside(h, lambda: udp(h, port(h, i))) for h in hosts for i in range(N)}
+cables = {d: inside(&quot;tray1&quot;, lambda: tap(d)) for d in (&quot;inband&quot;, &quot;inband2&quot;)} if &quot;tray1&quot; in hosts else {}
+got = {k: [] for k in socks}                                                 # (number, time) of the packets that arrived at this server
+use = {}                                                                     # (direction, cable) -&gt; flows
+
+
+def receive():
+    for (h, i), s in socks.items():
+        try:
+            while True:
+                got[h, i].append((struct.unpack(&quot;!I&quot;, s.recv(64)[:4])[0], time.time()))
+        except (BlockingIOError, ConnectionRefusedError):
+            pass
+    for d, s in cables.items():
+        try:
+            while True:
+                f, x = s.recvfrom(128)
+                when = &quot;before&quot; if not ran else &quot;in the last second&quot; if time.time() &gt; begin + sec - 1 else &quot;&quot;
+                if f[12:14] == b&quot;\x08\x00&quot; and f[23] == 17 and when and int.from_bytes(f[34:36], &quot;big&quot;) // 1000 in (41, 42):
+                    use.setdefault((&quot;from&quot; if x[2] == 4 else &quot;to&quot;, d, when), set()).add(f[34:38])
+        except BlockingIOError:
+            pass
+
+
+begin = time.time(); n = 0; child = None; ran = 0
+while time.time() &lt; begin + sec:
+    for (h, i), s in socks.items():
+        try:
+            s.sendto(struct.pack(&quot;!I&quot;, n) + bytes(28), (ip[b if h == a else a], port(b if h == a else a, i)))
+        except OSError:
+            pass
+    n += 1
+    receive()
+    if command and not child and time.time() &gt; begin + 2:
+        ran = time.time(); child = subprocess.Popen(&quot; &quot;.join(command), shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(max(0, begin + n * STEP - time.time()))
+for _ in range(50):
+    receive(); time.sleep(0.01)
+for h, src in ((b, a), (a, b)):
+    lost = {}; quiet = {}; first = {}
+    for i in range(N):
+        x = got[h, i]
+        miss = n - len({q for q, _ in x})
+        if miss:
+            t = [begin] + [y for _, y in x] + [begin + sec]
+            gap = max(range(len(t) - 1), key=lambda j: t[j + 1] - t[j])
+            lost[i], quiet[i], first[i] = miss, t[gap + 1] - t[gap], t[gap] - ran
+    twice = sum(len(got[h, i]) - len({q for q, _ in got[h, i]}) for i in range(N))
+    print(f&quot;{src} -&gt; {h}: {n * N} packets, lost {sum(lost.values())} in {len(lost)} of {N} flows&quot; + (f&quot;, longest silence {max(quiet.values()):.2f} s&quot; if lost else &quot;&quot;) + (f&quot;, {twice} arrived twice&quot; if twice else &quot;&quot;))
+for when in (&quot;before&quot;, &quot;in the last second&quot;) if command else (&quot;before&quot;,):
+    if cables:
+        print(f&quot;{when if command else &#x27;cables&#x27;}: &quot; + &quot;; &quot;.join(f&quot;{w} tray1 &quot; + &quot;, &quot;.join(f&quot;{len(use.get((w, d, when), ()))} flows over {d}&quot; for d in cables) for w in (&quot;from&quot;, &quot;to&quot;)))
+END_OF_FLOWS
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">dhcp.py</code>: a simple DHCP client that prints every DHCP packet on the specified links</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-dhcp-py" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-dhcp-py" translate="no"><code>cat &gt; dhcp.py &lt;&lt;&#x27;END_OF_DHCP&#x27;
+#!/usr/bin/env python3
+&quot;&quot;&quot;dhcp.py HOST NIC [bind|offer|renew] [PLACE...]: a small DHCP client.   (run as root)
+Asks for an address like a server that has none (bind), takes no more than the first offer (offer), or asks for more time (renew).
+Prints the answers. With places it prints every DHCP packet on those cables instead: tor2:1 is port 1 of tor2.&quot;&quot;&quot;
+import json
+import os
+import random
+import select
+import socket
+import struct
+import sys
+import threading
+import time
+
+TYPES = {1: &quot;DISCOVER&quot;, 2: &quot;OFFER&quot;, 3: &quot;REQUEST&quot;, 4: &quot;DECLINE&quot;, 5: &quot;ACK&quot;, 6: &quot;NAK&quot;, 7: &quot;RELEASE&quot;}
+SUB = {1: &quot;circuit-id&quot;, 2: &quot;remote-id&quot;, 5: &quot;link-selection&quot;, 11: &quot;server-id-override&quot;}
+ip4 = lambda b: &quot;.&quot;.join(map(str, b))
+
+
+def raw(nic):
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 &lt;&lt; 22); s.bind((nic, 0))
+    return s
+
+
+def tlv(data):
+    out, i = [], 0
+    while i + 1 &lt; len(data) and data[i] != 255:
+        if data[i] == 0:
+            i += 1; continue
+        out.append((data[i], data[i + 2:i + 2 + data[i + 1]])); i += 2 + data[i + 1]
+    return out
+
+
+def parse(f):
+    &quot;&quot;&quot;An Ethernet frame -&gt; the fields of its DHCP message, also inside VXLAN.&quot;&quot;&quot;
+    tunnel = &quot;&quot;
+    while True:
+        i = 18 if f[12:14] == b&quot;\x81\x00&quot; else 14
+        if f[i - 2:i] != b&quot;\x08\x00&quot; or f[i + 9] != 17:
+            return None
+        h = (f[i] &amp; 15) * 4; u = i + h; sport, dport = struct.unpack(&quot;!HH&quot;, f[u:u + 4])
+        if dport == 4789 and not tunnel:
+            tunnel = f&quot;VXLAN {ip4(f[i + 12:i + 16])} &gt; {ip4(f[i + 16:i + 20])}: &quot;; f = f[u + 16:]; continue
+        break
+    if not {sport, dport} &amp; {67, 68} or f[u + 244:u + 248] != b&quot;\x63\x82\x53\x63&quot;:
+        return None
+    p = f[u + 8:]; o = dict(tlv(p[240:]))
+    return dict(tunnel=tunnel, src=ip4(f[i + 12:i + 16]), dst=ip4(f[i + 16:i + 20]), op=p[0], hops=p[3], xid=p[4:8].hex(), ciaddr=ip4(p[12:16]), yiaddr=ip4(p[16:20]), giaddr=ip4(p[24:28]),
+                type=TYPES.get(o.get(53, b&quot;\0&quot;)[0], &quot;?&quot;), server=ip4(o.get(54, b&quot;&quot;)), want=ip4(o.get(50, b&quot;&quot;)), router=ip4(o.get(3, b&quot;&quot;)), mask=ip4(o.get(1, b&quot;&quot;)),
+                lease=int.from_bytes(o.get(51, b&quot;&quot;), &quot;big&quot;), boot=o.get(67, b&quot;&quot;).decode() or p[108:236].split(b&quot;\0&quot;)[0].decode(),
+                relay=[(SUB.get(k, str(k)), ip4(v) if k in (5, 11) else v.decode(errors=&quot;replace&quot;)) for k, v in tlv(o.get(82, b&quot;&quot;))])
+
+
+def text(m, options):
+    s = f&quot;{m[&#x27;tunnel&#x27;]}{m[&#x27;type&#x27;]} {m[&#x27;src&#x27;]} &gt; {m[&#x27;dst&#x27;]}&quot; + (f&quot;  giaddr {m[&#x27;giaddr&#x27;]}, hops {m[&#x27;hops&#x27;]}&quot; if m[&quot;giaddr&quot;] != &quot;0.0.0.0&quot; else &quot;&quot;)
+    if m[&quot;yiaddr&quot;] != &quot;0.0.0.0&quot;: s += f&quot;  yiaddr {m[&#x27;yiaddr&#x27;]}, server-id {m[&#x27;server&#x27;]}&quot;
+    elif m[&quot;want&quot;]: s += f&quot;  asks for {m[&#x27;want&#x27;]} from {m[&#x27;server&#x27;] or &#x27;anyone&#x27;}&quot;
+    elif m[&quot;ciaddr&quot;] != &quot;0.0.0.0&quot;: s += f&quot;  ciaddr {m[&#x27;ciaddr&#x27;]}&quot;
+    return s + &quot;&quot;.join(f&quot;\n{&#x27;&#x27;:20}{k}: {v}&quot; for k, v in m[&quot;relay&quot;] if options)
+
+
+def checksum(b):
+    s = sum(struct.unpack(f&quot;!{len(b) // 2}H&quot;, b)); s = (s &gt;&gt; 16) + (s &amp; 65535)
+    return ~(s + (s &gt;&gt; 16)) &amp; 65535
+
+
+def client(host, nic, what=&quot;bind&quot;, *places):
+    &quot;&quot;&quot;Prints what this client receives; with places (tor2:1 is port 1 of tor2) every DHCP packet on those cables instead.&quot;&quot;&quot;
+    lines, t0 = [], time.time(); show = lambda place, m: lines.append((time.time() - t0, place, m))
+    stop = threading.Event(); ts = [threading.Thread(target=listen, args=(x, show, stop)) for x in places]
+    for t in ts: t.start()
+    time.sleep(0.5 if places else 0); t0 = time.time(); lease = []
+    c = threading.Thread(target=ask, args=(host, nic, what, None if places else show, lease)); c.start(); c.join()
+    time.sleep(0.3 if places else 0); stop.set()
+    for t in ts: t.join()
+    lines.sort(key=lambda x: x[0]); t0 = lines[0][0] if places and lines else 0
+    for t, place, m in lines:
+        print(f&quot;{(t - t0) * 1000:7.1f} ms  {place:8}{text(m, place.startswith(&#x27;head&#x27;) and m[&#x27;op&#x27;] == 1)}&quot;)
+    print(*(lease or [f&quot;{host}: no address&quot;]), sep=&quot;\n&quot;)
+    return 0 if lease else 1
+
+
+def listen(place, show, stop):
+    s = raw(place.replace(&quot;:&quot;, &quot;-p&quot;))
+    while not stop.is_set():
+        if select.select([s], [], [], 0.1)[0]:
+            m = parse(s.recv(4096))
+            if m: show(place, m)
+
+
+def ask(host, nic, what, show, lease):
+    os.setns(os.open(f&quot;/run/netns/{host}&quot;, os.O_RDONLY)); s = raw(nic); mac = os.popen(f&quot;ip -br link show {nic}&quot;).read().split()[2]
+    m = bytes.fromhex(mac.replace(&quot;:&quot;, &quot;&quot;)); keep = f&quot;run/lease-{host}&quot;; xid = random.randbytes(4)
+    def send(kind, options, ciaddr=&quot;0.0.0.0&quot;, src=&quot;0.0.0.0&quot;, dst=&quot;255.255.255.255&quot;, dmac=b&quot;\xff&quot; * 6):
+        p = struct.pack(&quot;!BBBB4sHH4s&quot;, 1, 1, 6, 0, xid, 0, 0, socket.inet_aton(ciaddr)) + bytes(12) + m + bytes(202) + b&quot;\x63\x82\x53\x63&quot; + bytes([53, 1, kind]) + options + bytes([55, 6, 1, 3, 6, 51, 54, 67, 255])
+        p += bytes(max(0, 300 - len(p))); p += bytes(len(p) % 2); u = struct.pack(&quot;!HHHH&quot;, 68, 67, 8 + len(p), 0) + p
+        u = u[:6] + struct.pack(&quot;!H&quot;, checksum(socket.inet_aton(src) + socket.inet_aton(dst) + struct.pack(&quot;!HH&quot;, 17, len(u)) + u)) + u[8:]
+        h = struct.pack(&quot;!BBHHHBBH4s4s&quot;, 69, 0, 20 + len(u), 0, 0, 64, 17, 0, socket.inet_aton(src), socket.inet_aton(dst)); h = h[:10] + struct.pack(&quot;!H&quot;, checksum(h)) + h[12:]
+        s.send(dmac + m + b&quot;\x08\x00&quot; + h + u)
+    def answers(kinds, wait):
+        end, out = time.time() + wait, []
+        while (left := end - time.time()) &gt; 0:
+            if select.select([s], [], [], left)[0]:
+                a = parse(s.recv(2048))
+                if a and a[&quot;op&quot;] == 2 and a[&quot;xid&quot;] == xid.hex():
+                    out.append(a)
+                    if show: show(&quot;&quot;, a)
+                    if a[&quot;type&quot;] in kinds: end = min(end, time.time() + 0.2)                          # time for a second answer
+        return [a for a in out if a[&quot;type&quot;] in kinds]
+    if what == &quot;renew&quot;:                                                                              # straight to the server that gave the address
+        o = json.load(open(keep)); dst = o[&quot;server&quot;]; os.system(f&quot;ping -c 1 -W 1 {o[&#x27;router&#x27;]} &gt; /dev/null&quot;)
+        send(3, b&quot;&quot;, ciaddr=o[&quot;yiaddr&quot;], src=o[&quot;yiaddr&quot;], dst=dst, dmac=bytes.fromhex(os.popen(f&quot;ip neigh show {o[&#x27;router&#x27;]} dev {nic}&quot;).read().split()[2].replace(&quot;:&quot;, &quot;&quot;)))
+    else:
+        for wait in (1, 2, 4):
+            send(1, b&quot;&quot;)
+            if (offers := answers({&quot;OFFER&quot;}, wait)) or what == &quot;offer&quot;: break
+        if not offers: return
+        o = offers[0]
+        if what == &quot;offer&quot;: lease.append(f&quot;{host}: could have {o[&#x27;yiaddr&#x27;]}&quot;); return
+        send(3, bytes([50, 4]) + socket.inet_aton(o[&quot;yiaddr&quot;]) + bytes([54, 4]) + socket.inet_aton(o[&quot;server&quot;]))
+    if got := answers({&quot;ACK&quot;}, 3):
+        a = got[0]; json.dump(a, open(keep, &quot;w&quot;))
+        lease.append(f&quot;{host}: {a[&#x27;yiaddr&#x27;]}, mask {a[&#x27;mask&#x27;]}, gateway {a[&#x27;router&#x27;]}, for {a[&#x27;lease&#x27;]} s from {a[&#x27;server&#x27;]}&quot; + (f&quot;, boot file {a[&#x27;boot&#x27;]}&quot; if a[&quot;boot&quot;] else &quot;&quot;))
+
+
+sys.exit(client(*sys.argv[1:]))
+END_OF_DHCP
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">kea.json</code>: the configuration of the DHCP server (Kea) on head1</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-kea-json" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-kea-json" translate="no"><code>cat &gt; kea.json &lt;&lt;&#x27;END_OF_KEA&#x27;
+{ &quot;Dhcp4&quot;: {
+    &quot;interfaces-config&quot;: { &quot;interfaces&quot;: [ &quot;inband&quot; ], &quot;dhcp-socket-type&quot;: &quot;udp&quot; },
+    &quot;lease-database&quot;: { &quot;type&quot;: &quot;memfile&quot;, &quot;persist&quot;: false },
+    &quot;valid-lifetime&quot;: 3600, &quot;renew-timer&quot;: 1800,
+    &quot;subnet4&quot;: [ {
+        &quot;id&quot;: 101, &quot;subnet&quot;: &quot;192.168.1.0/24&quot;,
+        &quot;pools&quot;: [ { &quot;pool&quot;: &quot;192.168.1.150 - 192.168.1.254&quot; } ],
+        &quot;option-data&quot;: [ { &quot;name&quot;: &quot;routers&quot;, &quot;data&quot;: &quot;192.168.1.1&quot; },
+                         { &quot;name&quot;: &quot;boot-file-name&quot;, &quot;data&quot;: &quot;http://192.168.0.11/boot.ipxe&quot; } ],
+        &quot;reservations&quot;: [ { &quot;hw-address&quot;: &quot;02:00:00:01:00:11&quot;, &quot;ip-address&quot;: &quot;192.168.1.11&quot;, &quot;hostname&quot;: &quot;tray1&quot; },
+                          { &quot;hw-address&quot;: &quot;02:00:00:01:00:12&quot;, &quot;ip-address&quot;: &quot;192.168.1.12&quot;, &quot;hostname&quot;: &quot;tray2&quot; } ] } ],
+    &quot;loggers&quot;: [ { &quot;name&quot;: &quot;kea-dhcp4&quot;, &quot;severity&quot;: &quot;INFO&quot;,
+                   &quot;output_options&quot;: [ { &quot;output&quot;: &quot;/var/log/kea/kea-dhcp4.log&quot; } ] } ] } }
+END_OF_KEA
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x refnet.sh gw.sh mhasic.py flows.py dhcp.py
+</code></pre></div>
+<details class="exact fold"><summary>How to reproduce: the execution order and the commands required between sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># order: sections 2 to 9
+
+# section 2, after the test: tor1 back
+./gw.sh on tor1
+
+# section 3, after the test: tor1 back
+./gw.sh on tor1
+
+# section 6, at the end: the loopback on both ToRs again
+./gw.sh relay loopback
+
+# section 7, after the first test: the bond back
+./gw.sh bond
+
+# section 7, at the end: the bond back
+./gw.sh bond
+
+# section 8, before the return seen from tray2
+./gw.sh off tor1
+
+# section 8, before the test in which only the port waits
+./gw.sh hold port
+./gw.sh off tor1
+
+# section 8, before the test in which core1 waits, too
+./gw.sh hold
+./gw.sh off tor1
+
+# section 8, after the server that ignores option 82
+./gw.sh server
+
+# section 8, after the loopback test
+./lab.sh sh tor2 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65032&quot; -c &quot;address-family ipv4 unicast&quot; -c &quot;network 10.0.0.32/32&quot;&#x27;
+
+# section 9, at the start: the new relay back, and the MAC right again
+./gw.sh relay loopback
+./gw.sh repair tor1
+./gw.sh repair tor2
+
+# section 9, before the test without the filter: fresh switches, set up like in section 2
+for p in run/keapid run/httppid; do kill $(cat $p); done; for s in tor1 tor2 tor3 core1; do ./lab.sh stop $s; done
+./lab.sh clean; for h in tray1 tray2 stor1 head1; do ip netns del $h; done
+./lab.sh net
+./refnet.sh ns
+./gw.sh base
+
+# the end
+for s in tor1 tor2 tor3 core1; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>The first test uses the existing configuration: Vlan101 is 192.168.1.2 on tor1 and 192.168.1.3 on tor2, and the default gateway of tray1 is the address of tor1. <code class="nb" translate="no">flows.py</code> sends 16 UDP flows in each direction between tray1 and head1, which is in another subnet, and runs the quoted command after 2 s. Here the command powers off tor1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh base</b>
+tray1 reaches head1 through 192.168.1.2: 5 received
+tray2 reaches head1 through 192.168.1.3: 4 received
+<span class="pr">pc# </span><b>python3 flows.py 15 tray1 head1 &#x27;./gw.sh off tor1&#x27;</b>
+tray1 -&gt; head1: 24000 packets, lost 20728 in 16 of 16 flows, longest silence 12.95 s
+head1 -&gt; tray1: 24000 packets, lost 24 in 7 of 16 flows, longest silence 0.05 s
+before: from tray1 8 flows over inband, 8 flows over inband2; to tray1 7 flows over inband, 9 flows over inband2
+in the last second: from tray1 0 flows over inband, 16 flows over inband2; to tray1 0 flows over inband, 16 flows over inband2</pre></div>
+<p>None of the 16 flows sent by tray1 recovers before the end of the measurement. The last two lines show that the link is not the cause: <b>tray1 already sends everything over the remaining link (<code class="nb" translate="no">inband2</code>).</b> The destination MAC of the packets, however, is still the MAC of tor1. tor2 does not route them because this is not its own MAC. The flows toward tray1, in contrast, arrive through tor2 after 0.05 s.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>core1 includes the port numbers in the hash that distributes packets between the two ToRs, as data centre switches commonly do (see <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">ECMP hashing in Cumulus Linux</a>). The Linux kernel by default uses only the IP addresses, so <code class="nb" translate="no">gw.sh base</code> sets <code translate="no">fib_multipath_hash_policy</code> to 1. The 16 flows to tray1 are therefore distributed as well.</li><li>The flows do not recover before the end of the measurement because the routing table of tray1 does not change. The loss ends only when the gateway setting of the server is changed or tor1 is restored.</li></ul></details>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">3. Gateway configuration: same address, same MAC</h2>
+<p>SONiC calls this feature SAG (Static Anycast Gateway). One shared MAC is configured globally on the ToR, and the VLANs that use it are then specified. <code class="nb" translate="no">gw.sh sag</code> applies the same configuration to both ToRs, and <code class="nb" translate="no">gw.sh state</code> checks the result in four places.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh sag; ./gw.sh state</b>
+tor1  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 02:00:5e:00:01:01
+      in the MAC table this MAC is here
+tor2  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 02:00:5e:00:01:01
+      in the MAC table this MAC is here</pre></div>
+<p>The output is identical on both ToRs: the address is 192.168.1.1, and the MAC in CONFIG_DB, in the kernel and in ASIC_DB is <code class="nb" translate="no">02:00:5e:00:01:01</code> in all three. The commands entered on tor2 are as follows:</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>grep ^tor2 run/commands | cut -d&#x27; &#x27; -f2- | sed &#x27;s/; /\n/g&#x27;</b>
+vtysh -c &#x27;configure terminal&#x27; -c &#x27;mac access-list GATEWAY seq 5 permit 02:00:5e:00:01:01&#x27; -c &#x27;route-map FABRIC deny 10&#x27; -c &#x27;match mac address GATEWAY&#x27; -c &#x27;exit&#x27; -c &#x27;route-map FABRIC permit 20&#x27;
+vtysh -c &#x27;configure terminal&#x27; -c &#x27;router bgp 65032&#x27; -c &#x27;address-family l2vpn evpn&#x27; -c &#x27;neighbor Ethernet0 route-map FABRIC out&#x27;
+sudo config interface ip add Vlan101 192.168.1.1/24
+sudo config static-anycast-gateway mac_address add 02:00:5e:00:01:01
+sudo config vlan static-anycast-gateway enable 101
+sudo config interface ip remove Vlan101 192.168.1.3/24</pre></div>
+<ol class="steps">
+<li><b>Block the advertisement of the shared MAC through EVPN</b> (the first two lines): of the EVPN routes advertised to core1, only the routes for this MAC are excluded. Sections 4 and 9 explain the reason. This must be applied before the gateway is configured.</li>
+<li><b>Add the new address.</b> At this point it still uses the MAC of the ToR itself.</li>
+<li><b>Set the shared MAC and enable it on VLAN 101.</b></li>
+<li><b>Remove the old address.</b> Do this only after no server uses it as its gateway.</li>
+</ol>
+<p>The failure of section 2 is reproduced. The default gateway of tray1 has been changed to 192.168.1.1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 flows.py 15 tray1 head1 &#x27;./gw.sh off tor1&#x27;</b>
+tray1 -&gt; head1: 24000 packets, lost 0 in 0 of 16 flows
+head1 -&gt; tray1: 24000 packets, lost 35 in 7 of 16 flows, longest silence 0.06 s
+before: from tray1 8 flows over inband, 8 flows over inband2; to tray1 7 flows over inband, 9 flows over inband2
+in the last second: from tray1 0 flows over inband, 16 flows over inband2; to tray1 0 flows over inband, 16 flows over inband2</pre></div>
+<p>The tray1 transmit direction has <b>no loss.</b> When the link went down, the bond immediately switched to <code class="nb" translate="no">inband2</code>, and because the destination MAC of the packets is also the gateway MAC of tor2, tor2 routed them unchanged. Neither the routing table nor the ARP table of the server changed. The tray1 receive direction was interrupted for up to 0.06 s, which is the time core1 takes to remove the route through tor1.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><a href="https://github.com/sonic-net/SONiC/blob/master/doc/sag/sag-HLD.md" target="_blank" rel="noopener">The SONiC design document for SAG</a> was published in 2021, but the code was merged into master in June 2026, together with EVPN multihoming (<a href="https://github.com/sonic-net/sonic-swss/pull/4615" target="_blank" rel="noopener">sonic-swss #4615</a>). It is included in the image used here (202611). Only one shared MAC can be configured on a ToR, and all VLANs use the same value.</li><li><code class="nb" translate="no">02:00:5e:00:01:01</code> is an arbitrarily chosen value. A MAC with 2 as its second digit is a locally administered address and does not overlap with a MAC assigned by a manufacturer. VMs and containers also use this range, so check for duplicates within the same subnet. VRR in Cumulus Linux uses <code class="nb" translate="no">00:00:5e:00:01:xx</code>, the range reserved for VRRP. When that range is used, the last byte must differ from that of any VRRP device in the same subnet.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">4. State after configuration: where the shared MAC is configured and where it is not advertised</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 230" role="img" aria-label="Propagation of the shared MAC from CONFIG_DB to the kernel, the ASIC and FRR" style="min-width:780px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="121.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="389.0" y="20.0" class="t tb keep" text-anchor="middle">intfmgrd</text><text x="756.0" y="20.0" class="t tb keep" text-anchor="middle">where the shared MAC is used</text><rect x="14" y="44" width="214" height="52" rx="4" class="cell b"/><text x="121.0" y="66.0" class="t tb sm keep" text-anchor="middle">SAG|GLOBAL</text><text x="121.0" y="82.0" class="t sm tn" text-anchor="middle">gateway_mac = 02:00:5e:00:01:01</text><rect x="14" y="118" width="214" height="52" rx="4" class="cell b"/><text x="121.0" y="140.0" class="t tb sm keep" text-anchor="middle">VLAN_INTERFACE|Vlan101</text><text x="121.0" y="156.0" class="t sm tn" text-anchor="middle">static_anycast_gateway = true</text><rect x="294" y="74" width="190" height="66" rx="4" class="cell c"/><text x="389.0" y="103.0" class="t sm" text-anchor="middle">reads both values and</text><text x="389.0" y="119.0" class="t sm" text-anchor="middle">sets the MAC of Vlan101</text><line x1="228.0" y1="70.0" x2="291.0" y2="98.0" class="ar" marker-end="url(#ah-i)"/><line x1="228.0" y1="144.0" x2="291.0" y2="116.0" class="ar" marker-end="url(#ah-i)"/><rect x="586" y="36" width="340" height="48" rx="4" class="cell c"/><text x="756.0" y="56.0" class="t tb sm keep" text-anchor="middle">orchagent → ASIC</text><text x="756.0" y="72.0" class="t sm" text-anchor="middle">routes only the packets sent to this MAC</text><rect x="586" y="102" width="340" height="48" rx="4" class="cell c"/><text x="756.0" y="122.0" class="t tb sm keep" text-anchor="middle">kernel: Vlan101</text><text x="756.0" y="138.0" class="t sm" text-anchor="middle">replies to ARP requests of the servers with this MAC</text><rect x="586" y="168" width="340" height="48" rx="4" class="cell a"/><text x="756.0" y="188.0" class="t tb sm keep" text-anchor="middle">FRR → EVPN type-2</text><text x="756.0" y="204.0" class="t sm" text-anchor="middle">reads it from the kernel and advertises it → to be blocked</text><line x1="484.0" y1="96.0" x2="583.0" y2="62.0" class="ar" marker-end="url(#ah-i)"/><line x1="484.0" y1="112.0" x2="583.0" y2="124.0" class="ar" marker-end="url(#ah-i)"/><line x1="756.0" y1="150.0" x2="756.0" y2="165.0" class="ar dash" marker-end="url(#ah-i)"/><text x="526.0" y="66.0" class="t sm tn" text-anchor="middle">APPL_DB</text></svg></div><figcaption>Figure 2. The path along which the shared MAC is propagated inside SONiC. The ASIC and the kernel must have the same MAC, and the advertisement by FRR must be blocked. Section 9 tests the state in which each of the two conditions is not met.</figcaption></figure>
+<h3>Server side: the same ARP reply arrives twice</h3>
+<p>This capture shows tray2 resolving the MAC of its gateway by ARP.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray2 timeout 3 tcpdump -tlnnei inband &#x27;arp and host 192.168.1.12&#x27; 2&gt; /dev/null | cut -d, -f1,3 &amp; sleep 1; ip -n tray2 neigh flush dev inband; ip netns exec tray2 ping -c 1 192.168.1.1 &gt; /dev/null; ip -n tray2 neigh show 192.168.1.1; wait</b>
+192.168.1.1 dev inband lladdr 02:00:5e:00:01:01 REACHABLE
+02:00:00:01:00:12 &gt; ff:ff:ff:ff:ff:ff, length 42: Request who-has 192.168.1.1 tell 192.168.1.12
+02:00:5e:00:01:01 &gt; 02:00:00:01:00:12, length 42: Reply 192.168.1.1 is-at 02:00:5e:00:01:01
+02:00:5e:00:01:01 &gt; 02:00:00:01:00:12, length 42: Reply 192.168.1.1 is-at 02:00:5e:00:01:01
+02:00:5e:00:01:01 &gt; ff:ff:ff:ff:ff:ff, length 58: Request who-has 192.168.1.12 tell 192.168.1.1
+02:00:00:01:00:12 &gt; 02:00:5e:00:01:01, length 42: Reply 192.168.1.12 is-at 02:00:00:01:00:12</pre></div>
+<p>An ARP request is a broadcast, so it also reaches tor1 over VXLAN, and <b>both ToRs reply.</b> The MAC in both replies is the same, so this causes no problem for the server. If the MACs differed, the server would store the MAC of the reply that arrived first, and when that ToR went down, packets would be lost until the ARP entry was updated. This is why the MAC, not only the IP address, must be the same.</p>
+<h3>Fabric side: the shared MAC is not advertised</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;vtysh -c &quot;show bgp l2vpn evpn route type 2&quot; | grep -oE &quot;\[(02:00:00:01|02:00:5e)[^]]*\]&quot; | sort | uniq -c&#x27;</b>
+      6 [02:00:00:01:00:11]
+      3 [02:00:00:01:00:12]</pre></div>
+<p>These are the EVPN type-2 routes received by core1, aggregated by MAC. The MACs of tray1 and tray2 are present; the shared MAC is not, because section 3 blocked it. A ToR that receives a type-2 route installs that MAC in its FDB as a MAC behind the remote VTEP. If the ToRs advertise the shared MAC to each other, a ToR&#x27;s own gateway MAC may point to the remote VTEP, and packets destined for the gateway are then forwarded to the other ToR instead of being routed locally. Section 9 tests the state in which it is not blocked.</p>
+<h3>The ToR itself: an address that cannot be used as a source</h3>
+<p>Both ToRs send pings to head1, once with the gateway address as the source and once with the loopback. The first two lines are from tor1, the last two from tor2.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for s in 31 32; do ./lab.sh sh tor${s#3} &quot;for a in 192.168.1.1 10.0.0.$s; do echo from \$a: \$(ping -c 3 -W 1 -q -I \$a 192.168.0.11 | grep loss); done&quot;; done</b>
+from 192.168.1.1: 3 packets transmitted, 0 received, 100% packet loss, time 2025ms
+from 10.0.0.31: 3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+from 192.168.1.1: 3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+from 10.0.0.32: 3 packets transmitted, 3 received, 0% packet loss, time 2003ms</pre></div>
+<p>All pings sent from tor1 with the gateway address as the source failed, and those from tor2 succeeded. The requests of both ToRs reach head1. The difference is in the reply: head1 replies to 192.168.1.1, and core1 selects one of its two routes to that subnet (tor1, tor2) by hash. Here it selected tor2. <b>The replies to the pings of tor1 went to tor2.</b> The network has no failure, yet the ping fails, so this is easily misdiagnosed as a failure. The loopback is different on every ToR, so the reply always returns.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>In this image, FRR also advertises the MAC of the VLAN interface as a type-2 route when at least one Ethernet segment exists; without multihoming it does not. The SAG design document also states that the shared IP and MAC are sent only toward the servers and are not advertised toward the fabric.</li><li>Which ToR&#x27;s ping fails depends on the hash of core1. ICMP has no port numbers, so the same pair of addresses always produces the same hash result.</li></ul></details>
+</section>
+<section id="relay" aria-labelledby="h-relay"><h2 id="h-relay">5. DHCP relay: forwarding to a DHCP server in another rack</h2>
+<h3>Without a relay</h3>
+<p>The DHCP server is started on head1, and tray2 requests an address in the same way as a server that has none. The arguments after <code class="nb" translate="no">dhcp.py</code> are the links on which packets are captured: <code class="nb" translate="no">tray2:1</code> is the link of tray2, <code class="nb" translate="no">tor1:1</code> and <code class="nb" translate="no">tor2:1</code> are the uplinks of the ToRs, and <code class="nb" translate="no">head1:1</code> is the link of head1.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh server; python3 dhcp.py tray2 inband offer tray2:1 tor2:1 tor1:1 head1:1</b>
+head1 answers DHCP on 192.168.0.11:67
+    0.0 ms  tray2:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.5 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    1.0 ms  tor1:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+tray2: no address</pre></div>
+<p>The DISCOVER is a broadcast and reaches tor1, which has the same VLAN, over VXLAN. However, <b>nothing arrives on the link of head1</b>, because it is in a different subnet. The server and the routes are both in a normal state, yet no address is assigned.</p>
+<h3>With a relay</h3>
+<p>The same configuration is applied to both ToRs. Below are the two commands that were entered and the result stored in CONFIG_DB.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh relay loopback; grep relay run/commands | tail -2; ./lab.sh sh tor2 &#x27;sonic-db-cli CONFIG_DB HGETALL &quot;DHCPV4_RELAY|Vlan101&quot;&#x27;</b>
+tor2 sudo config feature state dhcp_relay enabled
+tor2 sudo config dhcpv4_relay add Vlan101 --dhcpv4-servers 192.168.0.11 --source-interface Loopback0 --link-selection enable --server-id-override enable
+{&#x27;dhcpv4_servers@&#x27;: &#x27;192.168.0.11&#x27;, &#x27;link_selection&#x27;: &#x27;enable&#x27;, &#x27;server_id_override&#x27;: &#x27;enable&#x27;, &#x27;source_interface&#x27;: &#x27;Loopback0&#x27;}
+<span class="pr">pc# </span><b>python3 dhcp.py tray2 inband bind tray2:1 tor2:1 head1:1</b>
+    0.0 ms  tray2:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.5 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.6 ms  tor2:1  DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1
+    2.5 ms  head1:1 DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1
+                    circuit-id: tor2:fortyGigE0/8:Vlan101
+                    remote-id: 22:38:14:e2:f0:1d
+                    link-selection: 192.168.1.1
+                    server-id-override: 192.168.1.1
+    3.1 ms  head1:1 OFFER 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    3.9 ms  tor2:1  OFFER 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    5.0 ms  tray2:1 OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    5.6 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+  206.2 ms  tray2:1 REQUEST 0.0.0.0 &gt; 255.255.255.255  asks for 192.168.1.12 from 192.168.0.11
+  206.4 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: REQUEST 0.0.0.0 &gt; 255.255.255.255  asks for 192.168.1.12 from 192.168.0.11
+  206.5 ms  tor2:1  REQUEST 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1  asks for 192.168.1.12 from 192.168.0.11
+  207.8 ms  head1:1 REQUEST 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1  asks for 192.168.1.12 from 192.168.0.11
+                    circuit-id: tor2:fortyGigE0/8:Vlan101
+                    remote-id: 22:38:14:e2:f0:1d
+                    link-selection: 192.168.1.1
+                    server-id-override: 192.168.1.1
+  208.9 ms  head1:1 ACK 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+  209.6 ms  tor2:1  ACK 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+  210.4 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: ACK 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+  210.6 ms  tray2:1 ACK 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: 192.168.1.12, mask 255.255.255.0, gateway 192.168.1.1, for 3600 s from 192.168.0.11, boot file http://192.168.0.11/boot.ipxe</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 476" role="img" aria-label="DISCOVER, OFFER, REQUEST and ACK between tray2, the relay on tor2 and head1" style="min-width:780px"><defs><marker id="ah-d" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep" text-anchor="middle">tray2</text><text x="150.0" y="38.0" class="tm keep" text-anchor="middle">has no address</text><line x1="150" y1="46" x2="150" y2="468" class="life"/><text x="470.0" y="20.0" class="t tb keep" text-anchor="middle">tor2: dhcp4relay</text><text x="470.0" y="38.0" class="tm keep" text-anchor="middle">Loopback0 10.0.0.32</text><line x1="470" y1="46" x2="470" y2="468" class="life"/><text x="800.0" y="20.0" class="t tb keep" text-anchor="middle">head1: Kea</text><text x="800.0" y="38.0" class="tm keep" text-anchor="middle">192.168.0.11</text><line x1="800" y1="46" x2="800" y2="468" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. Server discovery</text><text x="14.0" y="114.0" class="t tn" text-anchor="start">0.0 ms</text><line x1="154.0" y1="110.0" x2="466.0" y2="110.0" class="ar" marker-end="url(#ah-d)"/><rect x="274.5" y="92.0" width="71.0" height="14" class="bg"/><text x="310.0" y="103.0" class="t" text-anchor="middle">DISCOVER</text><rect x="216.1" y="114.0" width="187.9" height="14" class="bg"/><text x="310.0" y="125.0" class="tm sm" text-anchor="middle">broadcast, within the subnet only</text><text x="14.0" y="158.0" class="t tn" text-anchor="start">0.6 ms</text><line x1="474.0" y1="154.0" x2="796.0" y2="154.0" class="ar" marker-end="url(#ah-d)"/><rect x="544.9" y="136.0" width="180.2" height="14" class="bg"/><text x="635.0" y="147.0" class="t" text-anchor="middle">DISCOVER, giaddr 10.0.0.32</text><rect x="523.4" y="158.0" width="223.3" height="14" class="bg"/><text x="635.0" y="169.0" class="tm sm" text-anchor="middle">option 82: port, subnet 192.168.1.0/24</text><text x="14.0" y="202.0" class="t tn" text-anchor="start">3.1 ms</text><line x1="796.0" y1="198.0" x2="474.0" y2="198.0" class="ar" marker-end="url(#ah-d)"/><rect x="533.1" y="180.0" width="203.9" height="14" class="bg"/><text x="635.0" y="191.0" class="t" text-anchor="middle">OFFER 192.168.1.12 → 10.0.0.32</text><rect x="575.5" y="202.0" width="119.1" height="14" class="bg"/><text x="635.0" y="213.0" class="tm sm" text-anchor="middle">the reserved address</text><text x="14.0" y="246.0" class="t tn" text-anchor="start">5.0 ms</text><line x1="466.0" y1="242.0" x2="154.0" y2="242.0" class="ar" marker-end="url(#ah-d)"/><rect x="286.3" y="224.0" width="47.4" height="14" class="bg"/><text x="310.0" y="235.0" class="t" text-anchor="middle">OFFER</text><rect x="221.1" y="246.0" width="177.9" height="14" class="bg"/><text x="310.0" y="257.0" class="tm sm" text-anchor="middle">gateway 192.168.1.1, boot file</text><rect x="8" y="264" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="278.0" class="t tb sm keep" text-anchor="start">2. Requests the offered address</text><text x="14.0" y="316.0" class="t tn" text-anchor="start">206.2 ms</text><line x1="154.0" y1="312.0" x2="466.0" y2="312.0" class="ar" marker-end="url(#ah-d)"/><rect x="278.4" y="294.0" width="63.1" height="14" class="bg"/><text x="310.0" y="305.0" class="t" text-anchor="middle">REQUEST</text><rect x="279.6" y="316.0" width="60.8" height="14" class="bg"/><text x="310.0" y="327.0" class="tm sm" text-anchor="middle">broadcast</text><text x="14.0" y="360.0" class="t tn" text-anchor="start">206.5 ms</text><line x1="474.0" y1="356.0" x2="796.0" y2="356.0" class="ar" marker-end="url(#ah-d)"/><rect x="548.8" y="338.0" width="172.4" height="14" class="bg"/><text x="635.0" y="349.0" class="t" text-anchor="middle">REQUEST, giaddr 10.0.0.32</text><rect x="581.8" y="360.0" width="106.3" height="14" class="bg"/><text x="635.0" y="371.0" class="tm sm" text-anchor="middle">the same option 82</text><text x="14.0" y="404.0" class="t tn" text-anchor="start">208.9 ms</text><line x1="796.0" y1="400.0" x2="474.0" y2="400.0" class="ar" marker-end="url(#ah-d)"/><rect x="583.7" y="382.0" width="102.6" height="14" class="bg"/><text x="635.0" y="393.0" class="t" text-anchor="middle">ACK → 10.0.0.32</text><rect x="586.7" y="404.0" width="96.7" height="14" class="bg"/><text x="635.0" y="415.0" class="tm sm" text-anchor="middle">lease for 3600 s</text><text x="14.0" y="448.0" class="t tn" text-anchor="start">210.6 ms</text><line x1="466.0" y1="444.0" x2="154.0" y2="444.0" class="ar" marker-end="url(#ah-d)"/><rect x="294.2" y="426.0" width="31.6" height="14" class="bg"/><text x="310.0" y="437.0" class="t" text-anchor="middle">ACK</text><rect x="240.3" y="448.0" width="139.4" height="14" class="bg"/><text x="310.0" y="459.0" class="tm sm" text-anchor="middle">starts using the address</text></svg></div><figcaption>Figure 3. The four messages required to obtain one address. The relay converts the broadcast to unicast and adds two items: the address that receives the reply (giaddr) and the location of the client (option 82). The times are taken from the capture above.</figcaption></figure>
+<p>The relay adds the following fields. The DHCP server selects the subnet from them and finds the reserved address by the MAC address of the client.</p>
+<div class="tbl-scroll"><table class="stk" style="--tw:37.2em"><colgroup><col style="--w:8.7em"><col style="--w:15.0em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Field</th><th scope="col">Value in this test</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">giaddr</th><td data-l="Value in this test">10.0.0.32</td><td data-l="Meaning">address to which the reply is sent; originally it also indicated the client subnet</td></tr><tr><th scope="row">link-selection</th><td data-l="Value in this test">192.168.1.1</td><td data-l="Meaning">the client subnet; with a loopback as giaddr the server cannot determine it without this value</td></tr><tr><th scope="row">server-id-override</th><td data-l="Value in this test">192.168.1.1</td><td data-l="Meaning">intended to direct renewal requests to the relay; Kea did not use it (see below)</td></tr><tr><th scope="row">circuit-id</th><td data-l="Value in this test">tor2:fortyGigE0/8:Vlan101</td><td data-l="Meaning">switch, port and VLAN of the client; when the reply returns, the relay derives the VLAN from it</td></tr><tr><th scope="row">remote-id</th><td data-l="Value in this test">the MAC of tor2</td><td data-l="Meaning">the switch that relayed</td></tr></tbody></table></div>
+<p>The last four are sub-options of <b>option 82</b> (relay agent information). The circuit-id has an additional use in an AI data centre: it identifies <b>the switch and the port to which the requesting server is connected</b>, so the DHCP log alone is sufficient to verify that the cabling matches the design.</p>
+<h3>Renewals are sent directly to the DHCP server</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 dhcp.py tray2 inband renew tray2:1 head1:1</b>
+    0.0 ms  tray2:1 REQUEST 192.168.1.12 &gt; 192.168.0.11  ciaddr 192.168.1.12
+    2.3 ms  head1:1 REQUEST 192.168.1.12 &gt; 192.168.0.11  ciaddr 192.168.1.12
+    2.3 ms  head1:1 REQUEST 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1  ciaddr 192.168.1.12
+                    circuit-id: tor2:fortyGigE0/8:Vlan101
+                    remote-id: 22:38:14:e2:f0:1d
+                    link-selection: 192.168.1.1
+                    server-id-override: 192.168.1.1
+    2.8 ms  head1:1 ACK 192.168.0.11 &gt; 192.168.1.12  yiaddr 192.168.1.12, server-id 192.168.0.11
+    3.0 ms  head1:1 ACK 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    4.5 ms  tray2:1 ACK 192.168.0.11 &gt; 192.168.1.12  yiaddr 192.168.1.12, server-id 192.168.0.11
+    6.1 ms  tray2:1 ACK 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: 192.168.1.12, mask 255.255.255.0, gateway 192.168.1.1, for 3600 s from 192.168.0.11, boot file http://192.168.0.11/boot.ipxe</pre></div>
+<p>A server that has an address renews it when half of the lease time (T1) has elapsed. It already has an address and a gateway, so it <b>sends a unicast directly to the DHCP server.</b> The renewal also passes through the default gateway, so the redundancy of the anycast gateway applies to it. head1 received two REQUESTs, because the relay on tor2 also relayed a copy of the renewal request that passed through it. tray2 receives two ACKs, but their content is identical, so this causes no problem.</p>
+<h3>An unregistered server and an actual boot</h3>
+<p>When the MAC of tray2 is changed so that it requests an address as an unregistered server, it receives a temporary address from the pool. This corresponds to the stage in which the management server first discovers a newly delivered tray.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip -n tray2 link set inband address 02:00:00:99:99:99; python3 dhcp.py tray2 inband; ip -n tray2 link set inband address 02:00:00:01:00:12</b>
+   28.9 ms          OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.150, server-id 192.168.0.11
+  234.7 ms          ACK 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.150, server-id 192.168.0.11
+tray2: 192.168.1.150, mask 255.255.255.0, gateway 192.168.1.1, for 3600 s from 192.168.0.11, boot file http://192.168.0.11/boot.ipxe</pre></div>
+<p>Finally, an actual boot is verified: a virtual server without an OS is connected to the link of tray2 and booted from the network. The firmware is iPXE.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh boot; cut -d&#x27; &#x27; -f1,6- run/http.log</b>
+Configuring (net0 02:00:00:01:00:12)...... ok
+net0: 192.168.1.12/255.255.255.0 gw 192.168.1.1
+Filename: http://192.168.0.11/boot.ipxe
+http://192.168.0.11/boot.ipxe... ok
+this script came over HTTP
+192.168.1.12 &quot;GET /boot.ipxe HTTP/1.1&quot; 200 -</pre></div>
+<p>It obtained its address, its gateway and the location of the boot file by DHCP, then downloaded the boot file through 192.168.1.1 from the HTTP server in the other subnet and executed it. Both features configured on this page were used.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>DHCP and giaddr are defined in <a href="https://www.rfc-editor.org/rfc/rfc2131" target="_blank" rel="noopener">RFC 2131</a>, option 82 in <a href="https://www.rfc-editor.org/rfc/rfc3046" target="_blank" rel="noopener">RFC 3046</a>, link selection in <a href="https://www.rfc-editor.org/rfc/rfc3527" target="_blank" rel="noopener">RFC 3527</a> and the server identifier override in <a href="https://www.rfc-editor.org/rfc/rfc5107" target="_blank" rel="noopener">RFC 5107</a>. The purpose of the override is to make clients send renewal requests to the relay as well, but Kea 2.4.1 in this test set its own address as the server-id in its replies. Kea also states in <a href="https://kea.readthedocs.io/en/latest/arm/dhcp4-srv.html" target="_blank" rel="noopener">its documentation</a> that the implementation of this feature is not complete.</li><li>SONiC has two DHCP relays. This page uses <code class="nb" translate="no">dhcp4relay</code>, newly implemented in SONiC (<a href="https://github.com/sonic-net/SONiC/blob/master/doc/DHCPv4_relay/DHCPv4-relay-agent-High-Level-Design.md" target="_blank" rel="noopener">design document</a>). The default in this image is the existing ISC <code class="nb" translate="no">dhcrelay</code>; the new relay runs only after <code translate="no">has_sonic_dhcpv4_relay</code> in <code translate="no">DEVICE_METADATA|localhost</code> has been set to <code class="nb" translate="no">True</code>. Section 8 verifies the behavior with the ISC relay.</li><li>The DISCOVER also reaches tor1, but tor1 does not relay it. The new relay ignores requests received over VXLAN and relays only requests received on a port to which a client is connected. head1 therefore receives only one request.</li></ul></details>
+</section>
+<section id="back" aria-labelledby="h-back"><h2 id="h-back">6. DHCP reply path: why the loopback is used as giaddr</h2>
+<p>The simplest relay configuration specifies only the address of the DHCP server. The giaddr is then the address of the VLAN interface, that is, 192.168.1.1. This configuration was sufficient when only one ToR had the gateway. Now both ToRs have this address.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh relay vlan; ./gw.sh reply tor1; python3 dhcp.py tray2 inband offer tray2:1 tor2:1 tor1:1 head1:1</b>
+core1 sends 192.168.0.11 &gt; 192.168.1.1 to tor1
+    0.0 ms  tray2:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.6 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.6 ms  tor2:1  DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 192.168.1.1, hops 1
+    1.4 ms  tor1:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    2.5 ms  head1:1 DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 192.168.1.1, hops 1
+                    circuit-id: tor2:fortyGigE0/8:Vlan101
+                    remote-id: 22:38:14:e2:f0:1d
+    3.4 ms  head1:1 OFFER 192.168.0.11 &gt; 192.168.1.1  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    4.5 ms  tor1:1  OFFER 192.168.0.11 &gt; 192.168.1.1  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    5.7 ms  tor1:1  VXLAN 10.0.0.31 &gt; 10.0.0.32: OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    6.2 ms  tor2:1  VXLAN 10.0.0.31 &gt; 10.0.0.32: OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    6.5 ms  tray2:1 OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: could have 192.168.1.12</pre></div>
+<p>tor2 relayed the request of tray2. The reply of head1, however, is sent to 192.168.1.1, and <b>the hash of core1 selected tor1</b> (<code class="nb" translate="no">tor1:1 OFFER</code>). In this case tray2 still received the reply: the relay is also running on tor1, and although the reply was for a request that tor1 had not relayed, tor1 derived VLAN 101 from the circuit-id and forwarded the reply over VXLAN. Next, only the relay on tor1 is stopped.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;sudo config feature state dhcp_relay disabled&#x27;; sleep 12; python3 dhcp.py tray2 inband offer tray2:1 tor2:1 tor1:1 head1:1</b>
+    0.0 ms  tray2:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.7 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.7 ms  tor2:1  DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 192.168.1.1, hops 1
+    1.2 ms  tor1:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    1.7 ms  head1:1 DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 192.168.1.1, hops 1
+                    circuit-id: tor2:fortyGigE0/8:Vlan101
+                    remote-id: 22:38:14:e2:f0:1d
+    2.6 ms  head1:1 OFFER 192.168.0.11 &gt; 192.168.1.1  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    3.6 ms  tor1:1  OFFER 192.168.0.11 &gt; 192.168.1.1  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: no address</pre></div>
+<p><b>tray2 does not receive an address.</b> tor2, which handled the request, is in a normal state, and the DHCP server replied. The cause is on tor1, to which tray2 is not connected. This fault cannot be found by checking tor2 alone. Moreover, it does not occur with another DHCP server for which the hash selects tor2. The relay on tor1 is left stopped, and the giaddr on tor2 is changed to the loopback.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo config dhcpv4_relay update Vlan101 --source-interface Loopback0 --link-selection enable --server-id-override enable&#x27;; sleep 2; python3 dhcp.py tray2 inband offer tray2:1 tor2:1 tor1:1 head1:1</b>
+Updated Source Interface as Loopback0, link_selection as enable, server_id_override as enable to Vlan101
+    0.0 ms  tray2:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.3 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.3 ms  tor2:1  DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1
+    1.1 ms  tor1:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    1.6 ms  head1:1 DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1
+                    circuit-id: tor2:fortyGigE0/8:Vlan101
+                    remote-id: 22:38:14:e2:f0:1d
+                    link-selection: 192.168.1.1
+                    server-id-override: 192.168.1.1
+    2.4 ms  head1:1 OFFER 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    3.5 ms  tor2:1  OFFER 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    4.3 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    4.4 ms  tray2:1 OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+    4.8 ms  tor1:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: could have 192.168.1.12</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 300" role="img" aria-label="With the shared address as giaddr the reply may go to tor1; with the loopback it always returns to tor2" style="min-width:780px"><defs><marker id="ah-k" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="4.0" y="6.0" width="460.0" height="286.0" rx="6" class="bx inner"/><text x="18.0" y="28.0" class="t tb keep" text-anchor="start">① giaddr 192.168.1.1 (on both ToRs)</text><rect x="118.0" y="50.0" width="112.0" height="36.0" rx="6" class="bx task"/><text x="174.0" y="73.0" class="t tb sm keep" text-anchor="middle">core1</text><rect x="330.0" y="50.0" width="112.0" height="36.0" rx="6" class="bx task"/><text x="386.0" y="73.0" class="t tb sm keep" text-anchor="middle">head1</text><rect x="38.0" y="142.0" width="112.0" height="44.0" rx="6" class="bx ctl"/><text x="94.0" y="161.0" class="t tb sm keep" text-anchor="middle">tor1</text><text x="94.0" y="178.0" class="t sm keep" text-anchor="middle">relay</text><rect x="198.0" y="142.0" width="112.0" height="44.0" rx="6" class="bx ctl"/><text x="254.0" y="161.0" class="t tb sm keep" text-anchor="middle">tor2</text><text x="254.0" y="178.0" class="t sm keep" text-anchor="middle">relay</text><rect x="198.0" y="240.0" width="112.0" height="36.0" rx="6" class="bx node"/><text x="254.0" y="263.0" class="t tb sm keep" text-anchor="middle">tray2</text><path d="M 240 238 L 240 190" class="ar dash" marker-end="url(#ah-k)"/><path d="M 258 140 L 208 90" class="ar dash" marker-end="url(#ah-k)"/><path d="M 232 60 L 326 60" class="ar dash" marker-end="url(#ah-k)"/><path d="M 328 78 L 234 78" class="ar big" marker-end="url(#ah-k)"/><text x="444.0" y="108.0" class="t sm tn" text-anchor="end">OFFER → 192.168.1.1</text><path d="M 150 88 L 100 138" class="ar big" marker-end="url(#ah-k)"/><text x="74.0" y="112.0" class="t sm" text-anchor="middle">selected by hash</text><path d="M 152 170 L 194 170" class="ar big" marker-end="url(#ah-k)"/><text x="174.0" y="206.0" class="t sm keep" text-anchor="middle">VXLAN</text><path d="M 268 188 L 268 236" class="ar big" marker-end="url(#ah-k)"/><text x="18.0" y="236.0" class="t sm" text-anchor="start">works only while</text><text x="18.0" y="252.0" class="t sm" text-anchor="start">the relay of tor1 runs</text><rect x="476.0" y="6.0" width="460.0" height="286.0" rx="6" class="bx inner"/><text x="490.0" y="28.0" class="t tb keep" text-anchor="start">② giaddr 10.0.0.32 (on tor2 only)</text><rect x="590.0" y="50.0" width="112.0" height="36.0" rx="6" class="bx task"/><text x="646.0" y="73.0" class="t tb sm keep" text-anchor="middle">core1</text><rect x="802.0" y="50.0" width="112.0" height="36.0" rx="6" class="bx task"/><text x="858.0" y="73.0" class="t tb sm keep" text-anchor="middle">head1</text><rect x="510.0" y="142.0" width="112.0" height="44.0" rx="6" class="bx ctl"/><text x="566.0" y="161.0" class="t tb sm keep" text-anchor="middle">tor1</text><text x="566.0" y="178.0" class="t sm keep" text-anchor="middle">relay</text><rect x="670.0" y="142.0" width="112.0" height="44.0" rx="6" class="bx ctl"/><text x="726.0" y="161.0" class="t tb sm keep" text-anchor="middle">tor2</text><text x="726.0" y="178.0" class="t sm keep" text-anchor="middle">relay</text><rect x="670.0" y="240.0" width="112.0" height="36.0" rx="6" class="bx node"/><text x="726.0" y="263.0" class="t tb sm keep" text-anchor="middle">tray2</text><path d="M 712 238 L 712 190" class="ar dash" marker-end="url(#ah-k)"/><path d="M 730 140 L 680 90" class="ar dash" marker-end="url(#ah-k)"/><path d="M 704 60 L 798 60" class="ar dash" marker-end="url(#ah-k)"/><path d="M 800 78 L 706 78" class="ar big" marker-end="url(#ah-k)"/><text x="916.0" y="108.0" class="t sm tn" text-anchor="end">OFFER → 10.0.0.32</text><path d="M 666 88 L 714 138" class="ar big" marker-end="url(#ah-k)"/><path d="M 740 188 L 740 236" class="ar big" marker-end="url(#ah-k)"/><text x="490.0" y="236.0" class="t sm" text-anchor="start">does not depend</text><text x="490.0" y="252.0" class="t sm" text-anchor="start">on tor1</text></svg></div><figcaption>Figure 4. The return path of a DHCP reply. Dashed: the request of tray2; solid: the reply of head1. When the reply is sent to the address shared by both ToRs, the hash of core1 determines the ToR at which it arrives.</figcaption></figure>
+<p>The reply is sent to 10.0.0.32 and therefore always returns to tor2, which relayed the request, regardless of the state of tor1. This is the same principle as using the loopback as the ping source in section 4. However, the giaddr alone no longer identifies the client subnet, so <b>link selection must be configured together with it.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>To reproduce the case in which the reply goes to tor1, the test changed the hash seed of core1 (<code class="nb" translate="no">gw.sh reply tor1</code>). The addresses and the port number (67) of a DHCP reply are always the same, so in a production network the replies of each DHCP server are pinned to one ToR.</li><li>Even with the shared address as giaddr, servers receive their addresses as long as the relay runs on every ToR with the same configuration at all times. However, when one ToR is under maintenance or the configuration is missing on a single ToR, some servers no longer receive addresses from that moment.</li></ul></details>
+</section>
+<section id="order" aria-labelledby="h-order"><h2 id="h-order">7. Server boot sequence: IP address assignment first, LACP later</h2>
+<p>On the page on EVPN multihoming, the bond of a server that was already running was connected to two ToRs. A tray that has just started to boot, however, has no bond. The OS configures the bond, and the tray needs an address before it can download the OS.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 472" role="img" aria-label="A powered-on tray uses DHCP, HTTP and LACP in sequence" style="min-width:780px"><defs><marker id="ah-s" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep" text-anchor="middle">tray</text><text x="150.0" y="38.0" class="tm keep" text-anchor="middle">PXE in the NIC → OS</text><line x1="150" y1="46" x2="150" y2="464" class="life"/><text x="470.0" y="20.0" class="t tb keep" text-anchor="middle">ToR</text><text x="470.0" y="38.0" class="tm keep" text-anchor="middle">port channel, dhcp4relay</text><line x1="470" y1="46" x2="470" y2="464" class="life"/><text x="800.0" y="20.0" class="t tb keep" text-anchor="middle">head1</text><text x="800.0" y="38.0" class="tm keep" text-anchor="middle">Kea, HTTP</text><line x1="800" y1="46" x2="800" y2="464" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. Power on: the firmware of the NIC starts; there is no bond yet</text><text x="14.0" y="115.0" class="t tn" text-anchor="start"></text><rect x="384.0" y="91.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="470.0" y="107.0" class="t" text-anchor="middle">no LACP partner</text><text x="470.0" y="123.0" class="tm sm" text-anchor="middle">the reason for fallback</text><text x="14.0" y="161.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="157.0" x2="466.0" y2="157.0" class="ar" marker-end="url(#ah-s)"/><rect x="257.2" y="139.0" width="105.5" height="14" class="bg"/><text x="310.0" y="150.0" class="t" text-anchor="middle">DHCP DISCOVER</text><rect x="276.8" y="161.0" width="66.3" height="14" class="bg"/><text x="310.0" y="172.0" class="tm sm" text-anchor="middle">on one link</text><text x="14.0" y="207.0" class="t tn" text-anchor="start"></text><line x1="474.0" y1="203.0" x2="796.0" y2="203.0" class="ar" marker-end="url(#ah-s)"/><rect x="545.4" y="185.0" width="179.2" height="14" class="bg"/><text x="635.0" y="196.0" class="t" text-anchor="middle">DISCOVER, giaddr = loopback</text><text x="14.0" y="253.0" class="t tn" text-anchor="start"></text><line x1="796.0" y1="249.0" x2="154.0" y2="249.0" class="ar" marker-end="url(#ah-s)"/><rect x="391.4" y="231.0" width="167.2" height="14" class="bg"/><text x="475.0" y="242.0" class="t" text-anchor="middle">address, gateway, boot file</text><rect x="424.3" y="253.0" width="101.5" height="14" class="bg"/><text x="475.0" y="264.0" class="tm sm" text-anchor="middle">through the relay</text><rect x="8" y="272" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="286.0" class="t tb sm keep" text-anchor="start">2. The OS is downloaded from another subnet; the gateway is required from here</text><text x="14.0" y="325.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="321.0" x2="796.0" y2="321.0" class="ar" marker-end="url(#ah-s)"/><rect x="441.9" y="303.0" width="66.1" height="14" class="bg"/><text x="475.0" y="314.0" class="t" text-anchor="middle">HTTP GET</text><rect x="382.5" y="325.0" width="185.0" height="14" class="bg"/><text x="475.0" y="336.0" class="tm sm" text-anchor="middle">through the gateway 192.168.1.1</text><rect x="8" y="344" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="358.0" class="t tb sm keep" text-anchor="start">3. The OS sets up the bond</text><text x="14.0" y="397.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="393.0" x2="466.0" y2="393.0" class="ar" marker-end="url(#ah-s)"/><rect x="290.2" y="375.0" width="39.5" height="14" class="bg"/><text x="310.0" y="386.0" class="t" text-anchor="middle">LACP</text><rect x="240.4" y="397.0" width="139.1" height="14" class="bg"/><text x="310.0" y="408.0" class="tm sm" text-anchor="middle">now both links are in use</text><text x="14.0" y="443.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="439.0" x2="796.0" y2="439.0" class="ar" marker-end="url(#ah-s)"/><rect x="431.4" y="421.0" width="87.1" height="14" class="bg"/><text x="475.0" y="432.0" class="t" text-anchor="middle">DHCP renewal</text><rect x="405.4" y="443.0" width="139.1" height="14" class="bg"/><text x="475.0" y="454.0" class="tm sm" text-anchor="middle">at half of the lease time</text></svg></div><figcaption>Figure 5. Boot sequence of a tray. To obtain an address, the port must operate without LACP; to download the OS, the gateway must be available.</figcaption></figure>
+<p>The first step of the figure is reproduced: the bond of tray1 is deleted, and tray1 requests an address over a single link. PortChannel1 on the ToRs is left unchanged.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh plain; python3 dhcp.py tray1 inband offer tray1:1 tor1:1 tor2:1 head1:1</b>
+tor1      1  PortChannel1  LACP(A)(Dw)  Ethernet8(D)
+tor2      1  PortChannel1  LACP(A)(Dw)  Ethernet4(D)
+    0.0 ms  tray1:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    1.0 ms  tor1:1  DISCOVER 10.0.0.31 &gt; 192.168.0.11  giaddr 10.0.0.31, hops 1
+    2.0 ms  head1:1 DISCOVER 10.0.0.31 &gt; 192.168.0.11  giaddr 10.0.0.31, hops 1
+                    circuit-id: tor1:fortyGigE0/8:Vlan101
+                    remote-id: 22:1a:ae:ac:48:19
+                    link-selection: 192.168.1.1
+                    server-id-override: 192.168.1.1
+    2.9 ms  head1:1 OFFER 192.168.0.11 &gt; 10.0.0.31  giaddr 10.0.0.31, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+    4.0 ms  tor1:1  OFFER 192.168.0.11 &gt; 10.0.0.31  giaddr 10.0.0.31, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+    4.8 ms  tor1:1  VXLAN 10.0.0.31 &gt; 10.0.0.32: OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.31, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+    5.1 ms  tor2:1  VXLAN 10.0.0.31 &gt; 10.0.0.32: OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.31, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+tray1: no address</pre></div>
+<p>PortChannel1 is <code class="nb" translate="no">Dw</code> (down), because it has no LACP partner. <b>The relay on tor1 received the DISCOVER and forwarded it, and head1 sent an OFFER.</b> The OFFER, however, does not reach tray1. It must be transmitted into VLAN 101, and a port channel in the down state does not transmit packets. The log of the DHCP server records both the request and the reply as normal, so the cause cannot be found from the server log alone. LACP <b>fallback</b> is configured for this case: it makes one member port operate as an ordinary port even without an LACP partner.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh fallback; ./gw.sh plain; python3 dhcp.py tray1 inband</b>
+tor1      1  PortChannel1  LACP(A)(Up)  Ethernet8(S)
+tor2      1  PortChannel1  LACP(A)(Up)  Ethernet4(S)
+   28.6 ms          OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.31, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+  233.1 ms          ACK 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.31, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+tray1: 192.168.1.11, mask 255.255.255.0, gateway 192.168.1.1, for 3600 s from 192.168.0.11, boot file http://192.168.0.11/boot.ipxe</pre></div>
+<p>Although there is no bond, PortChannel1 is <code class="nb" translate="no">Up</code> on both ToRs, and tray1 received its address. When the OS later configures the bond, the port channel switches to LACP automatically. <b>Fallback must be configured on both ToRs for the port channel of a server that boots from the network.</b> In SONiC it can be specified only when the port channel is created (<code class="nb" translate="no">--fallback true</code>), so adding it later requires deleting and re-creating the port channel.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>In the fallback state the ports of both ToRs operate as ordinary ports, but the ESI is retained, so only the DF forwards broadcasts. The page on EVPN multihoming listed this combination (fallback and ESI) as not verified; it was tested here.</li><li>Which port the firmware boots from, and whether it tries both in turn, depends on the server. This test used only the port connected to tor1.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">8. Failure tests: ToR down and recovery, DHCP</h2>
+<h3>Address assignment while one ToR is powered off</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh off tor1; python3 dhcp.py tray1 bond0; python3 dhcp.py tray2 inband</b>
+tor1 stopped
+   32.2 ms          OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+  237.8 ms          ACK 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.11, server-id 192.168.0.11
+tray1: 192.168.1.11, mask 255.255.255.0, gateway 192.168.1.1, for 3600 s from 192.168.0.11, boot file http://192.168.0.11/boot.ipxe
+   19.0 ms          OFFER 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+  226.0 ms          ACK 192.168.1.1 &gt; 255.255.255.255  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: 192.168.1.12, mask 255.255.255.0, gateway 192.168.1.1, for 3600 s from 192.168.0.11, boot file http://192.168.0.11/boot.ipxe</pre></div>
+<p>With tor1 powered off, both trays received their addresses. All requests and replies pass through tor2 (<code class="nb" translate="no">giaddr 10.0.0.32</code>).</p>
+<h3>When the ToR is powered on again</h3>
+<p>tor1 is now powered on. The first measurement is taken from tray1, the second from tray2, which is connected only to tor2.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 flows.py 110 tray1 head1 &#x27;./gw.sh on tor1&#x27;</b>
+tray1 -&gt; head1: 176000 packets, lost 8087 in 8 of 16 flows, longest silence 10.12 s
+head1 -&gt; tray1: 176000 packets, lost 0 in 0 of 16 flows
+before: from tray1 0 flows over inband, 16 flows over inband2; to tray1 0 flows over inband, 16 flows over inband2
+in the last second: from tray1 8 flows over inband, 8 flows over inband2; to tray1 7 flows over inband, 9 flows over inband2
+<span class="pr">pc# </span><b>python3 flows.py 110 tray2 head1 &#x27;./gw.sh on tor1&#x27;</b>
+tray2 -&gt; head1: 176000 packets, lost 0 in 0 of 16 flows
+head1 -&gt; tray2: 176000 packets, lost 0 in 0 of 16 flows</pre></div>
+<p>8 flows <b>sent by tray1</b> were interrupted for up to 10.1 s: LACP came up first, and half of the traffic was sent to tor1, which had no BGP routes yet. In the other direction, and at tray2, there is no loss. Once tor1 advertises 192.168.1.0/24, core1 also distributes packets destined for tray2 to tor1, but tor1 forwards them to tor2 over VXLAN.</p>
+<p>The page on EVPN multihoming prevented this loss by <b>bringing up the server-facing port 30 s later</b> (startup-delay and uplink tracking). The same settings are applied and the measurement is repeated:</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 flows.py 110 tray1 head1 &#x27;./gw.sh on tor1&#x27;</b>
+tray1 -&gt; head1: 176000 packets, lost 0 in 0 of 16 flows
+head1 -&gt; tray1: 176000 packets, lost 987 in 7 of 16 flows, longest silence 1.32 s
+before: from tray1 0 flows over inband, 16 flows over inband2; to tray1 0 flows over inband, 16 flows over inband2
+in the last second: from tray1 8 flows over inband, 8 flows over inband2; to tray1 7 flows over inband, 9 flows over inband2</pre></div>
+<p>The loss in the tray1 transmit direction is gone. Instead, 7 flows <b>toward tray1</b> were interrupted for 1.3 s. tor1 advertised the subnet as soon as its BGP session was established, and core1 began to send half of the packets destined for tray1 to tor1. The tray1-facing port, however, is still down. The packets must be forwarded to tor2 over VXLAN, but the EVPN routes become ready slightly later than the BGP session is established. <b>Every ToR advertises the same subnet, so a ToR that is not ready also receives packets for that subnet.</b> A delay setting is also required on the core1 side.</p>
+<ol class="steps">
+<li><b>The server-facing port is brought up 30 s later.</b> This is the setting applied above.</li>
+<li><b>core1 does not use the newly powered-on ToR for 60 s.</b> The ToR boots with BGP <b>graceful shutdown</b> configured: it advertises its routes with a community that causes the receiver to lower the preference of these routes. The setting is removed after 60 s.</li>
+</ol>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 flows.py 170 tray1 head1 &#x27;./gw.sh on tor1&#x27;</b>
+tray1 -&gt; head1: 272000 packets, lost 0 in 0 of 16 flows
+head1 -&gt; tray1: 272000 packets, lost 0 in 0 of 16 flows
+before: from tray1 0 flows over inband, 16 flows over inband2; to tray1 0 flows over inband, 16 flows over inband2
+in the last second: from tray1 8 flows over inband, 8 flows over inband2; to tray1 7 flows over inband, 9 flows over inband2</pre></div>
+<p><b>The loss is 0 in both directions.</b> The last line shows that both links are in use again at the end of the measurement.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 318" role="img" aria-label="The direction of the loss depends on where the delay is applied; with a delay on both the tray1-facing port and core1, there is no loss" style="min-width:780px"><line x1="300" y1="28" x2="300" y2="312" class="grid"/><text x="300.0" y="20.0" class="t tb sm keep" text-anchor="middle">LACP</text><line x1="440" y1="28" x2="440" y2="312" class="grid"/><text x="440.0" y="20.0" class="t tb sm keep" text-anchor="middle">BGP</text><line x1="610" y1="28" x2="610" y2="312" class="grid"/><text x="610.0" y="20.0" class="t tb sm keep" text-anchor="middle">port up (30 s)</text><line x1="780" y1="28" x2="780" y2="312" class="grid"/><text x="780.0" y="20.0" class="t tb sm keep" text-anchor="middle">GSHUT removed (60 s)</text><text x="14.0" y="52.0" class="t tb sm keep" text-anchor="start">No delay</text><text x="14.0" y="76.0" class="t sm" text-anchor="start">tray1 sends to tor1</text><rect x="300" y="62" width="626" height="20" class="bar ctl"/><rect x="300" y="62" width="140" height="20" class="bar solid"/><text x="370.0" y="76.0" class="t tb sm hl" text-anchor="middle">loss</text><text x="14.0" y="104.0" class="t sm" text-anchor="start">core1 sends to tor1</text><rect x="440" y="90" width="486" height="20" class="bar ctl"/><text x="14.0" y="146.0" class="t tb sm keep" text-anchor="start">Server-facing port delay only</text><text x="14.0" y="170.0" class="t sm" text-anchor="start">tray1 sends to tor1</text><rect x="610" y="156" width="316" height="20" class="bar ctl"/><text x="14.0" y="198.0" class="t sm" text-anchor="start">core1 sends to tor1</text><rect x="440" y="184" width="486" height="20" class="bar ctl"/><rect x="440" y="184" width="34" height="20" class="bar solid"/><text x="482.0" y="198.0" class="t tb sm hl" text-anchor="start">loss</text><text x="14.0" y="240.0" class="t tb sm keep" text-anchor="start">Delay at core1, too</text><text x="14.0" y="264.0" class="t sm" text-anchor="start">tray1 sends to tor1</text><rect x="610" y="250" width="316" height="20" class="bar ctl"/><text x="14.0" y="292.0" class="t sm" text-anchor="start">core1 sends to tor1</text><rect x="780" y="278" width="146" height="20" class="bar ctl"/></svg></div><figcaption>Figure 6. The point at which tor1 starts to receive traffic after it is powered on again (not to scale). Without the delay settings, packets sent by tray1 are lost from LACP up until BGP convergence. With a delay on the server-facing port only, packets sent by core1 are lost for a short time. With delays on both sides, there is no loss.</figcaption></figure>
+<h3>Planned maintenance</h3>
+<p>For switch maintenance or an upgrade, one more step is available: <b>drain the traffic before powering off</b> (<code class="nb" translate="no">gw.sh drain</code>). Graceful shutdown is configured first so that core1 uses tor2, and 5 s later the tray1-facing port is shut down. The ToR is then powered off and on again. The whole procedure was measured.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>(sleep 10; ./lab.sh sh core1 &#x27;vtysh -c &quot;show bgp ipv4 unicast 192.168.1.0/24&quot;&#x27;) &gt; run/seen &amp;
+python3 flows.py 190 tray1 head1 &#x27;./gw.sh drain tor1; ./gw.sh off tor1; ./gw.sh on tor1&#x27;; tail -n +5 run/seen</b>
+tray1 -&gt; head1: 304000 packets, lost 0 in 0 of 16 flows
+head1 -&gt; tray1: 304000 packets, lost 0 in 0 of 16 flows
+before: from tray1 8 flows over inband, 8 flows over inband2; to tray1 7 flows over inband, 9 flows over inband2
+in the last second: from tray1 8 flows over inband, 8 flows over inband2; to tray1 7 flows over inband, 9 flows over inband2
+  65032
+    fe80::2038:14ff:fee2:f01d from Ethernet4 (10.0.0.32)
+    (fe80::2038:14ff:fee2:f01d) (used)
+      Origin IGP, metric 0, valid, external, best (Local Pref)
+      Last update: Sat Dec 26 06:34:10 2026
+  65031
+    fe80::201a:aeff:feac:4819 from Ethernet0 (10.0.0.31)
+    (fe80::201a:aeff:feac:4819) (used)
+      Origin IGP, metric 0, localpref 0, valid, external
+      Community: graceful-shutdown
+      Last update: Sat Dec 26 06:53:05 2026</pre></div>
+<p>From switching off to the end, 0 of 608,000 packets were lost. The last output shows the routes to 192.168.1.0/24 at core1 just before the power went. The route of tor1 (65031) carries <code class="nb" translate="no">graceful-shutdown</code> and has <code class="nb" translate="no">localpref 0</code>, so core1 uses only that of tor2 (65032). The route is not hidden, only less preferred: should tor2 stop at this moment, core1 can use tor1 right away. In Cumulus Linux this procedure is a feature of its own, called maintenance mode.</p>
+<h3>Three cases in which DHCP fails</h3>
+<p>In all three cases the switch state is normal and only the server fails to receive an address. First, <b>a DHCP server that ignores link selection.</b> Kea has an option that produces this behavior, and it was enabled.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>sed &#x27;s/&quot;valid-lifetime&quot;/&quot;compatibility&quot;: { &quot;ignore-rai-link-selection&quot;: true }, &amp;/&#x27; kea.json &gt; run/kea-old.json; ./gw.sh server run/kea-old.json; python3 dhcp.py tray2 inband</b>
+head1 answers DHCP on 192.168.0.11:67
+tray2: no address</pre></div>
+<p>The DHCP server searches for the subnet that contains the giaddr 10.0.0.32, but its configuration has only 192.168.1.0/24, so it does not reply. With an old or in-house DHCP server, verify link selection support before using a loopback as giaddr. Second, <b>a loopback that is not advertised by BGP.</b></p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65032&quot; -c &quot;address-family ipv4 unicast&quot; -c &quot;no network 10.0.0.32/32&quot;&#x27;; sleep 3; python3 dhcp.py tray2 inband offer tray2:1 tor2:1 head1:1; ./lab.sh sh core1 &#x27;ip route get 10.0.0.32&#x27;</b>
+    0.0 ms  tray2:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    0.9 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    1.1 ms  tor2:1  DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1
+    2.0 ms  head1:1 DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 10.0.0.32, hops 1
+                    circuit-id: tor2:fortyGigE0/8:Vlan101
+                    remote-id: 22:38:14:e2:f0:1d
+                    link-selection: 192.168.1.1
+                    server-id-override: 192.168.1.1
+    2.5 ms  head1:1 OFFER 192.168.0.11 &gt; 10.0.0.32  giaddr 10.0.0.32, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: no address
+RTNETLINK answers: Network is unreachable</pre></div>
+<p>head1 sent an OFFER, but it does not arrive at <code class="nb" translate="no">tor2:1</code>, because core1 has no route to 10.0.0.32. Third, <b>use of the ISC relay.</b> It is the default relay in this image, so entering <code translate="no">config vlan dhcp_relay add</code> as it commonly appears in SONiC documentation results in this state.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh relay isc; ./gw.sh reply tor2; python3 dhcp.py tray2 inband offer tray2:1 tor2:1 head1:1; ./lab.sh sh tor2 &#x27;sudo grep -a dhcrelay /var/log/syslog | grep -a -o &quot;Discarding.*&quot; | tail -1&#x27;; ./gw.sh state</b>
+core1 sends 192.168.0.11 &gt; 192.168.1.1 to tor2
+    0.0 ms  tray2:1 DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    1.0 ms  tor2:1  VXLAN 10.0.0.32 &gt; 10.0.0.31: DISCOVER 0.0.0.0 &gt; 255.255.255.255
+    9.3 ms  head1:1 DISCOVER 10.0.0.31 &gt; 192.168.0.11  giaddr 192.168.1.1, hops 1
+                    circuit-id: tor1:vtep-101
+                    remote-id: 02:00:5e:00:01:01
+    9.8 ms  head1:1 OFFER 192.168.0.11 &gt; 192.168.1.1  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+   17.0 ms  tor2:1  DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 192.168.1.1, hops 1
+   17.9 ms  head1:1 DISCOVER 10.0.0.32 &gt; 192.168.0.11  giaddr 192.168.1.1, hops 1
+                    circuit-id: tor2:fortyGigE0/8
+                    remote-id: 02:00:5e:00:01:01
+   18.2 ms  head1:1 OFFER 192.168.0.11 &gt; 192.168.1.1  giaddr 192.168.1.1, hops 1  yiaddr 192.168.1.12, server-id 192.168.0.11
+tray2: no address
+Discarding packet received on eth3 interface that has no IPv4 address assigned.
+tor1  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 22:1a:ae:ac:48:19
+      in the MAC table this MAC is here
+tor2  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 22:38:14:e2:f0:1d
+      in the MAC table this MAC is here</pre></div>
+<p>The request arrived at head1 <b>twice</b>: the ISC relay also relays requests received over VXLAN, so tor1 and tor2 each sent one. Two OFFERs also reached the uplink of tor2. The relay, however, dropped both. The log shows the cause: <b>“Ethernet0 interface that has no IPv4 address assigned.”</b> The inter-switch links of the reference network are unnumbered, and the ISC relay processes only replies received on an interface that has an address. This relay therefore cannot be used in a fabric with unnumbered links. The last four lines show one more problem: on both ToRs only the MAC in the ASIC has a different value. Section 9 explains it.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Graceful shutdown is a well-known community (65535:0) defined in <a href="https://www.rfc-editor.org/rfc/rfc8326" target="_blank" rel="noopener">RFC 8326</a>. FRR lowers the local preference of routes that carry this community to 0. If another product is used as the core, verify that it has a policy with the same behavior. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Maintenance-Mode/" target="_blank" rel="noopener">Maintenance mode in Cumulus Linux</a> and <code class="nb" translate="no">TSA</code> in SONiC serve the same purpose. FRR was configured directly in this test, so <code class="nb" translate="no">TSA</code> was not used.</li><li>60 s and 30 s are values chosen for these virtual switches. On real equipment, they must be determined by measuring the time from BGP session establishment until all EVPN routes have been received; it can be longer with more MAC addresses. FRR&#x27;s <code class="nb" translate="no">update-delay</code> was also tested but did not reduce the loss.</li><li>One loss that occurs only on the virtual switch was removed before the measurement. When a link comes up again, FRR immediately restores the previous next hop in the kernel multipath route, before the BGP session is established. When this was left unchanged on core1, packets were forwarded to tor1 too early, and the head1-to-tray direction was interrupted for 2 to 11 seconds. At the same time APPL_DB and ASIC_DB contained only tor2. I therefore do not expect this loss on a real switch, where the ASIC forwards the packets (not verified), and <code class="nb" translate="no">no zebra nexthop kernel enable</code> was configured in FRR on core1 to make the kernel use the same routes as the ASIC. FRR is also fixing this behavior (<a href="https://github.com/FRRouting/frr/pull/22383" target="_blank" rel="noopener">FRR #22383</a>, not merged yet).</li><li>Unnumbered uplinks (uplinks without an IP address) are among the requirements of the new relay (R7 in <a href="https://github.com/sonic-net/SONiC/blob/master/doc/DHCPv4_relay/DHCPv4-relay-agent-High-Level-Design.md" target="_blank" rel="noopener">its design</a>). <a href="https://github.com/sonic-net/sonic-buildimage/pull/31717" target="_blank" rel="noopener">sonic-buildimage #31717</a>, which removes the ISC relay from the image, had not been merged as of December 25, 2026. ISC <a href="https://www.isc.org/blogs/isc-dhcp-eol/" target="_blank" rel="noopener">ended the maintenance of ISC DHCP</a>, which includes this relay, in 2022.</li></ul></details>
+</section>
+<section id="harm" aria-labelledby="h-harm"><h2 id="h-harm">9. Fault states that appear normal in show commands</h2>
+<h3>Changing the VLAN description changes the MAC in the ASIC</h3>
+<p>A description is added to VLAN 101 on tor2. This change is unrelated to the gateway.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sonic-db-cli CONFIG_DB HSET &quot;VLAN|Vlan101&quot; description inband &gt; /dev/null&#x27;; sleep 2; ./gw.sh state; ./lab.sh sh tor2 &#x27;show static-anycast-gateway&#x27;</b>
+tor1  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 02:00:5e:00:01:01
+      in the MAC table this MAC is here
+tor2  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 22:38:14:e2:f0:1d
+      in the MAC table this MAC is here
+Static Anycast Gateway Information
+MacAddress         Interfaces
+-----------------  ------------
+02:00:5e:00:01:01  Vlan101</pre></div>
+<p><b>Only the ASIC of tor2 reverted to the switch&#x27;s own MAC.</b> The values in CONFIG_DB and the kernel are unchanged, and the output of <code translate="no">show static-anycast-gateway</code> is normal. Traffic also passes, because the Linux kernel forwards the packets in this test environment. On a real switch, however, the ASIC routes. According to the PR that reports this problem, <b>packets destined for the shared MAC do not match the MAC programmed in the ASIC and are not routed.</b> It was also reported on Broadcom TH5 and TH6 switches, where it occurred at every warm reboot.</p>
+<p>The problem occurs with any change to the VLAN configuration, not only the description. The last output of section 8, in which the ASIC MAC had changed on both ToRs, is the same problem, because the ISC relay command modifies the VLAN configuration. To recover, disable SAG on that VLAN and enable it again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh repair tor2; ./gw.sh state</b>
+tor1  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 02:00:5e:00:01:01
+      in the MAC table this MAC is here
+tor2  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 02:00:5e:00:01:01
+      in the MAC table this MAC is here</pre></div>
+<h3>When the shared MAC is not blocked</h3>
+<p>The switches were rebuilt and configured without the first step of section 3 (<code class="nb" translate="no">sag open</code>). The shared MAC is advertised through EVPN.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh sag open; ./gw.sh state; ./lab.sh sh tor2 &#x27;show mac | grep -E &quot;Vlan|5E:00&quot;&#x27;</b>
+tor1  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 02:00:5e:00:01:01
+      in the MAC table this MAC is here
+tor2  Vlan101 192.168.1.1/24  MAC in SONiC 02:00:5e:00:01:01  kernel 02:00:5e:00:01:01  ASIC 02:00:5e:00:01:01
+      in the MAC table this MAC is behind 10.0.0.31
+  No.    Vlan  MacAddress         Port          Type
+    2     101  02:00:5E:00:01:01  10.0.0.31     Static</pre></div>
+<p>Traffic passes. However, the MAC table of tor2 records <b>its own gateway MAC as being behind 10.0.0.31, that is, behind tor1.</b> tor2 received the advertisement from tor1 and installed it as a MAC of the remote VTEP, and as the <code class="nb" translate="no">show mac</code> output shows, the table passed to the ASIC is the same. In this state, the test of restarting tor1 was run four times. Three runs showed no change; in one run the shared MAC was removed from the MAC table of tor2. In that run, some of the packets sent by tray2 arrived <b>twice</b>. TCP discards duplicates, so the application does not see them, but they consume additional bandwidth.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./gw.sh filter on; ./gw.sh state | tail -1; ip netns exec tray2 ping -c 6 -i 0.5 192.168.0.11 | tail -2 | head -1</b>
+      in the MAC table this MAC is missing
+6 packets transmitted, 6 received, +5 duplicates, 0% packet loss, time 2505ms</pre></div>
+<p>Configuring the filter stops the advertisement, but <b>the normal state is not restored.</b> When the entry advertised by tor1 was removed, tor2&#x27;s own entry was removed as well (<code class="nb" translate="no">missing</code>). The bridge of tor2 now handles the gateway MAC as unknown unicast and also floods it over VXLAN. tor1 routes these packets a second time, so six pings received 11 replies (<code class="nb" translate="no">+5 duplicates</code>). TCP discards duplicates, so this state also appears normal. If an entry that points to the other ToR remains, delete it, then disable SAG on that VLAN and enable it again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;docker exec swss bridge fdb del 02:00:5e:00:01:01 dev vtep-101 dst 10.0.0.31 self 2&gt; /dev/null&#x27;; ./gw.sh repair tor2; ./gw.sh state | tail -1; ip netns exec tray2 ping -c 6 -i 0.5 192.168.0.11 | tail -2 | head -1</b>
+      in the MAC table this MAC is here
+6 packets transmitted, 6 received, 0% packet loss, time 2504ms</pre></div>
+<p>tor2&#x27;s own entry was created again, and there are no duplicates. To avoid this state, <b>the filter must be configured before the gateway.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>The change of the MAC in the ASIC and the TH5 and TH6 cases are described in <a href="https://github.com/sonic-net/sonic-swss/pull/5056" target="_blank" rel="noopener">sonic-swss #5056</a>. The fix had not been merged as of December 25, 2026. <a href="https://github.com/sonic-net/sonic-swss/issues/5347" target="_blank" rel="noopener">#5347</a> is the issue that collects other SAG problems. The statement that the ASIC does not route is based on the description in this PR; the test verified only that the value in ASIC_DB changes.</li><li>The problem that occurs when a MAC advertised by another ToR equals the MAC of the local VLAN interface is being fixed in <a href="https://github.com/FRRouting/frr/pull/24916" target="_blank" rel="noopener">FRR #24916</a> (opened on December 15, 2026, not merged yet). In an FRR release that includes the fix, the filter may not be necessary. The filter on this page uses only a standard FRR feature (<code class="nb" translate="no">match mac address</code> in a route-map).</li><li>In the run with duplicates, 56,944 of all 160,000 packets arrived twice. When the entry for the shared MAC is absent from the bridge of tor2, tor2 routes the packets of tray2 locally and at the same time floods them over VXLAN, and tor1 routes them as well. This was confirmed by capturing VXLAN packets destined for the gateway MAC on the uplink of tor2. On switches where the filter was configured from the start, duplicates never occurred.</li><li>The result of configuring the filter afterwards differed from test to test. In some runs tor2&#x27;s own entry was removed, as in the output above; in others the <code class="nb" translate="no">behind 10.0.0.31</code> entry remained. The second case is the reason the recovery commands include <code class="nb" translate="no">bridge fdb del</code>.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. At real scale</h2>
+<p>The calculation is based on eight GB300 NVL72 racks with 144 trays. In NVIDIA&#x27;s reference design, the N-S network that combines management and storage has 7 leaves. One management subnet is assumed to be extended to all leaves over VXLAN.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Calculation</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">addresses for the gateway</th><td data-l="Calculation">VRR 8, anycast gateway 1</td><td data-l="Meaning">VRR needs one per leaf (7) plus the shared one, and one more with every new leaf</td></tr><tr><th scope="row">addresses for trays</th><td data-l="Calculation">144 reservations + a pool</td><td data-l="Meaning">fits in one /24 (254) with a margin of about 100; if the rack count is planned to double, start with a /23</td></tr><tr><th scope="row">gateway replies to one ARP request</th><td data-l="Calculation">7</td><td data-l="Meaning">every leaf with this subnet replies (section 4); if even one MAC differs, the MAC used by a server is not determined</td></tr><tr><th scope="row">all trays power on at once</th><td data-l="Calculation">288 broadcasts (DISCOVER, REQUEST)</td><td data-l="Meaning">replicated to every leaf; the default SONiC CoPP traps at most 100 DHCP and DHCPv6 packets per second to the CPU; the excess is dropped and retransmitted</td></tr><tr><th scope="row">one leaf restarts</th><td data-l="Calculation">36 trays run on one link</td><td data-l="Meaning">without the section 8 delays, half of the packets these trays send from LACP up to BGP convergence are lost</td></tr></tbody></table></div>
+<p>The last row occurs more often during upgrades than during failures. At every switch software upgrade the 7 leaves restart one after another, and each time 36 trays enter this state. More leaves also mean more EVPN routes, so the interval between BGP session establishment and the reception of the EVPN routes may become longer (not measured). Therefore <b>automate the procedure of drain, restart, wait and return to service.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>The number of leaves is from the <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a>; extending one subnet to all leaves is an assumption made for the calculation. The document does not describe how to divide the subnets. With a separate subnet per rack, the scope of the gateway and of broadcasts is reduced. Even in that case, this page applies unchanged when a server is connected to two leaves.</li><li>100 per second is the CoPP setting of this image (<code class="nb" translate="no">queue4_group3</code>, cir 100, cbs 100). The virtual switch has no ASIC to enforce this limit, so whether packets are actually dropped was not verified. Whether DHCP packets replicated over VXLAN are also counted against this limit may depend on the ASIC.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead><tbody><tr><th scope="row">gateway address and MAC</th><td data-l="Value">the same on every ToR with this subnet</td><td data-l="Why">if one differs, packets are lost when that ToR goes down (section 4)</td></tr><tr><th scope="row">EVPN filter</th><td data-l="Value">do not advertise the shared MAC; apply before the gateway</td><td data-l="Why">without it the MAC table records the local gateway MAC behind another ToR (section 9)</td></tr><tr><th scope="row">migrating from old addresses</th><td data-l="Value">add new address → change server gateway → remove old address</td><td data-l="Why">in any other order there is no gateway in between</td></tr><tr><th scope="row">Loopback0</th><td data-l="Value">different on every ToR; advertised by BGP</td><td data-l="Why">the only address that distinguishes the ToRs; VTEP, relay and ping use it (sections 4 and 6)</td></tr><tr><th scope="row">DHCP relay</th><td data-l="Value">on every ToR: giaddr = Loopback0, with link selection</td><td data-l="Why">replies return to the ToR that relayed (section 6)</td></tr><tr><th scope="row">relay type</th><td data-l="Value">has_sonic_dhcpv4_relay = True, feature dhcp_relay enabled</td><td data-l="Why">the ISC relay drops replies received on unnumbered uplinks (section 8)</td></tr><tr><th scope="row">DHCP server</th><td data-l="Value">check that it supports link selection; reservations by MAC and a small pool</td><td data-l="Why">without support it does not reply (section 8)</td></tr><tr><th scope="row">LACP fallback</th><td data-l="Value">port channels of servers that boot over the network, on both ToRs</td><td data-l="Why">the OFFER has to reach the server before there is a bond (section 7)</td></tr><tr><th scope="row">when a ToR starts</th><td data-l="Value">delay the server-facing ports; boot with graceful shutdown and remove it later</td><td data-l="Why">with the port delay alone, packets toward the servers are lost (section 8)</td></tr><tr><th scope="row">planned maintenance</th><td data-l="Value">graceful shutdown before power-off, then shut down the server-facing ports</td><td data-l="Why">traffic is drained first (section 8)</td></tr><tr><th scope="row">after any change to a VLAN</th><td data-l="Value">check the MAC in ASIC_DB</td><td data-l="Why">CONFIG_DB and the show command do not reveal it (section 9)</td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Check and action</th></tr></thead><tbody><tr><th scope="row">the same subnet is reachable, other subnets are not</th><td data-l="Cause">the gateway is down, the server ARP entry has a different MAC, or the MAC in the ASIC differs</td><td data-l="Check and action">check the gateway MAC with ip neigh on the server and compare it with the MAC in ASIC_DB of each ToR</td></tr><tr><th scope="row">ping from a ToR to a healthy server fails</th><td data-l="Cause">the source was the shared address, so the reply went to another ToR</td><td data-l="Check and action">repeat with the loopback address specified in ping -I</td></tr><tr><th scope="row">no address is assigned, and the DHCP server log shows no request</th><td data-l="Cause">the relay is not running, or the request does not reach it</td><td data-l="Check and action">check that the relay process is dhcp4relay; capture the DISCOVER on the uplink</td></tr><tr><th scope="row">the DHCP log shows an OFFER, but the server does not receive it</th><td data-l="Cause">no route to the giaddr, or it went to another ToR, or the port channel is down</td><td data-l="Check and action">check in order: the giaddr is a loopback, the core has a route to it, the server-facing port channel has fallback</td></tr><tr><th scope="row">only servers in some racks receive no address</th><td data-l="Cause">one ToR lacks the relay settings, or its loopback is not advertised</td><td data-l="Check and action">compare DHCPV4_RELAY on all ToRs; look for the route to each loopback on the core</td></tr><tr><th scope="row">duplicate packets arrive</th><td data-l="Cause">the shared MAC was advertised through EVPN, and the MAC table is incorrect</td><td data-l="Check and action">check for the shared MAC in the type-2 routes on the core and in show mac on each ToR; configure the filter, then delete the remaining entry</td></tr><tr><th scope="row">ToR restarts interrupt traffic for a few seconds</th><td data-l="Cause">LACP, BGP and EVPN become ready at different times</td><td data-l="Check and action">first measure which direction is interrupted; if server transmit, delay the server-facing ports; if server receive, apply the delay on the core</td></tr></tbody></table></div>
+<p>DHCP failure analysis consists of finding <b>how far the OFFER reached</b>. Capturing in turn on the link of head1, on the uplink of the ToR that relayed the request and on the link of the server narrows down the location within three captures. All DHCP tests on this page were verified with this method.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. Key commands</h2>
+<p>All 12 were run and verified: the 2 that show BGP routes on core1, the last one, which shows the Kea log, on the DHCP server, and the remaining 9 on tor2.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Function</th></tr></thead><tbody><tr><td translate="no">show static-anycast-gateway</td><td>the shared MAC and the VLAN interfaces that use it, as stored in CONFIG_DB</td></tr><tr><td translate="no">ip -br link show Vlan101; ip -4 -br addr show Vlan101</td><td>MAC and address of the gateway in the kernel</td></tr><tr><td translate="no">for k in $(sonic-db-cli ASIC_DB KEYS &quot;*ROUTER_INTERFACE:<wbr>*&quot;); do sonic-db-cli ASIC_DB HGETALL &quot;$k&quot; | grep TYPE_VLAN | grep -o &quot;SRC_MAC[^,}]*&quot;; done</td><td>the MAC of the gateway in the ASIC; it must match the two above</td></tr><tr><td translate="no">docker exec swss bridge fdb show | grep -i 02:<wbr>00:<wbr>5e:<wbr>00:<wbr>01:<wbr>01</td><td>the shared MAC in the MAC table; master Bridge permanent must be there, and dst means it was learned as a MAC of the other ToR</td></tr><tr><td translate="no">vtysh -c &quot;show evpn mac vni 101 mac 02:<wbr>00:<wbr>5e:<wbr>00:<wbr>01:<wbr>01&quot;</td><td>the shared MAC in FRR; SVI-Mac: it belongs to this ToR</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn route type 2&quot; | grep -c 02:<wbr>00:<wbr>5e</td><td>how many times the shared MAC went out to other switches; it must be 0</td></tr><tr><td translate="no">vtysh -c &quot;show bgp ipv4 unicast 192.<wbr>168.<wbr>1.<wbr>0/<wbr>24&quot;</td><td>the ToRs that advertise the subnet; localpref 0: that ToR is still drained</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGETALL &quot;DHCPV4_RELAY|<wbr>Vlan101&quot;</td><td>the relay settings of a VLAN</td></tr><tr><td translate="no">show feature status dhcp_relay | tail -1</td><td>is the relay container on</td></tr><tr><td translate="no">docker exec dhcp_relay ps ax | grep -oE &quot;/usr/<wbr>sbin/<wbr>dhc.<wbr>*&quot; | grep -v grep</td><td>the relay that really runs: dhcp4relay is the new one, dhcrelay the ISC one</td></tr><tr><td translate="no">show dhcp_relay ipv4 counters</td><td>DHCP messages received and sent, per VLAN and port. They do not appear at once; look after about 30 seconds</td></tr><tr><td translate="no">grep -E &#x27;DHCP4_LEASE|<wbr>DHCP4_SUBNET&#x27; /var/<wbr>log/<wbr>kea/<wbr>kea-dhcp4.<wbr>log | tail -3</td><td>the addresses the DHCP server gave out</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. Not verified</h2>
+<ul><li>ASIC behavior. The Linux kernel forwarded the packets. Not verified: whether traffic is actually interrupted when the MAC in the ASIC changes (section 9), how the DHCP rate limit is applied (section 10), and whether on a real ASIC the relay also receives a DISCOVER that arrives on a member port of a port channel in the down state (section 7).</li><li>Timing on real equipment. The 30 s and 60 s of section 8 are valid only for this test environment.</li><li>DHCP relay inside a tenant VRF. Each VRF needs its own address to receive replies, and additional configuration is required when the DHCP server is in another VRF.</li><li>IPv6. DHCPv6 and router advertisements work differently.</li><li>VRRP and VRR were not configured. The comparison in section 1 is based on documentation.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Designs of AI data centres: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">NVIDIA Mission Control: N-S network configurations</a> · <a href="https://docs.nvidia.com/dgx-basepod/deployment-guides/dgx-basepod-b200/latest/b300/b300-network.html" target="_blank" rel="noopener">NVIDIA DGX B300: network configuration</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA: logical architecture</a> · <a href="https://github.com/dsx-ai-factory/infra-controller/blob/main/docs/provisioning/ip-and-network-configuration.md" target="_blank" rel="noopener">NVIDIA infra-controller: IP and network configuration</a></span><span>Standards and documentation: <a href="https://www.rfc-editor.org/rfc/rfc2131" target="_blank" rel="noopener">RFC 2131 (DHCP)</a> · <a href="https://www.rfc-editor.org/rfc/rfc3046" target="_blank" rel="noopener">RFC 3046 (option 82)</a> · <a href="https://www.rfc-editor.org/rfc/rfc3527" target="_blank" rel="noopener">RFC 3527 (link selection)</a> · <a href="https://www.rfc-editor.org/rfc/rfc5107" target="_blank" rel="noopener">RFC 5107 (server identifier override)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8326" target="_blank" rel="noopener">RFC 8326 (graceful BGP session shutdown)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9568" target="_blank" rel="noopener">RFC 9568 (VRRP)</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-517/Layer-1-and-Switch-Ports/DHCP/DHCP-Relays/" target="_blank" rel="noopener">Cumulus Linux: DHCP relays</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Virtual-Router-Redundancy-VRR/" target="_blank" rel="noopener">Cumulus Linux: VRR</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Maintenance-Mode/" target="_blank" rel="noopener">Cumulus Linux: maintenance mode</a> · <a href="https://kea.readthedocs.io/en/latest/arm/dhcp4-srv.html" target="_blank" rel="noopener">Kea: DHCPv4 server</a></span><span>SONiC, FRR: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/sag/sag-HLD.md" target="_blank" rel="noopener">SONiC static anycast gateway design</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/DHCPv4_relay/DHCPv4-relay-agent-High-Level-Design.md" target="_blank" rel="noopener">SONiC DHCPv4 relay design</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VxLAN_Multihoming.md" target="_blank" rel="noopener">SONiC EVPN multihoming design</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/4615" target="_blank" rel="noopener">sonic-swss #4615</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/5056" target="_blank" rel="noopener">#5056</a> · <a href="https://github.com/sonic-net/sonic-swss/issues/5347" target="_blank" rel="noopener">#5347</a> · <a href="https://github.com/sonic-net/sonic-buildimage/pull/31717" target="_blank" rel="noopener">sonic-buildimage #31717</a> · <a href="https://github.com/FRRouting/frr/pull/24916" target="_blank" rel="noopener">FRR #24916</a> · <a href="https://github.com/FRRouting/frr/pull/22383" target="_blank" rel="noopener">#22383</a></span><span>Related pages: <a href="/en/net/multihoming/">EVPN multihoming</a> · <a href="/en/net/evpn/">VXLAN and EVPN</a> · <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/ecmp/">ECMP</a></span><span>Test environment: 2026-12-26, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12), with Kea 2.4.1. After the switches were rebuilt, a script ran the commands shown with a prompt in the order of this page and recorded the output. The switches were rebuilt once more before the filter test of section 9.</span><span>Documents and sources were downloaded and checked on December 25, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="gw-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 12 of 25</a> <a class="site-order-pn" href="/en/net/multihoming/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">EVPN multihoming: redundant ToRs with ESI-LAG</span></a> <a class="site-order-pn" href="/en/net/srv6/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">SRv6 uSID: source routing by the sending NIC</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

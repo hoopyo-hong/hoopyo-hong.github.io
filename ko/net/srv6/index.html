@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SRv6 uSID: 송신 측 NIC 의 source routing</title>
+<meta name="description" content="2026년에 공개된 OpenAI 와 Microsoft 의 GPU 망에서는 스위치의 dynamic routing 을 비활성화하고 송신 측 NIC 가 packet 마다 경로를 지정한다. SONiC 스위치 네 대에 uSID 를 설정해 hop 별 destination address 의 변화, NIC 의 장애 경로 우회, probe 를 이용한 장애 링크 식별, BGP 없는 운영에서 새로 생기는 장애를 시험한다."><meta property="og:title" content="SRv6 uSID: 송신 측 NIC 의 source routing"><meta property="og:description" content="2026년에 공개된 OpenAI 와 Microsoft 의 GPU 망에서는 스위치의 dynamic routing 을 비활성화하고 송신 측 NIC 가 packet 마다 경로를 지정한다. SONiC 스위치 네 대에 uSID 를 설정해 hop 별 destination address 의 변화, NIC 의 장애 경로 우회, probe 를 이용한 장애 링크 식별, BGP 없는 운영에서 새로 생기는 장애를 시험한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/srv6/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/srv6/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/srv6/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/srv6/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("srv6-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 13 · 경로 선택</span>
+<h1>SRv6 uSID: 송신 측 NIC 의 source routing</h1>
+<p class="lede">이전 글까지는 스위치가 경로를 정했다. 스위치는 BGP 로 경로를 학습하고 ECMP hash 로 링크를 선택했다. 2026년에 공개된 OpenAI 와 Microsoft 의 GPU 망은 반대다. 스위치의 dynamic routing 을 비활성화하고, 송신 측 NIC 가 packet 마다 경유할 스위치를 순서대로 지정한다. 이때 쓰는 형식이 SRv6 uSID 다. 이 글에서는 기준망의 스위치 네 대에 uSID 를 설정하고, destination address 가 hop 마다 바뀌는 과정과 NIC 가 장애 spine 을 우회하는 과정을 측정한다. BGP 를 모두 비활성화한 상태에서도 시험하고, 이 방식에서 새로 생기는 장애도 재현한다.</p>
+<div class="keep"><b>핵심 세 가지</b>
+<ol class="keep3">
+<li><b>destination address 가 곧 경로다.</b> IPv6 주소 하나에 경유할 스위치의 uSID 를 순서대로 나열한다. 스위치는 자신의 uSID 를 제거하고 나머지를 앞으로 shift 한다. 스위치에 필요한 것은 자신의 uSID 와 neighbor 의 uSID 로 가는 static route 뿐이다.</li>
+<li><b>장애를 우회하는 것은 SRv6 가 아니라 NIC 다.</b> spine 하나가 packet 을 전달하지 않을 때, BGP 와 ECMP 에서는 QP 16개 가운데 9개가 측정이 끝날 때까지 복구되지 않았다. 경로를 선택하는 NIC 는 그 spine 을 경유하는 경로를 모두 제외하고 손실된 packet 을 재전송했다. SRv6 용 static route 에는 장애 경로를 우회하는 기능이 없으므로, 이런 NIC 가 없는 망에서는 dynamic routing 을 유지해야 한다.</li>
+<li><b>장애 링크를 즉시 특정할 수 있다.</b> 경로를 송신 측에서 정하므로, probe 가 손실된 경로로 장애 링크를 특정한다. packet 의 5 % 가 손실되는 링크 하나를 링크마다 probe 500개를 보내 찾았다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">16 bit</b><span>스위치 하나의 uSID. IPv6 주소 하나에 6개까지 들어간다</span></div><div><b class="k">40 byte</b><span>packet 마다 추가되는 길이. IPv6 헤더 하나다</span></div><div><b class="k">9 → 0</b><span>spine 이 전달을 중단한 뒤 복구되지 않은 연결. ECMP 의 QP 16개와 경로를 선택하는 NIC</span></div><div><b class="k">3 ms</b><span>첫 경로를 제외한 뒤 같은 spine 을 경유하는 네 경로를 모두 제외하기까지의 소요 시간</span></div><div><b class="k">0</b><span>GPU 망에 필요한 BGP 세션</span></div><div><b class="k">216</b><span>GB300 NVL72 랙 8대의 망에서 서로 다른 leaf 에 연결된 두 NIC 사이의 경로 수 (plane 하나, 링크까지 지정할 때)</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#why">도입 이유</a></li><li><a href="#plan">IP plan 과 uSID</a></li><li><a href="#before">BGP 와 ECMP 의 한계</a></li><li><a href="#set">설정</a></li><li><a href="#state">packet walk</a></li><li><a href="#ua">링크 지정 (uA)</a></li><li><a href="#nic">NIC 의 경로 선택</a></li><li><a href="#probe">장애 링크 찾기</a></li><li><a href="#fail">BGP 없는 운영</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">증상과 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 SRv6 를 쓰는 이유</h2>
+<p>SRv6 uSID 에서는 송신 측이 <b>경유할 스위치의 식별자를 destination address 에 순서대로 나열한다.</b> 스위치는 맨 앞의 식별자가 자신의 것이면 제거하고, 다음 식별자가 가리키는 스위치로 전달한다(<a href="https://www.rfc-editor.org/rfc/rfc9800" target="_blank" rel="noopener">RFC 9800</a> 의 NEXT-CSID). 이 식별자 하나가 <b>uSID</b>(micro segment identifier)다. 경로별 상태가 스위치에 없으므로 경로를 바꿔도 스위치의 routing table 은 그대로다. BGP 와 ECMP 에서는 hop 마다 스위치가 routing table 과 hash 로 다음 링크를 정하므로, 송신 측에서 경로를 지정할 수 없다.</p>
+<p>송신 측에서 경로를 정하는 방식이 source routing 이다. GPU 망에서 이 방식을 쓰는 것은 NIC 의 기능이 달라졌기 때문이다. MRC 를 지원하는 NIC 는 QP 하나의 packet 을 수백 개의 경로로 분산하고, 응답이 없는 경로를 제외하고, 손실된 packet 만 재전송한다. <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a>에는 이런 NIC 를 BGP 와 ECMP 위에서 쓸 때의 문제가 네 가지로 정리되어 있다.</p>
+<ol class="steps">
+<li><b>NIC 가 경로를 모른다.</b> ECMP 에서는 UDP port 를 바꾸면 경로가 달라지지만, 어느 스위치를 경유할지는 hash 가 정하므로 송신 측에서는 알 수 없다. 장애 경로는 우회할 수 있어도 <b>장애 링크가 어느 것인지</b>는 알 수 없다.</li>
+<li><b>장애에 두 번 대응한다.</b> 먼저 NIC 가 장애 경로를 우회한다. 그 뒤에 BGP 가 경로를 변경하면 hash 결과가 바뀌어, NIC 가 조정한 부하 분산이 유지되지 않는다.</li>
+<li><b>포트 수가 많은 스위치에서는 ECMP group 이 지나치게 늘어난다.</b> 512포트 leaf 에서는 uplink 256개가 group 하나를 이룬다. 대부분의 spine 에 down 된 링크가 하나씩만 있어도 목적지 leaf 마다 사용할 수 있는 spine 이 달라지므로, 큰 group 이 거의 leaf 수만큼 필요하다.</li>
+<li><b>BGP 가 정상이어도 packet 이 전달된다는 보장은 없다.</b> 링크와 BGP 세션은 정상인데 스위치가 packet 을 전달하지 않는 장애가 실제로 있었다. BGP 는 이 장애를 감지하지 못한다. 3절에서 재현한다.</li>
+</ol>
+<p>그래서 이 논문의 망에서는 <b>스위치의 dynamic routing 을 비활성화하고 장애 처리를 NIC 에 맡겼다.</b> 스위치에는 설치할 때 정한 static route 만 있다. spine 을 재부팅할 때도 학습 작업과 일정을 조율하지 않는다. NIC 가 그 spine 을 경유하는 경로를 제외했다가, spine 이 복구되면 다시 사용한다.</p>
+<h3>적용 사례</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">설계</th><th scope="col">경로 선택 주체</th><th scope="col">스위치의 routing</th><th scope="col">SRv6</th></tr></thead><tbody><tr><th scope="row">OpenAI, Microsoft: MRC (GPU 망, 2026)</th><td data-l="경로 선택 주체">NIC, packet 마다</td><td data-l="스위치의 routing">static. BGP 를 쓰지 않는다</td><td data-l="SRv6">uN: 스위치를 지정한다</td></tr><tr><th scope="row">Google Virgo (GPU 망, 2026)</th><td data-l="경로 선택 주체">스위치의 adaptive routing. 베어메탈 고객은 송신 측</td><td data-l="스위치의 routing">—</td><td data-l="SRv6">자체 host stack 을 쓰는 베어메탈 고객용</td></tr><tr><th scope="row">NVIDIA GB300 NVL72 참조 설계 (Spectrum-X)</th><td data-l="경로 선택 주체">스위치, packet 마다 (adaptive routing)</td><td data-l="스위치의 routing">BGP</td><td data-l="SRv6">쓰지 않는다</td></tr><tr><th scope="row">Meta 의 regional backbone (2026)</th><td data-l="경로 선택 주체">traffic engineering</td><td data-l="스위치의 routing">—</td><td data-l="SRv6">region 이 다른 AI 클러스터를 연결하는 망에 쓴다</td></tr><tr><th scope="row">Alibaba eCore (데이터센터 간)</th><td data-l="경로 선택 주체">traffic engineering</td><td data-l="스위치의 routing">—</td><td data-l="SRv6">SONiC 스위치에서 uSID 를 쓴다</td></tr></tbody></table></div>
+<p>표에서 두 가지가 확인된다. 첫째, <b>GPU 망에서 SRv6 가 유일한 방식은 아니다.</b> 기준망이 따르는 NVIDIA 의 참조 설계에서는 스위치가 packet 마다 링크를 선택한다. 이 방식은 다음 글에서 다룬다. 둘째, GPU 망에 SRv6 를 쓰는 두 사례에서는 모두 송신 측이 경로를 선택한다. MRC 에서는 NIC 가, Virgo 에서는 고객의 host stack 이 선택한다. 그래서 이 글에서도 스위치 설정과 함께 송신 측의 동작을 시험한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>네 가지 이유와 운영 방식은 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a> 2.2–2.4절과 5절, <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">OpenAI 의 글</a>에 있다. 논문의 망에서는 NVIDIA ConnectX-8, AMD Pollara 와 Vulcano, Broadcom Thor Ultra 가 MRC 를, NVIDIA Spectrum-4⁠·5(Cumulus Linux 와 SONiC)와 Arista EOS(Broadcom Tomahawk 5)가 SRv6 를 지원한다. <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">Microsoft 의 OCP 2025 발표</a>에는 SONiC 스위치의 설정 방식이 나온다.</li><li>Virgo 는 <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-google-virgo/" target="_blank" rel="noopener">OCP 2026 발표의 소개 글</a>, Meta 는 <a href="https://engineering.fb.com/2026/10/12/open-source/ocp-summit-2026-powering-ai-with-open-innovations-in-scale-up-scale-out-and-scale-across-networks/" target="_blank" rel="noopener">OCP 2026 글</a>, Alibaba 는 <a href="https://datatracker.ietf.org/meeting/126/materials/slides-126-srv6ops-23-srv6-sonic-01" target="_blank" rel="noopener">IETF 126 의 SONiC 발표 자료</a>, NVIDIA 의 참조 설계는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a> 와 <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X 논문</a>에서 확인했다. “—” 는 읽은 자료에 나오지 않는다는 뜻이다.</li><li>SRv6 의 기본 규격은 <a href="https://www.rfc-editor.org/rfc/rfc8986" target="_blank" rel="noopener">RFC 8986</a>, 주소 하나에 SID 여러 개를 나열하는 형식은 <a href="https://www.rfc-editor.org/rfc/rfc9800" target="_blank" rel="noopener">RFC 9800</a>(2025년)이다. RFC 9800 에서는 uSID 를 CSID, 이 글에서 쓰는 방식을 NEXT-CSID 라고 한다. uN 은 End, uA 는 End.X 에 NEXT-CSID 를 적용한 것이다. AI 망에서 쓰는 방법은 <a href="https://www.ietf.org/archive/id/draft-filsfils-srv6ops-srv6-ai-backend-05.txt" target="_blank" rel="noopener">IETF draft</a>(Cisco, OpenAI, Microsoft, NVIDIA 등)로 정리되고 있다.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. IP plan: 기존 주소와 새로 할당하는 uSID</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="leaf 두 대와 spine 두 대에 uSID 를 할당한 망. tray1 에서 leaf1, spine1, leaf2 를 거쳐 tray2 로 간다" style="min-width:780px"><line x1="286" y1="62" x2="286" y2="170" class="wire r0"/><line x1="316" y1="62" x2="316" y2="170" class="wire"/><line x1="344" y1="62" x2="646" y2="170" class="wire"/><line x1="374" y1="62" x2="676" y2="170" class="wire r0"/><line x1="646" y1="62" x2="344" y2="170" class="wire"/><line x1="676" y1="62" x2="374" y2="170" class="wire"/><line x1="704" y1="62" x2="704" y2="170" class="wire"/><line x1="734" y1="62" x2="734" y2="170" class="wire"/><rect x="250.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="330.0" y="32.0" class="t tb keep" text-anchor="middle">spine1</text><text x="330.0" y="52.0" class="t tb tn keep" text-anchor="middle">d001</text><rect x="610.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="690.0" y="32.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="52.0" class="t tb tn keep" text-anchor="middle">d002</text><rect x="250.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="330.0" y="192.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="330.0" y="212.0" class="t tb tn keep" text-anchor="middle">d101</text><rect x="610.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="690.0" y="192.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="690.0" y="212.0" class="t tb tn keep" text-anchor="middle">d102</text><line x1="330" y1="222" x2="330" y2="276" class="wire r0"/><text x="340.0" y="254.0" class="t tb tn keep" text-anchor="start">a5</text><rect x="250.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="330.0" y="298.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="330.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><line x1="690" y1="222" x2="690" y2="276" class="wire r0"/><text x="700.0" y="254.0" class="t tb tn keep" text-anchor="start">a6</text><rect x="610.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="690.0" y="298.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="690.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><text x="14.0" y="30.0" class="t tb sm keep" text-anchor="start">uSID d001, d002</text><text x="14.0" y="47.0" class="t sm" text-anchor="start">spine 의 uSID</text><text x="14.0" y="190.0" class="t tb sm keep" text-anchor="start">uSID d101, d102</text><text x="14.0" y="207.0" class="t sm" text-anchor="start">leaf 의 uSID</text><text x="14.0" y="250.0" class="t tb sm keep" text-anchor="start">uSID a5, a6</text><text x="14.0" y="267.0" class="t sm" text-anchor="start">leaf downlink 포트의 uSID</text><text x="14.0" y="296.0" class="t tb sm keep" text-anchor="start">IPv4</text><text x="14.0" y="313.0" class="t sm" text-anchor="start">RoCEv2 가 쓰는 주소. 변경 없음</text><text x="926.0" y="100.0" class="t sm" text-anchor="end">색으로 표시한 경로</text><text x="926.0" y="120.0" class="t tb sm tn keep" text-anchor="end">d101 → d001 → d102 → a6</text><text x="926.0" y="140.0" class="t sm" text-anchor="end">스위치 쌍마다 링크 2개</text></svg></div><figcaption>그림 1. 이 글에서 쓰는 E-W 망. 스위치와 leaf 의 downlink 포트에 16 bit uSID 를 하나씩 할당했다. 색으로 표시한 선이 경로 하나이고, 경유 지점의 uSID 를 순서대로 나열하면 그 경로가 된다.</figcaption></figure>
+<p><a href="/ko/net/ip-plan/">기준망</a>의 E-W 망을 그대로 쓴다. <a href="/ko/net/ecmp/">ECMP 글</a>처럼 leaf 와 spine 사이의 링크는 두 개씩이고, 두 링크를 a 와 b 로 구분한다. 주소가 설정된 장비와 서브넷은 다음과 같다. <b>RoCEv2 가 쓰는 IPv4 주소는 바뀌지 않는다.</b> GPU 의 통신 라이브러리는 SRv6 를 인식하지 않는다.</p>
+<div class="tbl-scroll"><table class="stk" style="--tw:35.0em"><colgroup><col style="--w:15.6em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">주소</th><th scope="col">위치</th><th scope="col">용도</th></tr></thead><tbody><tr><th scope="row">172.16.0.0/31, 172.16.64.2/31</th><td data-l="위치">tray1 rail0, tray2 rail1</td><td data-l="용도">RoCEv2 의 주소. inner 헤더에 들어간다</td></tr><tr><th scope="row">2001:db8:d101:a5::/127</th><td data-l="위치">tray1 rail0 (::0)과 leaf1 의 포트 5 (::1)</td><td data-l="용도">outer 헤더의 source address</td></tr><tr><th scope="row">2001:db8:d001:d101:1::/127</th><td data-l="위치">spine1 (::0)과 leaf1 (::1), 링크 a</td><td data-l="용도">static route 의 next hop. 링크마다 하나씩, 모두 8개</td></tr></tbody></table></div>
+<p>다음은 새로 할당하는 uSID 다. <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">Microsoft 가 공개한 방식</a>을 따랐다. 모든 uSID 앞에는 같은 32 bit(<code class="nb" translate="no">fcbb:bbbb</code>)가 붙는다. 이 부분이 <b>block</b> 이고, 해당 주소가 uSID 로 지정한 경로임을 나타낸다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">uSID</th><th scope="col">의미</th><th scope="col">이 uSID 가 설치되는 곳</th></tr></thead><tbody><tr><th scope="row">d101, d102</th><td data-l="의미">leaf1, leaf2</td><td data-l="이 uSID 가 설치되는 곳">해당 leaf 와 모든 spine</td></tr><tr><th scope="row">d001, d002</th><td data-l="의미">spine1, spine2</td><td data-l="이 uSID 가 설치되는 곳">해당 spine 과 모든 leaf</td></tr><tr><th scope="row">a5, a6</th><td data-l="의미">leaf 의 downlink 포트 5, 6</td><td data-l="이 uSID 가 설치되는 곳">해당 leaf 만. 다른 leaf 에서도 같은 uSID 를 재사용한다</td></tr><tr><th scope="row">fe01–fe04</th><td data-l="의미">스위치의 포트 1–4 (6절에서 추가)</td><td data-l="이 uSID 가 설치되는 곳">해당 스위치만</td></tr></tbody></table></div>
+<p><b>uSID 는 인터페이스에 설정하는 주소가 아니다.</b> 스위치의 routing table 에 있는 /48 prefix 다. <code class="nb" translate="no">fcbb:bbbb:d101::/48</code> 로 들어온 packet 의 처리 방식을 leaf1 에 설정하는 것이고, <code class="nb" translate="no">ip addr</code> 에는 표시되지 않는다. 스위치에 설치되는 uSID 는 자신의 uSID 와 직접 연결된 스위치의 uSID 뿐이다. leaf1 에는 leaf2 의 uSID 가 없다.</p>
+<p>파일은 세 개다. 기준망 글과 ECMP 글의 파일이 있는 디렉터리에 저장하고, <code class="nb" translate="no">./refnet.sh ew</code> 로 E-W 망의 스위치 네 대를 기동한 다음 이 글의 순서대로 실행한다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: 기준망의 주소표에 uSID 를 추가한 것</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: the uSID of every switch in the block fcbb:bbbb::/32, and the switch at the other end of ports 1 to 4
+usid   leaf1   d101   spine1 spine2 spine1 spine2
+usid   leaf2   d102   spine1 spine2 spine1 spine2
+usid   spine1  d001   leaf1 leaf2 leaf1 leaf2
+usid   spine2  d002   leaf1 leaf2 leaf1 leaf2
+# server  NIC   its port of the leaf, as the last uSID
+last   tray1   rail0  leaf1:5  a5
+last   tray2   rail1  leaf2:6  a6
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">srv6.sh</code>: 스위치와 tray 의 SRv6 설정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-srv6" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-srv6" translate="no"><code>#!/bin/bash
+# srv6.sh: static SRv6 uSID on the reference network, from the usid and last lines of plan.txt.   (run as root, after ecmp.sh cables)
+#   links                     an IPv6 /127 on every cable between two switches and on the cables of the two rail NICs
+#   un                        every switch: its locator, its uN SID, a static route to the uSID of every neighbor and server port,
+#                             and a blackhole route for all other uSIDs
+#   ua                        every switch: a uA SID for each port to another switch, fe01 for port 1
+#   nic                       the two trays: decapsulation, and a source address for the outer header
+#   path tray1 USID...        everything from tray1 to the other tray takes this path, for example  path tray1 d101 d001 d102 a6
+#   path tray1 off            back to plain IPv4
+#   addresses                 the destination address of the packets from tray1 on every cable
+#   quiet SWITCH on|off       the switch forwards nothing, but its links, its CPU and BGP go on
+#   lossy A:P N|off           one in N packets that port P of switch A sends is lost
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;; mkdir -p run
+B=fcbb:bbbb; D=2001:db8
+L() { ./lab.sh sh &quot;$@&quot;; }
+usid() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;usid&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
+far() { awk -v s=&quot;$1&quot; -v p=&quot;$2&quot; &#x27;$1 == &quot;usid&quot; &amp;&amp; $2 == s { print $(3 + p) }&#x27; plan.txt; }
+last() { awk -v s=&quot;$1:&quot; &#x27;$1 == &quot;last&quot; &amp;&amp; index($4, s) == 1 { print substr($4, length(s) + 1), $5, $2, $3 }&#x27; plan.txt; }          # port, uSID, server, NIC
+eth() { echo &quot;Ethernet$((($1 - 1) * 4))&quot;; }
+net() { local a=$1 b=$2 c=$(((($3 - 1) / 2) + 1)); case $a in spine*) echo &quot;$D:$(usid &quot;$a&quot;):$(usid &quot;$b&quot;):$c::0 $D:$(usid &quot;$a&quot;):$(usid &quot;$b&quot;):$c::1&quot; ;; *) echo &quot;$D:$(usid &quot;$b&quot;):$(usid &quot;$a&quot;):$c::1 $D:$(usid &quot;$b&quot;):$(usid &quot;$a&quot;):$c::0&quot; ;; esac; }  # my address, the neighbor&#x27;s
+switches=$(awk &#x27;$1 == &quot;usid&quot; { print $2 }&#x27; plan.txt)
+db() { echo &quot;sonic-db-cli CONFIG_DB HSET &#x27;$1&#x27; $2 &gt; /dev/null; &quot;; }
+case ${1:-} in
+links)
+  for s in $switches; do c=
+    for p in 1 2 3 4; do read -r me _ &lt;&lt;&lt; &quot;$(net &quot;$s&quot; &quot;$(far &quot;$s&quot; $p)&quot; $p)&quot;; c+=&quot;sudo config interface ip add $(eth $p) $me/127; &quot;; done
+    while read -r p u _; do [ -n &quot;$p&quot; ] &amp;&amp; c+=&quot;sudo config interface ip add $(eth &quot;$p&quot;) $D:$(usid &quot;$s&quot;):$u::1/127; &quot;; done &lt;&lt;&lt; &quot;$(last &quot;$s&quot;)&quot;
+    L &quot;$s&quot; &quot;$c&quot; &amp; done; wait ;;
+un)
+  for s in $switches; do u=$(usid &quot;$s&quot;); c=$(db &quot;SRV6_MY_LOCATORS|main&quot; &quot;prefix $B:$u::&quot;)$(db &quot;SRV6_MY_SIDS|main|$B:$u::/48&quot; &quot;action uN&quot;)$(db &quot;STATIC_ROUTE|default|$B::/32&quot; &quot;blackhole true nexthop :: advertise false&quot;)
+    for n in $(for p in 1 2 3 4; do far &quot;$s&quot; $p; done | sort -u); do hop= ; port=
+      for p in 1 2 3 4; do [ &quot;$(far &quot;$s&quot; $p)&quot; = &quot;$n&quot; ] || continue; read -r _ it &lt;&lt;&lt; &quot;$(net &quot;$s&quot; &quot;$n&quot; $p)&quot;; hop+=&quot;,$it&quot;; port+=&quot;,$(eth $p)&quot;; done
+      c+=$(db &quot;STATIC_ROUTE|default|$B:$(usid &quot;$n&quot;)::/48&quot; &quot;nexthop ${hop#,} ifname ${port#,} advertise false&quot;); done
+    while read -r p a _; do [ -n &quot;$p&quot; ] &amp;&amp; c+=$(db &quot;STATIC_ROUTE|default|$B:$a::/48&quot; &quot;nexthop $D:$u:$a::0 ifname $(eth &quot;$p&quot;) advertise false&quot;); done &lt;&lt;&lt; &quot;$(last &quot;$s&quot;)&quot;
+    L &quot;$s&quot; &quot;$c&quot; &amp; done; wait; sleep 3 ;;
+ua)
+  for s in $switches; do c=
+    for p in 1 2 3 4; do read -r _ it &lt;&lt;&lt; &quot;$(net &quot;$s&quot; &quot;$(far &quot;$s&quot; $p)&quot; $p)&quot;; c+=$(db &quot;SRV6_MY_SIDS|main|$B:fe0$p::/48&quot; &quot;action uA interface $(eth $p) adj $it&quot;); done
+    L &quot;$s&quot; &quot;$c&quot; &amp; done; wait; sleep 3 ;;
+nic)
+  awk &#x27;$1 == &quot;last&quot; { print $2, $3, $4, $5 }&#x27; plan.txt | while read -r h d w a; do u=$(usid &quot;${w%:*}&quot;); t=$(ip -n &quot;$h&quot; rule | awk -v x=&quot;$(ip -n &quot;$h&quot; -4 -br addr show &quot;$d&quot; | awk &#x27;{ print $3 }&#x27; | cut -d/ -f1)&quot; &#x27;$3 == x { print $5 }&#x27;)
+    ip netns exec &quot;$h&quot; sysctl -qw net.vrf.strict_mode=1 net.ipv4.udp_l3mdev_accept=1 net.ipv4.tcp_l3mdev_accept=1 net.ipv6.conf.all.forwarding=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 &quot;net.ipv4.conf.$d.rp_filter=0&quot;
+    ip -n &quot;$h&quot; addr replace &quot;$D:$u:$a::0/127&quot; dev &quot;$d&quot; nodad
+    ip -n &quot;$h&quot; link show decap &gt; /dev/null 2&gt;&amp;1 || ip -n &quot;$h&quot; link add decap type vrf table main; ip -n &quot;$h&quot; link set decap up
+    ip -n &quot;$h&quot; -6 route replace &quot;$B::/32&quot; via &quot;$D:$u:$a::1&quot; dev &quot;$d&quot;                              # where the outer packets go
+    ip netns exec &quot;$h&quot; sysctl -qw net.ipv4.conf.decap.rp_filter=0; ip -n &quot;$h&quot; -6 route replace &quot;$B:$a::/48&quot; encap seg6local action End.DT46 vrftable main dev decap   # and what is addressed to this port is unpacked
+    ip netns exec &quot;$h&quot; ip sr tunsrc set &quot;$D:$u:$a::0&quot;; echo &quot;$h $d table $t&quot;; done ;;
+path)
+  h=$2; shift 2; read -r d to &lt;&lt;&lt; &quot;$(awk -v h=&quot;$h&quot; &#x27;$1 == &quot;last&quot; { if ($2 == h) d = $3; else { o = $2; e = $3 } } END { print d, o &quot; &quot; e }&#x27; plan.txt)&quot;
+  read -r o e &lt;&lt;&lt; &quot;$to&quot;; me=$(ip -n &quot;$h&quot; -4 -br addr show &quot;$d&quot; | awk &#x27;{ print $3 }&#x27; | cut -d/ -f1); it=$(ip -n &quot;$o&quot; -4 -br addr show &quot;$e&quot; | awk &#x27;{ print $3 }&#x27; | cut -d/ -f1)
+  t=$(ip -n &quot;$h&quot; rule | awk -v x=&quot;$me&quot; &#x27;$3 == x { print $5 }&#x27;)
+  if [ &quot;$1&quot; = off ]; then ip -n &quot;$h&quot; route del &quot;$it/32&quot; table &quot;$t&quot; 2&gt; /dev/null || true
+  else a=$B; for u in &quot;$@&quot;; do a+=&quot;:$u&quot;; done; [ $# -lt 6 ] &amp;&amp; a+=&quot;::&quot;; ip -n &quot;$h&quot; route replace &quot;$it/32&quot; encap seg6 mode encap.red segs &quot;$a&quot; dev &quot;$d&quot; src &quot;$me&quot; table &quot;$t&quot;; fi ;;
+addresses)
+  ports=&quot;leaf1-p5&quot;; for p in 1 2 3 4; do ports+=&quot; leaf1-p$p&quot;; done; for p in 1 2 3 4; do ports+=&quot; leaf2-p$p&quot;; done; ports+=&quot; leaf2-p6&quot;
+  for p in $ports; do timeout 4 tcpdump -tnli &quot;$p&quot; &#x27;ip6 proto 4&#x27; &gt; &quot;run/$p.cap&quot; 2&gt; /dev/null &amp; done; sleep 1
+  ip netns exec tray1 ping -c 2 -i 0.5 -W 1 -I 172.16.0.0 172.16.64.2 | grep -o &#x27;[0-9]* received&#x27; | sed &#x27;s/^/2 packets, /&#x27; || true; wait
+  for p in $ports; do s=${p%-p*} n=${p#*-p}; [ $((n % 4)) -gt 2 ] || [ &quot;$n&quot; = 4 ] &amp;&amp; c=b || c=a
+    case $p in leaf1-p5) w=&quot;tray1 -&gt; leaf1&quot; ;; leaf2-p6) w=&quot;leaf2 -&gt; tray2&quot; ;; leaf1*) w=&quot;leaf1 -&gt; $(far leaf1 $n) $c&quot; ;; *) w=&quot;$(far leaf2 $n) -&gt; leaf2 $c&quot; ;; esac
+    a=$(grep -h &quot;172.16.0.0 &gt;&quot; &quot;run/$p.cap&quot; | head -1 | sed -E &#x27;s/^IP6 [^ ]+ &gt; ([^ ]+): .*/\1/&#x27;); [ -z &quot;$a&quot; ] || printf &#x27;%-18s %s\n&#x27; &quot;$w&quot; &quot;$a&quot;; done ;;
+quiet) o=-I; [ &quot;$3&quot; = off ] &amp;&amp; o=-D; L &quot;$2&quot; &quot;sudo iptables $o FORWARD -j DROP; sudo ip6tables $o FORWARD -j DROP&quot; ;;
+lossy) d=${2/:/-p}; it=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;); drop=; [ &quot;$3&quot; = off ] || drop=&quot;action gact pipe random netrand drop $3&quot;
+  tc filter del dev &quot;$d&quot; ingress; tc filter add dev &quot;$d&quot; ingress matchall $drop action mirred egress redirect dev &quot;${it/:/-p}&quot; ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">spray.py</code>: 경로를 선택하는 NIC 를 대신하는 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-spray" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-spray" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;spray.py: what a multipath NIC does, in software: tray1 rail0 -&gt; tray2 rail1 over static SRv6.   (run as root, after srv6.sh nic)
+  paths                              every path between the two NICs and its address
+  send SECONDS uN|uA|ecmp &#x27;COMMAND&#x27;  2000 packets a second; COMMAND runs after 3 s
+        uN, uA    one queue pair that chooses a path for every packet (uN: by spine, uA: by cable)
+        ecmp      16 queue pairs in plain IPv4, every one with its own UDP source port
+  probe [N]                          tray1 sends N packets to itself around every cable (default 100) and counts what comes back&quot;&quot;&quot;
+import collections
+import os
+import select
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+A, B, RATE, WAIT = &quot;172.16.0.0&quot;, &quot;172.16.64.2&quot;, 2000, 0.05                   # a packet without an answer for 50 ms is lost
+BLOCK = &quot;fcbb:bbbb:&quot;
+
+
+def table(kind):                                                             # entropy value -&gt; (path there, the same cables back)
+    if kind == &quot;uN&quot;:
+        return {i: (f&quot;d101:{s}:d102:a6::&quot;, f&quot;d102:{s}:d101:a5::&quot;) for i, s in enumerate((&quot;d001&quot;, &quot;d002&quot;))}
+    out = {}
+    for i in range(8):                                                       # 2 bits: the port of leaf1.  1 bit: the cable from the spine to leaf2
+        up, cable = i &amp; 3, i &gt;&gt; 2
+        out[i] = (f&quot;fe0{up + 1}:fe0{2 + 2 * cable}:d102:a6::&quot;, f&quot;fe0{(up &amp; 1) + 1 + 2 * cable}:fe0{1 + (up &amp; 2)}:d101:a5::&quot;)
+    return out
+
+
+def enter(space):
+    os.setns(os.open(f&quot;/run/netns/{space}&quot; if space else &quot;/proc/1/ns/net&quot;, os.O_RDONLY))
+
+
+CABLES = {&quot;leaf1-spine1 a&quot;: &quot;leaf1-p1&quot;, &quot;leaf1-spine2 a&quot;: &quot;leaf1-p2&quot;, &quot;leaf1-spine1 b&quot;: &quot;leaf1-p3&quot;, &quot;leaf1-spine2 b&quot;: &quot;leaf1-p4&quot;,
+          &quot;spine1-leaf2 a&quot;: &quot;spine1-p2&quot;, &quot;spine2-leaf2 a&quot;: &quot;spine2-p2&quot;, &quot;spine1-leaf2 b&quot;: &quot;spine1-p4&quot;, &quot;spine2-leaf2 b&quot;: &quot;spine2-p4&quot;}
+
+
+def cables():                                                                # packets the switches have sent on every cable, in the direction of tray2
+    return [int(open(f&quot;/sys/class/net/{p}/statistics/rx_packets&quot;).read()) for p in CABLES.values()]
+
+
+def opened(space, *args, bind=None):
+    enter(space)
+    s = socket.socket(*args)
+    if bind:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(bind)
+    enter(&quot;&quot;)
+    return s
+
+
+def inner(src, dst, sport, dport, data):                                     # the IPv4 packet that goes inside
+    head = struct.pack(&quot;!BBHHHBBH4s4s&quot;, 0x45, 0, 28 + len(data), 0, 0, 64, 17, 0, socket.inet_aton(src), socket.inet_aton(dst))
+    x = sum(struct.unpack(&quot;!10H&quot;, head))
+    x = (x &amp; 0xFFFF) + (x &gt;&gt; 16)
+    head = head[:10] + struct.pack(&quot;!H&quot;, ~(x + (x &gt;&gt; 16)) &amp; 0xFFFF) + head[12:]
+    return head + struct.pack(&quot;!HHHH&quot;, sport, dport, 8 + len(data), 0) + data
+
+
+def port(i):                                                                 # as qp.py: what Linux gives to queue pair i
+    v = (0x0128 + i) * (0x0331 + i)
+    v ^= v &gt;&gt; 20
+    v ^= v &gt;&gt; 40
+    return 0xC000 | (v &amp; 0x3FFF) ^ ((v &amp; 0xFFFFF) &gt;&gt; 14)
+
+
+def send(secs, kind, command):
+    paths = table(kind) if kind != &quot;ecmp&quot; else {i: None for i in range(16)}
+    rx = opened(&quot;tray2&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(B, 4791))
+    if kind == &quot;ecmp&quot;:
+        tx = {i: opened(&quot;tray1&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(A, port(i))) for i in paths}
+        answers = list(tx.values())
+    else:
+        raw, back = (opened(h, socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_IPIP) for h in (&quot;tray1&quot;, &quot;tray2&quot;))
+        answers = [opened(&quot;tray1&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(A, 4792))]
+    seen, run, late = set(), True, [0, -1]                                    # late: packets that a later one has overtaken
+
+    def receiver():                                                          # answers every packet over the cables it came by
+        rx.settimeout(0.2)
+        while run:
+            try:
+                data, peer = rx.recvfrom(9000)
+            except TimeoutError:
+                continue
+            seq, ev = struct.unpack(&quot;!IB&quot;, data[:5])
+            if seq not in seen:
+                late[0] += seq &lt; late[1]
+                late[1] = max(late[1], seq)
+            seen.add(seq)
+            if kind == &quot;ecmp&quot;:
+                rx.sendto(data[:5], peer)
+            else:
+                back.sendto(inner(B, A, 4791, 4792, data[:5]), (BLOCK + paths[ev][1], 0))
+    threading.Thread(target=receiver, daemon=True).start()
+    before = cables()
+    waiting, good, again, probe = collections.OrderedDict(), list(paths), collections.deque(), {}
+    count, lost, last, events = collections.Counter(), collections.Counter(), {}, []
+    resent = 0
+    start, seq, turn, fired = time.time(), 0, 0, None                          # seq: new packets, turn: all packets
+
+    def out(number, ev):
+        data = struct.pack(&quot;!IB&quot;, number, ev) + bytes(995)
+        try:
+            tx[ev].sendto(data, (B, 4791)) if kind == &quot;ecmp&quot; else raw.sendto(inner(A, B, 0xC000 | ev, 4791, data), (BLOCK + paths[ev][0], 0))
+        except OSError:
+            pass
+        waiting[number, ev] = time.time()
+        waiting.move_to_end((number, ev))
+        count[ev] += 1
+    while True:
+        now = time.time() - start
+        if now &gt; secs:
+            break
+        if command and not fired and now &gt; 3:
+            fired = time.time()
+            subprocess.Popen(command, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while turn &lt; now * RATE:
+            ev = good[turn % len(good)] if good else 0
+            turn += 1
+            number = again.popleft() if again and kind != &quot;ecmp&quot; else None
+            if number is None:
+                number, seq = seq, seq + 1
+            else:
+                resent += 1
+            out(number, ev)
+        for s in select.select(answers, [], [], 0.0003)[0]:
+            for _ in range(64):
+                try:
+                    number, ev = struct.unpack(&quot;!IB&quot;, s.recv(64, socket.MSG_DONTWAIT)[:5])
+                except BlockingIOError:
+                    break
+                waiting.pop((number, ev), None)
+                if kind != &quot;ecmp&quot; and ev not in good:                        # an answer to a probe: the path works again
+                    good.append(ev)
+                    probe.pop(ev, None)
+                    events.append((time.time(), ev, &quot;back&quot;))
+        t = time.time()
+        while waiting:
+            (number, ev), when = next(iter(waiting.items()))
+            if t - when &lt; WAIT:
+                break
+            waiting.popitem(last=False)
+            lost[ev] += 1
+            last[ev] = when
+            if kind == &quot;ecmp&quot;:
+                continue
+            if number not in seen:
+                again.append(number)
+            if ev in good and len(good) &gt; 1:                                 # one loss is enough to leave the path
+                good.remove(ev)
+                probe[ev] = t + 0.5
+                events.append((t, ev, &quot;left&quot;))
+        for ev, when in list(probe.items()):                                 # and one packet every half second asks whether it works again
+            if t &gt; when:
+                probe[ev] = t + 0.5
+                out(again.popleft() if again else max(seq - 1, 0), ev)
+    time.sleep(0.3)
+    run = False
+    missing = seq - len(seen)
+    first = min((w for w in last.values()), default=0)
+    print(f&quot;{kind}: {seq} packets, {sum(lost.values())} without an answer on {len(lost)} of {len(paths)} {&#x27;queue pairs&#x27; if kind == &#x27;ecmp&#x27; else &#x27;paths&#x27;}, {resent} sent again, {missing} never arrived, {late[0]} overtaken&quot;)
+    if fired:
+        for t, ev, what in events[:20]:
+            print(f&quot;  {(t - fired) * 1000:8.1f} ms  path {ev} {what}   {paths[ev][0]}&quot;)
+        if kind == &quot;ecmp&quot; and lost:
+            dead = [ev for ev in last if last[ev] &gt; time.time() - 1.5]
+            print(f&quot;  still losing at the end: {len(dead)} queue pairs&quot;)
+    print(&quot;  by path   &quot; + &quot;  &quot;.join(f&quot;{ev}:{count[ev]}&quot; for ev in paths))
+    print(&quot;  by cable  &quot; + &quot;  &quot;.join(f&quot;{name} {b - a}&quot; for name, a, b in zip(CABLES, before, cables())))
+
+
+def probe(n):                                                                # out of tray1 and back to it, never through a server or a CPU
+    trips = {f&quot;leaf1-spine{s} {&#x27;ab&#x27;[c]}&quot;: f&quot;fe0{s + 2 * c}:fe0{1 + 2 * c}:a5::&quot; for c in (0, 1) for s in (1, 2)}
+    trips |= {f&quot;spine{s}-leaf2 {&#x27;ab&#x27;[c]}&quot;: f&quot;fe0{s}:fe0{2 + 2 * c}:fe0{s + 2 * c}:fe01:a5::&quot; for c in (0, 1) for s in (1, 2)}
+    raw, rx = opened(&quot;tray1&quot;, socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_IPIP), opened(&quot;tray1&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(A, 4793))
+    trips = {&quot;tray1-leaf1&quot;: &quot;d101:a5::&quot;} | trips
+    names, got = list(trips), collections.Counter()
+    rx.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 24)                                       # SO_RCVBUFFORCE
+    for k in range(n):
+        for i, name in enumerate(names):
+            raw.sendto(inner(B, A, 4793, 4793, bytes([i])), (BLOCK + trips[name], 0))
+            time.sleep(0.0005)
+    rx.settimeout(0.5)
+    try:
+        while True:
+            got[rx.recv(64)[0]] += 1
+    except TimeoutError:
+        pass
+    for i, name in enumerate(names):
+        print(f&quot;{name:22} {BLOCK + trips[name]:36} sent {n}, back {got[i]}&quot;)
+
+
+what = sys.argv[1] if len(sys.argv) &gt; 1 else &quot;&quot;
+if what == &quot;paths&quot;:
+    for kind in (&quot;uN&quot;, &quot;uA&quot;):
+        for ev, (there, back) in table(kind).items():
+            print(f&quot;{kind} {ev}  {BLOCK + there:32}  back {BLOCK + back}&quot;)
+elif what == &quot;send&quot;:
+    send(float(sys.argv[2]), sys.argv[3], sys.argv[4] if len(sys.argv) &gt; 4 else &quot;&quot;)
+elif what == &quot;probe&quot;:
+    probe(int(sys.argv[2]) if len(sys.argv) &gt; 2 else 100)
+else:
+    sys.exit(__doc__)
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x srv6.sh
+</code></pre></div>
+<details class="exact fold"><summary>재현 방법: 실행 순서와 절 사이에 필요한 명령</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-order" translate="no"><code># before section 3
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./ecmp.sh cables
+./ecmp.sh hash l4
+
+# section 3, at the end: spine1 forwards again
+./srv6.sh quiet spine1 off
+
+# section 6, at the end: the trays back to plain IPv4
+./srv6.sh path tray1 off
+./srv6.sh path tray2 off
+
+# section 8, at the end: the cable is good again
+./srv6.sh lossy spine1:4 off
+
+# section 9, after the first test: BGP back
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh sh $s &#x27;sudo config bgp startup all &gt; /dev/null&#x27;; done
+./bgp.sh ready
+
+# section 9, after the cut: the cable back
+./lab.sh join leaf1:1; sleep 5
+
+# section 9, after the missing number: the SID back
+./srv6.sh un
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>uSID 의 형식은 <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">Microsoft 의 OCP 2025 발표</a>를 따랐다. 발표 자료의 그림에는 leaf(T0) 224대, spine(T1) 180대인 망이 있고, uSID 는 leaf 가 <code class="nb" translate="no">d100</code>–<code class="nb" translate="no">d1e0</code>, spine 이 <code class="nb" translate="no">d001</code>–<code class="nb" translate="no">d0b3</code>, 마지막 uSID 가 <code class="nb" translate="no">00a0</code> 로 표시되어 있다.</li><li>스위치 사이의 링크에는 이미 IPv6 link-local 주소가 있다(unnumbered BGP). 그런데도 /127 을 하나씩 추가한 이유는 static route 의 next hop 주소가 사전에 정해져 있어야 하기 때문이다. link-local 주소는 스위치의 MAC 에서 생성되므로 장비를 교체하면 바뀐다.</li></ul></details>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. BGP 와 ECMP 가 감지하지 못하는 장애</h2>
+<p>먼저 기존 구성에서 측정한다. leaf 와 spine 사이의 링크를 두 개씩으로 늘리고, hash 에 UDP port 까지 포함한 상태다. QP 16개가 서로 다른 UDP port 로 초당 packet 2,000개를 보내고, 수신 측은 packet 마다 응답한다. 50 ms 안에 응답이 없으면 손실로 처리한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9; ./bgp.sh advertise; ./ecmp.sh cables; ./ecmp.sh hash l4</b>
+leaf1-p3 &lt;-&gt; spine1-p3
+leaf1-p4 &lt;-&gt; spine2-p3
+leaf2-p3 &lt;-&gt; spine1-p4
+leaf2-p4 &lt;-&gt; spine2-p4
+<span class="pr">pc# </span><b>python3 spray.py send 5 ecmp</b>
+ecmp: 10000 packets, 0 without an answer on 0 of 16 queue pairs, 0 sent again, 0 never arrived, 178 overtaken
+  by path   0:625  1:625  2:625  3:625  4:625  5:625  6:625  7:625  8:625  9:625  10:625  11:625  12:625  13:625  14:625  15:625
+  by cable  leaf1-spine1 a 1879  leaf1-spine2 a 2502  leaf1-spine1 b 1253  leaf1-spine2 b 4377  spine1-leaf2 a 1254  spine2-leaf2 a 3754  spine1-leaf2 b 1877  spine2-leaf2 b 3129</pre></div>
+<p>손실은 없지만 분산이 균등하지 않다. leaf1 의 uplink 네 개가 각각 1,879, 2,502, 1,253, 4,377개를 전달했다. hash 가 flow 16개를 네 링크에 분산한 결과다. 이 문제는 <a href="/ko/net/ecmp/">ECMP 글</a>에서 자세히 다뤘다.</p>
+<p>이제 spine1 이 packet 을 전달하지 않게 한다. 전원, 링크, CPU, BGP 는 정상 상태 그대로다. ASIC table 이 잘못됐거나 forwarding 에 버그가 있을 때 발생하는 장애와 같다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 10 ecmp &#x27;./srv6.sh quiet spine1 on&#x27;; ./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bgp ipv4 unicast summary&quot; | grep &quot;^Ethernet&quot;&#x27;</b>
+ecmp: 20000 packets, 7361 without an answer on 9 of 16 queue pairs, 0 sent again, 4120 never arrived, 360 overtaken
+  still losing at the end: 9 queue pairs
+  by path   0:1250  1:1250  2:1250  3:1250  4:1250  5:1250  6:1250  7:1250  8:1250  9:1250  10:1250  11:1250  12:1250  13:1250  14:1250  15:1250
+  by cable  leaf1-spine1 a 3760  leaf1-spine2 a 5006  leaf1-spine1 b 2505  leaf1-spine2 b 8755  spine1-leaf2 a 862  spine2-leaf2 a 7510  spine1-leaf2 b 1288  spine2-leaf2 b 6258
+Ethernet0       4      65020        37        39       19    0    0 00:01:19            4        8 spine1
+Ethernet4       4      65020        35        37       19    0    0 00:01:19            4        8 spine2
+Ethernet8       4      65020        23        27       19    0    0 00:00:45            4        8 spine1
+Ethernet12      4      65020        21        24       19    0    0 00:00:39            4        8 spine2</pre></div>
+<p>QP 16개 가운데 <b>9개에서 측정이 끝날 때까지 packet 손실이 계속됐다.</b> leaf1 의 hash 는 여전히 QP 5개를 spine1 로 보내고, 이 QP 의 packet 4,120개가 도착하지 않았다. 나머지 4개는 packet 은 도착했지만 응답이 spine1 에서 drop 됐다. 그런데도 leaf1 의 BGP 세션 네 개는 모두 정상이고, spine1 에서 받은 경로도 그대로 있다. BFD 를 활성화해도 결과는 같을 수 있다. BFD packet 은 spine1 을 통과하지 않고 spine1 에서 종단되기 때문이다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><code class="nb" translate="no">spray.py</code> 는 NIC 를 대신하는 프로그램이다. <code class="nb" translate="no">ecmp</code> 는 QP 마다 UDP source port 가 다른 일반 IPv4 packet 을 보낸다. 재전송은 하지 않고 손실만 집계한다. 실제 RoCE NIC 는 timeout 뒤에 재전송하지만, 같은 QP 는 같은 port 를 쓰므로 같은 경로로 간다.</li><li>spine1 의 장애는 Linux 의 iptables 로 재현했다. forwarding 되는 packet 만 drop 하고, spine1 이 송수신하는 BGP packet 은 통과시킨다. MRC 논문에는 이런 장애가 “특히 해롭다(particularly pernicious)”고 적혀 있고, GPU 75,000개의 학습 작업 중에 spine 하나가 forwarding 을 중단한 사례도 나온다.</li></ul></details>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. SRv6 설정</h2>
+<p><code class="nb" translate="no">srv6.sh</code> 는 <code class="nb" translate="no">plan.txt</code> 의 uSID 를 읽어 스위치 네 대에 설정한다. leaf1 의 CONFIG_DB 에 저장된 결과는 다음과 같다. <b>이 외의 설정은 없다.</b></p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh links; ./srv6.sh un</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;for k in $(sonic-db-cli CONFIG_DB KEYS &quot;SRV6*&quot; | sort) $(sonic-db-cli CONFIG_DB KEYS &quot;STATIC_ROUTE*&quot; | sort); do echo &quot;$k&quot;; echo &quot;    $(sonic-db-cli CONFIG_DB HGETALL &quot;$k&quot;)&quot;; done&#x27;</b>
+SRV6_MY_LOCATORS|main
+    {&#x27;prefix&#x27;: &#x27;fcbb:bbbb:d101::&#x27;}
+SRV6_MY_SIDS|main|fcbb:bbbb:d101::/48
+    {&#x27;action&#x27;: &#x27;uN&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb::/32
+    {&#x27;blackhole&#x27;: &#x27;true&#x27;, &#x27;nexthop&#x27;: &#x27;::&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb:a5::/48
+    {&#x27;nexthop&#x27;: &#x27;2001:db8:d101:a5::0&#x27;, &#x27;ifname&#x27;: &#x27;Ethernet16&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb:d001::/48
+    {&#x27;nexthop&#x27;: &#x27;2001:db8:d001:d101:1::0,2001:db8:d001:d101:2::0&#x27;, &#x27;ifname&#x27;: &#x27;Ethernet0,Ethernet8&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb:d002::/48
+    {&#x27;nexthop&#x27;: &#x27;2001:db8:d002:d101:1::0,2001:db8:d002:d101:2::0&#x27;, &#x27;ifname&#x27;: &#x27;Ethernet4,Ethernet12&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}</pre></div>
+<ol class="steps">
+<li><b>locator</b> (첫 항목). 이 스위치의 uSID 를 포함하는 /48 prefix 다.</li>
+<li><b>uN</b> (두 번째 항목). 이 prefix 로 들어온 packet 에서 맨 앞 uSID 를 제거하고 나머지를 앞으로 shift 한다. N 은 node 를 뜻한다.</li>
+<li><b>static route</b> (나머지). spine1 과 spine2 의 uSID, downlink 포트의 uSID 로 가는 경로다. spine 마다 링크가 두 개이므로 next hop 도 두 개다. <code class="nb" translate="no">advertise</code> 를 <code class="nb" translate="no">false</code> 로 둔 것은 이 경로를 BGP 로 광고하지 않기 위해서다.</li>
+<li><b>block 전체의 blackhole 경로</b>. 스위치에 설정되지 않은 uSID 로 들어온 packet 은 다른 경로로 전달되지 않고 여기서 drop 된다. 이 경로가 필요한 이유는 하나 더 있고, 9절에서 설명한다.</li>
+</ol>
+<p>서버에서는 송신 측 NIC 가 경로를 담은 IPv6 헤더를 붙이고, 수신 측 NIC 가 그 헤더를 제거한다. 시험에서는 이 기능을 Linux 로 구현한다. tray1 에는 <code class="nb" translate="no">d101 → d001 → d102 → a6</code> 을, tray2 에는 반대 방향의 경로를 설정한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh nic; ./srv6.sh path tray1 d101 d001 d102 a6; ./srv6.sh path tray2 d102 d001 d101 a5; ip -n tray1 route show table 101; ip -n tray2 -6 route show | grep seg6local</b>
+tray1 rail0 table 101
+tray2 rail1 table 102
+default via 172.16.0.1 dev rail0
+172.16.64.2  encap seg6 mode encap.red segs 1 [ fcbb:bbbb:d101:d001:d102:a6:: ] dev rail0 scope link src 172.16.0.0
+fcbb:bbbb:a6::/48  encap seg6local action End.DT46 vrftable main dev decap metric 1024 pref medium</pre></div>
+<p>172.16.64.2 로 가는 packet 에는 <code class="nb" translate="no">encap.red</code> 로 outer 헤더가 붙는다. <code class="nb" translate="no">segs</code> 에 지정한 주소가 destination address 가 된다. tray2 에서는 <code class="nb" translate="no">fcbb:bbbb:a6::/48</code> 로 들어온 packet 의 outer 헤더를 제거하고(<code class="nb" translate="no">End.DT46</code>) inner IPv4 packet 을 원래의 rail 주소로 전달한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 128" role="img" aria-label="원래의 IPv4 packet 앞에 40 byte 의 IPv6 헤더가 붙는다" style="min-width:780px"><text x="14.0" y="22.0" class="t tb sm keep" text-anchor="start">NIC 가 보내는 packet</text><rect x="14" y="34" width="92" height="52" rx="4" class="cell "/><text x="60.0" y="64.0" class="t sm" text-anchor="middle">Ethernet</text><rect x="110" y="34" width="326" height="52" rx="4" class="cell b"/><text x="273.0" y="56.0" class="t tb sm keep" text-anchor="middle">outer IPv6 헤더, 40 byte</text><text x="273.0" y="72.0" class="t sm" text-anchor="middle">DA = 경로, SA = NIC 의 IPv6 주소</text><rect x="440" y="34" width="176" height="52" rx="4" class="cell c"/><text x="528.0" y="56.0" class="t tb sm keep" text-anchor="middle">inner IPv4</text><text x="528.0" y="72.0" class="t sm tn" text-anchor="middle">172.16.0.0 → 172.16.64.2</text><rect x="620" y="34" width="106" height="52" rx="4" class="cell c"/><text x="673.0" y="64.0" class="t sm tn" text-anchor="middle">UDP 4791</text><rect x="730" y="34" width="186" height="52" rx="4" class="cell c"/><text x="823.0" y="64.0" class="t sm" text-anchor="middle">RoCEv2 헤더와 데이터</text><rect x="440" y="94" width="476" height="4" class="bar solidctl"/><text x="678.0" y="116.0" class="t sm" text-anchor="middle">inner packet. 스위치는 이 부분을 참조하지 않는다</text><rect x="110" y="94" width="326" height="4" class="bar solid"/><text x="273.0" y="116.0" class="t sm" text-anchor="middle">송신 측 NIC 가 붙이고 수신 측 NIC 가 제거한다</text></svg></div><figcaption>그림 2. SRv6 로 보내는 packet. 경로의 uSID 가 destination address 하나에 모두 들어가므로 IPv6 헤더 외에 추가 헤더가 필요 없다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>block 이 32 bit, uSID 가 16 bit 이면 주소 하나에 uSID 가 (128 − 32) ÷ 16 = 6개까지 들어간다. leaf–spine 2-tier 에서는 4개, 3-tier 에서는 6개면 충분하다. 더 길면 segment routing 헤더(<a href="https://www.rfc-editor.org/rfc/rfc8754" target="_blank" rel="noopener">RFC 8754</a>)를 추가해야 한다. RFC 9800 에서 32 bit 와 16 bit 의 조합은 필수 지원 사항이다.</li><li>40 byte 는 4,096 byte RDMA packet 의 1 % 정도다. 스위치 포트의 MTU 에 이만큼의 여유가 필요하다. 시험망의 스위치는 9100, 서버는 9000 이다.</li><li>tray 의 Linux 에는 추가 설정이 필요하다(<code class="nb" translate="no">srv6.sh nic</code>). decapsulation 한 packet 은 VRF 인터페이스로 들어오므로 <code class="nb" translate="no">udp_l3mdev_accept=1</code> 이 필요하다. 이 설정이 없으면 ping 은 되지만 UDP 에는 port unreachable 이 반환된다.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. packet walk: hop 마다 제거되는 uSID</h2>
+<p>tray1 에서 ping 을 보내고, 경유한 링크마다 destination address 를 캡처했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh addresses</b>
+2 packets, 2 received
+tray1 -&gt; leaf1     fcbb:bbbb:d101:d001:d102:a6::
+leaf1 -&gt; spine1 a  fcbb:bbbb:d001:d102:a6::
+spine1 -&gt; leaf2 b  fcbb:bbbb:d102:a6::
+leaf2 -&gt; tray2     fcbb:bbbb:a6::</pre></div>
+<p>스위치를 지날 때마다 맨 앞 uSID 가 하나씩 제거된다. 마지막에는 <code class="nb" translate="no">a6</code> 만 남고, leaf2 는 static route 에 따라 포트 6 으로 전달한다. 목적지에 도착한 destination address 에는 경유한 경로가 남아 있지 않다. 그래서 NIC 는 packet 에 경로 식별자(EV, entropy value)를 별도로 포함하고, 수신 측은 그 값을 응답에 그대로 포함한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 222" role="img" aria-label="destination address 의 uSID 가 leaf1, spine1, leaf2 에서 하나씩 제거되고 마지막에 a6 만 남는다" style="min-width:780px"><text x="264.0" y="18.0" class="t sm" text-anchor="middle">block (고정)</text><text x="375.0" y="18.0" class="t tb sm keep" text-anchor="middle">현재 uSID</text><text x="560.0" y="18.0" class="t sm" text-anchor="middle">다음 uSID</text><text x="14.0" y="51.0" class="t tb sm keep" text-anchor="start">tray1 → leaf1</text><rect x="190" y="28" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="51.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="28" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="51.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="28" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="51.0" class="t tn tb keep" text-anchor="middle">d101</text><rect x="412" y="28" width="71" height="36" rx="4" class="cell c"/><text x="447.5" y="51.0" class="t tn tb keep" text-anchor="middle">d001</text><rect x="486" y="28" width="71" height="36" rx="4" class="cell c"/><text x="521.5" y="51.0" class="t tn tb keep" text-anchor="middle">d102</text><rect x="560" y="28" width="71" height="36" rx="4" class="cell c"/><text x="595.5" y="51.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="634" y="28" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="51.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="28" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="51.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="51.0" class="t sm" text-anchor="start">tray1 이 경로를 지정한다</text><text x="14.0" y="99.0" class="t tb sm keep" text-anchor="start">leaf1 → spine1</text><rect x="190" y="76" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="99.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="76" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="99.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="76" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="99.0" class="t tn tb keep" text-anchor="middle">d001</text><rect x="412" y="76" width="71" height="36" rx="4" class="cell c"/><text x="447.5" y="99.0" class="t tn tb keep" text-anchor="middle">d102</text><rect x="486" y="76" width="71" height="36" rx="4" class="cell c"/><text x="521.5" y="99.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="560" y="76" width="71" height="36" rx="4" class="cell "/><text x="595.5" y="99.0" class="t tn sm" text-anchor="middle">0</text><rect x="634" y="76" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="99.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="76" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="99.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="99.0" class="t sm" text-anchor="start">leaf1 이 d101 을 제거했다</text><text x="14.0" y="147.0" class="t tb sm keep" text-anchor="start">spine1 → leaf2</text><rect x="190" y="124" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="147.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="124" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="147.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="124" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="147.0" class="t tn tb keep" text-anchor="middle">d102</text><rect x="412" y="124" width="71" height="36" rx="4" class="cell c"/><text x="447.5" y="147.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="486" y="124" width="71" height="36" rx="4" class="cell "/><text x="521.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><rect x="560" y="124" width="71" height="36" rx="4" class="cell "/><text x="595.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><rect x="634" y="124" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="124" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="147.0" class="t sm" text-anchor="start">spine1 이 d001 을 제거했다</text><text x="14.0" y="195.0" class="t tb sm keep" text-anchor="start">leaf2 → tray2</text><rect x="190" y="172" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="195.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="172" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="195.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="172" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="195.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="412" y="172" width="71" height="36" rx="4" class="cell "/><text x="447.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="486" y="172" width="71" height="36" rx="4" class="cell "/><text x="521.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="560" y="172" width="71" height="36" rx="4" class="cell "/><text x="595.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="634" y="172" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="172" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="195.0" class="t sm" text-anchor="start">leaf2 가 d102 를 제거했다</text></svg></div><figcaption>그림 3. outer IPv6 헤더의 destination address 가 hop 마다 바뀌는 과정. 스위치는 앞의 48 bit 만 비교한다. 자신의 uSID 이면 이를 제거하고, 뒤의 uSID 를 16 bit 앞으로 shift 한 다음, 새 주소로 routing table 을 lookup 한다.</figcaption></figure>
+<p>spine2 를 경유하려면 uSID 하나만 바꾸면 된다. <b>스위치의 설정은 그대로다.</b></p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh path tray1 d101 d002 d102 a6; ./srv6.sh addresses</b>
+2 packets, 2 received
+tray1 -&gt; leaf1     fcbb:bbbb:d101:d002:d102:a6::
+leaf1 -&gt; spine2 b  fcbb:bbbb:d002:d102:a6::
+spine2 -&gt; leaf2 b  fcbb:bbbb:d102:a6::
+leaf2 -&gt; tray2     fcbb:bbbb:a6::</pre></div>
+<h3>SONiC 내부</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 290" role="img" aria-label="CONFIG_DB 의 table 세 개가 bgpcfgd, staticd, zebra 를 거쳐 APPL_DB 와 ASIC_DB, kernel 로 전달된다" style="min-width:820px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="104.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="622.0" y="20.0" class="t tb keep" text-anchor="middle">APPL_DB</text><text x="842.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC_DB</text><rect x="14" y="40" width="180" height="50" rx="4" class="cell e"/><text x="104.0" y="61.0" class="t tb sm keep" text-anchor="middle">SRV6_MY_LOCATORS</text><text x="104.0" y="77.0" class="t sm" text-anchor="middle">이 스위치의 uSID</text><rect x="14" y="102" width="180" height="50" rx="4" class="cell e"/><text x="104.0" y="123.0" class="t tb sm keep" text-anchor="middle">SRV6_MY_SIDS</text><text x="104.0" y="139.0" class="t sm" text-anchor="middle">uN, uA</text><rect x="14" y="164" width="180" height="50" rx="4" class="cell e"/><text x="104.0" y="185.0" class="t tb sm keep" text-anchor="middle">STATIC_ROUTE</text><text x="104.0" y="201.0" class="t sm" text-anchor="middle">neighbor 의 uSID, downlink 포트</text><rect x="232" y="34" width="270" height="186" rx="8" class="bx opt none2"/><text x="367.0" y="54.0" class="t tb sm keep" text-anchor="middle">bgp 컨테이너</text><rect x="246" y="100" width="72" height="54" rx="4" class="cell c"/><text x="282.0" y="131.0" class="t tb sm keep" text-anchor="middle">bgpcfgd</text><rect x="340" y="100" width="64" height="54" rx="4" class="cell c"/><text x="372.0" y="131.0" class="t tb sm keep" text-anchor="middle">staticd</text><rect x="426" y="100" width="64" height="54" rx="4" class="cell c"/><text x="458.0" y="131.0" class="t tb sm keep" text-anchor="middle">zebra</text><line x1="194.0" y1="65.0" x2="243.0" y2="114.6" class="ar" marker-end="url(#ah-v)"/><line x1="194.0" y1="127.0" x2="243.0" y2="127.0" class="ar" marker-end="url(#ah-v)"/><line x1="194.0" y1="189.0" x2="243.0" y2="139.4" class="ar" marker-end="url(#ah-v)"/><line x1="318.0" y1="127.0" x2="337.0" y2="127.0" class="ar" marker-end="url(#ah-v)"/><line x1="404.0" y1="127.0" x2="423.0" y2="127.0" class="ar" marker-end="url(#ah-v)"/><rect x="538" y="40" width="168" height="50" rx="4" class="cell e"/><text x="622.0" y="69.0" class="t tb sm keep" text-anchor="middle">SRV6_MY_SID_TABLE</text><line x1="490.0" y1="116.7" x2="535.0" y2="65.0" class="ar" marker-end="url(#ah-v)"/><rect x="538" y="164" width="168" height="50" rx="4" class="cell e"/><text x="622.0" y="193.0" class="t tb sm keep" text-anchor="middle">ROUTE_TABLE</text><line x1="490.0" y1="137.3" x2="535.0" y2="189.0" class="ar" marker-end="url(#ah-v)"/><rect x="762" y="40" width="164" height="50" rx="4" class="cell b"/><text x="844.0" y="69.0" class="t tb sm keep" text-anchor="middle">MY_SID_ENTRY</text><line x1="706.0" y1="65.0" x2="759.0" y2="65.0" class="ar" marker-end="url(#ah-v)"/><text x="733.0" y="108.0" class="t sm" text-anchor="middle">srv6orch</text><rect x="762" y="164" width="164" height="50" rx="4" class="cell b"/><text x="844.0" y="193.0" class="t tb sm keep" text-anchor="middle">ROUTE_ENTRY</text><line x1="706.0" y1="189.0" x2="759.0" y2="189.0" class="ar" marker-end="url(#ah-v)"/><text x="733.0" y="232.0" class="t sm" text-anchor="middle">routeorch</text><text x="560.0" y="131.0" class="t sm" text-anchor="middle">fpmsyncd</text><line x1="458.0" y1="154.0" x2="458.0" y2="244.0" class="ar" marker-end="url(#ah-v)"/><rect x="340" y="248" width="236" height="34" rx="4" class="cell "/><text x="458.0" y="269.0" class="t sm" text-anchor="middle">kernel (가상 스위치의 forwarding)</text><line x1="844.0" y1="218.0" x2="844.0" y2="244.0" class="ar" marker-end="url(#ah-v)"/><rect x="762" y="248" width="164" height="34" rx="4" class="cell "/><text x="844.0" y="269.0" class="t sm" text-anchor="middle">ASIC (실제 스위치)</text></svg></div><figcaption>그림 4. SONiC 내부에서 설정이 전달되는 경로. BGP 세션은 하나도 필요 없지만, static route 도 bgp 컨테이너 안의 FRR 을 거친다. 9절에서 이 컨테이너를 중지해 시험한다.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show srv6 static-sids; ip -6 route show | grep fcbb&#x27;</b>
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:a5::/48 nhid 194 via 2001:db8:d101:a5:: dev Ethernet16 proto 196 metric 20 pref medium
+fcbb:bbbb:d001::/48 nhid 186 proto 196 metric 20 pref medium
+fcbb:bbbb:d002::/48 nhid 195 proto 196 metric 20 pref medium
+fcbb:bbbb:d101::/48 nhid 189  encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto 196 metric 20 pref medium
+blackhole fcbb:bbbb::/32 dev lo proto 196 metric 20 pref medium
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB KEYS &quot;SRV6_MY_SID*&quot;; sonic-db-cli ASIC_DB KEYS &quot;*MY_SID*&quot; | cut -c1-200; k=$(sonic-db-cli ASIC_DB KEYS &quot;*MY_SID*&quot; | head -1); sonic-db-cli ASIC_DB HGETALL &quot;$k&quot;&#x27;</b>
+SRV6_MY_SID_TABLE:32:16:0:0:fcbb:bbbb:d101::
+ASIC_STATE:SAI_OBJECT_TYPE_MY_SID_ENTRY:{&quot;args_len&quot;:&quot;0&quot;,&quot;function_len&quot;:&quot;0&quot;,&quot;locator_block_len&quot;:&quot;32&quot;,&quot;locator_node_len&quot;:&quot;16&quot;,&quot;sid&quot;:&quot;fcbb:bbbb:d101::&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;,&quot;vr_id&quot;:&quot;oid:0x3
+{&#x27;SAI_MY_SID_ENTRY_ATTR_ENDPOINT_BEHAVIOR&#x27;: &#x27;SAI_MY_SID_ENTRY_ENDPOINT_BEHAVIOR_UN&#x27;}</pre></div>
+<p><code class="nb" translate="no">show srv6 static-sids</code> 에서는 마지막 열을 먼저 확인한다. <code class="nb" translate="no">Offloaded</code> 가 <code class="nb" translate="no">True</code> 이면 SID 가 FRR 과 APPL_DB 를 거쳐 ASIC_DB 까지 전달된 것이다. kernel 의 routing table 에는 uN 이 <code translate="no">seg6local action End flavors next-csid</code> 로 표시된다. 앞 32 bit(<code class="nb" translate="no">lblen 32</code>)는 유지하고 16 bit(<code class="nb" translate="no">nflen 16</code>)를 제거한다는 뜻이다. ASIC_DB 에는 같은 내용이 <code class="nb" translate="no">MY_SID_ENTRY</code> 로 저장되고, 동작은 <code class="nb" translate="no">BEHAVIOR_UN</code> 이다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>CONFIG_DB 의 SRv6 용 table 두 개(<code class="nb" translate="no">SRV6_MY_LOCATORS</code>, <code class="nb" translate="no">SRV6_MY_SIDS</code>)는 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/srv6/srv6_static_config_hld.md" target="_blank" rel="noopener">SONiC 의 static SRv6 설계 문서</a>에 정의되어 있다. bgpcfgd 가 이 내용을 FRR 의 <code class="nb" translate="no">segment-routing</code> 설정으로 변환한다. APPL_DB 의 key 에 있는 <code class="nb" translate="no">32:16:0:0</code> 은 block, node, function, argument 의 길이다.</li><li><code class="nb" translate="no">Offloaded</code> 는 ASIC_DB 에 해당 SID 가 있는지만 반영한다. ASIC 이나 kernel 이 실제로 전달하는지는 packet 을 보내야 확인된다. 9절에 <code class="nb" translate="no">True</code> 인데 전달되지 않는 사례가 있다.</li></ul></details>
+</section>
+<section id="ua" aria-labelledby="h-ua"><h2 id="h-ua">6. uA: 스위치 대신 링크를 지정하는 SID</h2>
+<p>5절의 출력에서 tray1 이 지정한 것은 spine 까지다. leaf1 과 spine1 사이의 두 링크 가운데 어느 것을 쓸지는 여전히 leaf1 의 hash 가 정했다. 링크까지 지정하려면 <b>uA</b> 를 쓴다. A 는 adjacency, 곧 링크 하나를 뜻한다. 스위치의 포트마다 uSID 를 하나씩 할당한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh ua; ./lab.sh sh leaf1 &#x27;show srv6 static-sids&#x27;</b>
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:fe01::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe02::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe03::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe04::/48  main       uA        N/A                N/A          True
+<span class="pr">pc# </span><b>./srv6.sh path tray1 fe03 fe02 d102 a6; ./srv6.sh addresses</b>
+2 packets, 2 received
+tray1 -&gt; leaf1     fcbb:bbbb:fe03:fe02:d102:a6::
+leaf1 -&gt; spine1 b  fcbb:bbbb:fe02:d102:a6::
+spine1 -&gt; leaf2 a  fcbb:bbbb:d102:a6::
+leaf2 -&gt; tray2     fcbb:bbbb:a6::</pre></div>
+<p>경로를 <code class="nb" translate="no">fe03 → fe02 → d102 → a6</code> 으로 지정했다. leaf1 은 포트 3 으로, spine1 은 포트 2 로 전달한다는 뜻이다. 첫 hop 은 링크 b, 다음 hop 은 링크 a 를 지났다. fe01–fe04 의 의미는 스위치마다 다르다. 이 값은 해당 스위치 안에서만 유효하므로 스위치끼리 겹쳐도 된다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">uN</th><th scope="col">uA</th></tr></thead><tbody><tr><th scope="row">지정 대상</th><td data-l="uN">스위치</td><td data-l="uA">스위치의 포트 하나</td></tr><tr><th scope="row">필요한 설정</th><td data-l="uN">자신의 uSID 하나와 neighbor 마다 static route</td><td data-l="uA">포트마다 uSID 하나. static route 는 필요 없다</td></tr><tr><th scope="row">두 스위치 사이에 링크가 여러 개일 때</th><td data-l="uN">hash 가 선택한다</td><td data-l="uA">송신 측에서 선택한다</td></tr><tr><th scope="row">링크 하나가 down 되면</th><td data-l="uN">남은 링크로 간다</td><td data-l="uA">그 경로는 쓸 수 없다. NIC 가 다른 경로를 써야 한다</td></tr><tr><th scope="row">적용 사례</th><td data-l="uN">Microsoft 와 OpenAI 의 운영 망</td><td data-l="uA">SONiC 이 지원한다. 참고 자료에서 운영 사례는 찾지 못했다</td></tr></tbody></table></div>
+<p>MRC 논문의 망에는 uN 으로 충분하다. 512포트 leaf 의 uplink 256개가 서로 다른 spine 256대에 연결되므로, spine 을 지정하면 링크도 정해진다. NVIDIA 의 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 참조 설계</a>는 다르다. leaf 와 spine 사이에 링크가 6개씩 있다. 이런 망에서 링크까지 선택하려면 uA 가 필요하다. OpenAI 도 2026년 10월에 이런 링크를 개별로 지정하는 기능의 <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-openai-clustermapper/" target="_blank" rel="noopener">정식 지원을 스위치 제조사에 요청했다</a>.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>uA 에는 <code class="nb" translate="no">interface</code> 와 함께 <code class="nb" translate="no">adj</code>(neighbor 의 주소)가 필요하다. 설계 문서의 예처럼 <code class="nb" translate="no">interface</code> 만 지정하면, 스위치 사이에 /127 이 있고 ping 이 되는데도 이 이미지에서는 40초가 지나도 <code class="nb" translate="no">Offloaded</code> 가 <code class="nb" translate="no">False</code> 였다. CLI 에는 오류가 표시되지 않는다. <code class="nb" translate="no">adj</code> 를 추가하자 <code class="nb" translate="no">True</code> 로 바뀌었다.</li><li>Microsoft 는 <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">2025년 발표</a>에서 uN 만 쓰는 이유로 지원이 쉽고 이해하기 쉽다는 점을 들었고, 다음 단계로 uA 를 소개했다. OpenAI 의 요청은 <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-openai-clustermapper/" target="_blank" rel="noopener">Clustermapper 발표의 소개 글</a>에 있다.</li></ul></details>
+</section>
+<section id="nic" aria-labelledby="h-nic"><h2 id="h-nic">7. NIC 의 packet 단위 경로 선택</h2>
+<p>여기까지는 tray1 의 routing table 에 경로 하나만 설정했다. 실제 NIC 는 packet 마다 경로를 바꾼다. 시험망에는 이런 NIC 가 없으므로 <code class="nb" translate="no">spray.py</code> 로 대신한다. QP 는 하나이고, 두 NIC 사이의 모든 경로를 번갈아 쓴다. 경로마다 식별자(EV)가 하나씩 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py paths</b>
+uN 0  fcbb:bbbb:d101:d001:d102:a6::     back fcbb:bbbb:d102:d001:d101:a5::
+uN 1  fcbb:bbbb:d101:d002:d102:a6::     back fcbb:bbbb:d102:d002:d101:a5::
+uA 0  fcbb:bbbb:fe01:fe02:d102:a6::     back fcbb:bbbb:fe01:fe01:d101:a5::
+uA 1  fcbb:bbbb:fe02:fe02:d102:a6::     back fcbb:bbbb:fe02:fe01:d101:a5::
+uA 2  fcbb:bbbb:fe03:fe02:d102:a6::     back fcbb:bbbb:fe01:fe03:d101:a5::
+uA 3  fcbb:bbbb:fe04:fe02:d102:a6::     back fcbb:bbbb:fe02:fe03:d101:a5::
+uA 4  fcbb:bbbb:fe01:fe04:d102:a6::     back fcbb:bbbb:fe03:fe01:d101:a5::
+uA 5  fcbb:bbbb:fe02:fe04:d102:a6::     back fcbb:bbbb:fe04:fe01:d101:a5::
+uA 6  fcbb:bbbb:fe03:fe04:d102:a6::     back fcbb:bbbb:fe03:fe03:d101:a5::
+uA 7  fcbb:bbbb:fe04:fe04:d102:a6::     back fcbb:bbbb:fe04:fe03:d101:a5::</pre></div>
+<p>경로 table 을 따로 저장할 필요는 없다. uA 의 EV 0–7 은 3 bit 이고, 앞의 2 bit 는 leaf1 의 포트, 마지막 1 bit 는 spine 과 leaf2 사이의 링크다. MRC NIC 에서도 EV 의 각 bit 가 hop 별 경로 선택을 나타낸다(<a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a>). 수신 측은 수신한 packet 과 같은 링크로 응답을 보낸다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 5 uN; python3 spray.py send 5 uA</b>
+uN: 10000 packets, 0 without an answer on 0 of 2 paths, 0 sent again, 0 never arrived, 197 overtaken
+  by path   0:5000  1:5000
+  by cable  leaf1-spine1 a 5006  leaf1-spine2 a 4  leaf1-spine1 b 3  leaf1-spine2 b 5003  spine1-leaf2 a 5005  spine2-leaf2 a 5005  spine1-leaf2 b 4  spine2-leaf2 b 3
+uA: 10000 packets, 0 without an answer on 0 of 8 paths, 0 sent again, 0 never arrived, 200 overtaken
+  by path   0:1250  1:1250  2:1250  3:1250  4:1250  5:1250  6:1250  7:1250
+  by cable  leaf1-spine1 a 2504  leaf1-spine2 a 2502  leaf1-spine1 b 2505  leaf1-spine2 b 2502  spine1-leaf2 a 2504  spine2-leaf2 a 2504  spine1-leaf2 b 2502  spine2-leaf2 b 2504</pre></div>
+<p>3절의 ECMP 와 결과가 다르다. uA 에서는 leaf1 의 uplink 네 개가 2,502–2,505개씩 전달했다. uN 에서는 spine 두 대로는 절반씩 분산됐지만, 같은 spine 으로 가는 두 링크 가운데 하나만 쓰였다. 스위치에서 QP 하나는 flow 하나이고, hash 는 flow 하나를 여러 링크로 분산하지 않기 때문이다. 6절에서 설명한 uN 과 uA 의 차이가 이 결과에 나타난다.</p>
+<p>대신 packet reordering 이 생긴다. uA 에서는 packet 200개가 나중에 보낸 packet 보다 늦게 도착했다. 그래서 이런 NIC 는 out-of-order packet 도 즉시 메모리의 지정된 위치에 쓴다. 이 기능이 없는 RoCE NIC 에 이 방식을 쓰면 reordering 이 생길 때마다 손실로 판단한다.</p>
+<h3>spine 이 전달을 중단하면</h3>
+<p>3절의 장애를 재현한다. 이번에는 4초 뒤에 복구한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 10 uA &#x27;./srv6.sh quiet spine1 on; sleep 4; ./srv6.sh quiet spine1 off&#x27;</b>
+uA: 19950 packets, 83 without an answer on 4 of 8 paths, 50 sent again, 0 never arrived, 204 overtaken
+     649.1 ms  path 6 left   fe03:fe04:d102:a6::
+     650.1 ms  path 0 left   fe01:fe02:d102:a6::
+     651.3 ms  path 2 left   fe03:fe02:d102:a6::
+     652.3 ms  path 4 left   fe01:fe04:d102:a6::
+    5152.6 ms  path 6 back   fe03:fe04:d102:a6::
+    5152.9 ms  path 0 back   fe01:fe02:d102:a6::
+    5154.3 ms  path 2 back   fe03:fe02:d102:a6::
+    5155.2 ms  path 4 back   fe01:fe04:d102:a6::
+  by path   0:1384  1:3627  2:1383  3:3624  4:1384  5:3625  6:1383  7:3626
+  by cable  leaf1-spine1 a 2775  leaf1-spine2 a 7256  leaf1-spine1 b 2775  leaf1-spine2 b 7255  spine1-leaf2 a 2733  spine2-leaf2 a 7258  spine1-leaf2 b 2730  spine2-leaf2 b 7260</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 290" role="img" aria-label="spine1 을 경유하는 네 경로는 장애 동안 비어 있고, spine2 를 경유하는 네 경로는 계속 쓰인다" style="min-width:780px"><line x1="250.0" y1="22" x2="250.0" y2="262" class="grid"/><text x="250.0" y="280.0" class="t sm tn" text-anchor="middle">0초</text><line x1="382.0" y1="22" x2="382.0" y2="262" class="grid"/><text x="382.0" y="280.0" class="t sm tn" text-anchor="middle">2초</text><line x1="514.0" y1="22" x2="514.0" y2="262" class="grid"/><text x="514.0" y="280.0" class="t sm tn" text-anchor="middle">4초</text><line x1="646.0" y1="22" x2="646.0" y2="262" class="grid"/><text x="646.0" y="280.0" class="t sm tn" text-anchor="middle">6초</text><line x1="778.0" y1="22" x2="778.0" y2="262" class="grid"/><text x="778.0" y="280.0" class="t sm tn" text-anchor="middle">8초</text><line x1="910.0" y1="22" x2="910.0" y2="262" class="grid"/><text x="910.0" y="280.0" class="t sm tn" text-anchor="middle">10초</text><text x="14.0" y="42.0" class="t sm tn" text-anchor="start">fe01:fe02</text><text x="110.0" y="42.0" class="t sm" text-anchor="start">spine1 경유</text><rect x="250.0" y="28" width="240.9" height="20" rx="3" class="bar solidctl"/><rect x="788.1" y="28" width="121.9" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="70.0" class="t sm tn" text-anchor="start">fe03:fe02</text><text x="110.0" y="70.0" class="t sm" text-anchor="start">spine1 경유</text><rect x="250.0" y="56" width="241.0" height="20" rx="3" class="bar solidctl"/><rect x="788.2" y="56" width="121.8" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="98.0" class="t sm tn" text-anchor="start">fe01:fe04</text><text x="110.0" y="98.0" class="t sm" text-anchor="start">spine1 경유</text><rect x="250.0" y="84" width="241.1" height="20" rx="3" class="bar solidctl"/><rect x="788.2" y="84" width="121.8" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="126.0" class="t sm tn" text-anchor="start">fe03:fe04</text><text x="110.0" y="126.0" class="t sm" text-anchor="start">spine1 경유</text><rect x="250.0" y="112" width="240.8" height="20" rx="3" class="bar solidctl"/><rect x="788.1" y="112" width="121.9" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="164.0" class="t sm tn" text-anchor="start">fe02:fe02</text><text x="110.0" y="164.0" class="t sm" text-anchor="start">spine2 경유</text><rect x="250.0" y="150" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="192.0" class="t sm tn" text-anchor="start">fe04:fe02</text><text x="110.0" y="192.0" class="t sm" text-anchor="start">spine2 경유</text><rect x="250.0" y="178" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="220.0" class="t sm tn" text-anchor="start">fe02:fe04</text><text x="110.0" y="220.0" class="t sm" text-anchor="start">spine2 경유</text><rect x="250.0" y="206" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="248.0" class="t sm tn" text-anchor="start">fe04:fe04</text><text x="110.0" y="248.0" class="t sm" text-anchor="start">spine2 경유</text><rect x="250.0" y="234" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="639.5" y="14.0" class="t tb sm keep" text-anchor="middle">spine1 이 전달하지 않는 동안</text></svg></div><figcaption>그림 5. 측정한 10초 동안 NIC 가 사용한 경로. 막대가 있는 구간에 그 경로로 packet 을 보냈다. spine1 이 전달을 중단하자 spine1 을 경유하는 네 경로가 3 ms 안에 모두 제외됐고, 복구된 뒤에 다시 사용됐다.</figcaption></figure>
+<p><b>packet 19,950개가 최종적으로 모두 도착했다.</b> 응답이 없던 83개 가운데 실제로 손실된 50개를 다른 경로로 재전송했다. spine1 을 경유하는 네 경로는 3 ms 안에 모두 제외됐다. BGP 는 관여하지 않았고, 스위치의 설정과 routing table 도 바뀌지 않았다. NIC 는 제외한 경로로 0.5초마다 packet 하나를 보내고, 응답이 오면 다시 사용한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 498" role="img" aria-label="스위치는 한 번 설정하고, NIC 가 packet 마다 경로를 선택하며 장애 경로를 제외한다" style="min-width:780px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep" text-anchor="middle">설정 도구</text><text x="150.0" y="38.0" class="tm keep" text-anchor="middle">uSID 할당표</text><line x1="150" y1="46" x2="150" y2="490" class="life"/><text x="410.0" y="20.0" class="t tb keep" text-anchor="middle">tray1 NIC</text><text x="410.0" y="38.0" class="tm keep" text-anchor="middle">경로를 선택한다</text><line x1="410" y1="46" x2="410" y2="490" class="life"/><text x="640.0" y="20.0" class="t tb keep" text-anchor="middle">스위치</text><text x="640.0" y="38.0" class="tm keep" text-anchor="middle">uSID 대로 전달한다</text><line x1="640" y1="46" x2="640" y2="490" class="life"/><text x="850.0" y="20.0" class="t tb keep" text-anchor="middle">tray2 NIC</text><text x="850.0" y="38.0" class="tm keep" text-anchor="middle">응답한다</text><line x1="850" y1="46" x2="850" y2="490" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 스위치를 설치할 때 한 번. 그 뒤로는 바꾸지 않는다</text><text x="14.0" y="115.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="111.0" x2="636.0" y2="111.0" class="ar" marker-end="url(#ah-q)"/><rect x="312.3" y="93.0" width="165.4" height="14" class="bg"/><text x="395.0" y="104.0" class="t" text-anchor="middle">locator, SID, static route</text><rect x="359.7" y="115.0" width="70.6" height="14" class="bg"/><text x="395.0" y="126.0" class="tm sm" text-anchor="middle">CONFIG_DB</text><rect x="8" y="134" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="148.0" class="t tb sm keep" text-anchor="start">2. 통신을 시작할 때</text><text x="14.0" y="187.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="183.0" x2="406.0" y2="183.0" class="ar" marker-end="url(#ah-q)"/><rect x="228.5" y="165.0" width="103.0" height="14" class="bg"/><text x="280.0" y="176.0" class="t" text-anchor="middle">주소를 만드는 규칙</text><rect x="224.8" y="187.0" width="110.3" height="14" class="bg"/><text x="280.0" y="198.0" class="tm sm" text-anchor="middle">파일이나 controller</text><text x="14.0" y="233.0" class="t tn" text-anchor="start"></text><rect x="324.0" y="209.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="410.0" y="225.0" class="t" text-anchor="middle">경로 여러 개를 선택한다</text><text x="410.0" y="241.0" class="tm sm" text-anchor="middle">경로마다 EV 하나</text><rect x="8" y="252" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="266.0" class="t tb sm keep" text-anchor="start">3. 전송 중</text><text x="14.0" y="305.0" class="t tn" text-anchor="start"></text><line x1="414.0" y1="301.0" x2="846.0" y2="301.0" class="ar" marker-end="url(#ah-q)"/><rect x="569.0" y="283.0" width="122.0" height="14" class="bg"/><text x="630.0" y="294.0" class="t" text-anchor="middle">packet 마다 다른 경로</text><text x="14.0" y="351.0" class="t tn" text-anchor="start"></text><line x1="846.0" y1="347.0" x2="414.0" y2="347.0" class="ar" marker-end="url(#ah-q)"/><rect x="577.8" y="329.0" width="104.4" height="14" class="bg"/><text x="630.0" y="340.0" class="t" text-anchor="middle">받은 packet 과 EV</text><rect x="8" y="370" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="384.0" class="t tb sm keep" text-anchor="start">4. spine 하나가 packet 을 전달하지 않는다</text><text x="14.0" y="423.0" class="t tn" text-anchor="start"></text><rect x="324.0" y="399.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="410.0" y="415.0" class="t" text-anchor="middle">응답이 없는 경로를 제외한다</text><text x="410.0" y="431.0" class="tm sm" text-anchor="middle">손실분을 재전송한다</text><text x="14.0" y="469.0" class="t tn" text-anchor="start"></text><line x1="414.0" y1="465.0" x2="636.0" y2="465.0" class="ar" marker-end="url(#ah-q)"/><rect x="468.7" y="447.0" width="112.6" height="14" class="bg"/><text x="525.0" y="458.0" class="t" text-anchor="middle">제외한 경로로 probe</text><rect x="470.8" y="469.0" width="108.4" height="14" class="bg"/><text x="525.0" y="480.0" class="tm sm" text-anchor="middle">응답이 오면 다시 쓴다</text></svg></div><figcaption>그림 6. 동작 순서. 스위치는 처음 한 번만 설정하고, 장애에 대응하는 것은 4단계의 NIC 뿐이다. EV(entropy value)는 NIC 가 경로에 부여한 식별자다.</figcaption></figure>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>손실 판단 기준 50 ms 와 재확인 주기 0.5초는 <code class="nb" translate="no">spray.py</code> 에 설정한 값이다. 첫 경로를 제외한 시각(649 ms)에는 spine1 에 접속해 장애를 주입하는 명령의 실행 시간이 포함돼 있다. 실제 NIC 의 속도로 해석하면 안 된다. <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a>에 따르면 이 NIC 는 장애 경로를 수십 µs 안에 감지해 우회하고, ECN 으로 혼잡한 경로도 일시적으로 우회한다.</li><li>실제 MRC NIC 는 QP 하나에 EV 를 128–256개 쓴다. 이 망에는 경로가 8개뿐이라 모두 썼다.</li></ul></details>
+</section>
+<section id="probe" aria-labelledby="h-probe"><h2 id="h-probe">8. probe 로 장애 링크 찾기</h2>
+<p>NIC 가 장애를 우회하면 작업은 계속되지만 장애 링크는 그대로 남는다. 이 링크는 따로 찾아 케이블을 교체해야 한다. SRv6 에서는 <b>송신한 NIC 로 되돌아오는 packet</b> 을 보낼 수 있다. 경로에 스위치와 포트의 uSID 를 순서대로 나열하고 마지막에 자신의 포트 uSID 를 지정하면 된다. spine1 과 leaf2 사이의 링크 b 에서 packet 20개 가운데 하나가 손실되게 하고, 링크마다 probe 를 500개씩 보냈다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh lossy spine1:4 20; python3 spray.py probe 500</b>
+tray1-leaf1            fcbb:bbbb:d101:a5::                  sent 500, back 500
+leaf1-spine1 a         fcbb:bbbb:fe01:fe01:a5::             sent 500, back 500
+leaf1-spine2 a         fcbb:bbbb:fe02:fe01:a5::             sent 500, back 500
+leaf1-spine1 b         fcbb:bbbb:fe03:fe03:a5::             sent 500, back 500
+leaf1-spine2 b         fcbb:bbbb:fe04:fe03:a5::             sent 500, back 500
+spine1-leaf2 a         fcbb:bbbb:fe01:fe02:fe01:fe01:a5::   sent 500, back 500
+spine2-leaf2 a         fcbb:bbbb:fe02:fe02:fe02:fe01:a5::   sent 500, back 500
+spine1-leaf2 b         fcbb:bbbb:fe01:fe04:fe03:fe01:a5::   sent 500, back 476
+spine2-leaf2 b         fcbb:bbbb:fe02:fe04:fe04:fe01:a5::   sent 500, back 500</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="spine1 과 leaf2 사이의 링크 b 에서만 probe 가 손실됐다" style="min-width:780px"><line x1="286" y1="62" x2="286" y2="170" class="wire"/><line x1="316" y1="62" x2="316" y2="170" class="wire"/><line x1="344" y1="62" x2="646" y2="170" class="wire"/><line x1="374" y1="62" x2="676" y2="170" class="wire r0"/><line x1="646" y1="62" x2="344" y2="170" class="wire"/><line x1="676" y1="62" x2="374" y2="170" class="wire"/><line x1="704" y1="62" x2="704" y2="170" class="wire"/><line x1="734" y1="62" x2="734" y2="170" class="wire"/><rect x="250.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="330.0" y="32.0" class="t tb keep" text-anchor="middle">spine1</text><text x="330.0" y="52.0" class="t tb tn keep" text-anchor="middle">d001</text><rect x="610.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="690.0" y="32.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="52.0" class="t tb tn keep" text-anchor="middle">d002</text><rect x="250.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="330.0" y="192.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="330.0" y="212.0" class="t tb tn keep" text-anchor="middle">d101</text><rect x="610.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="690.0" y="192.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="690.0" y="212.0" class="t tb tn keep" text-anchor="middle">d102</text><line x1="330" y1="222" x2="330" y2="276" class="wire"/><text x="340.0" y="254.0" class="t tb tn keep" text-anchor="start">a5</text><rect x="250.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="330.0" y="298.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="330.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><line x1="690" y1="222" x2="690" y2="276" class="wire"/><text x="700.0" y="254.0" class="t tb tn keep" text-anchor="start">a6</text><rect x="610.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="690.0" y="298.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="690.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><text x="14.0" y="30.0" class="t tb sm keep" text-anchor="start">링크마다 probe 500개</text><text x="14.0" y="50.0" class="t sm" text-anchor="start">tray1 이 보내고 tray1 이 받는다</text><text x="14.0" y="68.0" class="t sm" text-anchor="start">스위치의 CPU 와 tray2 는</text><text x="14.0" y="86.0" class="t sm" text-anchor="start">관여하지 않는다</text><text x="926.0" y="96.0" class="t tb sm keep" text-anchor="end">spine1–leaf2 b: 24개 손실</text><text x="926.0" y="114.0" class="t sm" text-anchor="end">나머지 링크 일곱 개: 0개</text></svg></div><figcaption>그림 7. probe 로 찾은 장애 링크. probe 의 경로를 송신 측에서 지정했으므로, 손실된 probe 가 경유한 링크를 즉시 특정할 수 있다.</figcaption></figure>
+<p>spine1–leaf2 b 를 지나는 probe 만 24개가 돌아오지 않았다. 송신 측에 더 가까운 링크의 probe 는 모두 돌아왔으므로 장애 링크는 이 링크뿐이다. 스위치의 CPU 도, 목적지 서버도 관여하지 않았다. 스위치는 probe 를 다른 packet 과 똑같이 처리하므로 스위치 CPU 의 처리 한도에 제한받지 않는다. OpenAI 의 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">Clustermapper</a> 에서는 모든 노드의 agent 가 나누어 망의 모든 링크를 1 ms 마다 확인하며, 논문에는 상시 probe 의 비용이 낮다고 되어 있다.</p>
+<p>ECMP 에서는 이 방법을 쓸 수 없다. UDP port 를 바꿔 보내도 어느 경로를 지날지는 hash 가 정한다. 경로 256개를 모두 지나려면 평균 1,568개를 보내야 하고, 손실된 probe 가 지난 경로도 따로 추적해야 한다. SRv6 에서는 256개면 되고, 각 probe 의 경로는 송신 전에 정해져 있다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>Clustermapper 는 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a> 3절에 나온다. leaf 에서 되돌아오는 probe 와 spine 에서 되돌아오는 probe 를 함께 써서, 서버–leaf 링크의 장애와 leaf–spine 링크의 장애를 구분한다.</li><li>1,568개는 port 마다 경로가 균등하게 선택된다고 가정하고 계산한 평균이다(256 × (1 + 1/2 + … + 1/256)). Microsoft Research 의 <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2026/01/2025_SRv6.pdf" target="_blank" rel="noopener">논문</a>에도 같은 비교가 있다.</li><li>이 시험의 probe 는 링크 하나를 양방향으로 지난다. 그래서 어느 방향에서 손실됐는지는 구분하지 못한다. 돌아오는 링크를 바꿔 한 번 더 보내면 구분할 수 있다.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. BGP 없는 운영과 새로 생기는 장애</h2>
+<p>스위치 네 대의 BGP 세션을 모두 비활성화하고 7절의 시험을 반복한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for s in leaf1 leaf2 spine1 spine2; do ./lab.sh sh $s &#x27;sudo config bgp shutdown all &gt; /dev/null&#x27;; done; sleep 3; ip netns exec tray1 ping -c 1 -W 1 -I 172.16.0.0 172.16.64.2 | grep -i -E &#x27;unreach|received&#x27;; python3 spray.py send 10 uA &#x27;./srv6.sh quiet spine1 on; sleep 4; ./srv6.sh quiet spine1 off&#x27;</b>
+From 172.16.0.1 icmp_seq=1 Destination Net Unreachable
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+uA: 19947 packets, 85 without an answer on 4 of 8 paths, 53 sent again, 0 never arrived, 273 overtaken
+     401.5 ms  path 6 left   fe03:fe04:d102:a6::
+     402.2 ms  path 0 left   fe01:fe02:d102:a6::
+     403.4 ms  path 2 left   fe03:fe02:d102:a6::
+     404.2 ms  path 4 left   fe01:fe04:d102:a6::
+    4905.3 ms  path 6 back   fe03:fe04:d102:a6::
+    4906.0 ms  path 0 back   fe01:fe02:d102:a6::
+    4907.0 ms  path 2 back   fe03:fe02:d102:a6::
+    4907.8 ms  path 4 back   fe01:fe04:d102:a6::
+  by path   0:1383  1:3626  2:1384  3:3626  4:1383  5:3626  6:1383  7:3625
+  by cable  leaf1-spine1 a 2767  leaf1-spine2 a 7253  leaf1-spine1 b 2768  leaf1-spine2 b 7252  spine1-leaf2 a 2725  spine2-leaf2 a 7253  spine1-leaf2 b 2725  spine2-leaf2 b 7252</pre></div>
+<p>일반 IPv4 packet 에는 leaf1 이 “Destination Net Unreachable” 을 반환한다. leaf1 에는 이제 172.16.64.2 로 가는 경로가 없다. 하지만 <b>SRv6 로 보낸 packet 은 그대로 도착했고</b>, 그 사이에 spine1 이 전달을 중단해도 도착하지 않은 packet 이 없다. 스위치에 원래 목적지의 경로가 필요 없기 때문이다.</p>
+<p>BGP 를 쓰지 않아도 다른 종류의 장애가 발생한다. BGP 세션을 다시 활성화하고 다음 네 가지를 차례로 재현한다.</p>
+<h3>링크 하나가 down 되면</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 8 uA &#x27;./lab.sh cut leaf1:1&#x27;; ./lab.sh sh leaf1 &#x27;show srv6 static-sids; ip -6 route show fcbb:bbbb:d001::/48&#x27;</b>
+uA: 15974 packets, 44 without an answer on 2 of 8 paths, 26 sent again, 0 never arrived, 411 overtaken
+      82.2 ms  path 0 left   fe01:fe02:d102:a6::
+      84.2 ms  path 4 left   fe01:fe04:d102:a6::
+  by path   0:780  1:2410  2:2411  3:2410  4:780  5:2409  6:2409  7:2409
+  by cable  leaf1-spine1 a 1517  leaf1-spine2 a 4825  leaf1-spine1 b 4825  leaf1-spine2 b 4825  spine1-leaf2 a 3176  spine2-leaf2 a 4828  spine1-leaf2 b 3174  spine2-leaf2 b 4826
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:fe01::/48  main       uA        N/A                N/A          False
+fcbb:bbbb:fe02::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe03::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe04::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:d001::/48 nhid 186 proto 196 metric 20 pref medium
+	nexthop via 2001:db8:d001:d101:2:: dev Ethernet8 weight 1</pre></div>
+<p>uA 는 링크를 지정하므로 대체할 링크가 없다. fe01 은 <code class="nb" translate="no">Offloaded</code> 가 <code class="nb" translate="no">False</code> 로 바뀌었고, NIC 가 fe01 을 쓰는 두 경로를 제외했다. 도착하지 않은 packet 은 없다. uN 이 쓰는 d001 의 경로는 next hop 이 하나로 줄었다. <b>BGP 가 없어도 스위치는 자신의 포트 link down 을 즉시 반영한다.</b> 반영하지 못하는 것은 한 hop 너머의 장애다. spine1 과 leaf2 사이의 링크가 down 되어도 leaf1 은 감지하지 못한다. 이 장애를 우회할 수 있는 것은 NIC 뿐이다.</p>
+<h3>스위치에서 SID 하나가 누락되면</h3>
+<p>spine1 의 uN 을 삭제한다. 설정 도구의 오류나 불완전한 재시작으로 발생할 수 있는 상황이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sonic-db-cli CONFIG_DB DEL &quot;SRV6_MY_SIDS|main|fcbb:bbbb:d001::/48&quot; &gt; /dev/null&#x27;; sleep 2; python3 spray.py send 5 uN</b>
+uN: 9950 packets, 59 without an answer on 1 of 2 paths, 50 sent again, 0 never arrived, 50 overtaken
+  by path   0:59  1:9950
+  by cable  leaf1-spine1 a 62  leaf1-spine2 a 2  leaf1-spine1 b 3  leaf1-spine2 b 9952  spine1-leaf2 a 1  spine2-leaf2 a 9954  spine1-leaf2 b 1  spine2-leaf2 b 4</pre></div>
+<p>spine1 로 간 packet 은 모두 spine1 에서 drop 되었다. NIC 가 즉시 우회했으므로 도착하지 않은 packet 은 없다. 링크와 BGP 는 정상이고, 작업 속도도 떨어지지 않는다. <b>NIC 가 장애를 우회하면 작업 성능 지표에는 장애가 나타나지 않고, 망의 용량만 줄어든다.</b> 이 상태로 제외된 spine 이 늘어나면 남은 경로의 대역폭이 부족해진다. 그래서 8절의 probe 와, 스위치의 SID 를 <code class="nb" translate="no">plan.txt</code> 같은 uSID 할당표와 대조하는 점검이 필요하다.</p>
+<h3>마지막 static route 를 삭제하면 SID 까지 삭제된다</h3>
+<p>leaf1 에서 static route 세 개를 삭제하고 SID 의 상태를 확인한다. 그다음 마지막으로 남은 blackhole 경로를 삭제한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;del() { for a in $*; do sonic-db-cli CONFIG_DB DEL &quot;STATIC_ROUTE|default|fcbb:bbbb:$a&quot; &gt; /dev/null; done; sleep 4; show srv6 static-sids | tail -n +3 | tr -s &quot; &quot; | cut -d&quot; &quot; -f1,3,6; }
+  del a5::/48 d001::/48 d002::/48; echo; del :/32&#x27;</b>
+fcbb:bbbb:d101::/48 uN True
+fcbb:bbbb:fe01::/48 uA True
+fcbb:bbbb:fe02::/48 uA True
+fcbb:bbbb:fe03::/48 uA True
+fcbb:bbbb:fe04::/48 uA True
+
+fcbb:bbbb:d101::/48 uN False
+fcbb:bbbb:fe01::/48 uA False
+fcbb:bbbb:fe02::/48 uA False
+fcbb:bbbb:fe03::/48 uA False
+fcbb:bbbb:fe04::/48 uA False
+<span class="pr">pc# </span><b>./srv6.sh un; ./lab.sh sh leaf1 &#x27;for p in 1 2 3 4; do sonic-db-cli CONFIG_DB DEL &quot;SRV6_MY_SIDS|main|fcbb:bbbb:fe0$p::/48&quot; &gt; /dev/null; done; sleep 1&#x27;; ./srv6.sh ua; ./lab.sh sh leaf1 &#x27;show srv6 static-sids&#x27;</b>
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:fe01::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe02::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe03::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe04::/48  main       uA        N/A                N/A          True</pre></div>
+<p>세 개를 삭제했을 때는 SID 가 모두 남아 있다. 마지막 하나를 삭제하자 <b>관련 없는 SID 다섯 개가 모두 <code class="nb" translate="no">False</code> 가 됐다.</b> CONFIG_DB 에는 그대로 있는데 스위치는 더 이상 uSID 를 처리하지 않는다. FRR 의 버그다. static route 가 하나도 없으면 그 VRF 의 설정 전체를 정리하면서 SID 까지 삭제한다. uA 만 쓰는 스위치에는 static route 가 없어도 되므로 이 버그가 발생하기 쉽다. 4절에서 설정한 <b>block 전체의 blackhole 경로가 항상 남아 있으면 이 문제는 발생하지 않는다.</b> 이미 발생했으면 SID 를 삭제하고 다시 생성해야 한다(두 번째 명령).</p>
+<h3>BGP 를 쓰지 않아도 bgp 컨테이너는 필요하다</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 20 uA &#x27;./lab.sh sh leaf1 sudo systemctl stop bgp&#x27;; ./lab.sh sh leaf1 &#x27;ip -6 route show | grep fcbb | wc -l; sonic-db-cli ASIC_DB KEYS &quot;*MY_SID*&quot; | wc -l&#x27;</b>
+uA: 13788 packets, 26403 without an answer on 8 of 8 paths, 26212 sent again, 108 never arrived, 290 overtaken
+    3889.0 ms  path 6 left   fe03:fe04:d102:a6::
+    3889.4 ms  path 7 left   fe04:fe04:d102:a6::
+    3890.2 ms  path 0 left   fe01:fe02:d102:a6::
+    3890.6 ms  path 1 left   fe02:fe02:d102:a6::
+    3890.9 ms  path 2 left   fe03:fe02:d102:a6::
+    3891.7 ms  path 3 left   fe04:fe02:d102:a6::
+    3892.0 ms  path 4 left   fe01:fe04:d102:a6::
+<span class="cut">… (2 more lines)</span>
+0
+5
+<span class="pr">pc# </span><b>python3 spray.py send 20 uA &#x27;./lab.sh sh leaf1 sudo systemctl start bgp&#x27;; ./lab.sh sh leaf1 &#x27;ip -6 route show | grep fcbb | wc -l&#x27;</b>
+uA: 21141 packets, 18984 without an answer on 8 of 8 paths, 18859 sent again, 0 never arrived, 383 overtaken
+   -2950.2 ms  path 0 left   fe01:fe02:d102:a6::
+   -2949.4 ms  path 1 left   fe02:fe02:d102:a6::
+   -2949.0 ms  path 2 left   fe03:fe02:d102:a6::
+   -2948.6 ms  path 3 left   fe04:fe02:d102:a6::
+   -2948.2 ms  path 4 left   fe01:fe04:d102:a6::
+   -2947.5 ms  path 5 left   fe02:fe04:d102:a6::
+   -2947.1 ms  path 6 left   fe03:fe04:d102:a6::
+    6555.7 ms  path 0 back   fe01:fe02:d102:a6::
+    6555.7 ms  path 1 back   fe02:fe02:d102:a6::
+    6557.3 ms  path 2 back   fe03:fe02:d102:a6::
+    6558.4 ms  path 4 back   fe01:fe04:d102:a6::
+    6558.6 ms  path 3 back   fe04:fe02:d102:a6::
+    6559.3 ms  path 5 back   fe02:fe04:d102:a6::
+    6559.6 ms  path 6 back   fe03:fe04:d102:a6::
+<span class="cut">… (2 more lines)</span>
+9</pre></div>
+<p>leaf1 에서 bgp 컨테이너를 중지하자 3.9초 뒤에 모든 경로에서 트래픽이 중단됐다. packet 108개가 도착하지 않았고, 우회할 경로도 없었다. 그림 4와 같이 static route 와 SID 도 이 컨테이너 안의 FRR 이 설치하는데, FRR 은 종료할 때 자신이 설치한 경로를 삭제한다. 컨테이너를 다시 시작하면 6.6초 뒤에 복구된다. <b>“dynamic routing 을 비활성화한다” 는 것은 BGP 설정을 두지 않는다는 뜻이지, 컨테이너를 중지한다는 뜻이 아니다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>static route 와 SID 의 버그는 <a href="https://github.com/FRRouting/frr/issues/24818" target="_blank" rel="noopener">FRR #24818</a> 이다(2026-12-11에 보고, 12월 26일 현재 미해결). blackhole 경로로 회피할 수 있다는 점은 이 시험에서 확인했다.</li><li>bgp 컨테이너를 중지한 뒤에도 ASIC_DB 에는 SID 5개가 남아 있었고, <code class="nb" translate="no">show srv6 static-sids</code> 에도 <code class="nb" translate="no">True</code> 로 표시된다. 가상 스위치에서는 kernel 이 packet 을 전달하므로 트래픽이 중단됐지만, 실제 스위치의 ASIC 은 계속 전달할 수도 있다. 확인하지 못했다.</li><li>마지막 두 시험의 출력에서 경로별, 링크별 개수는 생략했다. leaf1 의 BGP 세션이 down 됐다가 다시 수립되는 동안 neighbor 가 보내는 TCP packet 이 섞여 있어 의미가 없다.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. 실제 규모</h2>
+<p>두 망의 규모를 계산했다. 왼쪽은 NVIDIA 의 참조 설계에 있는 GB300 NVL72 랙 8대(GPU 576개)의 망에 SRv6 를 쓴다고 가정한 것이고, 오른쪽은 MRC 논문의 GPU 131,072개 규모 망이다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">항목</th><th scope="col">GB300 NVL72 랙 8대</th><th scope="col">MRC 논문의 2-tier 망</th></tr></thead><tbody><tr><th scope="row">plane 하나의 스위치</th><td data-l="GB300 NVL72 랙 8대">leaf 16대, spine 6대, 둘 사이에 링크 6개씩</td><td data-l="MRC 논문의 2-tier 망">leaf 512대, spine 256대, 링크 1개씩</td></tr><tr><th scope="row">uN 의 경로 수 (plane 하나)</th><td data-l="GB300 NVL72 랙 8대">6</td><td data-l="MRC 논문의 2-tier 망">256</td></tr><tr><th scope="row">uA 의 경로 수 (plane 하나)</th><td data-l="GB300 NVL72 랙 8대">6 × 6 × 6 = 216</td><td data-l="MRC 논문의 2-tier 망">256. 링크가 하나씩이므로 uN 과 같다</td></tr><tr><th scope="row">leaf 하나의 설정 (uN)</th><td data-l="GB300 NVL72 랙 8대">SID 1개, static route 6 + 36 = 42개</td><td data-l="MRC 논문의 2-tier 망">SID 1개, static route 256 + 256 = 512개</td></tr><tr><th scope="row">spine 하나의 설정 (uN)</th><td data-l="GB300 NVL72 랙 8대">SID 1개, static route 16개</td><td data-l="MRC 논문의 2-tier 망">SID 1개, static route 512개</td></tr><tr><th scope="row">주소에 들어가는 uSID</th><td data-l="GB300 NVL72 랙 8대">4</td><td data-l="MRC 논문의 2-tier 망">4</td></tr></tbody></table></div>
+<p>첫째, <b>설정은 스위치의 포트 수만큼만 늘어난다.</b> 스위치에는 직접 연결된 neighbor 의 uSID 만 있으면 되므로, 다른 위치에 leaf 나 서버를 추가해도 기존 leaf 의 설정은 바뀌지 않는다. 큰 ECMP group 을 목적지마다 만들 필요도 없다. 둘째, <b>스위치 사이에 링크가 여러 개인 망에서는 uN 과 uA 의 차이가 크다.</b> 랙 8대의 망에서 uN 으로 선택할 수 있는 경로는 6개뿐이고, 나머지는 hash 가 정한다. QP 하나가 쓸 수 있는 uplink 도 36개 가운데 6개로 제한된다. 이 규모의 망에서는 스위치의 adaptive routing 이 더 단순한 방법일 수 있다. NVIDIA 의 참조 설계도 그 방식을 쓴다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>왼쪽 열의 스위치와 링크 수는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a> 의 값이다. 이 문서에는 SRv6 가 나오지 않는다. 경로와 설정의 수는 직접 계산했다. downlink 포트 36개는 GPU 576개가 plane 마다 포트 하나를 쓴다고 가정하고 leaf 16대로 나눈 값이다.</li><li>오른쪽 열의 규모는 <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a> 2.1절의 512포트 스위치 2-tier 망이다. plane 이 8개이고 plane 마다 이 표와 같은 망이 하나씩 있다.</li><li>표의 static route 에는 block 전체의 blackhole 경로 하나와 관리용 경로가 빠져 있다.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. 권장 설정</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:34.5em"><colgroup><col style="--w:8.7em"><col style="--w:12.3em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">block</th><td data-l="값">망 전체에서 /32 하나. 다른 용도로 쓰지 않는다</td><td data-l="이유">prefix 하나로 SRv6 packet 을 구분하고 필터링할 수 있다</td></tr><tr><th scope="row">스위치의 uSID</th><td data-l="값">역할과 위치로 정한다. leaf 는 d100부터, spine 은 d000부터</td><td data-l="이유">NIC 가 table 없이 EV 에서 주소를 계산할 수 있다 (7절)</td></tr><tr><th scope="row">static route</th><td data-l="값">neighbor 마다 하나, downlink 포트마다 하나. advertise false</td><td data-l="이유">없으면 그 neighbor 를 경유하는 경로를 쓸 수 없다. BGP 로 광고하면 다른 스위치의 같은 prefix 와 섞이므로 local 로만 둔다</td></tr><tr><th scope="row">block 의 blackhole 경로</th><td data-l="값">모든 스위치에 하나</td><td data-l="이유">미등록 uSID 로 온 packet 을 drop 하고, FRR 의 버그를 회피한다 (9절)</td></tr><tr><th scope="row">uA</th><td data-l="값">인터페이스와 adj 를 함께 지정한다</td><td data-l="이유">adj 가 없으면 SID 가 설치되지 않는다 (6절)</td></tr><tr><th scope="row">MTU</th><td data-l="값">스위치 포트에 40 byte 이상의 여유</td><td data-l="이유">outer IPv6 헤더가 붙는다 (4절)</td></tr><tr><th scope="row">NIC</th><td data-l="값">packet 단위 경로 선택, 손실 복구, out-of-order 수신 허용</td><td data-l="이유">이 기능이 없으면 static route 는 장애를 우회하지 못한다 (3절, 7절)</td></tr><tr><th scope="row">모니터링</th><td data-l="값">링크마다 probe, SID 의 Offloaded, uSID 할당표와의 대조</td><td data-l="이유">NIC 가 우회한 장애는 다른 곳에 드러나지 않는다 (9절)</td></tr><tr><th scope="row">보안</th><td data-l="값">목적지가 block 에 속하는 packet 은 GPU 망의 NIC 포트에서 온 것만 허용한다</td><td data-l="이유">경로를 지정할 수 있는 서버는 망의 어디로든 packet 을 보낼 수 있다</td></tr></tbody></table></div>
+<p>마지막 행은 destination address 를 누가 쓸 수 있는지에 관한 것이다. source routing 에서는 서버가 보낸 destination address 가 그대로 경로가 되므로, 서버가 망의 경로를 결정하는 권한을 가진다. 그래서 SRv6 를 쓰는 GPU 망은 <b>단일 조직이 관리하는 trust domain 으로 제한하고</b>, 외부 망이나 다른 테넌트의 서버와 연결된 포트에서는 block 으로 가는 packet 을 차단한다. 서버를 베어메탈로 임대하는 경우에는 고객이 쓸 수 있는 경로를 스위치나 DPU 에서 제한하는 방안을 권한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://www.ietf.org/archive/id/draft-filsfils-srv6ops-srv6-ai-backend-05.txt" target="_blank" rel="noopener">IETF draft</a> 11절에서는 SRv6 packet 을 보낼 수 있는 workload 를 제한하고 GPU 망을 신뢰할 수 없는 망과 분리하도록 권고한다. 고객이 쓸 경로를 스위치나 DPU 에서 제한하는 방안은 이 권고를 바탕으로 한 내 의견이고, 직접 시험하지 않았다.</li></ul></details>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. 장애 증상과 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">확인과 조치</th></tr></thead><tbody><tr><th scope="row">스위치 하나를 경유하는 경로가 모두 실패한다</th><td data-l="원인">해당 스위치에 SID 가 없거나, 이전 hop 스위치에 static route 가 없다</td><td data-l="확인과 조치">해당 스위치에서 show srv6 static-sids 를, 이전 hop 스위치에서 ip -6 route 로 해당 uSID 의 경로를 확인한다</td></tr><tr><th scope="row">SID 가 CONFIG_DB 에는 있는데 Offloaded 가 False 다</th><td data-l="원인">uA 에 adj 가 없거나, 포트가 down 이거나, 마지막 static route 를 삭제했다</td><td data-l="확인과 조치">포트와 adj 를 먼저 확인한다. 그래도 False 이면 blackhole 경로가 있는지 확인하고, SID 를 삭제한 뒤 1초 후에 다시 생성한다</td></tr><tr><th scope="row">Offloaded 는 모두 True 인데 해당 스위치가 전달하지 않는다</th><td data-l="원인">bgp 컨테이너가 중지됐다</td><td data-l="확인과 조치">docker ps 로 컨테이너를, ip -6 route 로 block 의 경로가 남아 있는지 확인한다 (9절)</td></tr><tr><th scope="row">ping 은 되는데 RDMA(UDP)는 실패한다</th><td data-l="원인">수신 측에서 decapsulation 한 packet 이 애플리케이션에 전달되지 않는다. 또는 MTU 가 부족하다</td><td data-l="확인과 조치">수신 측 NIC 에서 캡처해 inner packet 이 보이는지 확인한다. ping -M do -s 로 MTU 를 확인한다</td></tr><tr><th scope="row">링크 두 개 가운데 하나만 쓰인다</th><td data-l="원인">uN 으로 스위치만 지정했고, hash 입력이 flow 하나다</td><td data-l="확인과 조치">uA 로 링크를 지정한다 (6절)</td></tr><tr><th scope="row">작업은 정상인데 대역폭이 점차 줄어든다</th><td data-l="원인">NIC 가 장애 경로를 하나씩 제외하고 있다</td><td data-l="확인과 조치">링크마다 probe 를 보내고, NIC 가 제외한 경로 목록을 수집한다 (8절)</td></tr></tbody></table></div>
+<p>점검 순서는 다음과 같다. <b>먼저 probe 로 장애 링크나 스위치의 범위를 좁히고, 해당 스위치에서 SID 와 경로를 확인한다.</b> <code class="nb" translate="no">addresses</code> 처럼 링크마다 destination address 를 캡처하면 어느 스위치에서 uSID 가 제거되지 않았는지도 확인할 수 있다.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. 주요 명령어</h2>
+<p>10개 모두 leaf1 에서 실행해 확인했다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">기능</th></tr></thead><tbody><tr><td translate="no">show srv6 locators</td><td>이 스위치의 uSID 와 block, node 의 길이</td></tr><tr><td translate="no">show srv6 static-sids</td><td>SID 의 종류와 설치 여부. Offloaded 를 먼저 확인한다</td></tr><tr><td translate="no">vtysh -c &quot;show segment-routing srv6 sid&quot;</td><td>FRR 이 할당한 SID. uA 의 포트 이름이 나온다</td></tr><tr><td translate="no">vtysh -c &quot;show running-config&quot; | grep -A24 &quot;^segment-routing&quot;</td><td>bgpcfgd 가 FRR 에 적용한 설정. adj 가 nexthop 으로 반영됐는지 확인한다</td></tr><tr><td translate="no">vtysh -c &quot;show ipv6 route fcbb:<wbr>bbbb::/<wbr>32 longer-prefixes&quot;</td><td>block 안의 경로 전체와 next hop</td></tr><tr><td translate="no">ip -6 route show | grep fcbb</td><td>kernel 에 설치된 경로와 behavior (End, End.X)</td></tr><tr><td translate="no">sonic-db-cli APPL_DB KEYS &quot;SRV6*&quot;</td><td>orchagent 에 전달된 SID</td></tr><tr><td translate="no">show srv6 stats</td><td>SID 별 처리 packet 수 (가상 스위치에서는 비어 있다)</td></tr><tr><td translate="no">sudo grep -a -i srv6 /var/<wbr>log/<wbr>syslog | grep -a -v DEBUG | tail -5</td><td>SRv6 에 관한 최근 로그</td></tr><tr><td translate="no">sudo tcpdump -c 3 -tnli Ethernet16 ip6 proto 4</td><td>서버가 보내는 packet 의 경로. SRv6 트래픽이 있어야 출력이 나온다</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. 확인하지 못한 것</h2>
+<ul><li>실제 NIC. 경로 선택은 Python 프로그램이 대신했고, 전송 속도는 초당 packet 2,000개였다. MRC 를 지원하는 NIC 의 속도와 혼잡 제어, packet trimming 은 시험하지 못했다.</li><li>ASIC. packet 은 Linux kernel 이 전달했다. 스위치 ASIC 이 uN 과 uA 를 line rate 로 처리하는지, SID 를 몇 개까지 지원하는지는 제품마다 확인해야 한다.</li><li>SRv6 packet 의 통계. <code class="nb" translate="no">show srv6 stats</code> 는 가상 스위치에서 비어 있었다.</li><li>3-tier 망과 데이터센터 간 경로. uSID 가 6개를 넘을 때 필요한 segment routing 헤더도 쓰지 않았다.</li><li>bgp 컨테이너를 재시작할 때 실제 스위치의 forwarding 이 유지되는지 (9절).</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>AI 데이터센터의 설계: <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC and SRv6 paper (OpenAI, Microsoft and others, 2026)</a> · <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">OpenAI: MRC</a> · <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">Microsoft: SRv6 for AI backend networks (OCP 2025)</a> · <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2026/01/2025_SRv6.pdf" target="_blank" rel="noopener">Microsoft Research: packet steering with SRv6</a> · <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-openai-clustermapper/" target="_blank" rel="noopener">OpenAI: Clustermapper (OCP 2026)</a> · <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-google-virgo/" target="_blank" rel="noopener">Google: Virgo (OCP 2026)</a> · <a href="https://engineering.fb.com/2026/10/12/open-source/ocp-summit-2026-powering-ai-with-open-innovations-in-scale-up-scale-out-and-scale-across-networks/" target="_blank" rel="noopener">Meta at OCP 2026</a> · <a href="https://datatracker.ietf.org/meeting/126/materials/slides-126-srv6ops-23-srv6-sonic-01" target="_blank" rel="noopener">SRv6 in SONiC (IETF 126)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA: logical architecture</a> · <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X paper</a></span><span>표준과 문서: <a href="https://www.rfc-editor.org/rfc/rfc8754" target="_blank" rel="noopener">RFC 8754 (segment routing header)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8986" target="_blank" rel="noopener">RFC 8986 (SRv6 network programming)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9800" target="_blank" rel="noopener">RFC 9800 (compressed segment lists)</a> · <a href="https://www.ietf.org/archive/id/draft-filsfils-srv6ops-srv6-ai-backend-05.txt" target="_blank" rel="noopener">draft-filsfils-srv6ops-srv6-ai-backend-05</a></span><span>SONiC, FRR: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/srv6/srv6_static_config_hld.md" target="_blank" rel="noopener">SONiC static SRv6 configuration design</a> · <a href="https://github.com/FRRouting/frr/issues/24818" target="_blank" rel="noopener">FRR #24818</a></span><span>관련 글: <a href="/ko/net/ecmp/">ECMP</a> · <a href="/ko/net/bgp/">BGP</a> · <a href="/ko/net/bfd/">BFD</a> · <a href="/ko/net/ip-plan/">기준망과 IP 설계</a></span><span>시험 환경: 2026-12-26, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 스위치를 새로 만든 뒤 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다.</span><span>문서와 소스는 2026년 12월 25–26일에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="srv6-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 13 / 25</a> <a class="site-order-pn" href="/ko/net/gateway/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">Anycast gateway 와 DHCP relay: default gateway 이중화</span></a> <a class="site-order-pn" href="/ko/net/adaptive-routing/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">Adaptive routing: queue 길이에 따른 packet 단위 부하 분산</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

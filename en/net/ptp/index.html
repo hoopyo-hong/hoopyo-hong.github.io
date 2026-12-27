@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PTP: switch clock synchronization and the real error</title>
+<meta name="description" content="Which uses in an AI data centre require PTP and which NTP covers, with PTP configured on the four switches of the reference network. Link and grandmaster failures, asymmetric delay and a server that sends a wrong time are reproduced, and the offset reported by PTP is compared with the separately measured actual error. Conflicts with NTP and the message count at real scale are also covered."><meta property="og:title" content="PTP: switch clock synchronization and the real error"><meta property="og:description" content="Which uses in an AI data centre require PTP and which NTP covers, with PTP configured on the four switches of the reference network. Link and grandmaster failures, asymmetric delay and a server that sends a wrong time are reproduced, and the offset reported by PTP is compared with the separately measured actual error. Conflicts with NTP and the message count at real scale are also covered."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/ptp/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/ptp/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/ptp/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center} .legend i.dotnode{background:none;border:0;border-top:3px dotted var(--node);height:0;align-self:center} .legend i.solidctl{background:var(--ctl);border-color:var(--ctl);opacity:.9}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.onfill2{fill:var(--sheet)!important} .flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c0{stroke:var(--ctl)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/ptp/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("ptp-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 21 · operation</span>
+<h1>PTP: switch clock synchronization and the real error</h1><p class="lede">The clock of each switch runs independently. Unless the clocks are synchronized, the order of events cannot be determined by correlating the records of two switches. <b>PTP</b> (Precision Time Protocol) distributes time over the network and synchronizes the clocks of all switches and servers. On this page, PTP is enabled on the four switches of the reference network. I then test a link failure, a grandmaster (GM) failure, an increased delay in one direction, and a server that sends an incorrect time. With virtual switches, the real error can be measured independently of PTP, so the error that PTP reports is compared with the real error.</p>
+<div class="keep"><h2>Key points</h2><ol class="keep3">
+<li><b>The purpose of PTP is to correlate records.</b> It aligns the records of switches and servers on a common time axis. Neither the correctness of the training result nor the speed of a collective depends on the clock error.</li>
+<li><b>PTP assumes that the delay is the same in both directions.</b> If it is not, half of the difference becomes clock error, and the error that PTP reports does not include it.</li>
+<li><b>The clock that advertises the best attributes becomes the grandmaster.</b> The advertised values are not verified. Server-facing ports must therefore be configured not to receive time.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">−834 ms → −20 µs</b><span>real error of leaf1: before enabling PTP, and the 1-minute average after</span></div><div><b class="k">4 ms → 2 ms</b><span>real error with 4 ms of added delay in one direction; it does not appear in the rms reported by ptp4l</span></div><div><b class="k">0.23 s</b><span>from link down until time is received from the other spine</span></div><div><b class="k">−37 s</b><span>error on all four switches because serverOnly was missing on one server-facing port</span></div><div><b class="k">−5,082 µs</b><span>real error of leaf1 with NTP alone and 10 ms of delay added in one direction; the correction reported by NTP was 9 µs</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Purpose of PTP</a></li><li><a href="#plan">Test network and IP plan</a></li><li><a href="#before">PTP disabled</a></li><li><a href="#set">Configuration</a></li><li><a href="#bmca">Grandmaster selection</a></li><li><a href="#four">Offset calculation</a></li><li><a href="#asym">Asymmetric delay</a></li><li><a href="#gone">Failure tests</a></li><li><a href="#rogue">Rogue grandmaster</a></li><li><a href="#ntp">NTP and PTP</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres use PTP</h2>
+<p>Correlating the logs, counters and samples of several switches in time order requires synchronized switch clocks. If two clocks differ by more than the interval between two events, the order of the events cannot be determined, however precise the individual timestamps are. PTP (IEEE 1588) calculates the clock offset from the transmit and receive timestamps of packets and corrects it.</p>
+<figure class="plate"><div class="legend"><span><i class="task"></i>leaf1</span><span><i class="ctl"></i>spine2</span><span><i class="node"></i>leaf2</span></div><div class="fig-scroll"><svg viewBox="0 0 940 234" role="img" aria-label="Before PTP the records are in the wrong order; with PTP they are in the order 1, 2, 3" style="min-width:820px"><line x1="250.0" y1="22" x2="250.0" y2="90" class="life"/><text x="250.0" y="106.0" class="t sm tn" text-anchor="middle">−0.50</text><line x1="350.0" y1="22" x2="350.0" y2="90" class="life"/><text x="350.0" y="106.0" class="t sm tn" text-anchor="middle">−0.25</text><line x1="450.0" y1="22" x2="450.0" y2="90" class="life"/><text x="450.0" y="106.0" class="t sm tn" text-anchor="middle">0</text><line x1="550.0" y1="22" x2="550.0" y2="90" class="life"/><text x="550.0" y="106.0" class="t sm tn" text-anchor="middle">+0.25</text><line x1="650.0" y1="22" x2="650.0" y2="90" class="life"/><text x="650.0" y="106.0" class="t sm tn" text-anchor="middle">+0.50</text><line x1="750.0" y1="22" x2="750.0" y2="90" class="life"/><text x="750.0" y="106.0" class="t sm tn" text-anchor="middle">+0.75</text><line x1="850.0" y1="22" x2="850.0" y2="90" class="life"/><text x="850.0" y="106.0" class="t sm tn" text-anchor="middle">+1.00</text><line x1="250.0" y1="56.0" x2="850.0" y2="56.0" class="wire"/><text x="20.0" y="50.0" class="t sm tb" text-anchor="start">before PTP</text><text x="20.0" y="68.0" class="t sm" text-anchor="start">after leaf1 recorded it (s)</text><circle cx="450.0" cy="56" r="11" class="dot task"/><text x="450.0" y="60.0" class="t sm tb onfill2" text-anchor="middle">1</text><text x="450.0" y="36.0" class="t sm tb hl" text-anchor="middle">leaf1</text><circle cx="784.4" cy="56" r="11" class="dot ctl"/><text x="784.4" y="60.0" class="t sm tb onfill2" text-anchor="middle">2</text><text x="784.4" y="84.0" class="t sm tb hl" text-anchor="middle">spine2</text><circle cx="304.6" cy="56" r="11" class="dot node"/><text x="304.6" y="60.0" class="t sm tb onfill" text-anchor="middle">3</text><text x="304.6" y="36.0" class="t sm tb hl" text-anchor="middle">leaf2</text><line x1="250.0" y1="142" x2="250.0" y2="210" class="life"/><text x="250.0" y="226.0" class="t sm tn" text-anchor="middle">0</text><line x1="400.0" y1="142" x2="400.0" y2="210" class="life"/><text x="400.0" y="226.0" class="t sm tn" text-anchor="middle">+0.5</text><line x1="550.0" y1="142" x2="550.0" y2="210" class="life"/><text x="550.0" y="226.0" class="t sm tn" text-anchor="middle">+1.0</text><line x1="700.0" y1="142" x2="700.0" y2="210" class="life"/><text x="700.0" y="226.0" class="t sm tn" text-anchor="middle">+1.5</text><line x1="850.0" y1="142" x2="850.0" y2="210" class="life"/><text x="850.0" y="226.0" class="t sm tn" text-anchor="middle">+2.0</text><line x1="250.0" y1="176.0" x2="850.0" y2="176.0" class="wire"/><text x="20.0" y="170.0" class="t sm tb" text-anchor="start">with PTP</text><text x="20.0" y="188.0" class="t sm" text-anchor="start">after leaf1 recorded it (ms)</text><circle cx="250.0" cy="176" r="11" class="dot task"/><text x="250.0" y="180.0" class="t sm tb onfill2" text-anchor="middle">1</text><text x="250.0" y="156.0" class="t sm tb hl" text-anchor="middle">leaf1</text><circle cx="453.4" cy="176" r="11" class="dot ctl"/><text x="453.4" y="180.0" class="t sm tb onfill2" text-anchor="middle">2</text><text x="453.4" y="204.0" class="t sm tb hl" text-anchor="middle">spine2</text><circle cx="560.2" cy="176" r="11" class="dot node"/><text x="560.2" y="180.0" class="t sm tb onfill" text-anchor="middle">3</text><text x="560.2" y="156.0" class="t sm tb hl" text-anchor="middle">leaf2</text></svg></div><figcaption>Figure 1. The same packet, as noted by three switches (measured). It passed them in the order 1, 2, 3. According to the records from before PTP, leaf2 received it 1,200 ms before spine2 sent it. The upper scale is in seconds, the lower one in milliseconds.</figcaption></figure>
+<h3>Correlating GPU records with switch records</h3>
+<p>When one training step takes 2 ms longer than usual, the profiler on the server shows only that communication time increased. The cause can be identified if it is known which switch had a full queue at that moment. Some switches can sample queue depth at intervals as short as 100 µs (<a href="/en/net/gnmi/">see the page on gNMI</a>, under HFT). To correlate the two records, the clock error between switches and servers must be smaller than that interval. NVIDIA&#x27;s profiler, Nsight Systems, displays switch values on the GPU timeline, and its <a href="https://docs.nvidia.com/nsight-systems/UserGuide/index.html" target="_blank" rel="noopener">manual strongly recommends PTP</a> for this. According to the same manual, the error between servers synchronized by NTP is typically one to tens of milliseconds.</p>
+<p>The second use is one-way delay measurement. The transmit time and the receive time of a packet are recorded by different devices, so the difference is meaningful only if the two clocks are synchronized. The delay between switches is a few microseconds, so the clocks must be an order of magnitude more accurate than that.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:27.7em"><colgroup><col style="--w:8.9em"><col style="--w:9.1em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Purpose</th><th scope="col">Tolerable error</th><th scope="col">Method</th></tr></thead><tbody><tr><th scope="row">time-ordering logs of many devices; certificates, Slurm authentication</th><td data-l="Tolerable error"><span>tens of ms to 1 s</span></td><td data-l="Method"><span>NTP</span></td></tr><tr><th scope="row">correlating counters polled every second with job events</th><td data-l="Tolerable error"><span>a few ms</span></td><td data-l="Method"><span>NTP</span></td></tr><tr><th scope="row">correlating 100 µs queue records with the GPU timeline</th><td data-l="Tolerable error"><span>about 10 µs</span></td><td data-l="Method"><span>PTP</span></td></tr><tr><th scope="row">one-way delay between switches</th><td data-l="Tolerable error"><span>below 1 µs</span></td><td data-l="Method"><span>PTP with hardware timestamps</span></td></tr></tbody></table></div>
+<h3>Cases where PTP is not needed</h3>
+<p><b>The result of a collective does not depend on time.</b> A collective proceeds to the next step on the arrival of data and completion signals, not on the clock. With a clock error of one second, AllReduce returns the same result, and synchronization to one nanosecond does not make it faster. <a href="https://community.juniper.net/blogs/ssatheesh/2026/07/27/precision-timing-in-modern-data-center" target="_blank" rel="noopener">A vendor article</a> claims that PTP speeds up collectives, but the <a href="https://www.opencompute.org/wp-content/uploads/2026/10/White-Paper-Time-Synchronization-in-AI-Distributed-Infrastructure-v0.9.1.pdf" target="_blank" rel="noopener">draft white paper of OCP from October 2026</a> states that clock error neither stalls a collective nor makes a checkpoint inconsistent.</p>
+<p><b>A slow GPU within one job can also be identified without PTP.</b> All GPUs enter the same collective and exit it together, so the records can be aligned on that instant. <a href="https://arxiv.org/abs/2603.29235" target="_blank" rel="noopener">Alibaba has diagnosed clusters</a> of more than 80,000 GPUs with this method for over a year. PTP is required for <b>records without a common reference instant</b>: those of a switch and a server, of two switches, or of two different jobs.</p>
+<h3>Deployment examples</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Where</th><th scope="col">Use</th></tr></thead><tbody><tr><th scope="row">NVIDIA&#x27;s reference design (Firefly)</th><td data-l="Use"><span>grandmaster → switch (boundary clock) → BlueField-3; the server clock is synchronized to the BlueField; control servers remain on NTP</span></td></tr><tr><th scope="row">Meta</th><td data-l="Use"><span>switches only record the residence time of PTP packets (transparent clocks); servers query several grandmasters directly and exclude one whose value deviates</span></td></tr><tr><th scope="row">Draft white paper of OCP (October 2026)</th><td data-l="Use"><span>two grandmasters, spines and ToRs as boundary clocks, the NIC clock in servers; the test network of this page follows this design</span></td></tr><tr><th scope="row">SONiC</th><td data-l="Use"><span>not supported: as of December 26, 2026, neither the HLD nor the code was merged. This page therefore installs linuxptp on the switches manually</span></td></tr></tbody></table></div>
+<p>The difference between transparent and boundary clocks, a comparison with telecom networks and budgets for holdover are on the page <a href="/en/timing/dc-clocks/">Clocks in an AI data centre</a>. This page configures PTP on the switches of the reference network and measures its behavior.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Sources: <a href="https://docs.nvidia.com/nsight-systems/UserGuide/index.html" target="_blank" rel="noopener">the manual of Nsight Systems</a> (NTP error of one to tens of milliseconds; PTP recommended when switch values are displayed), <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Monitoring-and-Troubleshooting/High-Frequency-Telemetry/" target="_blank" rel="noopener">the HFT manual of Cumulus Linux 5.19</a> (correlating counters across switches requires synchronized time; PTP recommended), <a href="https://www.opencompute.org/wp-content/uploads/2026/10/White-Paper-Time-Synchronization-in-AI-Distributed-Infrastructure-v0.9.1.pdf" target="_blank" rel="noopener">the draft white paper of OCP, v0.9.1</a>, <a href="https://arxiv.org/abs/2603.29235" target="_blank" rel="noopener">SysOM-AI of Alibaba</a>, <a href="https://gpusmith.com/articles/en/gpu-cluster-time-synchronization-ntp-ptp" target="_blank" rel="noopener">a summary of the reference design of NVIDIA</a>, <a href="https://engineering.fb.com/2022/11/21/production-engineering/precision-time-protocol-at-meta/" target="_blank" rel="noopener">the article of Meta from 2022</a>.</li><li>The "tolerable errors" in the table are my own values, derived from the intervals of the records. The criterion that a clock must be an order of magnitude more accurate than the delay it measures is from <a href="https://www.itu.int/en/ITU-T/Workshops-and-Seminars/2025/0612/Documents/publish%20-%2004-BarShapira-Time%20Synchronization%20in%20Data%20Centre%20Networks.pdf" target="_blank" rel="noopener">a talk of NVIDIA at an ITU workshop (2025)</a>.</li><li><a href="https://community.juniper.net/blogs/ssatheesh/2026/07/27/precision-timing-in-modern-data-center" target="_blank" rel="noopener">A blog of Juniper (July 2026)</a> claims that PTP speeds up collectives; <a href="https://telnetnetworks.ca/blog/timing-architecture-for-the-ai-campus/" target="_blank" rel="noopener">a vendor of timing equipment (August 2026)</a> claims the opposite. Where the two differ, this page follows the draft of OCP. <a href="https://arxiv.org/abs/2606.06751" target="_blank" rel="noopener">StageFrontier</a> is another example of finding slow GPUs without clock synchronization. <a href="https://btursunbayev.com/papers/tursunbayev-2026-aspan.pdf" target="_blank" rel="noopener">Aspan</a>, which identifies and repairs individual links between nodes, argues on the contrary that even current PTP is insufficient.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. Test network and IP plan</h2>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>switches that receive time and redistribute it</span><span><i class="task"></i>source and final receivers</span></div><div class="fig-scroll"><svg viewBox="0 0 940 396" role="img" aria-label="gm1 distributes time to both spines, spine2 to both leaves, the leaves to the trays; gm2 is on standby" style="min-width:820px"><defs><marker id="ah-nc" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="ahf2"/></marker><marker id="ah-nn" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="bar solid"/></marker></defs><line x1="570.0" y1="64.0" x2="370.0" y2="122.0" class="ar dash"/><line x1="610.0" y1="64.0" x2="610.0" y2="122.0" class="ar dash"/><line x1="330.0" y1="172.0" x2="330.0" y2="230.0" class="ar dash"/><line x1="370.0" y1="172.0" x2="570.0" y2="230.0" class="ar dash"/><path d="M330,64 L330,120" class="flow c0" marker-end="url(#ah-nc)"/><path d="M370,64 L570,120" class="flow c0" marker-end="url(#ah-nc)"/><path d="M570,172 L370,228" class="flow c0" marker-end="url(#ah-nc)"/><path d="M610,172 L610,228" class="flow c0" marker-end="url(#ah-nc)"/><path d="M330,280 L330,336" class="flow c0" marker-end="url(#ah-nc)"/><path d="M370,280 L570,336" class="flow c0" marker-end="url(#ah-nc)"/><path d="M570,280 L370,336" class="flow c0" marker-end="url(#ah-nc)"/><path d="M610,280 L610,336" class="flow c0" marker-end="url(#ah-nc)"/><rect x="248.0" y="14.0" width="164.0" height="50.0" rx="6" class="bx task"/><text x="330.0" y="35.0" class="t tb keep" text-anchor="middle">gm1</text><text x="330.0" y="53.0" class="t sm" text-anchor="middle">priority2 100, class 6</text><rect x="528.0" y="14.0" width="164.0" height="50.0" rx="6" class="bx task"/><text x="610.0" y="35.0" class="t tb keep" text-anchor="middle">gm2</text><text x="610.0" y="53.0" class="t sm" text-anchor="middle">priority2 110, standby</text><rect x="248.0" y="122.0" width="164.0" height="50.0" rx="6" class="bx ctl"/><text x="330.0" y="143.0" class="t tb keep" text-anchor="middle">spine1</text><text x="330.0" y="161.0" class="t sm" text-anchor="middle">boundary clock</text><rect x="528.0" y="122.0" width="164.0" height="50.0" rx="6" class="bx ctl"/><text x="610.0" y="143.0" class="t tb keep" text-anchor="middle">spine2</text><text x="610.0" y="161.0" class="t sm" text-anchor="middle">boundary clock</text><rect x="248.0" y="230.0" width="164.0" height="50.0" rx="6" class="bx ctl"/><text x="330.0" y="251.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="330.0" y="269.0" class="t sm" text-anchor="middle">boundary clock</text><rect x="528.0" y="230.0" width="164.0" height="50.0" rx="6" class="bx ctl"/><text x="610.0" y="251.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="610.0" y="269.0" class="t sm" text-anchor="middle">boundary clock</text><rect x="248.0" y="338.0" width="164.0" height="50.0" rx="6" class="bx task"/><text x="330.0" y="359.0" class="t tb keep" text-anchor="middle">tray1</text><text x="330.0" y="377.0" class="t sm" text-anchor="middle">rail0, rail1</text><rect x="528.0" y="338.0" width="164.0" height="50.0" rx="6" class="bx task"/><text x="610.0" y="359.0" class="t tb keep" text-anchor="middle">tray2</text><text x="610.0" y="377.0" class="t sm" text-anchor="middle">rail0, rail1</text><text x="20.0" y="44.0" class="t sm tb" text-anchor="start">time source</text><text x="20.0" y="61.0" class="t sm" text-anchor="start">a server with a GNSS receiver</text><text x="20.0" y="152.0" class="t sm tb" text-anchor="start">1 step</text><text x="20.0" y="260.0" class="t sm tb" text-anchor="start">2 steps</text><text x="20.0" y="368.0" class="t sm tb" text-anchor="start">SLAVE only</text><text x="716.0" y="206.0" class="t sm" text-anchor="start">IPv6 link-local on every link</text><text x="716.0" y="223.0" class="t sm tn" text-anchor="start">UDP 319, 320 → ff02::181</text></svg></div><figcaption>Figure 2. Time distribution path. The thick arrows show the direction in which time is distributed in normal operation; the dashed lines are standby links. A PTP packet never travels beyond one hop. A switch receives time on its upper ports, synchronizes its own clock, and distributes the time of its own clock on its lower ports.</figcaption></figure>
+<p><a href="/en/net/ip-plan/">The reference network</a> is extended with two servers in its E-W network, gm1 and gm2. They are the <b>grandmasters</b> (GM), the time sources of the whole network. In a real network these are devices with a GNSS receiver and a high-stability oscillator. Each grandmaster is connected to both spines, so that time distribution continues if one grandmaster or one spine fails. All switches are <b>boundary clocks</b>. A boundary clock receives time on one port, synchronizes its own clock, and distributes the time of its own clock on all other ports.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.4em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.3em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Device</th><th scope="col">PTP ports</th><th scope="col">Address</th><th scope="col">Role</th></tr></thead><tbody><tr><th scope="row">gm1</th><td data-l="PTP ports"><span>ptp0 → spine1, ptp1 → spine2</span></td><td data-l="Address"><span>IPv6 link-local</span></td><td data-l="Role"><span>grandmaster, priority2 100</span></td></tr><tr><th scope="row">gm2</th><td data-l="PTP ports"><span>ptp0 → spine1, ptp1 → spine2</span></td><td data-l="Address"><span>IPv6 link-local</span></td><td data-l="Role"><span>standby grandmaster, priority2 110</span></td></tr><tr><th scope="row">spine1, spine2</th><td data-l="PTP ports"><span>Ethernet0, 4, 8, 12</span></td><td data-l="Address"><span>IPv6 link-local</span></td><td data-l="Role"><span>boundary clock</span></td></tr><tr><th scope="row">leaf1, leaf2</th><td data-l="PTP ports"><span>Ethernet0, 4, 16, 20</span></td><td data-l="Address"><span>IPv6 link-local</span></td><td data-l="Role"><span>boundary clock; Ethernet16 and 20 MASTER only</span></td></tr><tr><th scope="row">tray1, tray2</th><td data-l="PTP ports"><span>rail0, rail1</span></td><td data-l="Address"><span>IPv6 link-local</span></td><td data-l="Role"><span>SLAVE only</span></td></tr></tbody></table></div>
+<p><b>No additional addresses need to be assigned.</b> A PTP message travels one hop only. The destination is the multicast address <code class="nb" translate="no">ff02::181</code>, and the source is the IPv6 link-local address of each port. PTP therefore works unchanged on the unnumbered inter-switch links of the reference network. It uses two UDP ports: 319 for event messages, whose receive timestamp must be recorded, and 320 for the remaining general messages.</p>
+<p>Clock identifiers are also assigned automatically. The <b>clock identity</b> is 8 bytes, the MAC address of one port with <code class="nb" translate="no">fffe</code> inserted in the middle, and each device has one. In this test, gm1 is <code class="nb" translate="no">7e1ebcfffe5ab1f5</code>. This value identifies the grandmaster whose time a switch is using, and it is the entry in a list of permitted grandmasters.</p>
+<h3>How the real error is measured</h3>
+<p>Verifying the accuracy of PTP in a production network requires a reference independent of PTP, such as a comparison of 1PPS outputs with a test instrument. In this test network, the hypervisor is that reference. The switches are virtual machines on a PC, and the grandmasters use the clock of that PC directly. A switch can therefore read the time of the PC from the hypervisor without going through the network. <code class="nb" translate="no">truth.py</code> compares this value with the clock of the switch. PTP does not use it.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: the plan of the reference network, extended by the clocks</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: PTP domain 44, hop by hop, over the IPv6 link-local addresses of the cables
+# name           priority2  cables                    ports in the fabric (BMCA decides)     ports to servers (server only)
+clock  gm1       100        ptp0=spine1:3,ptp1=spine2:3
+clock  gm2       110        ptp0=spine1:4,ptp1=spine2:4
+clock  spine1    128        -                         Ethernet0,Ethernet4,Ethernet8,Ethernet12
+clock  spine2    128        -                         Ethernet0,Ethernet4,Ethernet8,Ethernet12
+clock  leaf1     128        -                         Ethernet0,Ethernet4                      Ethernet16,Ethernet20
+clock  leaf2     128        -                         Ethernet0,Ethernet4                      Ethernet16,Ethernet20
+mgmt   pc        10.80.0.1  the NTP server of the comparison (ntp.py)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">ptp.py</code>: installs, configures, shows the state, measures</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ptp" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-ptp" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;ptp.py: PTP on the switches of plan.txt, and a second opinion on it.   (run as root, next to lab.sh)
+  install             ptp4l on every switch, NTP off, and the instrument that truth.py reads
+  gm                  the two grandmasters and their cables
+  start [NAME...]     writes ptp4l.conf from plan.txt and starts ptp4l (everywhere, or only there)
+  stop NAME...        stops ptp4l there
+  open SWITCH PORT    this port to a server may now receive time as well (a mistake, on purpose)
+  show                from whom each switch takes the time, and what its ports do
+  truth SECONDS       how far each clock really is from the grandmaster
+  watch N EVERY       the same as a table: N rows, one every EVERY seconds, in us
+  via SWITCH          the cable on which this switch takes the time, such as leaf1:1
+  hops N              N packets from tray1 to tray2 and back, and the times that the switches on the way noted&quot;&quot;&quot;
+import hashlib
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+DEB = &quot;linuxptp_4.2-1_amd64.deb&quot;                                                             # the package of Debian 13, on which SONiC runs
+SHA256 = &quot;7add3ecb17a2c63534b8ea14bb31479ad90f1e24dad0ec49c2d4036ae6b0c4fa&quot;
+CLOCKS = {}
+for line in open(&quot;plan.txt&quot;):
+    f = line.split()
+    if f and f[0] == &quot;clock&quot;:
+        CLOCKS[f[1]] = dict(p2=f[2], cables=[] if f[3] == &quot;-&quot; else [c.split(&quot;=&quot;) for c in f[3].split(&quot;,&quot;)],
+                            fabric=f[4].split(&quot;,&quot;) if len(f) &gt; 4 else [], servers=f[5].split(&quot;,&quot;) if len(f) &gt; 5 else [])
+GMS, SWITCHES = [c for c in CLOCKS if CLOCKS[c][&quot;cables&quot;]], [c for c in CLOCKS if CLOCKS[c][&quot;fabric&quot;]]
+ALL = &quot;&quot;&quot;[global]
+domainNumber             44
+network_transport        UDPv6
+udp6_scope               0x02
+time_stamping            software
+logSyncInterval          -3
+logMinDelayReqInterval   -3
+logAnnounceInterval      0
+announceReceiptTimeout   3
+tx_timestamp_timeout     20
+priority2                {}
+&quot;&quot;&quot;
+GM = &quot;clockClass               6\nclockAccuracy            0x21\ntimeSource               0x20\nserverOnly               1\nfree_running             1\n&quot;
+SERVO = &quot;pi_proportional_const    0.1\npi_integral_const        0.01\nstep_threshold           0.02\nsummary_interval         0\n&quot;
+
+
+def pc(cmd, **k):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, **k).stdout
+
+
+def on(switch, cmd, **k):
+    return subprocess.run([&quot;./lab.sh&quot;, &quot;sh&quot;, switch, cmd], capture_output=True, text=True, **k).stdout
+
+
+def each(names, fn):
+    with ThreadPoolExecutor(8) as pool:
+        return dict(zip(names, pool.map(fn, names)))
+
+
+def conf(name, opened=()):
+    c = CLOCKS[name]
+    if name in GMS:
+        return ALL.format(c[&quot;p2&quot;]) + GM + &quot;&quot;.join(f&quot;[{port}]\n&quot; for port, _ in c[&quot;cables&quot;])
+    return ALL.format(c[&quot;p2&quot;]) + SERVO + &quot;&quot;.join(f&quot;[{p}]\n&quot; for p in c[&quot;fabric&quot;]) + &quot;&quot;.join(
+        f&quot;[{p}]\n&quot; + (&quot;&quot; if p in opened else &quot;serverOnly               1\n&quot;) for p in c[&quot;servers&quot;])
+
+
+def start(name, opened=()):
+    stop(name)
+    if name in GMS:
+        open(f&quot;run/{name}.conf&quot;, &quot;w&quot;).write(conf(name))
+        pc(f&quot;ip netns exec {name} ptp4l -f run/{name}.conf -m --uds_address /run/{name}.uds --uds_ro_address /run/{name}.ro &gt; run/{name}.log 2&gt;&amp;1 &amp;&quot;)
+    else:
+        on(name, &#x27;cat &gt; ptp4l.conf; sudo sh -c &quot;nohup /usr/sbin/ptp4l -f /home/admin/ptp4l.conf -m &gt;&gt; /home/admin/ptp4l.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;&#x27;, input=conf(name, opened))
+
+
+def stop(name):
+    pc(f&quot;pkill -f &#x27;^ptp4l -f run/{name}.conf&#x27;&quot;) if name in GMS else on(name, &quot;sudo pkill -x ptp4l; sleep 0.3&quot;)
+
+
+def one_copy(veth):
+    &quot;&quot;&quot;The cable carries copies: otherwise the kernel notes the time of sending twice, and ptp4l gives up.&quot;&quot;&quot;
+    peer = next(b if a == veth else a for a, b in (w.replace(&quot;:&quot;, &quot;-p&quot;).split() for w in open(&quot;run/wires&quot;)) if veth in (a, b))
+    pc(f&quot;tc filter del dev {veth} ingress; tc filter add dev {veth} ingress matchall action mirred egress mirror dev {peer} action drop&quot;)
+
+
+what, arg = (sys.argv + [&quot;help&quot;])[1], sys.argv[2:]
+if what == &quot;install&quot;:
+    pc(f&quot;[ -f {DEB} ] || curl -sLO http://deb.debian.org/debian/pool/main/l/linuxptp/{DEB}&quot;)
+    deb = open(DEB, &quot;rb&quot;).read()
+    assert hashlib.sha256(deb).hexdigest() == SHA256, &quot;not the package of Debian&quot;
+    pc(&quot;timedatectl set-ntp false&quot;)                                                             # nobody else corrects the clock of the grandmasters
+    pc(&quot;echo tsc &gt; /sys/devices/system/clocksource/clocksource0/current_clocksource&quot;)          # lets the switches ask this PC for its clock
+
+    def put(s):
+        subprocess.run([&quot;./lab.sh&quot;, &quot;sh&quot;, s, f&quot;cat &gt; {DEB}; sudo dpkg -i {DEB} &gt; /dev/null 2&gt;&amp;1; sudo systemctl stop chrony; sudo modprobe ptp_kvm&quot;], input=deb)
+        for name in (&quot;truth.py&quot;, &quot;ptpmsg.py&quot;, &quot;listen.py&quot;):
+            on(s, f&quot;cat &gt; {name}&quot;, input=open(name).read())
+    each(SWITCHES, put)
+elif what == &quot;gm&quot;:
+    for g in GMS:
+        pc(f&quot;ip netns add {g}; ip -n {g} link set lo up&quot;)
+        for n, (port, to) in enumerate(CLOCKS[g][&quot;cables&quot;], 1):
+            pc(f&quot;ip link add {g}-p{n} mtu 9216 type veth peer name {port} netns {g}; ip link set {g}-p{n} up; ip netns exec {g} ethtool -K {port} tx off; &quot;
+               f&quot;ip -n {g} link set {port} up; ./lab.sh wire {g}:{n} {to}&quot;)
+            sw, p = to.split(&quot;:&quot;)
+            on(sw, &quot;sudo config interface startup {0}; sudo config interface ipv6 enable use-link-local-only {0}&quot;.format(f&quot;Ethernet{4 * int(p) - 4}&quot;))
+    for t in (&quot;tray1&quot;, &quot;tray2&quot;):
+        pc(f&quot;ip netns exec {t} ethtool -K rail0 tx off&quot;)
+    for v in ([f&quot;{g}-p{n}&quot; for g in GMS for n in (1, 2)] + [f&quot;tray{t}-p{n}&quot; for t in (1, 2) for n in (1, 2)]):
+        one_copy(v)
+elif what == &quot;start&quot;:
+    for name in arg or GMS + SWITCHES:
+        start(name)
+elif what == &quot;stop&quot;:
+    for name in arg:
+        stop(name)
+elif what == &quot;open&quot;:
+    start(arg[0], opened=arg[1:])
+elif what == &quot;show&quot;:
+    ask = &quot;sudo pmc -u -b 0 -d 44 &#x27;GET PARENT_DATA_SET&#x27; &#x27;GET CURRENT_DATA_SET&#x27; &#x27;GET PORT_DATA_SET&#x27;&quot;
+    ids, seen = {}, each(SWITCHES, lambda s: on(s, ask))
+    for g in GMS:
+        ids[pc(f&quot;ip netns exec {g} cat /sys/class/net/ptp0/address&quot;).strip().replace(&quot;:&quot;, &quot;&quot;)] = g
+    for s in SWITCHES:
+        ids[re.search(r&quot;([0-9a-f.]+)-0 seq&quot;, seen[s]).group(1).replace(&quot;.&quot;, &quot;&quot;).replace(&quot;fffe&quot;, &quot;&quot;, 1)] = s
+    who = lambda i: ids.get(i.replace(&quot;.&quot;, &quot;&quot;).replace(&quot;fffe&quot;, &quot;&quot;, 1), i)
+    print(&quot;switch   grandmaster         class  steps  takes the time from               its ports&quot;)
+    for s, t in seen.items():
+        get = lambda k: re.search(rf&quot;\b{k}\s+(\S+)&quot;, t).group(1)
+        parent, port = get(&quot;parentPortIdentity&quot;).rsplit(&quot;-&quot;, 1)
+        ports = CLOCKS[s][&quot;fabric&quot;] + CLOCKS[s][&quot;servers&quot;]
+        states = {int(n): st for n, st in re.findall(r&quot;portIdentity\s+\S+-(\d+)\s+portState\s+(\S+)&quot;, t)}
+        here = [ports[n - 1] for n, st in states.items() if st in (&quot;SLAVE&quot;, &quot;UNCALIBRATED&quot;)]
+        names = {&quot;MASTER&quot;: &quot;gives&quot;, &quot;SLAVE&quot;: &quot;takes&quot;, &quot;UNCALIBRATED&quot;: &quot;is learning on&quot;, &quot;PASSIVE&quot;: &quot;is silent on&quot;, &quot;LISTENING&quot;: &quot;waits on&quot;, &quot;FAULTY&quot;: &quot;FAULTY on&quot;}
+        text = &quot;; &quot;.join(f&quot;{names.get(k, k)} {&#x27;, &#x27;.join(ports[n - 1].replace(&#x27;Ethernet&#x27;, &#x27;Eth&#x27;) for n in states if states[n] == k)}&quot; for k in dict.fromkeys(states.values()))
+        print(f&quot;{s:8} {who(get(&#x27;grandmasterIdentity&#x27;)):19} {get(&#x27;gm.ClockClass&#x27;):6} {get(&#x27;stepsRemoved&#x27;):6} &quot;
+              f&quot;{(who(parent) + &#x27; on &#x27; + here[0]) if here else &#x27;nobody&#x27;:33} {text}&quot;)
+elif what == &quot;truth&quot;:
+    for s, t in each(SWITCHES, lambda s: on(s, f&quot;sudo python3 truth.py {arg[0]}&quot;)).items():
+        print(f&quot;{s:8} {t.strip()}&quot;)
+elif what == &quot;watch&quot;:
+    rows, every, began = int(arg[0]), float(arg[1]), time.time()
+    print(&quot;  after&quot; + &quot;&quot;.join(f&quot;{s:&gt;12}&quot; for s in SWITCHES))
+    for n in range(1, rows + 1):
+        time.sleep(max(0, began + n * every - time.time()))
+        got = each(SWITCHES, lambda s: re.search(r&quot;mean +(\S+) (\w+)&quot;, on(s, &quot;sudo python3 truth.py 1&quot;)).groups())
+        print(f&quot;{n * every:5.0f} s&quot; + &quot;&quot;.join(f&quot;{v + (&#x27; ms&#x27; if u == &#x27;ms&#x27; else &#x27;&#x27;):&gt;12}&quot; for v, u in got.values()), flush=True)
+elif what == &quot;via&quot;:
+    t = on(arg[0], &quot;sudo pmc -u -b 0 -d 44 &#x27;GET PORT_DATA_SET&#x27;&quot;)
+    n = int(re.search(r&quot;portIdentity\s+\S+-(\d+)\s+portState\s+SLAVE&quot;, t)[1])
+    print(f&quot;{arg[0]}:{int(CLOCKS[arg[0]][&#x27;fabric&#x27;][n - 1][8:]) // 4 + 1}&quot;)
+elif what == &quot;hops&quot;:
+    ways = [(&quot;tray1&quot;, &quot;172.16.0.0&quot;, &quot;leaf1&quot;, &quot;tray2&quot;, &quot;172.16.64.2&quot;, &quot;leaf2&quot;), (&quot;tray2&quot;, &quot;172.16.64.2&quot;, &quot;leaf2&quot;, &quot;tray1&quot;, &quot;172.16.0.0&quot;, &quot;leaf1&quot;)] * int(arg[0])
+    cmd = f&quot;sudo timeout {len(ways) + 6} tcpdump -i any -Q in -tt -nl &#x27;udp dst port 9999&#x27; 2&gt; /dev/null&quot;
+    caps = {s: subprocess.Popen([&quot;./lab.sh&quot;, &quot;sh&quot;, s, cmd], stdout=subprocess.PIPE, text=True) for s in SWITCHES}
+    time.sleep(4)
+    for a, ip, _, _, to, _ in ways:
+        pc(f&quot;ip netns exec {a} python3 -c \&quot;import socket; s = socket.socket(2, 2); s.bind((&#x27;{ip}&#x27;, 9999)); s.sendto(b&#x27;x&#x27;, (&#x27;{to}&#x27;, 9999))\&quot;&quot;)
+        time.sleep(0.5)
+    seen = {s: re.findall(r&quot;^(\d+\.\d+) Ethernet.* &gt; ([\d.]+)\.9999:&quot;, p.communicate()[0], re.M) for s, p in caps.items()}
+    clock = lambda x: time.strftime(&quot;%H:%M:%S&quot;, time.gmtime(x)) + f&quot;{x % 1:.6f}&quot;[1:]
+    for i, (a, _, first, b, to, last) in enumerate(ways):
+        t = {s: [float(x) for x, dst in seen[s] if dst == to][i // 2:] for s in SWITCHES}
+        spine = next(s for s in SWITCHES if s.startswith(&quot;spine&quot;) and t[s])
+        x, y, z = t[first][0], t[spine][0], t[last][0]
+        print(f&quot;{a} to {b}  {first} {clock(x)}   {spine} {clock(y)} ({(y - x) * 1000:+10,.3f} ms)   {last} {clock(z)} ({(z - y) * 1000:+10,.3f} ms)&quot;)
+else:
+    print(__doc__)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">truth.py</code>: measures the real error; runs on a switch</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-truth" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-truth" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;truth.py SECONDS: how far the clock of this virtual switch really is from the clock of the PC, ten times a second.
+It asks the hypervisor (ptp_kvm), not the network, so it can check what PTP claims.   (run as root on a switch)&quot;&quot;&quot;
+import fcntl
+import statistics
+import struct
+import sys
+import time
+
+fd, vals = open(&quot;/dev/ptp0&quot;, &quot;rb&quot;), []
+end = time.monotonic() + float(sys.argv[1])
+while time.monotonic() &lt; end:
+    b = bytearray(3 * 16 + 16)                                                  # struct ptp_sys_offset_precise: device, realtime, monotonic raw
+    fcntl.ioctl(fd, 0xC0403D08, b)
+    s1, n1, _, s2, n2, _, *_ = struct.unpack_from(&quot;=qIIqIIqII&quot;, b)
+    vals.append((s2 - s1) * 10**9 + n2 - n1)
+    time.sleep(0.1)
+unit, name = (1e6, &quot;ms&quot;) if abs(statistics.mean(vals)) &gt; 1e7 else (1e3, &quot;us&quot;)
+print(f&quot;mean {statistics.mean(vals) / unit:+11,.1f} {name}, from {min(vals) / unit:+11,.1f} to {max(vals) / unit:+11,.1f} {name}, {len(vals)} readings&quot;)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">ptpmsg.py</code>: builds and parses PTP messages</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ptpmsg" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-ptpmsg" translate="no"><code>&quot;&quot;&quot;ptpmsg.py: the PTP messages of this page as bytes, for four.py and rogue.py.&quot;&quot;&quot;
+import select
+import socket
+import struct
+import time
+
+GROUP, DOMAIN = &quot;ff02::181&quot;, 44                         # the group of the four-times method, on one cable only
+SYNC, DELAY_REQ, FOLLOW_UP, DELAY_RESP, ANNOUNCE = 0, 1, 8, 9, 11
+
+
+class Port:
+    &quot;&quot;&quot;A UDP port of PTP on one interface: 319 for messages that are timed, 320 for the others.&quot;&quot;&quot;
+
+    def __init__(self, iface, number):
+        self.number, self.index = number, socket.if_nametoindex(iface)
+        s = self.s = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode())
+        s.bind((&quot;::&quot;, number))
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP, socket.inet_pton(socket.AF_INET6, GROUP) + struct.pack(&quot;@I&quot;, self.index))
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_LOOP, 0)
+        s.setsockopt(socket.SOL_SOCKET, 35, 1)          # SO_TIMESTAMPNS: the kernel notes the time of arrival
+        s.settimeout(3)
+
+    def forget(self):
+        &quot;&quot;&quot;Throws away what has arrived so far.&quot;&quot;&quot;
+        while select.select([self.s], [], [], 0)[0]:
+            self.s.recv(1500)
+
+    def send(self, data):
+        self.s.sendto(data, (GROUP, self.number, 0, self.index))
+
+    def wait(self, kind, seq=None, to=None):
+        &quot;&quot;&quot;The next message of this kind: (time of arrival, time inside the message, sequence number, sender).&quot;&quot;&quot;
+        while True:
+            data, extra, _, _ = self.s.recvmsg(1500, 256)
+            sec, ns = struct.unpack(&quot;qq&quot;, extra[0][2])
+            number = struct.unpack(&quot;!H&quot;, data[30:32])[0]
+            if data[0] &amp; 15 == kind and data[4] == DOMAIN and seq in (None, number) and to in (None, data[44:54]):
+                hi, lo, n = struct.unpack(&quot;!HII&quot;, data[34:44])
+                return sec * 10**9 + ns, ((hi &lt;&lt; 32) + lo) * 10**9 + n, number, data[20:30]
+
+
+def message(kind, me, seq, body, flags=0, interval=0):
+    control = {SYNC: 0, DELAY_REQ: 1, FOLLOW_UP: 2, DELAY_RESP: 3}.get(kind, 5)
+    return struct.pack(&quot;!BBHBBHqI&quot;, kind, 2, 34 + len(body), DOMAIN, 0, flags, 0, 0) + me + struct.pack(&quot;!HBb&quot;, seq &amp; 0xffff, control, interval) + body
+
+
+def stamp(ns):
+    s = ns // 10**9
+    return struct.pack(&quot;!HII&quot;, s &gt;&gt; 32, s &amp; 0xffffffff, ns % 10**9)
+
+
+def clock(ns):
+    return time.strftime(&quot;%H:%M:%S&quot;, time.gmtime(ns // 10**9)) + f&quot;.{ns % 10**9:09d}&quot;
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">listen.py</code>: shows the PTP messages of a port, one per line</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-listen" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-listen" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;listen.py IFACE[,IFACE...] SECONDS [announce]: the PTP messages on these ports, in and out, and what they say.   (run as root)&quot;&quot;&quot;
+import select
+import socket
+import struct
+import sys
+import time
+
+from ptpmsg import clock
+
+NAMES = {0: &quot;Sync&quot;, 1: &quot;Delay_Req&quot;, 8: &quot;Follow_Up&quot;, 9: &quot;Delay_Resp&quot;, 11: &quot;Announce&quot;}
+socks, rows, end = {}, [], time.time() + float(sys.argv[2])
+for name in sys.argv[1].split(&quot;,&quot;):
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(3))
+    s.bind((name, 3))
+    s.setsockopt(socket.SOL_SOCKET, 35, 1)                               # the kernel notes the time
+    socks[s] = name
+while time.time() &lt; end:
+    for s in select.select(list(socks), [], [], 0.2)[0]:
+        d, extra, _, addr = s.recvmsg(2000, 256)
+        if d[0] &gt;&gt; 4 != 6 or d[6] != 17 or struct.unpack(&quot;!H&quot;, d[42:44])[0] not in (319, 320):
+            continue
+        m, sec_ns = d[48:], struct.unpack(&quot;qq&quot;, extra[0][2])
+        kind, seq = m[0] &amp; 15, struct.unpack(&quot;!H&quot;, m[30:32])[0]
+        hi, lo, n = struct.unpack(&quot;!HII&quot;, m[34:44])
+        inside = clock(((hi &lt;&lt; 32) + lo) * 10**9 + n)
+        if kind == 11:
+            p1, cls, acc, var, p2, gm, steps, _ = struct.unpack(&quot;!BBBHB8sHB&quot;, m[47:64])
+            said = f&quot;grandmaster {gm.hex()} priority1 {p1} class {cls} accuracy 0x{acc:02x} priority2 {p2}, {steps} steps away&quot;
+        else:
+            said = {8: f&quot;Sync left at {inside}&quot;, 9: f&quot;Delay_Req arrived at {inside}&quot;}.get(kind, &quot;&quot;)
+        if kind == 11 or len(sys.argv) &lt; 4:
+            rows.append((sec_ns, f&quot;{clock(sec_ns[0] * 10**9 + sec_ns[1])[:15]} {socks[s]} {&#x27;out&#x27; if addr[2] == 4 else &#x27;in &#x27;:3} {NAMES.get(kind, kind):10} {seq:5}  {said}&quot;.rstrip()))
+for _, text in sorted(rows):
+    print(text)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">four.py</code>: a minimal PTP client; calculates the offset from four timestamps</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-four" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-four" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;four.py IFACE N: the smallest PTP client. It listens to Sync, asks back, shows the four times and what follows. It changes no clock.&quot;&quot;&quot;
+import sys
+import time
+
+import ptpmsg as P
+
+general, event, me = P.Port(sys.argv[1], 320), P.Port(sys.argv[1], 319), b&quot;\x02four\x00\x00\x01\x00\x01&quot;
+for n in range(1, int(sys.argv[2]) + 1):
+    general.forget()
+    event.forget()
+    t2, _, seq, _ = event.wait(P.SYNC)                                   # t2: the kernel&#x27;s note on arrival
+    _, t1, _, _ = general.wait(P.FOLLOW_UP, seq)                         # t1: the sender tells it in a second message
+    t3 = time.time_ns()
+    event.send(P.message(P.DELAY_REQ, me, n, bytes(10), interval=127))
+    _, t4, _, _ = general.wait(P.DELAY_RESP, n, me)                      # t4: the other side answers with its note on arrival
+    down, up = t2 - t1, t4 - t3
+    if n == 1:
+        for name, t, text in ((&quot;t1&quot;, t1, &quot;Sync left the switch&quot;), (&quot;t2&quot;, t2, &quot;it arrived here&quot;), (&quot;t3&quot;, t3, &quot;Delay_Req left here&quot;), (&quot;t4&quot;, t4, &quot;it arrived at the switch&quot;)):
+            print(f&quot;{name}  {P.clock(t)}  {text}&quot;)
+    print(f&quot;round {n}: t2-t1 {down / 1000:+7.1f} us, t4-t3 {up / 1000:+7.1f} us -&gt; delay {(down + up) / 2000:6.1f} us, offset {(down - up) / 2000:+7.1f} us&quot;)
+    time.sleep(0.3)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">rogue.py</code>: acts as a rogue grandmaster that sends an incorrect time (section 9)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-rogue" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-rogue" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;rogue.py IFACE SECONDS WRONG: a server that says it is the best clock of the network (priority1 1) and is WRONG seconds off.&quot;&quot;&quot;
+import struct
+import sys
+import threading
+import time
+
+import ptpmsg as P
+
+iface, seconds, wrong = sys.argv[1], int(sys.argv[2]), int(float(sys.argv[3]) * 10**9)
+event, general, name = P.Port(iface, 319), P.Port(iface, 320), b&quot;\x02rogue\x00\x01&quot;
+me = name + b&quot;\x00\x01&quot;
+
+
+def answer():
+    while True:
+        try:
+            t4, _, seq, who = event.wait(P.DELAY_REQ)
+            general.send(P.message(P.DELAY_RESP, me, seq, P.stamp(t4 + wrong) + who, interval=-3))
+        except TimeoutError:
+            pass
+
+
+threading.Thread(target=answer, daemon=True).start()                         # ends with the program
+for n in range(seconds * 8):
+    if n % 8 == 0:                                                       # priority1 1, class 6, accuracy 100 ns, 0 steps, GPS
+        general.send(P.message(P.ANNOUNCE, me, n // 8, bytes(10) + struct.pack(&quot;!hBBBBHB&quot;, 37, 0, 1, 6, 0x21, 0x4e5d, 1) + name + struct.pack(&quot;!HB&quot;, 0, 0x20)))
+    event.send(P.message(P.SYNC, me, n, bytes(10), flags=0x0200, interval=-3))
+    general.send(P.message(P.FOLLOW_UP, me, n, P.stamp(time.time_ns() + wrong), interval=-3))
+    time.sleep(0.125)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">ntp.py</code>: a minimal NTP server (section 10)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ntp" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-ntp" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;ntp.py ADDRESS SECONDS: a small NTP server that gives out the clock of this PC, the same as the grandmasters.&quot;&quot;&quot;
+import socket
+import struct
+import sys
+import time
+
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind((sys.argv[1], 123))
+s.settimeout(1)
+end = time.time() + float(sys.argv[2])
+ntp = lambda t: struct.pack(&quot;!II&quot;, int(t) + 2208988800, int(t % 1 * 2**32))                 # NTP counts from 1900
+while time.time() &lt; end:
+    try:
+        ask, who = s.recvfrom(200)
+    except TimeoutError:
+        continue
+    now = time.time()
+    s.sendto(struct.pack(&quot;!BBbbII4s&quot;, 0x24, 1, ask[2], -20, 0, 0, b&quot;GPS\0&quot;) + ntp(now - 1) + ask[40:48] + ntp(now) + ntp(time.time()), who)
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x *.py
+</code></pre></div>
+<details class="exact fold"><summary>Reproduction procedure: the commands needed between the sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./ptp.py install
+./ptp.py gm
+
+# section 7, at the end: the clock of leaf1 finds back
+sleep 75
+
+# section 8, at the end: both grandmasters again
+./ptp.py start gm1 gm2
+sleep 90
+
+# section 9, at the end: the port to the server is closed again
+./ptp.py start leaf1
+sleep 90
+
+# the end
+pkill -f &#x27;ntp.py 10.80&#x27;; ./ptp.py stop gm1 gm2
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>The switches are those of <a href="/en/net/sonic-lab/">the SONiC test network</a>. Their virtual ports do not support hardware timestamping, so the kernel records the timestamps (software timestamps). <b>The µs values on this page are therefore hundreds to thousands of times larger than on real equipment.</b> This page examines not the magnitude of the values but the causes of error and the indicators that reveal it. Section 11 gives the values of real equipment.</p>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. PTP disabled: a one-way delay measured as negative</h2>
+<p>First, the real errors of four newly created switches are measured.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py truth 5</b>
+spine1   mean      -779.0 ms, from      -779.0 to      -779.0 ms, 50 readings
+spine2   mean    +1,971.2 us, from    +1,970.7 to    +1,971.8 us, 50 readings
+leaf1    mean      -833.5 ms, from      -833.5 to      -833.5 ms, 50 readings
+leaf2    mean    -1,198.1 ms, from    -1,198.1 to    -1,198.1 ms, 50 readings</pre>
+<p>The clock of a switch starts from the time set at boot and then free-runs at its own frequency. The four values all differ. In this state, tray1 and tray2 exchange one packet each, and the timestamps recorded by the switches on the path are collected.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py hops 1</b>
+tray1 to tray2  leaf1 01:59:29.950197   spine2 01:59:30.786212 (  +836.015 ms)   leaf2 01:59:29.586705 (-1,199.507 ms)
+tray2 to tray1  leaf2 01:59:30.118129   spine1 01:59:30.537720 (  +419.591 ms)   leaf1 01:59:30.483474 (   -54.246 ms)</pre>
+<p>The value in parentheses is the elapsed time since the previous switch. The packet from tray1 to tray2 shows −1,200 ms: leaf2 received it before spine2 had sent it. <b>The measured value is not the delay of the packet but the difference between two clocks.</b> The timestamps of logs, sFlow and counters are all based on these clocks.</p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. Configuration: port roles and profile</h2>
+<p><code class="nb" translate="no">ptp.py start</code> generates a configuration file for each device from the table in <code class="nb" translate="no">plan.txt</code> and starts ptp4l. The configuration file of leaf1 is as follows.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py start; ./lab.sh sh leaf1 &#x27;cat ptp4l.conf&#x27;</b>
+[global]
+domainNumber             44
+network_transport        UDPv6
+udp6_scope               0x02
+time_stamping            software
+logSyncInterval          -3
+logMinDelayReqInterval   -3
+logAnnounceInterval      0
+announceReceiptTimeout   3
+tx_timestamp_timeout     20
+priority2                128
+pi_proportional_const    0.1
+pi_integral_const        0.01
+step_threshold           0.02
+summary_interval         0
+[Ethernet0]
+[Ethernet4]
+[Ethernet16]
+serverOnly               1
+[Ethernet20]
+serverOnly               1</pre>
+<div class="tbl-scroll"><table class="stk" style="--tw:26.7em"><colgroup><col style="--w:13.2em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Setting</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">domainNumber 44</th><td data-l="Meaning"><span>PTP domain; messages with a different number are ignored; must be the same on all devices</span></td></tr><tr><th scope="row">UDPv6, udp6_scope 0x02</th><td data-l="Meaning"><span>sends over IPv6 link-local only; never beyond one hop</span></td></tr><tr><th scope="row">logSyncInterval −3</th><td data-l="Meaning"><span>sends Sync every 2⁻³ s, eight times a second</span></td></tr><tr><th scope="row">logAnnounceInterval 0</th><td data-l="Meaning"><span>advertises the clock attributes in Announce every second</span></td></tr><tr><th scope="row">announceReceiptTimeout 3</th><td data-l="Meaning"><span>selects another master after three missed Announce messages</span></td></tr><tr><th scope="row">step_threshold 0.02</th><td data-l="Meaning"><span>steps the clock if the offset exceeds 20 ms; below that, corrects it by adjusting the frequency</span></td></tr><tr><th scope="row">[Ethernet0], [Ethernet4]</th><td data-l="Meaning"><span>spine-facing ports; BMCA decides between MASTER and SLAVE</span></td></tr><tr><th scope="row">serverOnly 1 under [Ethernet16]</th><td data-l="Meaning"><span><b>server-facing port: MASTER only, never SLAVE</b></span></td></tr></tbody></table></div>
+<p>The configuration of the grandmasters contains <code class="nb" translate="no">clockClass 6</code>, which denotes a clock locked to GNSS. The real errors of the four switches in µs, measured every 10 s after the start, are as follows.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py watch 8 10</b>
+  after      spine1      spine2       leaf1       leaf2
+   10 s       +22.0      +124.7    -1,184.2    -3,994.7
+   20 s      -177.8      -148.9      +775.5    +2,351.8
+   30 s       +70.6       +44.9      -627.7    -1,471.0
+   40 s      -128.9       -31.7      +440.0      +724.0
+   50 s       +62.2       -61.2      -500.5      -540.2
+   60 s       -23.0        -0.6      +268.1      +187.8
+   70 s       -85.2       -83.5      -116.0       -58.1
+   80 s       -12.0       -11.8       -22.6      -190.5</pre>
+<p>Each clock is first stepped to the time of the grandmaster; its frequency offset is then estimated and corrected. A leaf receives the correct time only after its spine is synchronized. From 40 s on, the error of all four is within 1 ms.</p>
+<h3>Initialization: LISTENING, master selection, clock step</h3>
+<p>This is the log of ptp4l on leaf1 during the same 80 s. Only the port state transitions and the per-second offset output are excerpted, from the first part.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;grep -E &quot;port [1-4] .* to |best|rms&quot; ptp4l.log | head -30&#x27;</b>
+ptp4l[142.017]: port 1 (Ethernet0): INITIALIZING to LISTENING on INIT_COMPLETE
+ptp4l[142.018]: port 2 (Ethernet4): INITIALIZING to LISTENING on INIT_COMPLETE
+ptp4l[142.018]: port 3 (Ethernet16): INITIALIZING to LISTENING on INIT_COMPLETE
+ptp4l[142.018]: port 4 (Ethernet20): INITIALIZING to LISTENING on INIT_COMPLETE
+ptp4l[144.733]: selected best master clock 7e1ebc.fffe.5ab1f5
+ptp4l[144.733]: port 1 (Ethernet0): LISTENING to UNCALIBRATED on RS_SLAVE
+ptp4l[145.393]: port 2 (Ethernet4): LISTENING to MASTER on ANNOUNCE_RECEIPT_TIMEOUT_EXPIRES
+ptp4l[145.721]: port 4 (Ethernet20): LISTENING to MASTER on ANNOUNCE_RECEIPT_TIMEOUT_EXPIRES
+ptp4l[145.735]: rms 54515749 max 54629879 freq     +0 +/-   0 delay 512218 +/- 38391
+ptp4l[145.737]: port 3 (Ethernet16): LISTENING to MASTER on ANNOUNCE_RECEIPT_TIMEOUT_EXPIRES
+ptp4l[145.755]: selected best master clock 7e1ebc.fffe.5ab1f5
+ptp4l[145.755]: port 1 (Ethernet0): UNCALIBRATED to PASSIVE on RS_PASSIVE
+ptp4l[145.755]: port 2 (Ethernet4): MASTER to UNCALIBRATED on RS_SLAVE
+ptp4l[146.643]: port 2 (Ethernet4): UNCALIBRATED to SLAVE on MASTER_CLOCK_SELECTED
+ptp4l[146.780]: port 2 (Ethernet4): SLAVE to UNCALIBRATED on SYNCHRONIZATION_FAULT
+ptp4l[146.918]: rms 659233102 max 833703037 freq -49485141 +/- 49486927 delay 433943 +/- 36099
+ptp4l[148.017]: rms 98619190 max 138553749 freq -98627043 +/-   0 delay -932556 +/- 963118
+ptp4l[148.692]: port 2 (Ethernet4): UNCALIBRATED to SLAVE on MASTER_CLOCK_SELECTED
+ptp4l[149.067]: rms 120206491 max 188041568 freq -36577282 +/- 48063542 delay -2223780 +/- 135269
+ptp4l[150.067]: rms 2835397 max 3603511 freq +327905 +/- 185519 delay -275796 +/- 993134
+ptp4l[151.067]: rms 3734751 max 3800711 freq -73825 +/- 81775 delay 395294 +/- 27128
+ptp4l[152.068]: rms 3380299 max 3643309 freq -321861 +/- 68378 delay 364051 +/- 35756
+ptp4l[153.069]: rms 2990734 max 3156377 freq -536671 +/- 54131 delay 454440 +/- 4819
+ptp4l[154.071]: rms 2331364 max 2666599 freq -681011 +/- 28185 delay 426684 +/- 17784
+ptp4l[155.072]: rms 1547143 max 1737610 freq -750649 +/- 25338 delay 415855 +/- 11922
+ptp4l[156.074]: rms 799620 max 1152905 freq -761715 +/- 16614 delay 361479 +/- 32631
+ptp4l[157.075]: rms 329537 max 593584 freq -679418 +/- 30114 delay 321170 +/- 4576
+ptp4l[158.076]: rms 876603 max 1054104 freq -567363 +/- 35968 delay 369429 +/- 29228
+ptp4l[159.077]: rms 1370309 max 1564636 freq -425845 +/- 46692 delay 399612 +/- 14650
+ptp4l[160.078]: rms 1829239 max 2217600 freq -250007 +/- 56995 delay 361384 +/- 11183</pre>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 276" role="img" aria-label="Four ports are LISTENING for 3 s and become MASTER; then one spine-facing port transitions to SLAVE" style="min-width:820px"><line x1="210.0" y1="22" x2="210.0" y2="232" class="life"/><text x="210.0" y="250.0" class="t sm tn" text-anchor="middle">0</text><line x1="296.2" y1="22" x2="296.2" y2="232" class="life"/><text x="296.2" y="250.0" class="t sm tn" text-anchor="middle">1</text><line x1="382.5" y1="22" x2="382.5" y2="232" class="life"/><text x="382.5" y="250.0" class="t sm tn" text-anchor="middle">2</text><line x1="468.8" y1="22" x2="468.8" y2="232" class="life"/><text x="468.8" y="250.0" class="t sm tn" text-anchor="middle">3</text><line x1="555.0" y1="22" x2="555.0" y2="232" class="life"/><text x="555.0" y="250.0" class="t sm tn" text-anchor="middle">4</text><line x1="641.2" y1="22" x2="641.2" y2="232" class="life"/><text x="641.2" y="250.0" class="t sm tn" text-anchor="middle">5</text><line x1="727.5" y1="22" x2="727.5" y2="232" class="life"/><text x="727.5" y="250.0" class="t sm tn" text-anchor="middle">6</text><line x1="813.8" y1="22" x2="813.8" y2="232" class="life"/><text x="813.8" y="250.0" class="t sm tn" text-anchor="middle">7</text><line x1="900.0" y1="22" x2="900.0" y2="232" class="life"/><text x="900.0" y="250.0" class="t sm tn" text-anchor="middle">8</text><text x="20.0" y="48.0" class="t sm tb keep" text-anchor="start">Ethernet0</text><text x="104.0" y="48.0" class="t sm" text-anchor="start">to spine1</text><rect x="210.0" y="28.0" width="232.3" height="30.0" rx="3" class="bar grey"/><text x="327.1" y="47.0" class="t sm tb " text-anchor="middle">LISTENING</text><rect x="444.3" y="28.0" width="86.1" height="30.0" rx="3" class="bar nodefill"/><text style="font-size:10px" x="488.3" y="47.0" class="t sm tb " text-anchor="middle">UNCALIBRATED</text><rect x="532.4" y="28.0" width="365.6" height="30.0" rx="3" class="bx none2"/><text x="716.2" y="47.0" class="t sm tb " text-anchor="middle">PASSIVE</text><text x="20.0" y="90.0" class="t sm tb keep" text-anchor="start">Ethernet4</text><text x="104.0" y="90.0" class="t sm" text-anchor="start">to spine2</text><rect x="210.1" y="70.0" width="289.1" height="30.0" rx="3" class="bar grey"/><text x="355.6" y="89.0" class="t sm tb " text-anchor="middle">LISTENING</text><rect x="501.2" y="70.0" width="29.2" height="30.0" rx="3" class="bar solidctl"/><rect x="532.4" y="70.0" width="74.6" height="30.0" rx="3" class="bar nodefill"/><rect x="609.0" y="70.0" width="9.8" height="30.0" rx="3" class="bar solid"/><rect x="620.8" y="70.0" width="162.9" height="30.0" rx="3" class="bar nodefill"/><text x="703.3" y="89.0" class="t sm tb " text-anchor="middle">UNCALIBRATED</text><rect x="785.7" y="70.0" width="112.3" height="30.0" rx="3" class="bar solid"/><text x="842.9" y="89.0" class="t sm tb onfill" text-anchor="middle">SLAVE</text><text x="20.0" y="132.0" class="t sm tb keep" text-anchor="start">Ethernet16</text><text x="104.0" y="132.0" class="t sm" text-anchor="start">to tray1</text><rect x="210.1" y="112.0" width="318.8" height="30.0" rx="3" class="bar grey"/><text x="370.5" y="131.0" class="t sm tb " text-anchor="middle">LISTENING</text><rect x="530.9" y="112.0" width="367.1" height="30.0" rx="3" class="bar solidctl"/><text x="715.4" y="131.0" class="t sm tb onfill2" text-anchor="middle">MASTER</text><text x="20.0" y="174.0" class="t sm tb keep" text-anchor="start">Ethernet20</text><text x="104.0" y="174.0" class="t sm" text-anchor="start">to tray2</text><rect x="210.1" y="154.0" width="317.4" height="30.0" rx="3" class="bar grey"/><text x="369.8" y="173.0" class="t sm tb " text-anchor="middle">LISTENING</text><rect x="529.5" y="154.0" width="368.5" height="30.0" rx="3" class="bar solidctl"/><text x="714.7" y="173.0" class="t sm tb onfill2" text-anchor="middle">MASTER</text><line x1="620.8" y1="12" x2="620.8" y2="232" class="gone" stroke-width="2"/><text x="20.0" y="220.0" class="t sm tb" text-anchor="start">clock of leaf1</text><text x="612.8" y="220.0" class="t sm hl" text-anchor="end">error of 834 ms</text><text x="628.8" y="220.0" class="t sm hl" text-anchor="start">stepped, then frequency adjusted</text><text x="555.0" y="268.0" class="t sm" text-anchor="middle">seconds after the start of ptp4l</text></svg></div><figcaption>Figure 3. Port state transitions after ptp4l starts on leaf1 (measured). At the thick vertical line, the clock was stepped to the time of the grandmaster. Before that, the server-facing ports were already distributing time as MASTER.</figcaption></figure>
+<ol class="steps"><li><b>LISTENING</b>: the port only receives, so as not to affect clocks that are already operating.</li><li><b>UNCALIBRATED</b>: after two Announce messages from the same peer, that clock qualifies as a candidate (foreign master). It is better than the local clock, so at 2.7 s the port starts to receive time from it. Timestamps are being collected in this state; the clock is not yet synchronized.</li><li><b>MASTER</b>: a port that receives no Announce for a little over 3 s starts to distribute time. This applies to the server-facing ports. The other spine-facing port is also MASTER briefly and transitions to SLAVE when that spine is selected as the better master.</li><li>The offset is larger than 20 ms, so <b>the clock is stepped</b>, here by 834 ms. The samples collected so far are discarded, so the port returns to UNCALIBRATED briefly. In this case, <code class="nb" translate="no">SYNCHRONIZATION_FAULT</code> in the log does not indicate a failure.</li><li><b>SLAVE</b>: from this point, the remaining error is reduced by adjusting only the frequency of the clock. The remaining spine-facing port stays on standby as <b>PASSIVE</b>.</li></ol>
+<p><b>Immediately after start-up, a switch distributes an incorrect time.</b> Its server-facing ports became MASTER at 3.7 s, but the clock was stepped at 4.8 s. For 1.1 s in between, the servers received a time that was off by 834 ms. The Announce messages sent by the switch during this period already carry the identity of gm1 and class 6, so a server cannot detect the error. A rebooted switch is therefore better synchronized coarsely with NTP first, with NTP then stopped before PTP is started (my assessment).</p>
+<details class="exact"><summary>To be exact</summary><ul><li><a href="https://github.com/sonic-net/SONiC/pull/2324" target="_blank" rel="noopener">The SONiC PTP HLD (PR 2324)</a> also uses the same ptp4l internally. When CONFIG_DB changes, it regenerates <code>/etc/ptp4l.cfg</code> and restarts ptp4l. The example from the HLD is below. Unlike this page, it uses unicast (G.8275.2), in which the IP address of the peer is configured. The HLD is not merged and may still change, and I could not run it.</li><li>With the default settings of ptp4l, the clocks in this test network still varied by 50 to 130 ms after 90 s, because the jitter of software timestamps is large. <code class="nb" translate="no">step_threshold</code> and <code class="nb" translate="no">pi_integral_const</code> were therefore adjusted. Whether this adjustment is also needed on devices with hardware timestamps was not tested.</li><li>That a switch copies the identity and class of the grandmaster into its own Announce messages as soon as it selects a master was confirmed in the source code (<code class="nb" translate="no">clock_update_slave</code> in clock.c) and on tray1: I deliberately set the clock of leaf1 off by 0.6 s and started ptp4l, and the first Announce message received already carried gm1 and class 6. Announce also has a flag that indicates uncertain synchronization (synchronizationUncertain), but ptp4l 4.2 sends it cleared in its default configuration.</li></ul></details>
+<details class="exact fold"><summary>Commands in the SONiC HLD (not merged yet)</summary><pre class="term" translate="no">config feature state ptp enabled
+config ptp domain-number 44
+config ptp unicast-master-table add 1
+config ptp unicast-master-table ip add 1 1.1.1.1
+config ptp interface add Ethernet8 1
+config ptp interface add Ethernet128 --unicast-listen</pre></details>
+</section>
+<section id="bmca" aria-labelledby="h-bmca"><h2 id="h-bmca">5. BMCA: grandmaster selection</h2>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py show</b>
+switch   grandmaster         class  steps  takes the time from               its ports
+spine1   gm1                 6      1      gm1 on Ethernet8                  gives Eth0, Eth4, Eth12; takes Eth8
+spine2   gm1                 6      1      gm1 on Ethernet8                  gives Eth0, Eth4, Eth12; takes Eth8
+leaf1    gm1                 6      2      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20
+leaf2    gm1                 6      2      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20</pre>
+<p>All four are synchronized to gm1. The spines receive time directly from gm1 (stepsRemoved 1), the leaves from spine2 (stepsRemoved 2). The ports between the leaves and spine1 send no messages (silent). One SLAVE port is sufficient, so the other port stays on standby. No setting specifies the port on which to receive; the <b>BMCA</b> (Best Master Clock Algorithm) decides it.</p>
+<h3>Announce: advertising the clock attributes</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sudo python3 listen.py Ethernet8,Ethernet12 1.1 announce&#x27;</b>
+02:01:05.092183 Ethernet12 out Announce      85  grandmaster 7e1ebcfffe5ab1f5 priority1 128 class 6 accuracy 0x21 priority2 100, 1 steps away
+02:01:05.206351 Ethernet8 in  Announce      86  grandmaster 7e1ebcfffe5ab1f5 priority1 128 class 6 accuracy 0x21 priority2 100, 0 steps away
+02:01:05.243940 Ethernet12 in  Announce      86  grandmaster 329c57fffee839ec priority1 128 class 6 accuracy 0x21 priority2 110, 0 steps away</pre>
+<p>These are the Announce messages between spine1 and the two grandmasters. gm1 and gm2 differ only in priority2 (100 and 110). spine1 <b>copies the attributes of gm1, adds one to stepsRemoved</b>, and sends them to gm2, too. The port of gm2 is master-only, so gm2 ignores them and keeps sending its own Announce messages. The order in which Announce messages are compared is fixed.</p>
+<ol class="steps"><li><b>priority1</b>: a priority set by the administrator; a lower value takes precedence; 128 by default</li><li><b>class</b>: the state of the clock; 6 if locked to GNSS, 248 without any reference</li><li><b>accuracy</b> and variance: 0x21 means within 100 ns</li><li><b>priority2</b>: a priority set by the administrator, applied when all preceding values are equal; this decides the order of gm1 and gm2</li><li><b>identity</b>: if still equal, the smaller clock identity</li></ol>
+<p>If Announce messages of the same grandmaster arrive on two ports, the port with the smaller stepsRemoved is selected and, if that is also equal, the one whose neighbor has the smaller identity. This is the case for the two ports of a leaf. <b>All of these values are advertised by the peer, and there is no procedure to verify them.</b> This becomes a problem in section 9.</p>
+<h3>The messages that carry the time</h3>
+<p>These are the messages exchanged between leaf1 and the two spines during 0.24 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo python3 listen.py Ethernet0,Ethernet4 0.24&#x27;</b>
+02:01:06.013604 Ethernet0 in  Sync         688
+02:01:06.013634 Ethernet0 in  Follow_Up    688  Sync left at 02:01:06.013017528
+02:01:06.028993 Ethernet4 in  Sync         680
+02:01:06.029076 Ethernet4 in  Follow_Up    680  Sync left at 02:01:06.028571055
+02:01:06.121811 Ethernet4 out Delay_Req    643
+02:01:06.122851 Ethernet4 in  Delay_Resp   643  Delay_Req arrived at 02:01:06.122151408
+02:01:06.138728 Ethernet0 in  Sync         689
+02:01:06.138754 Ethernet0 in  Follow_Up    689  Sync left at 02:01:06.138058497
+02:01:06.154364 Ethernet4 in  Sync         681
+02:01:06.154656 Ethernet4 in  Follow_Up    681  Sync left at 02:01:06.153617144
+02:01:06.263607 Ethernet0 in  Follow_Up    690  Sync left at 02:01:06.263099778</pre>
+<p><code class="nb" translate="no">Sync</code> comes from each spine eight times a second. The exact time at which it left is known only afterwards, so it follows in <code class="nb" translate="no">Follow_Up</code>. leaf1 asks back with <code class="nb" translate="no">Delay_Req</code>, but only spine2, from which it takes the time. spine2 answers in <code class="nb" translate="no">Delay_Resp</code> when that arrived. Four messages bring four times.</p>
+</section>
+<section id="four" aria-labelledby="h-four"><h2 id="h-four">6. Offset calculation from four timestamps</h2>
+<p>On tray1, I run a minimal PTP client written for this test. It does not adjust the clock; it only prints the four timestamps and the calculated result.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 python3 four.py rail0 6</b>
+t1  02:01:06.457700478  Sync left the switch
+t2  02:01:06.457830342  it arrived here
+t3  02:01:06.457905131  Delay_Req left here
+t4  02:01:06.458149986  it arrived at the switch
+round 1: t2-t1  +129.9 us, t4-t3  +244.9 us -&gt; delay  187.4 us, offset   -57.5 us
+round 2: t2-t1   +63.5 us, t4-t3  +195.0 us -&gt; delay  129.3 us, offset   -65.7 us
+round 3: t2-t1   +75.2 us, t4-t3  +217.7 us -&gt; delay  146.5 us, offset   -71.2 us
+round 4: t2-t1  +108.9 us, t4-t3  +219.1 us -&gt; delay  164.0 us, offset   -55.1 us
+round 5: t2-t1   +75.4 us, t4-t3  +230.5 us -&gt; delay  152.9 us, offset   -77.5 us
+round 6: t2-t1   +66.1 us, t4-t3  +152.9 us -&gt; delay  109.5 us, offset   -43.4 us</pre>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>recorded by the switch</span><span><i class="task"></i>recorded by the server</span></div><div class="fig-scroll"><svg viewBox="0 0 940 334" role="img" aria-label="leaf1 sends Sync and Follow_Up, tray1 sends Delay_Req, and leaf1 answers with Delay_Resp; delay and offset follow from the four timestamps" style="min-width:820px"><defs><marker id="ah-f" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="240.0" y="6.0" width="180.0" height="34.0" rx="6" class="bx ctl"/><text x="330.0" y="28.0" class="t tb" text-anchor="middle">the clock of leaf1</text><rect x="520.0" y="6.0" width="180.0" height="34.0" rx="6" class="bx task"/><text x="610.0" y="28.0" class="t tb" text-anchor="middle">the clock of tray1</text><line x1="330" y1="40" x2="330" y2="286" class="life"/><line x1="610" y1="40" x2="610" y2="286" class="life"/><line x1="330.0" y1="66.0" x2="606.0" y2="98.0" class="ar big" marker-end="url(#ah-f)"/><text x="470.0" y="73.0" class="t sm tb hl" text-anchor="middle">Sync</text><line x1="330.0" y1="108.0" x2="606.0" y2="140.0" class="ar big dash" marker-end="url(#ah-f)"/><text x="470.0" y="115.0" class="t sm tb hl" text-anchor="middle">Follow_Up: carries t1</text><line x1="610.0" y1="170.0" x2="334.0" y2="202.0" class="ar big" marker-end="url(#ah-f)"/><text x="470.0" y="177.0" class="t sm tb hl" text-anchor="middle">Delay_Req</text><line x1="330.0" y1="222.0" x2="606.0" y2="254.0" class="ar big dash" marker-end="url(#ah-f)"/><text x="470.0" y="229.0" class="t sm tb hl" text-anchor="middle">Delay_Resp: carries t4</text><circle cx="330" cy="66" r="5" class="dot ctl"/><text x="318.0" y="70.0" class="t sm tb" text-anchor="end">t1 = 0</text><circle cx="610" cy="98" r="5" class="dot task"/><text x="622.0" y="102.0" class="t sm tb" text-anchor="start">t2 = 129.9 µs</text><circle cx="610" cy="170" r="5" class="dot task"/><text x="622.0" y="174.0" class="t sm tb" text-anchor="start">t3 = 204.7 µs</text><circle cx="330" cy="202" r="5" class="dot ctl"/><text x="318.0" y="206.0" class="t sm tb" text-anchor="end">t4 = 449.5 µs</text><text x="736.0" y="102.0" class="t sm tn" text-anchor="start">t2 − t1 = 129.9</text><text x="20.0" y="206.0" class="t sm tn" text-anchor="start">t4 − t3 = 244.9</text><text x="470.0" y="304.0" class="t sm tb" text-anchor="middle">delay = (129.9 + 244.9) ÷ 2 = 187.4 µs</text><text x="470.0" y="324.0" class="t sm tb" text-anchor="middle">offset = (129.9 − 244.9) ÷ 2 = −57.5 µs</text></svg></div><figcaption>Figure 4. Four timestamps as measured. Solid lines are event messages, whose receive timestamp is recorded; dashed lines are general messages, which only carry a timestamp value. Assuming that the delay is the same in both directions, the mean of the two values is the delay, and half of their difference is the offset between the two clocks.</figcaption></figure>
+<p>Substitute the values of the first exchange. t2 − t1 is 129.9 µs, and t4 − t3 is 244.9 µs. Assuming that the actual delay is the same in both directions, the mean of the two, 187.4 µs, is the path delay, and half of their difference is the offset between the two clocks: the clock of tray1 is 58 µs behind leaf1. The six results range from −78 to −43 µs, because the time until the kernel records the timestamp varies from packet to packet. ptp4l collects eight such values a second and corrects the frequency of its clock in small steps.</p>
+<h3>The error that ptp4l reports, and the real one</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py truth 60; ./lab.sh sh leaf1 &#x27;tail -2 ptp4l.log&#x27;</b>
+spine1   mean       -38.9 us, from      -102.1 to       +34.7 us, 599 readings
+spine2   mean       -19.6 us, from      -104.0 to      +117.0 us, 599 readings
+leaf1    mean       -20.2 us, from      -303.4 to      +301.8 us, 599 readings
+leaf2    mean       -26.3 us, from      -234.7 to      +234.7 us, 599 readings
+ptp4l[291.203]: rms 129695 max 201900 freq +29408 +/- 13737 delay 425060 +/- 64495
+ptp4l[292.203]: rms 150114 max 309052 freq +19820 +/- 14427 delay 478682 +/- 4443</pre>
+<p>The first four lines are the real errors. The 60 s averages of all four are within 39 µs; instantaneous values reach 303 µs. The last two lines are the log that ptp4l on leaf1 prints every second, in ns. <b>rms</b> is the RMS of the offsets calculated in that second, about 150 µs. <code class="nb" translate="no">delay</code> is the path delay. In this state, the value reported by ptp4l and the real error are of similar magnitude.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py hops 2</b>
+tray1 to tray2  leaf1 02:02:13.862609   spine2 02:02:13.863287 (    +0.678 ms)   leaf2 02:02:13.863643 (    +0.356 ms)
+tray2 to tray1  leaf2 02:02:14.395035   spine1 02:02:14.395502 (    +0.467 ms)   leaf1 02:02:14.395686 (    +0.184 ms)
+tray1 to tray2  leaf1 02:02:14.963409   spine2 02:02:14.963893 (    +0.484 ms)   leaf2 02:02:14.964510 (    +0.617 ms)
+tray2 to tray1  leaf2 02:02:15.497036   spine1 02:02:15.497819 (    +0.783 ms)   leaf1 02:02:15.498046 (    +0.227 ms)</pre>
+<p>This is the result of running the same test as in section 3 twice. The measured delay to the next switch is 0.2 to 0.8 ms. The delay is large because the switches are virtual, but the order is correct and the values are measurements of the actual delay.</p>
+</section>
+<section id="asym" aria-labelledby="h-asym"><h2 id="h-asym">7. An error that PTP cannot detect: asymmetric delay</h2>
+<p>The calculation in section 6 rests on one assumption: the delay is the same in both directions. On the link connected to the SLAVE port of leaf1, I add 4 ms of delay in the direction from spine2 to leaf1 only. The opposite direction is left unchanged.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>C=$(./ptp.py via leaf1); echo $C; tc qdisc add dev ${C/:/-p} root netem delay 4ms; sleep 60; ./ptp.py truth 20; ./lab.sh sh leaf1 &#x27;tail -2 ptp4l.log&#x27;; tc qdisc del dev ${C/:/-p} root</b>
+leaf1:2
+spine1   mean       -48.8 us, from       -92.1 to       +17.2 us, 200 readings
+spine2   mean       -40.0 us, from       -93.0 to        -1.5 us, 200 readings
+leaf1    mean    -2,037.7 us, from    -2,088.2 to    -1,973.9 us, 200 readings
+leaf2    mean       -62.7 us, from      -185.5 to       +53.2 us, 200 readings
+ptp4l[383.312]: rms 150930 max 282472 freq -16101 +/- 13215 delay 2589368 +/- 49727
+ptp4l[384.316]: rms 145787 max 212945 freq -29334 +/- 7660 delay 2507565 +/- 44217</pre>
+<figure class="plate"><div class="legend"><span><i class="solidctl"></i>rms of ptp4l</span><span><i class="node"></i>real error</span></div><div class="fig-scroll"><svg viewBox="0 0 940 222" role="img" aria-label="With delay added in one direction the real error is about −2,000 µs while the rms of ptp4l is less than a tenth of it" style="min-width:820px"><line x1="347.5" y1="14" x2="347.5" y2="176" class="life"/><text x="347.5" y="194.0" class="t sm tn" text-anchor="middle">−2,500</text><line x1="435.0" y1="14" x2="435.0" y2="176" class="life"/><text x="435.0" y="194.0" class="t sm tn" text-anchor="middle">−2,000</text><line x1="522.5" y1="14" x2="522.5" y2="176" class="life"/><text x="522.5" y="194.0" class="t sm tn" text-anchor="middle">−1,500</text><line x1="610.0" y1="14" x2="610.0" y2="176" class="life"/><text x="610.0" y="194.0" class="t sm tn" text-anchor="middle">−1,000</text><line x1="697.5" y1="14" x2="697.5" y2="176" class="life"/><text x="697.5" y="194.0" class="t sm tn" text-anchor="middle">−500</text><line x1="785.0" y1="14" x2="785.0" y2="176" class="life"/><text x="785.0" y="194.0" class="t sm tn" text-anchor="middle">0</text><line x1="872.5" y1="14" x2="872.5" y2="176" class="life"/><text x="872.5" y="194.0" class="t sm tn" text-anchor="middle">+500</text><line x1="785.0" y1="10" x2="785.0" y2="180" class="ln t"/><text x="610.0" y="214.0" class="t sm" text-anchor="middle">error relative to grandmaster time (µs)</text><text x="316.0" y="40.0" class="t sm tb" text-anchor="end">leaf1, normal</text><rect x="758.7" y="22.0" width="52.5" height="10.0" rx="2" class="bar solidctl"/><rect x="731.9" y="38.0" width="105.9" height="10.0" rx="2" class="bar solid"/><circle cx="781.5" cy="43" r="5" class="dot task"/><text x="316.0" y="96.0" class="t sm tb" text-anchor="end">leaf1, 4 ms delay one way</text><rect x="758.6" y="78.0" width="52.8" height="10.0" rx="2" class="bar solidctl"/><rect x="419.6" y="94.0" width="20.0" height="10.0" rx="2" class="bar solid"/><circle cx="428.4" cy="99" r="5" class="dot task"/><text x="316.0" y="152.0" class="t sm tb" text-anchor="end">leaf2, at the same time</text><rect x="752.5" y="150.0" width="41.8" height="10.0" rx="2" class="bar solid"/><circle cx="774.0" cy="155" r="5" class="dot task"/><text x="428.4" y="86.0" class="t sm tb hl" text-anchor="middle">really −2,038</text></svg></div><figcaption>Figure 5. The error that ptp4l reports, and the real one (measured). Upper bar: the rms of ptp4l. Lower bar: the range of the real error, measured without going through the network; the dot is the mean. With 4 ms of added delay in one direction, the clock of leaf1 has an error of 2 ms, but the rms of ptp4l is only 151 µs.</figcaption></figure>
+<p>The real error of leaf1 is −2,038 µs, about <b>half</b> of the added delay. The rms, however, is 151 µs, smaller than the real error by a factor of 14. ptp4l has converged the offset it calculates to zero and cannot detect the error in that offset itself. This error is not removed by a longer averaging interval or by a better clock.</p>
+<p><b>Only one indicator changed: <code class="nb" translate="no">delay</code> increased from 0.48 to 2.51 ms.</b> It is the mean of both directions, so half of the added delay is added to it. It also gives an upper bound on the error. With delays d1 and d2 in the two directions, the error caused by asymmetry is |d1 − d2| ÷ 2, and <code class="nb" translate="no">delay</code> is (d1 + d2) ÷ 2, so the error cannot exceed <code class="nb" translate="no">delay</code>. Record the normal value of <code class="nb" translate="no">delay</code> and raise an alarm when it changes.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.5em"><colgroup><col style="--w:8.7em"><col style="--w:12.3em"><col style="--w:12.5em"></colgroup><thead><tr><th scope="col">Cause of asymmetry</th><th scope="col">Size of the error</th><th scope="col">Prevention</th></tr></thead><tbody><tr><th scope="row">transmit and receive fibers of different length</th><td data-l="Size of the error"><span>2.5 ns per meter</span></td><td data-l="Prevention"><span>use a fiber pair in the same cable; measure and correct if necessary</span></td></tr><tr><th scope="row">a switch on the path that does not support PTP</th><td data-l="Size of the error"><span>half of one direction&#x27;s queuing delay: microseconds to milliseconds</span></td><td data-l="Prevention"><span>configure every switch on the path as a boundary or transparent clock</span></td></tr><tr><th scope="row">software timestamps</th><td data-l="Size of the error"><span>tens to hundreds of µs</span></td><td data-l="Prevention"><span>use hardware timestamps of the ports</span></td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The propagation delay of optical fiber is about 5 ns per meter. If one direction is one meter longer, the error is half of that, 2.5 ns.</li><li><a href="https://engineering.fb.com/2022/11/21/production-engineering/precision-time-protocol-at-meta/" target="_blank" rel="noopener">Meta</a> reports that the offset changed from ±100 ns to −400 µs when one transparent clock on the path was disabled. The same article states that without transparent clocks, the asymmetry through switches with large buffers is unpredictable, and that there is no simple way to detect it.</li><li>In this test, the delay was added with <code class="nb" translate="no">tc netem</code> to one direction of the link under test. Packets of user traffic are delayed as well.</li></ul></details>
+</section>
+<section id="gone" aria-labelledby="h-gone"><h2 id="h-gone">8. Failure tests: a link, one grandmaster, all grandmasters</h2>
+<h3>Failure of one link</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>C=$(./ptp.py via leaf1); ./lab.sh cut $C; sleep 8; ./ptp.py show; ./ptp.py truth 5; ./lab.sh sh leaf1 &#x27;grep port ptp4l.log | tail -4&#x27;; ./lab.sh join $C</b>
+leaf1:2 off
+spine2:1 off
+switch   grandmaster         class  steps  takes the time from               its ports
+spine1   gm1                 6      1      gm1 on Ethernet8                  gives Eth0, Eth4, Eth12; takes Eth8
+spine2   gm1                 6      1      gm1 on Ethernet8                  FAULTY on Eth0; gives Eth4, Eth12; takes Eth8
+leaf1    gm1                 6      2      spine1 on Ethernet0               takes Eth0; FAULTY on Eth4; gives Eth16, Eth20
+leaf2    gm1                 6      2      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20
+spine1   mean        -6.7 us, from       -43.1 to       +27.7 us, 50 readings
+spine2   mean       +17.2 us, from       -17.2 to       +39.6 us, 50 readings
+leaf1    mean       +77.8 us, from       +59.9 to       +86.2 us, 50 readings
+leaf2    mean       -52.9 us, from      -137.2 to       +47.3 us, 50 readings
+ptp4l[460.763]: port 2 (Ethernet4): link down
+ptp4l[460.763]: port 2 (Ethernet4): SLAVE to FAULTY on FAULT_DETECTED (FT_UNSPECIFIED)
+ptp4l[460.763]: port 1 (Ethernet0): PASSIVE to UNCALIBRATED on RS_SLAVE
+ptp4l[460.989]: port 1 (Ethernet0): UNCALIBRATED to SLAVE on MASTER_CLOCK_SELECTED
+leaf1:2 on
+spine2:1 on</pre>
+<p>leaf1 receives time from spine1 within 0.23 s. Sync and Announce were still being received on the PASSIVE port, so it can switch over immediately. stepsRemoved remains 2, and the clock was already synchronized, so the real error is +78 µs, the same as in normal operation. In a failure where the link stays up but packets are dropped, no <code class="nb" translate="no">link down</code> occurs. In that case the switchover waits until three Announce messages are missed, that is, 3 s.</p>
+<h3>Failure of one grandmaster</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 20; ./ptp.py stop gm1; sleep 8; ./ptp.py show; ./ptp.py truth 5; ./lab.sh sh spine1 &#x27;grep port ptp4l.log | tail -3&#x27;</b>
+switch   grandmaster         class  steps  takes the time from               its ports
+spine1   gm2                 6      1      gm2 on Ethernet12                 gives Eth0, Eth4, Eth8; takes Eth12
+spine2   gm2                 6      1      gm2 on Ethernet12                 gives Eth0, Eth4, Eth8; takes Eth12
+leaf1    gm2                 6      2      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20
+leaf2    gm2                 6      2      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20
+spine1   mean      -192.3 us, from      -247.4 to       -94.2 us, 50 readings
+spine2   mean       -92.3 us, from      -112.2 to       -53.7 us, 50 readings
+leaf1    mean       -98.2 us, from      -222.8 to       +30.8 us, 50 readings
+leaf2    mean       +42.5 us, from       -27.4 to       +92.6 us, 50 readings
+ptp4l[498.102]: port 3 (Ethernet8): SLAVE to MASTER on ANNOUNCE_RECEIPT_TIMEOUT_EXPIRES
+ptp4l[498.102]: port 4 (Ethernet12): MASTER to UNCALIBRATED on RS_SLAVE
+ptp4l[498.434]: port 4 (Ethernet12): UNCALIBRATED to SLAVE on MASTER_CLOCK_SELECTED</pre>
+<p>About three seconds after the Announce messages of gm1 stop, all four switch over to gm2 (<code translate="no">ANNOUNCE_RECEIPT_TIMEOUT_EXPIRES</code>). The real errors stay within 192 µs, because gm2 distributes the same time as gm1. <b>If the times of the two grandmasters differ, all clocks shift at the switchover.</b> The <a href="https://www.opencompute.org/documents/ocp-dc-ptp-profile-v1r1-pdf" target="_blank" rel="noopener">OCP Data Center PTP Profile</a> therefore limits the error between any two grandmasters to 100 ns.</p>
+<h3>Failure of all grandmasters</h3>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py stop gm2; sleep 15; ./ptp.py show; ./ptp.py watch 10 30; ./ptp.py hops 1</b>
+switch   grandmaster         class  steps  takes the time from               its ports
+spine1   spine2              248    2      leaf1 on Ethernet0                takes Eth0; is silent on Eth4; gives Eth8, Eth12
+spine2   spine2              248    0      nobody                            gives Eth0, Eth4, Eth8, Eth12
+leaf1    spine2              248    1      spine2 on Ethernet4               gives Eth0, Eth16, Eth20; takes Eth4
+leaf2    spine2              248    1      spine2 on Ethernet4               gives Eth0, Eth16, Eth20; takes Eth4
+  after      spine1      spine2       leaf1       leaf2
+   30 s      +675.1      +706.0      +690.3      +683.8
+   60 s    +1,262.4    +1,222.6    +1,173.0    +1,192.1
+   90 s    +1,753.9    +1,736.4    +1,728.9    +1,768.3
+  120 s    +2,321.0    +2,251.6    +2,357.9    +2,122.2
+  150 s    +3,012.6    +2,768.3    +2,910.9    +2,759.4
+  180 s    +3,365.3    +3,283.9    +3,363.3    +3,185.8
+  210 s    +3,925.0    +3,801.6    +3,871.0    +3,708.3
+  240 s    +4,297.2    +4,315.6    +4,323.8    +4,355.4
+  270 s    +4,786.2    +4,832.2    +4,772.4    +4,862.7
+  300 s    +5,371.7    +5,348.2    +5,336.0    +5,345.0
+tray1 to tray2  leaf1 02:11:09.270713   spine2 02:11:09.271067 (    +0.354 ms)   leaf2 02:11:09.271805 (    +0.738 ms)
+tray2 to tray1  leaf2 02:11:09.799053   spine1 02:11:09.799659 (    +0.606 ms)   leaf1 02:11:09.800110 (    +0.451 ms)</pre>
+<figure class="plate"><div class="legend"><span><i class="task"></i>spine1</span><span><i class="dashctl"></i>spine2</span><span><i class="node"></i>leaf1</span><span><i class="dotnode"></i>leaf2</span></div><div class="fig-scroll"><svg viewBox="0 0 940 266" role="img" aria-label="The errors of the four switches grow together while the differences between them stay small" style="min-width:820px"><line x1="110" y1="220.0" x2="810" y2="220.0" class="grid"/><text x="100.0" y="224.0" class="t sm tn" text-anchor="end">0</text><line x1="110" y1="186.7" x2="810" y2="186.7" class="grid"/><text x="100.0" y="190.7" class="t sm tn" text-anchor="end">+1,000</text><line x1="110" y1="153.3" x2="810" y2="153.3" class="grid"/><text x="100.0" y="157.3" class="t sm tn" text-anchor="end">+2,000</text><line x1="110" y1="120.0" x2="810" y2="120.0" class="grid"/><text x="100.0" y="124.0" class="t sm tn" text-anchor="end">+3,000</text><line x1="110" y1="86.7" x2="810" y2="86.7" class="grid"/><text x="100.0" y="90.7" class="t sm tn" text-anchor="end">+4,000</text><line x1="110" y1="53.3" x2="810" y2="53.3" class="grid"/><text x="100.0" y="57.3" class="t sm tn" text-anchor="end">+5,000</text><line x1="110" y1="20.0" x2="810" y2="20.0" class="grid"/><text x="100.0" y="24.0" class="t sm tn" text-anchor="end">+6,000</text><text x="110.0" y="240.0" class="t sm tn" text-anchor="middle">0</text><text x="250.0" y="240.0" class="t sm tn" text-anchor="middle">60</text><text x="390.0" y="240.0" class="t sm tn" text-anchor="middle">120</text><text x="530.0" y="240.0" class="t sm tn" text-anchor="middle">180</text><text x="670.0" y="240.0" class="t sm tn" text-anchor="middle">240</text><text x="810.0" y="240.0" class="t sm tn" text-anchor="middle">300</text><text x="460.0" y="258.0" class="t sm" text-anchor="middle">seconds after the start of recording</text><text x="16.0" y="14.0" class="t sm" text-anchor="start">µs</text><polyline points="180.0,197.2 250.0,180.3 320.0,161.1 390.0,149.3 460.0,128.0 530.0,113.8 600.0,96.4 670.0,74.8 740.0,57.9 810.0,41.8" class="ln b"/><polyline points="180.0,197.0 250.0,180.9 320.0,162.4 390.0,141.4 460.0,123.0 530.0,107.9 600.0,91.0 670.0,75.9 740.0,60.9 810.0,42.1" class="ln a"/><polyline points="180.0,196.5 250.0,179.2 320.0,162.1 390.0,144.9 460.0,127.7 530.0,110.5 600.0,93.3 670.0,76.1 740.0,58.9 810.0,41.7" class="ln c"/><polyline points="180.0,197.5 250.0,177.9 320.0,161.5 390.0,142.6 460.0,119.6 530.0,107.8 600.0,89.2 670.0,76.8 740.0,60.5 810.0,40.9" class="ln t"/><text x="818.0" y="44.9" class="t sm tb" text-anchor="start">spine1</text><text x="818.0" y="59.9" class="t sm tb" text-anchor="start">spine2</text><text x="818.0" y="74.9" class="t sm tb" text-anchor="start">leaf2</text><text x="818.0" y="89.9" class="t sm tb" text-anchor="start">leaf1</text></svg></div><figcaption>Figure 6. Loss of all grandmasters (measured). The switches select spine2 as the new grandmaster and remain synchronized with each other. However, the clock of spine2 runs 17.2 µs a second (17.2 ppm) too fast, so all four drift away from the real time together.</figcaption></figure>
+<p>BMCA ran again among the switches, and spine2 became the grandmaster. The attributes of all four are equal, so the clock with the smallest identity was selected. The differences between the switches remain as small as in normal operation, and the packet delays measured between switches are normal. All four, however, drift away from the real time together. In the last row of the table (300 s), the error is +5,348 µs. <b>The problem does not appear as long as only records from inside the network are compared.</b> The error appears only in a comparison with records from outside the network, such as the logs of another cluster or an external service.</p>
+<p>This state is detected by the grandmaster identity and class: the identity changes to that of a switch, and <b>the class changes from 6 to 248.</b> Set an alarm on this value. A real grandmaster that loses the GNSS signal maintains time with its high-stability oscillator (holdover). Depending on the type of oscillator, it drifts by between 400 µs and less than 1 µs a day.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The clock of spine2 is 17.2 ppm too fast. The error is limited to this because the clock retains the frequency correction estimated while it was synchronized by PTP. It increases when the temperature changes.</li><li>A server can also be configured not to accept time from switches that have lost their grandmaster. ptp4l ignores Announce messages from a master whose class is larger than <code class="nb" translate="no">clock_class_threshold</code>. The default is 248, which accepts all classes. When the value is lowered, the class of a grandmaster in holdover, such as 7, must still be allowed. This was confirmed in the source code (port.c) but not run.</li><li>400 µs, 25 µs and less than 1 µs a day are the values for the standard oscillator, the OCXO and the rubidium oscillator of one grandmaster, the Microchip SyncServer S600. They are quoted from <a href="https://gpusmith.com/articles/en/gpu-cluster-time-synchronization-ntp-ptp" target="_blank" rel="noopener">a table of GPUSmith</a>; the data sheet itself was not verified. The other requirements of the OCP profile are summarized in <a href="/en/timing/dc-clocks/">Clocks in an AI data centre</a>.</li></ul></details>
+</section>
+<section id="rogue" aria-labelledby="h-rogue"><h2 id="h-rogue">9. Rogue grandmaster: a server selected as grandmaster</h2>
+<p><code class="nb" translate="no">rogue.py</code> runs on tray2. It advertises priority1 1 and class 6 and sends a time that is 37 s behind. This situation can occur without an attack: a PTP test program was left running, or a grandmaster was configured without accounting for the 37 s difference between TAI and UTC (section 11).</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray2 python3 rogue.py rail0 16 -37 &amp; sleep 10; ./ptp.py show; ./ptp.py truth 3; wait</b>
+switch   grandmaster         class  steps  takes the time from               its ports
+spine1   gm1                 6      1      gm1 on Ethernet8                  gives Eth0, Eth4, Eth12; takes Eth8
+spine2   gm1                 6      1      gm1 on Ethernet8                  gives Eth0, Eth4, Eth12; takes Eth8
+leaf1    gm1                 6      2      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20
+leaf2    gm1                 6      2      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20
+spine1   mean       -14.4 us, from       -36.0 to        +3.0 us, 30 readings
+spine2   mean       -41.0 us, from       -61.1 to       -23.5 us, 30 readings
+leaf1    mean       -71.4 us, from      -244.3 to      +124.0 us, 30 readings
+leaf2    mean       -60.6 us, from      -209.2 to      +102.6 us, 30 readings</pre>
+<p>There is no effect. The server-facing ports are configured with <code class="nb" translate="no">serverOnly 1</code>, so the leaf drops these Announce messages. Next, I remove this setting from one port of leaf1.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py open leaf1 Ethernet20; sleep 30; ip netns exec tray2 python3 rogue.py rail0 190 -37 &amp; sleep 165; ./ptp.py show; ./ptp.py truth 3; ./ptp.py hops 1; ./lab.sh sh leaf1 &#x27;tail -2 ptp4l.log&#x27;; wait</b>
+switch   grandmaster         class  steps  takes the time from               its ports
+spine1   02726f.6775.650001  6      2      leaf1 on Ethernet0                takes Eth0; gives Eth4, Eth8, Eth12
+spine2   02726f.6775.650001  6      2      leaf1 on Ethernet0                takes Eth0; gives Eth4, Eth8, Eth12
+leaf1    02726f.6775.650001  6      1      02726f.6775.650001 on Ethernet20  gives Eth0, Eth4, Eth16; takes Eth20
+leaf2    02726f.6775.650001  6      3      spine2 on Ethernet4               is silent on Eth0; takes Eth4; gives Eth16, Eth20
+spine1   mean   -37,000.1 ms, from   -37,000.1 to   -37,000.0 ms, 30 readings
+spine2   mean   -37,000.2 ms, from   -37,000.2 to   -37,000.1 ms, 30 readings
+leaf1    mean   -37,000.0 ms, from   -37,000.1 to   -37,000.0 ms, 30 readings
+leaf2    mean   -37,000.1 ms, from   -37,000.2 to   -37,000.1 ms, 30 readings
+tray1 to tray2  leaf1 02:15:47.532531   spine2 02:15:47.533118 (    +0.587 ms)   leaf2 02:15:47.533419 (    +0.301 ms)
+tray2 to tray1  leaf2 02:15:48.061041   spine1 02:15:48.061956 (    +0.915 ms)   leaf1 02:15:48.062305 (    +0.349 ms)
+ptp4l[1151.070]: rms 45725 max 87509 freq   +465 +/- 4755 delay 167025 +/- 2577
+ptp4l[1152.071]: rms 139402 max 309898 freq +11073 +/- 12304 delay 157916 +/- 1446</pre>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 332" role="img" aria-label="With serverOnly set, all four switches are correct; with it removed, all four have an error of 37 s" style="min-width:820px"><defs><marker id="ah-rc" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="ahf2"/></marker><marker id="ah-rn" viewBox="0 0 10 8" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="10" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" class="bar solid"/></marker></defs><text x="14.0" y="20.0" class="t sm tb" text-anchor="start">serverOnly on server-facing ports</text><path d="M110,84 L110,120" class="flow c0" marker-end="url(#ah-rc)"/><path d="M140,84 L240,120" class="flow c0" marker-end="url(#ah-rc)"/><path d="M240,162 L140,198" class="flow c0" marker-end="url(#ah-rc)"/><path d="M270,162 L270,198" class="flow c0" marker-end="url(#ah-rc)"/><line x1="270.0" y1="284.0" x2="154.0" y2="258.0" class="ar dash"/><path d="M148.0,252.0 l12,12 m0,-12 l-12,12" class="gone" fill="none"/><rect x="50.0" y="44.0" width="120.0" height="40.0" rx="6" class="bx task"/><text x="110.0" y="61.0" class="t sm tb keep" text-anchor="middle">gm1</text><text x="110.0" y="77.0" class="t sm" text-anchor="middle">priority1 128</text><rect x="50.0" y="122.0" width="120.0" height="40.0" rx="6" class="bx ctl"/><text x="110.0" y="139.0" class="t sm tb keep" text-anchor="middle">spine1</text><text x="110.0" y="155.0" class="t sm" text-anchor="middle">correct</text><rect x="210.0" y="122.0" width="120.0" height="40.0" rx="6" class="bx ctl"/><text x="270.0" y="139.0" class="t sm tb keep" text-anchor="middle">spine2</text><text x="270.0" y="155.0" class="t sm" text-anchor="middle">correct</text><rect x="50.0" y="200.0" width="120.0" height="40.0" rx="6" class="bx ctl"/><text x="110.0" y="217.0" class="t sm tb keep" text-anchor="middle">leaf1</text><text x="110.0" y="233.0" class="t sm" text-anchor="middle">correct</text><rect x="210.0" y="200.0" width="120.0" height="40.0" rx="6" class="bx ctl"/><text x="270.0" y="217.0" class="t sm tb keep" text-anchor="middle">leaf2</text><text x="270.0" y="233.0" class="t sm" text-anchor="middle">correct</text><rect x="210.0" y="284.0" width="120.0" height="40.0" rx="6" class="bx node"/><text x="270.0" y="301.0" class="t sm tb keep" text-anchor="middle">tray2</text><text x="270.0" y="317.0" class="t sm" text-anchor="middle">priority1 1</text><text x="490.0" y="20.0" class="t sm tb" text-anchor="start">one leaf1 port: no serverOnly</text><path d="M716,284 L616,242" class="flow a" marker-end="url(#ah-rn)"/><path d="M586,200 L586,164" class="flow a" marker-end="url(#ah-rn)"/><path d="M616,200 L716,164" class="flow a" marker-end="url(#ah-rn)"/><path d="M746,162 L746,198" class="flow a" marker-end="url(#ah-rn)"/><rect x="526.0" y="44.0" width="120.0" height="40.0" rx="6" class="bx task"/><text x="586.0" y="61.0" class="t sm tb keep" text-anchor="middle">gm1</text><text x="586.0" y="77.0" class="t sm" text-anchor="middle">priority1 128</text><rect x="526.0" y="122.0" width="120.0" height="40.0" rx="6" class="bx node"/><text x="586.0" y="139.0" class="t sm tb keep" text-anchor="middle">spine1</text><text x="586.0" y="155.0" class="t sm" text-anchor="middle">37 s behind</text><rect x="686.0" y="122.0" width="120.0" height="40.0" rx="6" class="bx node"/><text x="746.0" y="139.0" class="t sm tb keep" text-anchor="middle">spine2</text><text x="746.0" y="155.0" class="t sm" text-anchor="middle">37 s behind</text><rect x="526.0" y="200.0" width="120.0" height="40.0" rx="6" class="bx node"/><text x="586.0" y="217.0" class="t sm tb keep" text-anchor="middle">leaf1</text><text x="586.0" y="233.0" class="t sm" text-anchor="middle">37 s behind</text><rect x="686.0" y="200.0" width="120.0" height="40.0" rx="6" class="bx node"/><text x="746.0" y="217.0" class="t sm tb keep" text-anchor="middle">leaf2</text><text x="746.0" y="233.0" class="t sm" text-anchor="middle">37 s behind</text><rect x="686.0" y="284.0" width="120.0" height="40.0" rx="6" class="bx node"/><text x="746.0" y="301.0" class="t sm tb keep" text-anchor="middle">tray2</text><text x="746.0" y="317.0" class="t sm" text-anchor="middle">priority1 1</text><text x="654.0" y="68.0" class="t sm" text-anchor="start">all ports drop it</text><line x1="462" y1="8" x2="462" y2="326" class="life"/></svg></div><figcaption>Figure 7. tray2 sends an incorrect time (measured). The transmitted messages are identical in both cases; only one line in the configuration of leaf1 differs. On the right, the time propagates in the reverse direction and changes the spines as well.</figcaption></figure>
+<p><b>One port caused an error of 37 s on all four switches.</b> priority1 is compared first, so the legitimate grandmasters are immediately outranked in the BMCA. The time propagates in the reverse direction, from leaf1 to the spines and on to leaf2. Nevertheless the rms is 139 µs, and the packet delays between the switches are normal, because all four have the same error. The indicator is the <b>grandmaster identity</b>, in the first column of <code class="nb" translate="no">show</code>: an identity that is not in the plan appears.</p>
+<ol class="steps"><li>Set <b>serverOnly on every server-facing port</b>. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Date-and-Time/Precision-Time-Protocol-PTP/" target="_blank" rel="noopener">In Cumulus</a> the equivalent is <code class="nb" translate="no">forced-master</code>, in Arista <code class="nb" translate="no">ptp role master</code>. This takes priority over the other measures.</li><li><b>Register the identities of the permitted grandmasters in a list</b> (acceptable master table). This also blocks a rogue grandmaster that arrives on a spine-facing port.</li><li>Run servers with <code class="nb" translate="no">clientOnly 1</code>. They operate as SLAVE only and never become grandmaster.</li><li><b>Raise an alarm when the grandmaster identity changes.</b> An offset alarm cannot detect this failure.</li></ol>
+<details class="exact"><summary>To be exact</summary><ul><li>The manuals of <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Date-and-Time/Precision-Time-Protocol-PTP/" target="_blank" rel="noopener">Cumulus Linux 5.19</a> and <a href="https://networking-docs.nvidia.com/onyxum/3103004/precision-time-protocol-ptp" target="_blank" rel="noopener">Onyx</a>, both from NVIDIA, state the purpose of these two functions: to protect the switch from misconfigured devices and rogue grandmasters. I could not open the manual of Arista; its command was verified only from the summary of a search result.</li><li><a href="https://www.opencompute.org/wp-content/uploads/2026/10/White-Paper-Time-Synchronization-in-AI-Distributed-Infrastructure-v0.9.1.pdf" target="_blank" rel="noopener">The draft white paper of OCP</a> also notes that BMCA has no authentication, so a misconfigured or compromised node can be selected as grandmaster and propagate an incorrect time. <a href="https://engineering.fb.com/2024/02/07/production-engineering/simple-precision-time-protocol-sptp-meta/" target="_blank" rel="noopener">SPTP of Meta</a> solves this differently: a server calculates the offsets to several grandmasters simultaneously and excludes a grandmaster whose value deviates.</li></ul></details>
+</section>
+<section id="ntp" aria-labelledby="h-ntp"><h2 id="h-ntp">10. NTP and PTP: separation of roles</h2>
+<p>For ordering logs in time, NTP is sufficient (table in section 1). In SONiC, chrony is the NTP client, and its configuration is one line. On a switch whose management network is separated into the mgmt VRF, however, the result is as follows.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>python3 ntp.py 10.80.0.1 900 &gt; /dev/null 2&gt;&amp;1 &amp; ./lab.sh sh leaf1 &quot;sudo config ntp add 10.80.0.1; sleep 15; sudo chronyc -n sources; sonic-db-cli CONFIG_DB HGET &#x27;NTP|global&#x27; vrf&quot;</b>
+NTP server 10.80.0.1 added to configuration
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+===============================================================================
+^? 10.80.0.1                     0   6     0     -     +0ns[   +0ns] +/-    0ns
+default</pre>
+<p>The command succeeded, but <code class="nb" translate="no">Reach</code> is 0: no response has been received. chrony runs in the default VRF and cannot reach the server in the management network. The <code class="nb" translate="no">default</code> in the last line is the cause. I change it to <code class="nb" translate="no">mgmt</code>, disable PTP, and use NTP alone. A delay of 10 ms is deliberately added in the direction toward leaf1 in the management network.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py stop leaf1; tc qdisc add dev leaf1-m root netem delay 10ms; ./lab.sh sh leaf1 &quot;sonic-db-cli CONFIG_DB HSET &#x27;NTP|global&#x27; vrf mgmt; sudo systemctl restart chrony; sleep 5; sudo chronyc burst 4/4; sleep 15; sudo chronyc makestep; sleep 20; sudo chronyc -n sources; sudo chronyc tracking | grep offset&quot;; ./ptp.py truth 5</b>
+0
+200 OK
+200 OK
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+===============================================================================
+^* 10.80.0.1                     1   6    37    29  -2794ns[  -12us] +/- 5139us
+Last offset     : -0.000009179 seconds
+RMS offset      : 0.000009179 seconds
+spine1   mean       -49.7 us, from       -87.8 to       -12.4 us, 50 readings
+spine2   mean       -79.5 us, from       -88.4 to       -58.0 us, 50 readings
+leaf1    mean    -5,082.3 us, from    -5,087.7 to    -5,076.9 us, 50 readings
+leaf2    mean      -112.6 us, from      -143.2 to       -77.6 us, 50 readings</pre>
+<p>The real error is −5,082 µs, about half of the added 10 ms. <b>NTP performs the same calculation from four timestamps, so the same cause produces the same error.</b> The last correction reported by chrony is 9 µs, but the last column of <code class="nb" translate="no">sources</code> shows <code class="nb" translate="no">+/- 5139us</code>. This is the upper bound of the error, calculated from the round-trip delay, and the real error is within it. It serves the same purpose as <code class="nb" translate="no">delay</code> in PTP.</p>
+<p>In this state, PTP is enabled again. Two programs now adjust the same clock.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./ptp.py start leaf1; sleep 100; ./ptp.py truth 20; ./lab.sh sh leaf1 &#x27;sudo chronyc tracking | grep offset; tail -2 ptp4l.log&#x27;; tc qdisc del dev leaf1-m root</b>
+spine1   mean        -1.0 us, from       -89.8 to       +64.3 us, 200 readings
+spine2   mean       -42.2 us, from       -78.0 to        -9.2 us, 200 readings
+leaf1    mean       -54.2 us, from      -247.6 to      +189.6 us, 200 readings
+leaf2    mean       -56.8 us, from      -139.2 to       +75.7 us, 200 readings
+Last offset     : +0.004635120 seconds
+RMS offset      : 0.002027891 seconds
+ptp4l[1441.768]: rms 87924 max 137708 freq -28324 +/- 8670 delay 527884 +/- 14899
+ptp4l[1442.770]: rms 211863 max 301826 freq -14516 +/- 19878 delay 552118 +/- 2159</pre>
+<p>In this test, the clock converged to PTP: the mean real error is −54 µs. The reason is that ptp4l corrects the clock eight times a second and chrony about once a minute. chrony, however, estimates that the clock is off by 4.6 ms and keeps correcting in the opposite direction. Which source the clock converges to depends on the correction intervals and the settings. <b>A clock must be adjusted by only one program.</b></p>
+<p>NTP does not have to be removed. With <a href="https://chrony-project.org/doc/4.6/chronyd.html" target="_blank" rel="noopener">the option <code class="nb" translate="no">-x</code></a>, chrony only tracks the offset and does not adjust the clock. It cannot detect an error of a few microseconds, but the 37 s of section 9 appears immediately. This provides a means of monitoring the clock over a path that is independent of PTP.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>In SONiC 202611, <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/config/main.py" target="_blank" rel="noopener">config vrf add mgmt</a> creates the mgmt VRF but does not change the VRF of NTP, and <code>config ntp</code> only has <code>add</code> and <code>del</code>. I therefore modified <code>NTP|global</code> in CONFIG_DB directly.</li><li><a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Date-and-Time/Precision-Time-Protocol-PTP/" target="_blank" rel="noopener">The manual of Cumulus Linux 5.19</a> also states that NTP and PTP cannot both synchronize the system clock of a switch, and the first step of its procedure for enabling PTP is to disable NTP. The SONiC PTP HLD, in contrast, is designed so that PTP does not adjust the system clock. This design avoids the conflict with NTP, but the timestamps in the logs remain based on NTP.</li><li>The sign of <code class="nb" translate="no">Last offset</code> in chrony is the same as that of the errors on this page: a positive value means that chrony estimates the clock of the switch to be ahead of the NTP server (<a href="https://chrony-project.org/doc/4.6/chronyc.html" target="_blank" rel="noopener">the manual of chronyc</a>).</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">11. At real scale</h2>
+<h3>Hardware timestamping at the port</h3>
+<p>The errors on this page are tens to hundreds of microseconds because the kernel records the timestamps. The time from the arrival of a packet to its processing by the kernel varies from packet to packet. Real switches and NICs record in hardware the instant at which the packet passes the port. A class C boundary clock in ITU-T G.8273.2 adds an error of no more than 30 ns per device. Simply adding the limits of the two devices, a spine and a leaf, gives 60 ns.</p>
+<h3>PHC and system clock: a difference of 37 s</h3>
+<p>With hardware timestamps there is one more clock: the <b>PHC</b> (PTP hardware clock) inside the NIC or the switch. ptp4l synchronizes the PHC, and a separate program, phc2sys, synchronizes the system clock to the PHC. The PHC uses <b>TAI</b>, which has no leap seconds, and the system clock uses <b>UTC</b>. The two differ by 37 s. The grandmaster conveys this 37 as currentUtcOffset in its Announce messages, and phc2sys subtracts it. If it is omitted at either point, the clock is off by exactly 37 s. <b>If an error is 37 s, check for a configuration error first, not for a failure.</b></p>
+<h3>Number of messages processed by the CPU</h3>
+<p>The traffic volume is negligible: 33 messages a second on one link with the settings of this page. In a switch, however, the CPU processes all PTP messages, and packets trapped to the CPU are rate-limited (CoPP). The SONiC HLD specifies a limit of 600 a second for PTP. At real scale, a leaf of the reference network connects to 36 server NICs and 36 spine uplinks.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Leaf PTP ports</th><th scope="col" class="r">From servers</th><th scope="col" class="r">From spines</th><th scope="col" class="r">Total</th></tr></thead><tbody><tr><th scope="row">36 servers, 36 to spines</th><td class="r">288/s</td><td class="r">620/s</td><td class="r"><b>908/s</b></td></tr><tr><th scope="row">36 servers, 2 to spines</th><td class="r">288/s</td><td class="r">42/s</td><td class="r"><b>330/s</b></td></tr><tr><th scope="row">the same, 16 times a second</th><td class="r">576/s</td><td class="r">82/s</td><td class="r"><b>658/s</b></td></tr></tbody></table></div>
+<p><b>PTP does not need to be enabled on every spine uplink.</b> Two uplinks to two different spines tolerate a single failure. If PTP is enabled on all of them, Sync is also received on the PASSIVE ports, and the CoPP limit is exceeded. Raising the Sync rate to sixteen a second also exceeds the limit on a leaf with 36 servers. To improve accuracy, use hardware timestamps before raising the message rate (my assessment).</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Calculation: a server-facing port receives 8 Delay_Req a second (36 × 8 = 288). A spine-facing port receives 17 messages a second, 8 Sync, 8 Follow_Up and 1 Announce; only the one SLAVE port receives another 8 Delay_Resp (36 × 17 + 8 = 620, 2 × 17 + 8 = 42). At 16 a second: 36 × 16 = 576, 2 × 33 + 16 = 82. With one-step clocks, there is no Follow_Up.</li><li>600 is the initial value in <a href="https://github.com/sonic-net/SONiC/pull/2324" target="_blank" rel="noopener">the HLD</a>, which states that it is to be adjusted after testing. That design uses unicast, in which only the masters requested by a client send messages. With only two masters configured, the count is close to the second row of the table.</li><li>For the 30 ns and a comparison of profiles, see <a href="/en/timing/dc-clocks/">Clocks in an AI data centre</a>. The 60 ns does not include the error of the grandmaster itself, cable asymmetry, or the error of reading the PHC inside the server. The switches of this page have no PHC, so ptp4l synchronized the system clock directly, and the 37 s difference does not appear.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">12. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.3em"><colgroup><col style="--w:8.7em"><col style="--w:10.1em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead><tbody><tr><th scope="row">GM</th><td data-l="Value"><span>two, each connected to two spines, ranked by priority2</span></td><td data-l="Why"><span>if one fails, the other takes over after about 3 s (section 8)</span></td></tr><tr><th scope="row">spines, leaves</th><td data-l="Value"><span>boundary clock</span></td><td data-l="Why"><span>distributes the load of the grandmasters and excludes queuing delay from the calculation (section 7)</span></td></tr><tr><th scope="row">spine-facing ports</th><td data-l="Value"><span>two, to different spines</span></td><td data-l="Why"><span>enabling all would exceed the CoPP limit (section 11)</span></td></tr><tr><th scope="row">server-facing ports</th><td data-l="Value"><span>serverOnly 1</span></td><td data-l="Why"><span>no server can become the grandmaster (section 9)</span></td></tr><tr><th scope="row">permitted grandmasters</th><td data-l="Value"><span>a list of their clock identities</span></td><td data-l="Why"><span>rejects unlisted grandmasters (section 9)</span></td></tr><tr><th scope="row">domain</th><td data-l="Value"><span>the same number everywhere</span></td><td data-l="Why"><span>otherwise devices ignore each other (section 4)</span></td></tr><tr><th scope="row">Sync, Announce</th><td data-l="Value"><span>8 a second, every second</span></td><td data-l="Why"><span>stays within the CoPP limit even on a leaf at real scale (section 11)</span></td></tr><tr><th scope="row">NTP on the same clock</th><td data-l="Value"><span>disabled, or compare only</span></td><td data-l="Why"><span>only one program adjusts a clock (section 10)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">13. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.5em"><colgroup><col style="--w:8.7em"><col style="--w:10.3em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">the grandmaster identity is not in the plan</th><td data-l="Cause"><span>a rogue grandmaster has been selected</span></td><td data-l="Action"><span>trace the port through which the time enters and block it with serverOnly (section 9)</span></td></tr><tr><th scope="row">the class is 248</th><td data-l="Cause"><span>all grandmasters have failed</span></td><td data-l="Action"><span>check power, GNSS antenna and cables of the grandmasters (section 8)</span></td></tr><tr><th scope="row">a small rms, but delay has changed</th><td data-l="Cause"><span>delay increased in one direction, or the path changed</span></td><td data-l="Action"><span>check cables and intermediate devices; the error does not exceed delay (section 7)</span></td></tr><tr><th scope="row">error of exactly 37 s</th><td data-l="Cause"><span>TAI mistaken for UTC</span></td><td data-l="Action"><span>check currentUtcOffset of the grandmaster and the settings of phc2sys (section 11)</span></td></tr><tr><th scope="row">a clock shows itself as grandmaster; with clientOnly, it stays in LISTENING</th><td data-l="Cause"><span>different domains, or no messages</span></td><td data-l="Action"><span>compare the domains; look for UDP 319 and 320 with tcpdump (section 14)</span></td></tr><tr><th scope="row">a port is FAULTY</th><td data-l="Cause"><span>the link is down, or no transmit timestamp was obtained</span></td><td data-l="Action"><span>read the log of ptp4l; if the link is up, check the support for timestamps with <code translate="no">ethtool -T</code></span></td></tr><tr><th scope="row">stepsRemoved increased</th><td data-l="Cause"><span>a link or a spine has failed; an alternate path is in use</span></td><td data-l="Action"><span>check the master in <code translate="no">show</code> and restore the original link (section 8)</span></td></tr><tr><th scope="row">the rms repeatedly rises and falls</th><td data-l="Cause"><span>chrony and PTP adjust the same clock</span></td><td data-l="Action"><span>stop chrony, or run it with <code translate="no">-x</code> (section 10)</span></td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">14. Key commands</h2>
+<p>All 14 commands were run and checked. Those that begin with <code class="nb" translate="no">./ptp.py</code> run on the lab PC, the others on a switch. <code class="nb" translate="no">pmc</code> asks a running ptp4l for its state. <code class="nb" translate="no">-d 44</code> is the domain; with a wrong number there is no answer at all.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Function</th></tr></thead><tbody><tr><td translate="no">./ptp.<wbr>py show</td><td>from whom each switch takes the time, and what its ports do</td></tr><tr><td translate="no">./ptp.<wbr>py truth 3</td><td>the real error, measured without the network</td></tr><tr><td translate="no">sudo pmc -u -b 0 -d 44 &#x27;GET PARENT_DATA_SET&#x27;</td><td>identity and class of the grandmaster, and the clock one step above</td></tr><tr><td translate="no">sudo pmc -u -b 0 -d 44 &#x27;GET CURRENT_DATA_SET&#x27;</td><td>steps to the grandmaster, offset, delay of the path</td></tr><tr><td translate="no">sudo pmc -u -b 0 -d 44 &#x27;GET PORT_DATA_SET&#x27;</td><td>states of the ports and the intervals of the messages</td></tr><tr><td translate="no">sudo pmc -u -b 0 -d 44 &#x27;GET PORT_STATS_NP&#x27;</td><td>messages sent and received by each port</td></tr><tr><td translate="no">sudo pmc -u -b 0 -d 44 &#x27;GET TIME_PROPERTIES_DATA_SET&#x27;</td><td>the difference between TAI and UTC (37 s), and where the time comes from</td></tr><tr><td translate="no">tail -3 ptp4l.<wbr>log</td><td>rms, maximum, frequency correction and delay of each second</td></tr><tr><td translate="no">grep -c &#x27;to SLAVE&#x27; ptp4l.<wbr>log</td><td>how often the port that receives the time has changed</td></tr><tr><td translate="no">/usr/<wbr>sbin/<wbr>ethtool -T Ethernet0</td><td>whether this port can take hardware timestamps</td></tr><tr><td translate="no">sudo timeout 5 tcpdump -c 4 -ni Ethernet0 &#x27;udp port 319 or udp port 320&#x27; 2&gt;/dev/<wbr>null</td><td>whether PTP packets really come and go</td></tr><tr><td translate="no">sudo phc_ctl /dev/<wbr>ptp0 cmp</td><td>the difference between the system clock and the clock of the NIC (here: of the PC)</td></tr><tr><td translate="no">systemctl is-active chrony</td><td>whether NTP, which corrects the same clock, is running</td></tr><tr><td translate="no">sudo chronyc -n sources</td><td>NTP servers and their state (^* means in use)</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">15. Not verified</h2>
+<ul><li>Native PTP of SONiC. Its HLD and code are not merged yet, so I installed linuxptp on the switches manually. Commands and defaults may still change.</li><li>Hardware timestamps. Virtual ports have none, so nanosecond accuracy, the PHC and phc2sys were not tested.</li><li>Real grandmasters. The clock of the PC was used instead. Holdover after loss of the GNSS signal was not reproduced, either.</li><li>Transparent clocks, unicast PTP (G.8275.2), and PTP together with SyncE (G.8275.1).</li><li>Errors under high traffic load. No measurement was made while the queues of a switch were full.</li><li>Large-scale configurations. The message counts in section 11 are calculated values.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Purpose of PTP: <a href="https://www.opencompute.org/wp-content/uploads/2026/10/White-Paper-Time-Synchronization-in-AI-Distributed-Infrastructure-v0.9.1.pdf" target="_blank" rel="noopener">OCP: Time Synchronization in AI Distributed Infrastructure (draft v0.9.1, 2026)</a> · <a href="https://docs.nvidia.com/nsight-systems/UserGuide/index.html" target="_blank" rel="noopener">Nsight Systems User Guide</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Monitoring-and-Troubleshooting/High-Frequency-Telemetry/" target="_blank" rel="noopener">Cumulus Linux 5.19: High Frequency Telemetry</a> · <a href="https://www.itu.int/en/ITU-T/Workshops-and-Seminars/2025/0612/Documents/publish%20-%2004-BarShapira-Time%20Synchronization%20in%20Data%20Centre%20Networks.pdf" target="_blank" rel="noopener">NVIDIA at ITU (2025)</a></span><span>Diagnosis without PTP: <a href="https://arxiv.org/abs/2603.29235" target="_blank" rel="noopener">SysOM-AI (2026)</a> · <a href="https://arxiv.org/abs/2606.06751" target="_blank" rel="noopener">StageFrontier (2026)</a> · <a href="https://btursunbayev.com/papers/tursunbayev-2026-aspan.pdf" target="_blank" rel="noopener">Aspan (2026)</a></span><span>Conflicting claims: <a href="https://community.juniper.net/blogs/ssatheesh/2026/07/27/precision-timing-in-modern-data-center" target="_blank" rel="noopener">Juniper (2026)</a> · <a href="https://telnetnetworks.ca/blog/timing-architecture-for-the-ai-campus/" target="_blank" rel="noopener">Telnet Networks (2026)</a></span><span>Production deployments and reference designs: <a href="https://engineering.fb.com/2022/11/21/production-engineering/precision-time-protocol-at-meta/" target="_blank" rel="noopener">Meta: PTP (2022)</a> · <a href="https://engineering.fb.com/2024/02/07/production-engineering/simple-precision-time-protocol-sptp-meta/" target="_blank" rel="noopener">Meta: SPTP (2024)</a> · <a href="https://gpusmith.com/articles/en/gpu-cluster-time-synchronization-ntp-ptp" target="_blank" rel="noopener">GPUSmith: NTP or PTP (2026)</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/Date-and-Time/Precision-Time-Protocol-PTP/" target="_blank" rel="noopener">Cumulus Linux 5.19: PTP</a> · <a href="https://networking-docs.nvidia.com/onyxum/3103004/precision-time-protocol-ptp" target="_blank" rel="noopener">Onyx: PTP</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/pull/2324" target="_blank" rel="noopener">PTP design (PR 2324)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/pull/30724" target="_blank" rel="noopener">container (PR 30724)</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/5123" target="_blank" rel="noopener">swss (PR 5123)</a> · <a href="https://github.com/sonic-net/sonic-utilities/pull/5046" target="_blank" rel="noopener">CLI (PR 5046)</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/config/main.py" target="_blank" rel="noopener">config/main.py (202611)</a></span><span>Programs: <a href="https://linuxptp.sourceforge.net/" target="_blank" rel="noopener">linuxptp</a></span><span>Related pages: <a href="/en/timing/dc-clocks/">Clocks in an AI data centre</a> · <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/gnmi/">gNMI</a> · <a href="/en/net/sflow/">sFlow</a> · <a href="/en/net/bfd/">BFD</a> · <a href="/en/net/sonic-lab/">Building a SONiC test network</a></span><span>Test setup: 2026-12-26, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, kernel 6.12) with linuxptp 4.2 of Debian 13 added. The grandmasters run linuxptp 4.0 of Ubuntu 24.04. Starting from new switches, a script ran the commands with a prompt in the order of this page and recorded their output.</span><span>Documents and sources were downloaded and checked on December 26, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="ptp-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 21 of 25</a> <a class="site-order-pn" href="/en/net/sflow/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">sFlow: flow analysis and drop tracing with packet sampling</span></a> <a class="site-order-pn" href="/en/net/macsec/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">MACsec: inter-data-centre link encryption and hitless CAK rotation</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

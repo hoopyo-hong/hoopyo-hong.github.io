@@ -1,0 +1,1580 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LLR 과 CBFC: 링크 단위의 재전송과 credit 기반 흐름 제어</title>
+<meta name="description" content="링크에서 손상된 packet 을 양 끝의 포트가 재전송하는 LLR 과, 수신 측 buffer 의 credit 만큼만 송신하는 CBFC 를 다룬다. 손실률 1 % 인 링크에서 LLR 적용 전후를 비교하고, 링크 길이에 따른 replay buffer 의 크기, PFC 와 CBFC 의 buffer 효율, credit 손실, SONiC 의 현재 지원 범위를 확인한다."><meta property="og:title" content="LLR 과 CBFC: 링크 단위의 재전송과 credit 기반 흐름 제어"><meta property="og:description" content="링크에서 손상된 packet 을 양 끝의 포트가 재전송하는 LLR 과, 수신 측 buffer 의 credit 만큼만 송신하는 CBFC 를 다룬다. 손실률 1 % 인 링크에서 LLR 적용 전후를 비교하고, 링크 길이에 따른 replay buffer 의 크기, PFC 와 CBFC 의 buffer 효율, credit 손실, SONiC 의 현재 지원 범위를 확인한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/llr-cbfc/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/llr-cbfc/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/llr-cbfc/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/llr-cbfc/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("llr-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 18 · 혼잡과 손실</span>
+<h1>LLR 과 CBFC: 링크 단위의 재전송과 credit 기반 흐름 제어</h1><p class="lede">AI 망에서 packet 이 손실되는 곳은 두 가지다. 하나는 overflow 된 queue 이고, 다른 하나는 링크다. 앞의 세 글은 queue 에서의 손실을 다뤘다. 이 글은 링크 손실을 다룬다. <b>LLR(link-level retry)</b> 은 링크에서 손상된 packet 을 그 링크 양 끝의 포트가 직접 재전송하는 기능이다. <b>CBFC(credit-based flow control)</b> 는 수신 측 buffer 의 여유만큼만 송신하는 방식으로, PFC 를 대체할 수 있다. 둘 다 Ultra Ethernet 1.1의 선택 기능이고, 최근의 스위치 ASIC 에 탑재되기 시작했다. packet 의 1 % 가 손실되는 링크를 만들어 LLR 활성화 전후를 측정하고, 케이블이 길어지면 무엇이 더 필요한지, 같은 메모리를 PFC 와 CBFC 로 쓰면 무엇이 다른지, SONiC 의 현재 지원 범위를 확인한다.</p>
+<div class="keep"><p><b>핵심 세 가지</b></p><ol class="keep3">
+<li><b>LLR 은 손실이 발생한 링크에서 직접 복구한다.</b> packet 의 1 % 가 손실되는 링크에서 4 KB write 의 P99.9 가 66.9 µs 에서 5.9 µs 로 줄었다. 송신 NIC 의 재전송은 0개였다.</li>
+<li><b>케이블 길이를 정확히 설정해야 한다.</b> 스위치는 ACK 를 받을 때까지 사본을 보관한다. 이 시험에서 40 m 용 replay buffer 로는 약 128 m 까지만 400 Gbit/s 가 나오고, 300 m 에서는 178 Gbit/s 였다(FEC 와 MAC 의 지연 제외). SONiC 은 profile 이 없는 길이에서는 LLR 을 활성화하지 않는다.</li>
+<li><b>CBFC 에서는 buffer overflow 가 발생하지 않는다.</b> 송신 측이 수신 측 buffer 의 여유만큼만 보내기 때문이다. 케이블 길이를 잘못 설정하면 PFC 는 packet 을 drop 하지만 CBFC 는 손실이 없다. 다만 CBFC 도 송신을 중단시키는 방식이므로 혼잡은 PFC 처럼 전파된다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">0</b><span>정상 링크에서 LLR 이 재전송한 frame</span></div><div><b class="k">66.9 → 5.9 µs</b><span>손실률 1 % 인 링크에서 4 KB write 의 P99.9, LLR 활성화 전과 후</span></div><div><b class="k">67,760 B</b><span>400G, 40 m 케이블의 replay buffer. SONiC HLD 의 예</span></div><div><b class="k">400 → 178 Gbit/s</b><span>같은 replay buffer 에서 케이블만 300 m 로 바꿨을 때의 throughput</span></div><div><b class="k">86 → 0</b><span>40 m 로 설정한 500 m 케이블에서 drop 된 packet, PFC 와 CBFC</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#why">사용 이유</a></li><li><a href="#plan">시험망과 IP plan</a></li><li><a href="#before">LLR 비활성화</a></li><li><a href="#set">설정</a></li><li><a href="#state">설정 후 상태</a></li><li><a href="#inside">LLR 동작</a></li><li><a href="#length">케이블 길이</a></li><li><a href="#credit">PAUSE 와 credit</a></li><li><a href="#leak">credit 불일치</a></li><li><a href="#dead">단방향 장애</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">증상과 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 LLR 과 CBFC 를 쓰는 이유</h2>
+<p>링크의 bit error 로 손상된 packet 은 수신 포트에서 drop 되고, 기존 방식에서는 송신 측 NIC 가 end-to-end 로 재전송해야 한다. LLR(link-level retry)은 <b>링크 양 끝의 포트가 손실을 복구하는 방식</b>이다. 송신 포트는 packet 마다 sequence number 를 붙이고 ACK 를 받을 때까지 사본을 replay buffer 에 저장한다. 수신 포트가 sequence number 의 누락을 감지하면 NACK 을 보내고, 송신 포트는 그 번호부터 재전송한다. CBFC(credit-based flow control)는 <b>수신 포트의 남은 buffer 를 credit 으로 계산해, credit 이 있을 때만 송신하는 방식</b>이다. PFC 는 buffer 가 임계값을 넘은 뒤에 PAUSE 를 보내므로, 그 시점에 이미 전송 중인 packet 을 수용할 headroom 을 별도로 확보해야 한다.</p>
+<h3>링크에서 손실되는 packet</h3>
+<p>광트랜시버가 열화되거나 커넥터가 오염되면 FEC 로 정정하지 못하는 오류가 발생하고, 해당 packet 은 스위치에 들어오기 전에 손실된다. <a href="/ko/net/trimming/">Trimming</a> 은 이런 손실을 통지하지 못한다. 발생 빈도도 낮지 않다. Alibaba 가 <a href="https://www.comp.nus.edu.sg/~chanmc/papers-by-year/2023-link-guardian.pdf" target="_blank" rel="noopener">장애 신고 수백 건을 조사한 결과</a> 성능 이상을 일으킨 drop 의 약 18 % 가 손상 때문이었다. Microsoft 데이터센터 15곳의 광링크 35만 개에서는 손상으로 손실된 packet 의 수가 혼잡으로 손실된 packet 의 수와 비슷했다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 346" role="img" aria-label="왼쪽은 송신 NIC 가 65.5 µs 뒤에 재전송하고, 오른쪽은 spine1 의 NACK 을 받은 leaf1 이 즉시 재전송한다" style="min-width:820px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="235.0" y="18.0" class="t tb keep" text-anchor="middle">NIC 가 복구한다</text><text x="235.0" y="36.0" class="t sm" text-anchor="middle">송신 NIC 가 timeout 뒤에 재전송한다</text><text x="60.0" y="60.0" class="t sm tb keep" text-anchor="middle">송신 NIC</text><line x1="60" y1="68" x2="60" y2="336" class="life"/><text x="185.0" y="60.0" class="t sm tb keep" text-anchor="middle">leaf1</text><line x1="185" y1="68" x2="185" y2="336" class="life"/><text x="310.0" y="60.0" class="t sm tb keep" text-anchor="middle">spine1</text><line x1="310" y1="68" x2="310" y2="336" class="life"/><text x="435.0" y="60.0" class="t sm tb keep" text-anchor="middle">수신 NIC</text><line x1="435" y1="68" x2="435" y2="336" class="life"/><text x="52.0" y="84.0" class="t sm tn" text-anchor="end">1</text><line x1="60.0" y1="80.0" x2="181.0" y2="92.0" class="ar" marker-end="url(#ah-w)"/><line x1="185.0" y1="92.0" x2="306.0" y2="104.0" class="ar" marker-end="url(#ah-w)"/><line x1="310.0" y1="104.0" x2="431.0" y2="116.0" class="ar" marker-end="url(#ah-w)"/><text x="52.0" y="106.0" class="t sm tn" text-anchor="end">2</text><line x1="60.0" y1="102.0" x2="181.0" y2="114.0" class="ar" marker-end="url(#ah-w)"/><line x1="185.0" y1="114.0" x2="243.0" y2="120.0" class="ar" marker-end="url(#ah-w)"/><path d="M245,115 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="52.0" y="128.0" class="t sm tn" text-anchor="end">3</text><line x1="60.0" y1="124.0" x2="181.0" y2="136.0" class="ar" marker-end="url(#ah-w)"/><line x1="185.0" y1="136.0" x2="306.0" y2="148.0" class="ar" marker-end="url(#ah-w)"/><line x1="310.0" y1="148.0" x2="431.0" y2="160.0" class="ar" marker-end="url(#ah-w)"/><rect x="55" y="106" width="10" height="164" class="bar hot"/><text x="74.0" y="216.0" class="t sm tb tn" text-anchor="start">65.5 µs</text><text x="52.0" y="282.0" class="t sm tb tn" text-anchor="end">2</text><line x1="60.0" y1="278.0" x2="181.0" y2="290.0" class="ar" marker-end="url(#ah-w)"/><line x1="185.0" y1="290.0" x2="306.0" y2="302.0" class="ar" marker-end="url(#ah-w)"/><line x1="310.0" y1="302.0" x2="431.0" y2="314.0" class="ar" marker-end="url(#ah-w)"/><text x="705.0" y="18.0" class="t tb keep" text-anchor="middle">해당 링크에서 복구한다 (LLR)</text><text x="705.0" y="36.0" class="t sm" text-anchor="middle">leaf1 이 보관한 사본을 재전송한다</text><text x="530.0" y="60.0" class="t sm tb keep" text-anchor="middle">송신 NIC</text><line x1="530" y1="68" x2="530" y2="336" class="life"/><text x="655.0" y="60.0" class="t sm tb keep" text-anchor="middle">leaf1</text><line x1="655" y1="68" x2="655" y2="336" class="life"/><text x="780.0" y="60.0" class="t sm tb keep" text-anchor="middle">spine1</text><line x1="780" y1="68" x2="780" y2="336" class="life"/><text x="905.0" y="60.0" class="t sm tb keep" text-anchor="middle">수신 NIC</text><line x1="905" y1="68" x2="905" y2="336" class="life"/><text x="522.0" y="84.0" class="t sm tn" text-anchor="end">1</text><line x1="530.0" y1="80.0" x2="651.0" y2="92.0" class="ar" marker-end="url(#ah-w)"/><line x1="655.0" y1="92.0" x2="776.0" y2="104.0" class="ar" marker-end="url(#ah-w)"/><line x1="780.0" y1="104.0" x2="901.0" y2="116.0" class="ar" marker-end="url(#ah-w)"/><text x="522.0" y="106.0" class="t sm tn" text-anchor="end">2</text><line x1="530.0" y1="102.0" x2="651.0" y2="114.0" class="ar" marker-end="url(#ah-w)"/><line x1="655.0" y1="114.0" x2="713.0" y2="120.0" class="ar" marker-end="url(#ah-w)"/><path d="M715,115 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="522.0" y="128.0" class="t sm tn" text-anchor="end">3</text><line x1="530.0" y1="124.0" x2="651.0" y2="136.0" class="ar" marker-end="url(#ah-w)"/><line x1="655.0" y1="136.0" x2="776.0" y2="148.0" class="ar" marker-end="url(#ah-w)"/><path d="M780,156 L660,172" class="ar dash" marker-end="url(#ah-w)"/><text x="717.5" y="183.0" class="t sm tb tn" text-anchor="middle">NACK 1</text><text x="647.0" y="196.0" class="t sm tb tn" text-anchor="end">2</text><line x1="655.0" y1="192.0" x2="776.0" y2="204.0" class="ar" marker-end="url(#ah-w)"/><line x1="780.0" y1="204.0" x2="901.0" y2="216.0" class="ar" marker-end="url(#ah-w)"/><text x="647.0" y="218.0" class="t sm tb tn" text-anchor="end">3</text><line x1="655.0" y1="214.0" x2="776.0" y2="226.0" class="ar" marker-end="url(#ah-w)"/><line x1="780.0" y1="226.0" x2="901.0" y2="238.0" class="ar" marker-end="url(#ah-w)"/><text x="544.0" y="276.0" class="t sm" text-anchor="start">송신 NIC 는 감지하지 못한다</text><text x="544.0" y="293.0" class="t sm tb" text-anchor="start">약 1 µs 만 지연된다</text></svg></div><figcaption>그림 1. leaf1 과 spine1 사이의 링크에서 2번 packet 이 손실된 경우. 시간은 위에서 아래로 진행하고, 간격은 실제 시간에 비례하지 않는다. 오른쪽에서는 spine1 이 3번을 먼저 받고 즉시 감지한다. NACK 1은 “1번까지 받았다” 는 뜻이고, leaf1 은 2번부터 순서대로 재전송한다.</figcaption></figure>
+<p>링크 구간의 복구가 빠른 이유는 <b>왕복 시간이 고정되어 있기 때문이다.</b> 40 m 케이블의 왕복 시간은 0.4 µs 이고, queueing 으로 늘어나지 않는다. 그래서 몇 µs 동안 응답이 없으면 손실로 판단할 수 있다. NIC 는 경로상의 queueing delay 를 알 수 없으므로 timeout 을 길게 설정해야 한다. 이 글에서는 65.5 µs 를 쓴다.</p>
+<h3>방법별 대상과 한계</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:34.6em"><colgroup><col style="--w:7.6em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">기능</th><th scope="col">대상</th><th scope="col">한계</th></tr></thead><tbody><tr><th scope="row">LLR</th><td data-l="대상"><span>링크에서 손상된 packet. 후속 frame 이 있으면 약 1 µs, 없으면 replay timer(5.5 µs) 뒤에 재전송한다</span></td><td data-l="한계"><span>queue overflow 로 인한 손실은 복구하지 못한다. 링크 양 끝이 모두 지원해야 하고, 케이블 길이에 비례하는 메모리가 필요하다</span></td></tr><tr><th scope="row">CBFC</th><td data-l="대상"><span>queue overflow 를 방지한다. PFC 와 목적이 같다</span></td><td data-l="한계"><span>링크 손실은 방지하지 못한다. 송신을 중단시키므로 혼잡이 전파된다</span></td></tr><tr><th scope="row">trimming</th><td data-l="대상"><span>queue overflow 손실을 즉시 통지한다</span></td><td data-l="한계"><span>링크 손실은 감지하지 못한다</span></td></tr><tr><th scope="row">NIC 의 재전송</th><td data-l="대상"><span>모든 손실</span></td><td data-l="한계"><span>왕복 시간이나 timeout 만큼 지연된다. 짧은 메시지는 timeout 으로만 복구된다</span></td></tr></tbody></table></div>
+<h3>적용 현황</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">망</th><th scope="col">상태</th></tr></thead><tbody><tr><th scope="row">HPE Slingshot (Aurora 등)</th><td data-l="상태"><span>LLR 과 credit 을 이미 운영 환경에 적용한 Ethernet 계열의 슈퍼컴퓨터 망</span></td></tr><tr><th scope="row">scale-up Ethernet (ESUN 1.0, SUE)</th><td data-l="상태"><span>ESUN 은 PFC, CBFC, LLR 을 스위치의 필수 기능으로, CBFC 와 LLR 을 GPU 측의 선택 기능으로 규정했다. 경량 transport 인 SUE Lite 는 자체 재전송 없이 LLR 에 의존한다</span></td></tr><tr><th scope="row">scale-out (Ultra Ethernet 1.1)</th><td data-l="상태"><span>둘 다 선택 기능이다. 운영 중인 AI 클러스터에 적용했다는 공개 자료는 찾지 못했다</span></td></tr><tr><th scope="row">InfiniBand, PCIe, NVLink</th><td data-l="상태"><span>같은 방식을 먼저 적용했다. credit 으로 송신량을 제한하거나(InfiniBand, PCIe) 링크에서 재전송한다(PCIe 와 NVLink 의 replay)</span></td></tr></tbody></table></div>
+<p><b>Scale-up 에서 먼저 필요한 이유는 메시지가 작기 때문이다.</b> GPU 가 다른 GPU 의 메모리를 직접 읽고 쓸 때는 packet 하나가 곧 요청 하나다. 후속 packet 이 없으므로 순서로 손실을 감지할 수 없고, timeout 한 번이 그대로 GPU 의 대기 시간이 된다. 반대로 scale-out 에서 packet 을 여러 경로로 분산하고 손실된 packet 만 재전송하는 NIC(MRC, Ultra Ethernet)를 쓴다면 시급하지 않다. 앞 글에서 손실률 1 % 인 링크의 손실을 OOO 감지로 복구하는 데 추가된 시간은 1 µs 였다.</p>
+<h3>정상 상태에서는 재전송도 credit 부족도 발생하지 않는다</h3>
+<p>정상 링크에서 LLR 의 재전송은 0이고, 설계대로 트래픽을 rail 안에 유지하면 credit 도 부족하지 않다. <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> 글의 원칙이 여기에도 적용된다. 특히 LLR 을 활성화하면 <b>불량 케이블이 드러나지 않는다.</b> 작업은 느려지지 않고 NIC 의 재전송도 늘지 않으므로, 포트의 replay 카운터를 확인하지 않으면 링크가 완전히 down 될 때까지 감지할 수 없다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>손상된 packet 의 비율은 <a href="https://www.comp.nus.edu.sg/~chanmc/papers-by-year/2023-link-guardian.pdf" target="_blank" rel="noopener">LinkGuardian 논문</a>(SIGCOMM 2023)이 두 회사의 연구를 인용한 값이다. 이 논문은 표준이 나오기 전에 programmable 스위치로 링크 단위 재전송을 구현했다. <a href="https://arxiv.org/abs/2610.41707" target="_blank" rel="noopener">“Ordered Chaos” 논문</a>(2026)에서는 링크 하나의 손상률을 5 × 10^−5 로 가정하면 여섯 hop 에서 3 × 10^−4 가 된다고 계산했다.</li><li>출처: <a href="https://arxiv.org/abs/2008.08886" target="_blank" rel="noopener">Slingshot 논문</a>, <a href="https://arxiv.org/abs/2512.04291" target="_blank" rel="noopener">Aurora 의 망 논문</a>, <a href="https://www.opencompute.org/documents/ocp-esun-network-operator-requirements-base-specification-rev-1-0-final-pdf" target="_blank" rel="noopener">OCP ESUN 1.0</a>, <a href="https://www.opencompute.org/documents/ocp-sue-spec-final-pdf-1/" target="_blank" rel="noopener">OCP SUE</a>, <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 1.1</a> 의 5.1절(LLR)과 5.2절(CBFC), <a href="https://arxiv.org/abs/2508.08906" target="_blank" rel="noopener">Ultra Ethernet 설계 논문</a>. 설계 논문에는 LLR 이 go-back-N 과 timeout 을 쓰는 이유도 설명되어 있다. 링크에서는 왕복 시간이 약 1 µs 로 고정되어 있고 혼잡으로 인한 손실이 없기 때문이다.</li><li>InfiniBand 의 credit 은 <a href="https://grouper.ieee.org/groups/802/1/files/public/docs2014/new-dcb-crupnicoff-ibcreditstutorial-0314.pdf" target="_blank" rel="noopener">Mellanox 의 IEEE 802.1 발표</a>(2014)에 정리되어 있다. PCIe 의 ACK/NAK 과 replay 는 <a href="/ko/ai-infra/pcie-gen5/">PCIe 5.0 글</a>에서 다뤘다. NVLink 의 replay 오류는 <a href="https://docs.nvidia.com/datacenter/dcgm/latest/learn/core-services/topology-and-links.html" target="_blank" rel="noopener">DCGM</a> 의 카운터로 확인할 수 있다. NVIDIA 의 InfiniBand 스위치에도 LLR 이 있지만 proprietary 방식이고, LinkGuardian 논문에 따르면 30 m 이하의 링크에서만 동작한다.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. 시험망과 IP plan: 링크 길이와 속도</h2>
+<figure class="plate"><div class="legend"><span><i class="node"></i>이 글에서 변경하는 링크</span><span><i class="ctl"></i>LLR, CBFC 를 적용하는 나머지 링크</span></div><div class="fig-scroll"><svg viewBox="0 0 940 330" role="img" aria-label="leaf1 과 spine1 사이의 링크에는 packet 손실을 주입하고, leaf2 와 spine1 사이의 케이블은 길이를 늘린다" style="min-width:820px"><line x1="300.0" y1="60.0" x2="300.0" y2="142.0" class="wire r0"/><line x1="594.0" y1="60.0" x2="346.0" y2="142.0" class="wire r1"/><line x1="346.0" y1="60.0" x2="594.0" y2="142.0" class="wire r0"/><line x1="640.0" y1="60.0" x2="640.0" y2="142.0" class="wire r1"/><line x1="257.0" y1="190.0" x2="214.0" y2="268.0" class="wire"/><line x1="343.0" y1="190.0" x2="386.0" y2="268.0" class="wire"/><line x1="597.0" y1="190.0" x2="554.0" y2="268.0" class="wire"/><line x1="683.0" y1="190.0" x2="726.0" y2="268.0" class="wire"/><rect x="220.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="300.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="560.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="640.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="220.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="300.0" y="171.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="560.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="640.0" y="171.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="140.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="214.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="214.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><rect x="312.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="386.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail0</text><text x="386.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.2</text><rect x="480.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="554.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail1</text><text x="554.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.0</text><rect x="652.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="726.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="726.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><circle cx="300" cy="101" r="12" class="dot node"/><text x="300.0" y="105.0" class="t sm tb tn keep onfill" text-anchor="middle">1</text><circle cx="410" cy="84" r="12" class="dot node"/><text x="410.0" y="88.0" class="t sm tb tn keep onfill" text-anchor="middle">2</text><text x="14.0" y="84.0" class="t sm tb keep" text-anchor="start">1: packet 손실 1 %</text><text x="14.0" y="101.0" class="t sm" text-anchor="start">3 ~ 6, 9절</text><text x="14.0" y="118.0" class="t sm" text-anchor="start">길이 변경 (7절)</text><text x="744.0" y="84.0" class="t sm tb keep" text-anchor="start">2: 500 m 로 변경</text><text x="744.0" y="101.0" class="t sm" text-anchor="start">8절</text><text x="744.0" y="150.0" class="t sm tb keep" text-anchor="start">스위치 사이:</text><text x="744.0" y="167.0" class="t sm" text-anchor="start">LLR, CBFC</text><text x="744.0" y="232.0" class="t sm tb keep" text-anchor="start">서버 측: PFC</text></svg></div><figcaption>그림 2. 시험망과 이 글에서 변경하는 링크. LLR 과 CBFC 는 스위치 간 링크 네 개에만 적용한다. 서버 측 링크에는 PFC 를 그대로 둔다.</figcaption></figure>
+<p><a href="/ko/net/ip-plan/">기준망</a>의 E-W 망이고, 설정은 <a href="/ko/net/pfc/">PFC 글</a>에서 가져왔다. LLR 과 CBFC 는 packet 의 주소를 참조하지 않는다. IP 유무와 관계없이 링크 양 끝의 포트 사이에서 동작한다. 그래서 IP plan 과 함께 정할 항목은 <b>링크마다 활성화할 기능과 케이블 길이</b>다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">링크</th><th scope="col">주소</th><th scope="col">길이</th><th scope="col">기능</th></tr></thead><tbody><tr><th scope="row">leaf1 Ethernet0 ↔ spine1 Ethernet0</th><td data-l="주소"><span>없음 (unnumbered)</span></td><td data-l="길이"><span>40 m. 7절에서 500 m 까지 늘린다</span></td><td data-l="기능"><span>PFC, LLR. 8절과 9절에서는 PFC 대신 CBFC</span></td></tr><tr><th scope="row">leaf2 Ethernet0 ↔ spine1 Ethernet4</th><td data-l="주소"><span>없음</span></td><td data-l="길이"><span>40 m. 8절에서는 500 m</span></td><td data-l="기능"><span>위와 같다</span></td></tr><tr><th scope="row">leaf1, leaf2 Ethernet4 ↔ spine2</th><td data-l="주소"><span>없음</span></td><td data-l="길이"><span>40 m</span></td><td data-l="기능"><span>위와 같다</span></td></tr><tr><th scope="row">leaf1 Ethernet16 ↔ tray1 rail0</th><td data-l="주소"><span>172.16.0.1/31 ↔ .0/31</span></td><td data-l="길이"><span>5 m</span></td><td data-l="기능"><span>PFC</span></td></tr><tr><th scope="row">leaf1 Ethernet20 ↔ tray2 rail0</th><td data-l="주소"><span>172.16.0.3/31 ↔ .2/31</span></td><td data-l="길이"><span>5 m</span></td><td data-l="기능"><span>PFC</span></td></tr><tr><th scope="row">leaf2 Ethernet16 ↔ tray1 rail1</th><td data-l="주소"><span>172.16.64.1/31 ↔ .0/31</span></td><td data-l="길이"><span>5 m</span></td><td data-l="기능"><span>PFC</span></td></tr><tr><th scope="row">leaf2 Ethernet20 ↔ tray2 rail1</th><td data-l="주소"><span>172.16.64.3/31 ↔ .2/31</span></td><td data-l="길이"><span>5 m</span></td><td data-l="기능"><span>PFC</span></td></tr></tbody></table></div>
+<p>스위치의 ASIC 과 NIC 는 앞의 글처럼 프로그램으로 대체한다. <code class="nb" translate="no">asic.py</code> 에 LLR 과 CBFC 를 추가했다. <code class="nb" translate="no">nic.py</code> 는 in-order 수신만 하는 RoCE NIC 다(go-back-N). packet 하나가 손실되면 그 뒤를 모두 재전송하고, 후속 packet 이 없으면 65.5 µs 의 timeout 을 기다린다. 링크는 400 Gbit/s 대신 20 Mbit/s 로 동작하고, <b>출력에서 단위가 µs 인 시간은 400 Gbit/s 로 환산한 값, Mbit/s 는 시험의 속도 그대로다.</b> 20을 곱하면 Gbit/s 가 된다.</p>
+<p>파일 일곱 개를 기준망의 폴더에 저장한다. <code class="nb" translate="no">pfc.sh</code> 는 <a href="/ko/net/pfc/">PFC 글</a>에서 만든 파일을 그대로 쓴다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: PFC 글의 표에 NIC 의 timeout 을 추가한 것</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: LLR and CBFC
+# switch  ports that carry RDMA
+pfc     leaf1   Ethernet0 Ethernet4 Ethernet16 Ethernet20
+pfc     leaf2   Ethernet0 Ethernet4 Ethernet16 Ethernet20
+pfc     spine1  Ethernet0 Ethernet4
+pfc     spine2  Ethernet0 Ethernet4
+# every cable carries 20 Mbit/s instead of 400 Gbit/s, so time runs 20,000 times slower.  A NIC or switch stops at most 905 quanta after PAUSE (IEEE 802.3)
+speed   20000000  response  905
+# metres of cable; one metre takes 5.05 ns, here 101 us
+cable   tray-leaf 5   leaf-spine 40
+# packet memory of a switch: what 4 ports of 400 Gbit/s have in an SN5600 (52161690 bytes for 128 ports)
+memory  1630053
+# the NICs, in us at 400 Gbit/s: a write without an answer is sent again after so long
+nic     timeout 65.5
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">link.sh</code>: LLR 과 CBFC 를 활성화/비활성화하고, 링크에 packet 손실을 주입하고, 카운터를 읽는다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-link" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-link" translate="no"><code>#!/bin/bash
+# link.sh: link layer retry and credit-based flow control on the cables between the switches in plan.txt.   (run as root, after pfc.sh)
+#   parts                      installs llrmgr.py on every switch, in place of the parts that SONiC 202611 lacks
+#   llr enabled|disabled       LLR at both ends of every cable between switches, with the commands of SONiC
+#   corrupt SWITCH:PORT N      the cable loses N percent of what leaves the switch at this port, as a dirty connector does; 100 = nothing arrives
+#   credits BYTES [US]         CBFC at both ends of these cables: so much room for priority 3; every US microseconds the sender tells what it has sent
+#   credits off                back to PAUSE
+#   counts                     what LLR and CBFC have done at the ports between switches since asic.py started
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+switches=$(awk &#x27;$1 == &quot;pfc&quot; { print $2 }&#x27; plan.txt)
+word() { awk -v k=&quot;$1&quot; -v n=&quot;$2&quot; &#x27;$1 == k { print $n }&#x27; plan.txt; }
+each() { for s in $switches; do L &quot;$s&quot; &quot;$1&quot; &amp; done; wait; }
+fabric=&#x27;for p in Ethernet0 Ethernet4; do&#x27;
+case ${1:-} in
+parts)
+  for s in $switches; do
+    L &quot;$s&quot; &quot;echo $(base64 -w0 llrmgr.py) | base64 -d | sudo tee /usr/local/bin/llrmgr.py &gt; /dev/null
+      echo $(base64 -w0 llr_profile_lookup.ini) | base64 -d | sudo tee /usr/share/sonic/device/x86_64-kvm_x86_64-r0/Force10-S6000/llr_profile_lookup.ini &gt; /dev/null
+      printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/llrmgr.py\nRestart=on-failure\n&#x27; | sudo tee /etc/systemd/system/llrmgr.service &gt; /dev/null
+      sudo systemctl daemon-reload; sudo systemctl restart llrmgr&quot; &amp; done; wait; sleep 1 ;;
+llr) each &quot;$fabric sudo config llr interface mode \$p static; for x in local remote; do sudo config llr interface \$x \$p $2; done; done&quot;; sleep 1 ;;
+corrupt)
+  e=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;); tc qdisc change dev &quot;${e/:/-p}&quot; root netem delay &quot;$(($(word cable 5) * 101))us&quot; loss &quot;$3%&quot; limit 100000 ;;
+credits)
+  if [ &quot;$2&quot; = off ]; then each &quot;$fabric sonic-db-cli CONFIG_DB DEL \&quot;CBFC_PORT|\$p\&quot; &gt; /dev/null; done&quot;
+  else each &quot;$fabric sonic-db-cli CONFIG_DB HSET \&quot;CBFC_PORT|\$p\&quot; send $2 room $2 update ${3:-0} &gt; /dev/null; done&quot;; fi; sleep 1 ;;
+counts)
+  printf &#x27;%-7s %-10s %7s %7s %9s %8s | %8s %7s %9s\n&#x27; switch port frames replays expected missing credits most &#x27;got back&#x27;
+  for s in $switches; do
+    L &quot;$s&quot; &quot;$fabric o=\$(sonic-db-cli COUNTERS_DB HGET COUNTERS_PORT_NAME_MAP \$p); set --
+      for x in LLR_TX_OK LLR_TX_REPLAY LLR_RX_EXPECTED_SEQ_GOOD LLR_RX_MISSING_SEQ CBFC_CONSUMED CBFC_MOST_IN_USE CBFC_RECOVERED; do set -- \&quot;\$@\&quot; \$(sonic-db-cli COUNTERS_DB HGET COUNTERS:\$o SAI_PORT_STAT_\$x); done
+      printf &#x27;%-7s %-10s %7s %7s %9s %8s | %8s %7s %9s\n&#x27; $s \$p \&quot;\$@\&quot;; done&quot;; done ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">asic.py</code>: ASIC 을 대체하는 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-asic" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-asic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;asic.py: the switch ASIC of the PFC page, now with link layer retry (LLR) and credit-based flow control (CBFC).   (pfc.sh runs it on every switch, as root)
+As before it carries the RoCE packets through one queue per priority, and sends and obeys PAUSE frames.  Its settings come from ASIC_DB.
+New: on a port with LLR it numbers every frame, keeps a copy until the other end has confirmed it, and sends again what the cable has lost.
+On a port with CBFC it sends packets of priority 3 only while the other end has room for them.  Both follow Ultra Ethernet 1.1, sections 5.1 and 5.2.
+  asic.py BITS_PER_SECOND RESPONSE_QUANTA MEMORY PORT...&quot;&quot;&quot;
+import collections
+import json
+import multiprocessing
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+from swsscommon.swsscommon import DBConnector, FieldValuePairs, NotificationProducer, SonicV2Connector, Table
+
+SPEED, QUANTUM = float(sys.argv[1]), 512 / float(sys.argv[1])                 # a quantum is the time of 512 bits
+RESPONSE, REPEAT, MEMORY, PORTS = float(sys.argv[2]) * QUANTUM, 1024 * QUANTUM, int(sys.argv[3]), sys.argv[4:]
+PG, QUEUE, PORT, LLR = &quot;SAI_INGRESS_PRIORITY_GROUP_&quot;, &quot;SAI_QUEUE_&quot;, &quot;SAI_PORT_&quot;, &quot;SAI_PORT_STAT_LLR_&quot;
+US = 1e-6 * 400e9 / SPEED                                                    # a microsecond in a network of 400 Gbit/s takes so long here
+LINK = b&quot;\x88\xb5&quot;                                                           # an EtherType for experiments: what a real port puts into the preamble or between frames travels in a frame of its own
+ACK, NACK, INIT, ECHO, FREED, USED, FRAME = 1, 2, 3, 4, 5, 6, 7              # 1 to 4 and 7 as on the wire in Ultra Ethernet
+MASK, HALF, CELL = (1 &lt;&lt; 20) - 1, 1 &lt;&lt; 19, 256                               # numbers of 20 bits that wrap; one credit = 256 bytes
+CREDITS = lambda packet: -(-(len(packet) + 4) // CELL)
+
+
+def settings(db, seen):                                                      # what SONiC has told the chip
+    asic = lambda kind, oid: db.get_all(&quot;ASIC_DB&quot;, f&quot;ASIC_STATE:SAI_OBJECT_TYPE_{kind}:{oid}&quot;) or {}
+    names = {k: db.get_all(&quot;COUNTERS_DB&quot;, f&quot;COUNTERS_{k}_NAME_MAP&quot;) or {} for k in (&quot;PORT&quot;, &quot;PG&quot;, &quot;QUEUE&quot;)}
+
+    def qos(oid, a, b):
+        if oid and oid not in seen:
+            text = asic(&quot;QOS_MAP&quot;, oid).get(&quot;SAI_QOS_MAP_ATTR_MAP_TO_VALUE_LIST&quot;)
+            seen[oid] = text, {}
+        text = asic(&quot;QOS_MAP&quot;, oid).get(&quot;SAI_QOS_MAP_ATTR_MAP_TO_VALUE_LIST&quot;) if oid else None
+        if oid and text != seen[oid][0] or oid and not seen[oid][1] and text:
+            seen[oid] = text, {x[&quot;key&quot;][a]: x[&quot;value&quot;][b] for x in json.loads(text)[&quot;list&quot;]}
+        return seen[oid][1] if oid else {}
+
+    def buffer(oid):                                                         # pool, its size, alpha, headroom, XON threshold and offset
+        p = asic(&quot;BUFFER_PROFILE&quot;, oid) if oid else {}
+        if not p:
+            return None
+        pool, n = p[&quot;SAI_BUFFER_PROFILE_ATTR_POOL_ID&quot;], lambda k: int(p.get(&quot;SAI_BUFFER_PROFILE_ATTR_&quot; + k, 0))
+        return pool, int(asic(&quot;BUFFER_POOL&quot;, pool).get(&quot;SAI_BUFFER_POOL_ATTR_SIZE&quot;, 0)), 2.0 ** n(&quot;SHARED_DYNAMIC_TH&quot;), n(&quot;XOFF_TH&quot;), n(&quot;XON_TH&quot;), n(&quot;XON_OFFSET_TH&quot;)
+
+    s = {&quot;oid&quot;: {}}
+    for p in PORTS:
+        a, qa = asic(&quot;PORT&quot;, names[&quot;PORT&quot;].get(p)), PORT + &quot;ATTR_QOS_&quot;
+        s[p] = {&quot;pfc&quot;: int(a.get(PORT + &quot;ATTR_PRIORITY_FLOW_CONTROL&quot;, 0)), &quot;tc&quot;: qos(a.get(qa + &quot;DSCP_TO_TC_MAP&quot;), &quot;dscp&quot;, &quot;tc&quot;),
+                &quot;pg&quot;: qos(a.get(qa + &quot;TC_TO_PRIORITY_GROUP_MAP&quot;), &quot;tc&quot;, &quot;pg&quot;), &quot;q&quot;: qos(a.get(qa + &quot;TC_TO_QUEUE_MAP&quot;), &quot;tc&quot;, &quot;qidx&quot;),
+                &quot;in&quot;: [buffer(asic(&quot;INGRESS_PRIORITY_GROUP&quot;, names[&quot;PG&quot;].get(f&quot;{p}:{n}&quot;)).get(PG + &quot;ATTR_BUFFER_PROFILE&quot;)) for n in range(8)],
+                &quot;out&quot;: [buffer(asic(&quot;QUEUE&quot;, names[&quot;QUEUE&quot;].get(f&quot;{p}:{n}&quot;)).get(QUEUE + &quot;ATTR_BUFFER_PROFILE_ID&quot;)) for n in range(8)]}
+        s[&quot;oid&quot;].update({p: names[&quot;PORT&quot;].get(p), **{(kind, p, n): names[kind].get(f&quot;{p}:{n}&quot;) for kind in (&quot;PG&quot;, &quot;QUEUE&quot;) for n in range(8)}})
+        a = db.get_all(&quot;APPL_DB&quot;, f&quot;LLR_PORT_TABLE:{p}&quot;) or {}               # llrmgr.py has put it there, as llrmgrd will do
+        b, n = db.get_all(&quot;APPL_DB&quot;, f&quot;LLR_PROFILE_TABLE:{a.get(&#x27;llr_profile&#x27;)}&quot;) or {}, lambda k: int(b.get(k, 0))
+        s[p][&quot;llr&quot;] = (a.get(&quot;llr_local&quot;) == &quot;enabled&quot;, a.get(&quot;llr_remote&quot;) == &quot;enabled&quot; and bool(b), n(&quot;max_outstanding_bytes&quot;), n(&quot;max_outstanding_frames&quot;),
+                       n(&quot;max_replay_timer&quot;) / 1000 * US, n(&quot;max_replay_count&quot;), n(&quot;ctlos_spacing_bytes&quot;), b.get(&quot;init_action&quot;))
+        c = db.get_all(&quot;CONFIG_DB&quot;, f&quot;CBFC_PORT|{p}&quot;) or {}                  # a table of this lab; SONiC has none for CBFC yet
+        s[p][&quot;credit&quot;] = int(c.get(&quot;send&quot;, 0)), int(c.get(&quot;room&quot;, 0)), float(c.get(&quot;update&quot;, 0)) * US
+    s[&quot;route&quot;] = []
+    for key in db.keys(&quot;APPL_DB&quot;, &quot;ROUTE_TABLE:172.16.*&quot;) or []:
+        r, net = db.get_all(&quot;APPL_DB&quot;, key), key.split(&quot;:&quot;, 1)[1]
+        addr, _, bits = net.partition(&quot;/&quot;)
+        hops = []
+        for port, hop in zip(r.get(&quot;ifname&quot;, &quot;&quot;).split(&quot;,&quot;), r.get(&quot;nexthop&quot;, &quot;&quot;).split(&quot;,&quot;)):
+            for k in [f&quot;NEIGH_TABLE:{port}:{hop}&quot;] if hop not in (&quot;&quot;, &quot;0.0.0.0&quot;) else db.keys(&quot;APPL_DB&quot;, f&quot;NEIGH_TABLE:{port}:172.16.*&quot;) or []:
+                mac = (db.get_all(&quot;APPL_DB&quot;, k) or {}).get(&quot;neigh&quot;)
+                if port in PORTS and mac and mac != &quot;00:00:00:00:00:00&quot;:
+                    hops.append((port, bytes.fromhex((mac + open(f&quot;/sys/class/net/{port}/address&quot;).read().strip()).replace(&quot;:&quot;, &quot;&quot;)) + b&quot;\x08\x00&quot;))
+        s[&quot;route&quot;].append((32 - int(bits or 32), struct.unpack(&quot;!I&quot;, socket.inet_aton(addr))[0], sorted(hops)))
+    s[&quot;route&quot;].sort()                                                        # the longest prefix first
+    return s
+
+
+def redis(*names):
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    db = SonicV2Connector()
+    for name in names:
+        db.connect(name)
+    return db
+
+
+def follow(pipe):                                                            # a process of its own: tells about every change of the settings
+    db, seen, last = redis(&quot;ASIC_DB&quot;, &quot;APPL_DB&quot;, &quot;COUNTERS_DB&quot;, &quot;CONFIG_DB&quot;), {}, None
+    while True:
+        s = settings(db, seen)
+        if s != last:
+            pipe.send(s)
+            last = s
+        time.sleep(0.05)
+
+
+def report(pipe, oids):                                                      # another one: hands the counters to the virtual chip
+    db, told = redis(&quot;ASIC_DB&quot;), {}
+    real = {name: db.get(&quot;ASIC_DB&quot;, &quot;VIDTORID&quot;, oid) for name, oid in oids.items() if oid}
+    chip = NotificationProducer(DBConnector(&quot;ASIC_DB&quot;, 0, True), &quot;SAI_VS_UNITTEST_CHANNEL&quot;)     # the door through which SONiC&#x27;s own tests set counters
+    chip.send(&quot;enable_unittests&quot;, &quot;true&quot;, FieldValuePairs())
+    counters = Table(DBConnector(&quot;COUNTERS_DB&quot;, 0, True), &quot;COUNTERS&quot;)
+    while True:
+        for name, stats in pipe.recv().items():
+            if name in real and told.get(name) != stats:
+                chip.send(&quot;set_stats&quot;, real[name], FieldValuePairs([(k, str(int(v))) for k, v in stats.items() if &quot;LLR&quot; not in k and &quot;CBFC&quot; not in k]))
+                if name in PORTS:                                            # the virtual chip does not know these; `show llr counters` reads them here
+                    counters.set(oids[name], FieldValuePairs([(k, str(int(v))) for k, v in stats.items() if &quot;LLR&quot; in k or &quot;CBFC&quot; in k]))
+                told[name] = stats
+
+
+def kernel(forwards):                                                        # while asic.py runs, the kernel must not forward the same packets
+    tc = lambda *a: subprocess.run([&quot;docker&quot;, &quot;exec&quot;, &quot;swss&quot;, &quot;tc&quot;, *a], stderr=subprocess.DEVNULL)
+    for p in PORTS:
+        tc(&quot;qdisc&quot;, &quot;replace&quot;, &quot;dev&quot;, p, &quot;clsact&quot;)
+        tc(&quot;filter&quot;, &quot;del&quot;, &quot;dev&quot;, p, &quot;ingress&quot;)
+        if not forwards:
+            tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, p, &quot;ingress&quot;, &quot;protocol&quot;, &quot;ip&quot;, &quot;flower&quot;, &quot;ip_proto&quot;, &quot;udp&quot;, &quot;dst_port&quot;, &quot;4791&quot;, &quot;action&quot;, &quot;drop&quot;)
+        for dev in (p, f&quot;eth{int(p[8:]) // 4 + 1}&quot;):                         # one line only: fq_codel lets small frames overtake, a cable does not
+            tc(&quot;qdisc&quot;, *([&quot;del&quot;, &quot;dev&quot;, dev, &quot;root&quot;] if forwards else [&quot;replace&quot;, &quot;dev&quot;, dev, &quot;root&quot;, &quot;pfifo&quot;, &quot;limit&quot;, &quot;10000&quot;]))
+
+
+def leave(*_):
+    kernel(True)
+    for h in helpers:
+        h.kill()
+    sys.exit(0)
+
+
+here, there = multiprocessing.Pipe()
+counters, chip = multiprocessing.Pipe()
+helpers = [multiprocessing.Process(target=follow, args=(there,), daemon=True)]
+helpers[0].start()
+s = here.recv()
+helpers.append(multiprocessing.Process(target=report, args=(chip, s[&quot;oid&quot;]), daemon=True))
+helpers[1].start()
+kernel(False)
+signal.signal(signal.SIGTERM, leave)
+wire, ports = {}, {}
+for p in PORTS:
+    w = wire[p] = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))    # ETH_P_ALL: sees a packet before the tc filter drops it
+    w.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 25)                             # SO_RCVBUFFORCE
+    w.bind((p, 0))
+    ports[w.fileno()] = p
+poll = select.poll()
+for fd in ports:
+    poll.register(fd, select.POLLIN)
+zero = lambda: collections.defaultdict(float)
+queue = collections.defaultdict(collections.deque)                           # (port, queue) -&gt; packets waiting to leave
+held, room, used, waiting = zero(), zero(), zero(), zero()                   # bytes of a priority group, in its headroom, of a pool, of a queue
+off, stop, until, free, turn = {}, {}, zero(), zero(), collections.Counter()
+count, high = collections.defaultdict(zero), [zero(), zero()]
+for p in PORTS:                                                              # every counter starts at 0 again
+    for n in range(8):
+        count[p].update({f&quot;{PORT}STAT_PFC_{n}_RX_PKTS&quot;: 0, f&quot;{PORT}STAT_PFC_{n}_TX_PKTS&quot;: 0})
+        count[&quot;PG&quot;, p, n].update({PG + &quot;STAT_&quot; + x: 0 for x in (&quot;DROPPED_PACKETS&quot;, &quot;XOFF_ROOM_WATERMARK_BYTES&quot;, &quot;SHARED_WATERMARK_BYTES&quot;)})
+        count[&quot;QUEUE&quot;, p, n][QUEUE + &quot;STAT_DROPPED_PACKETS&quot;] = 0
+    count[p].update({LLR + x: 0 for x in (&quot;TX_INIT_CTL_OS&quot;, &quot;TX_INIT_ECHO_CTL_OS&quot;, &quot;TX_ACK_CTL_OS&quot;, &quot;TX_NACK_CTL_OS&quot;, &quot;TX_OK&quot;, &quot;TX_DISCARD&quot;, &quot;TX_REPLAY&quot;, &quot;RX_INIT_CTL_OS&quot;,
+                                          &quot;RX_INIT_ECHO_CTL_OS&quot;, &quot;RX_ACK_CTL_OS&quot;, &quot;RX_NACK_CTL_OS&quot;, &quot;RX_OK&quot;, &quot;RX_EXPECTED_SEQ_GOOD&quot;, &quot;RX_MISSING_SEQ&quot;, &quot;RX_DUPLICATE_SEQ&quot;, &quot;RX_REPLAY&quot;)})
+    count[p].update({PORT + &quot;STAT_CBFC_&quot; + x: 0 for x in (&quot;CONSUMED&quot;, &quot;IN_USE&quot;, &quot;MOST_IN_USE&quot;, &quot;RECOVERED&quot;)})
+tick = told = time.monotonic()
+
+
+class Retry:                                                                 # LLR on one port: what it has sent and keeps, and which number it expects
+    state, seq, kept, size, turn, timer, tries, hello, since = &quot;OFF&quot;, 0, None, 0, 0, None, 0, 0.0, 0.0
+    next, asked = None, False
+
+
+class Credit:                                                                # CBFC on one port.  As sender: used, back.  As receiver: got, freed
+    used, back, got, freed, held, told, last, gap = 0, 0, 0, 0, 0, 0, 0.0, 0
+
+
+retry, credit = {p: Retry() for p in PORTS}, {p: Credit() for p in PORTS}
+for r in retry.values():
+    r.kept = collections.deque()
+
+
+def tell(p, kind, number):                                                   # 8 bytes between the frames of a real port; here a small frame
+    own = bytes.fromhex(open(f&quot;/sys/class/net/{p}/address&quot;).read().strip().replace(&quot;:&quot;, &quot;&quot;))
+    wire[p].send(bytes.fromhex(&quot;0180c2000001&quot;) + own + LINK + struct.pack(&quot;!I&quot;, kind &lt;&lt; 24 | number) + bytes(42))
+    if kind &lt; FREED:
+        count[p][LLR + &quot;TX_&quot; + (&quot;ACK&quot;, &quot;NACK&quot;, &quot;INIT&quot;, &quot;INIT_ECHO&quot;)[kind - 1] + &quot;_CTL_OS&quot;] += 1
+
+
+def turn_to(p, state, now):
+    r = retry[p]
+    if state != &quot;REPLAY&quot;:
+        print(f&quot;{p}: LLR {r.state} -&gt; {state}&quot; + (f&quot;, no answer for {(now - r.since) / US:.1f} us&quot; if r.state in (&quot;ADVANCE&quot;, &quot;REPLAY&quot;) and state == &quot;INIT&quot; else &quot;&quot;), flush=True)
+    r.state, r.turn = state, 0
+
+
+def put(p, packet, now):                                                     # a new frame goes onto the cable: with a number, and a copy stays here
+    r = retry[p]
+    if r.state != &quot;ADVANCE&quot;:
+        wire[p].send(packet)
+        return
+    r.since = r.since if r.kept else now
+    r.kept.append((r.seq, packet))
+    r.size += len(packet)
+    number(p, r.seq, packet, now)
+    r.seq = r.seq + 1 &amp; MASK
+
+
+def number(p, n, packet, now):
+    r = retry[p]
+    wire[p].send(packet[:12] + LINK + struct.pack(&quot;!I&quot;, FRAME &lt;&lt; 24 | n) + packet[12:])
+    count[p][LLR + &quot;TX_OK&quot;] += 1
+    if r.timer is None:
+        r.timer = now + len(packet) * 8 / SPEED + s[p][&quot;llr&quot;][4]
+
+
+def answer(p, kind, n, now):                                                 # the other end has confirmed all frames up to n
+    r = retry[p]
+    fresh = False
+    while r.kept and n - r.kept[0][0] &amp; MASK &lt; HALF:
+        r.size -= len(r.kept.popleft()[1])
+        r.turn, fresh = max(0, r.turn - 1), True
+    if fresh or kind == NACK:
+        r.tries, r.since, r.timer = 0, now, now + s[p][&quot;llr&quot;][4] if r.kept and kind == ACK else None
+    if kind == NACK and r.state in (&quot;ADVANCE&quot;, &quot;REPLAY&quot;):                    # one is missing: everything after it again, in order
+        turn_to(p, &quot;REPLAY&quot;, now)
+
+
+def link(p, packet, now):                                                    # what came between the frames, or a frame with a number
+    kind, n = packet[14], struct.unpack(&quot;!I&quot;, packet[14:18])[0] &amp; MASK
+    r, c, local = retry[p], credit[p], s[p][&quot;llr&quot;][0]
+    if kind == FRAME:
+        count[p][LLR + &quot;RX_OK&quot;] += 1
+        packet = packet[:12] + packet[18:]
+        if not local:
+            return packet
+        if r.next is not None and n == r.next:
+            r.next = n + 1 &amp; MASK
+            count[p][LLR + &quot;RX_EXPECTED_SEQ_GOOD&quot;] += 1
+            count[p][LLR + &quot;RX_REPLAY&quot;] += r.asked
+            r.asked = False
+            tell(p, ACK, n)
+            return packet
+        if r.next is not None:
+            old = r.next - n &amp; MASK &lt;= HALF
+            count[p][LLR + (&quot;RX_DUPLICATE_SEQ&quot; if old else &quot;RX_MISSING_SEQ&quot;)] += 1
+            if not r.asked:                                                  # one NACK only, then silence until the right one comes
+                tell(p, ACK if old else NACK, r.next - 1 &amp; MASK)
+                r.asked = not old
+    elif kind in (ACK, NACK, INIT, ECHO):
+        count[p][LLR + &quot;RX_&quot; + (&quot;ACK&quot;, &quot;NACK&quot;, &quot;INIT&quot;, &quot;INIT_ECHO&quot;)[kind - 1] + &quot;_CTL_OS&quot;] += 1
+        if kind == INIT and local:
+            r.next, r.asked = n, False
+            tell(p, ECHO, n)
+        elif kind == ECHO and r.state == &quot;INIT&quot; and n == r.seq:
+            r.tries, r.timer = 0, None
+            turn_to(p, &quot;ADVANCE&quot;, now)
+        elif kind in (ACK, NACK):
+            answer(p, kind, n, now)
+    elif kind == FREED and n - c.back &amp; MASK &lt; HALF:
+        c.back = n
+    elif kind == USED:                                                       # so much was sent; if less has arrived, the rest was lost on the way
+        gap = n - c.got &amp; MASK if n - c.got &amp; MASK &lt; HALF else 0
+        lost = min(gap, c.gap)                                               # only what is still missing at the next message: the kernel may swap two packets, a cable never does
+        c.got, c.gap = c.got + lost &amp; MASK, gap - lost
+        if lost:
+            count[p][PORT + &quot;STAT_CBFC_RECOVERED&quot;] += lost
+            release(p, lost)
+    return None
+
+
+def release(p, cells):
+    c = credit[p]
+    c.freed = c.freed + cells &amp; MASK
+    tell(p, FREED, c.freed)
+
+
+def upkeep(p, now):                                                          # timers
+    r, c, (_, remote, _, _, _, most, spacing, _) = retry[p], credit[p], s[p][&quot;llr&quot;]
+    if remote != (r.state != &quot;OFF&quot;):
+        r.kept.clear()
+        r.size, r.timer = 0, None
+        turn_to(p, &quot;INIT&quot; if remote else &quot;OFF&quot;, now)
+    if r.timer and now &gt; r.timer:                                            # no answer at all
+        r.timer = None
+        if r.tries &lt; most:
+            r.tries += 1
+            turn_to(p, &quot;REPLAY&quot;, now)
+        else:                                                                # give up: what was kept is lost, and everything starts again
+            count[p][LLR + &quot;TX_DISCARD&quot;] += len(r.kept)
+            r.kept.clear()
+            r.size = 0
+            turn_to(p, &quot;INIT&quot;, now)
+    if r.state == &quot;INIT&quot; and now &gt; r.hello:
+        r.hello = now + 4 * spacing * 8 / SPEED
+        tell(p, INIT, r.seq)
+    if s[p][&quot;credit&quot;][2] and c.told != c.used and now &gt; c.last + s[p][&quot;credit&quot;][2] and r.state != &quot;REPLAY&quot;:      # it must not overtake packets that are sent again
+        c.last, c.told = now, c.used
+        put(p, bytes.fromhex(&quot;0180c2000001&quot;) + bytes(6) + LINK + struct.pack(&quot;!I&quot;, USED &lt;&lt; 24 | c.used) + bytes(42), now)
+
+
+def pause(p, prio, quanta):                                                  # an 802.1Qbb frame for one priority; quanta 0 = go on
+    times = [quanta if i == prio else 0 for i in range(8)]
+    own = bytes.fromhex(open(f&quot;/sys/class/net/{p}/address&quot;).read().strip().replace(&quot;:&quot;, &quot;&quot;))
+    wire[p].send(bytes.fromhex(&quot;0180c2000001&quot;) + own + struct.pack(&quot;!HHH8H&quot;, 0x8808, 0x0101, 1 &lt;&lt; prio, *times) + bytes(26))
+    count[p][f&quot;{PORT}STAT_PFC_{prio}_TX_PKTS&quot;] += 1
+
+
+def lossless(p, g):                                                          # PFC is on for this priority and the priority group has headroom
+    b = s[p][&quot;in&quot;][g]
+    return b if b and b[3] and s[p][&quot;pfc&quot;] &gt;&gt; g &amp; 1 else None
+
+
+def limit(b):                                                                # dynamic threshold: alpha times what is still free in the pool
+    return b[2] * max(0.0, b[1] - used[b[0]])
+
+
+def arrive(p, packet, now):
+    while packet and packet[12:14] == LINK:
+        packet = link(p, packet, now)
+    if not packet:
+        return
+    if packet[12:14] == b&quot;\x88\x08&quot;:
+        if packet[14:16] != b&quot;\x01\x01&quot;:
+            return
+        for prio in range(8):
+            if packet[17] &gt;&gt; prio &amp; 1:
+                t, key = struct.unpack_from(&quot;!H&quot;, packet, 18 + 2 * prio)[0] * QUANTUM, (p, prio)
+                count[p][f&quot;{PORT}STAT_PFC_{prio}_RX_PKTS&quot;] += 1
+                if t and until[key] &lt;= now:
+                    stop[key] = now + RESPONSE                               # what is already on its way through the MAC still goes out
+                until[key] = now + t
+        return
+    if packet[12:14] != b&quot;\x08\x00&quot; or packet[23] != 17 or packet[36:38] != b&quot;\x12\xb7&quot;:
+        return                                                               # only RoCE: UDP to port 4791
+    to, size = struct.unpack(&quot;!I&quot;, packet[30:34])[0], len(packet)
+    hops = next((h for bits, net, h in s[&quot;route&quot;] if to &gt;&gt; bits == net &gt;&gt; bits and h), None)
+    if not hops or packet[22] &lt; 2:
+        return
+    out, head = hops[struct.unpack(&quot;!H&quot;, packet[34:36])[0] % len(hops)]      # one queue pair, one cable
+    tc = s[p][&quot;tc&quot;].get(packet[15] &gt;&gt; 2, 0)
+    g, q = s[p][&quot;pg&quot;].get(tc, 0), s[p][&quot;q&quot;].get(tc, 0)
+    b, e, key = lossless(p, g), s[out][&quot;out&quot;][q] or (&quot;&quot;, MEMORY, 1.0), (p, g)
+    c, paid = credit[p], CREDITS(packet) if g == 3 and s[p][&quot;credit&quot;][1] else 0
+    if paid:                                                                 # this port works with credits: no PAUSE, no headroom
+        b, c.got = None, c.got + paid &amp; MASK
+        if (c.held + paid) * CELL &gt; s[p][&quot;credit&quot;][1]:                       # cannot happen while the sender counts right
+            count[&quot;PG&quot;, p, g][PG + &quot;STAT_DROPPED_PACKETS&quot;] += 1
+            release(p, paid)
+            return
+    if waiting[out, q] + size &gt; limit(e):                                    # a watchdog that drops gives the queue a pool of size 0
+        count[&quot;QUEUE&quot;, out, q][QUEUE + &quot;STAT_DROPPED_PACKETS&quot;] += 1
+        if paid:
+            release(p, paid)
+        return
+    c.held += paid
+    if b and (key in off or held[key] + size &gt; limit(b)):                    # above the threshold: into the headroom
+        if room[key] + size &gt; b[3]:
+            count[&quot;PG&quot;, p, g][PG + &quot;STAT_DROPPED_PACKETS&quot;] += 1
+            return
+        room[key] += size
+        high[0][&quot;PG&quot;, p, g, &quot;XOFF_ROOM_WATERMARK_BYTES&quot;] = max(high[0][&quot;PG&quot;, p, g, &quot;XOFF_ROOM_WATERMARK_BYTES&quot;], room[key])
+        if key not in off:
+            pause(p, g, 65535)
+            off[key] = now + REPEAT
+    else:
+        held[key] += size
+        used[b and b[0]] += size
+    high[0][&quot;PG&quot;, p, g, &quot;SHARED_WATERMARK_BYTES&quot;] = max(high[0][&quot;PG&quot;, p, g, &quot;SHARED_WATERMARK_BYTES&quot;], held[key])
+    used[e[0]] += size
+    waiting[out, q] += size
+    x = struct.unpack(&quot;!H&quot;, packet[24:26])[0] + 0x100                        # one hop less, and the checksum that goes with it
+    queue[out, q].append((head + packet[14:22] + bytes([packet[22] - 1, 17]) + struct.pack(&quot;!H&quot;, (x &amp; 0xFFFF) + (x &gt;&gt; 16)) + packet[26:], key, b and b[0], e[0], paid))
+
+
+def stopped(p, q, now):                                                      # a paused queue; without PFC on the port PAUSE means nothing
+    return s[p][&quot;pfc&quot;] &gt;&gt; q &amp; 1 and until[p, q] &gt; now &gt;= stop.get((p, q), 0)
+
+
+def allowed(p, q):                                                           # credits: is there room for the next packet at the other end?
+    c, most = credit[p], s[p][&quot;credit&quot;][0]
+    return q != 3 or not most or (c.used - c.back &amp; MASK) + CREDITS(queue[p, q][0][0]) &lt;= most // CELL
+
+
+def leave_port(p, now):                                                      # sends what may be sent; returns when to look again
+    r, c, (_, _, most, frames, _, _, _, init) = retry[p], credit[p], s[p][&quot;llr&quot;]
+    while free[p] &lt;= now:
+        if r.state == &quot;REPLAY&quot;:
+            if r.turn &lt; len(r.kept):
+                n, packet = r.kept[r.turn]
+                number(p, n, packet, now)
+                r.turn += 1
+                free[p] = max(free[p], now - 0.003) + len(packet) * 8 / SPEED
+                continue
+            count[p][LLR + &quot;TX_REPLAY&quot;] += 1
+            r.state = &quot;ADVANCE&quot;
+        if r.state == &quot;ADVANCE&quot; and (r.size &gt;= most or len(r.kept) &gt;= frames) or r.state == &quot;INIT&quot; and init == &quot;block&quot;:
+            return now + 1                                                   # the replay buffer is full, or LLR is not ready
+        order = [6] + [(turn[p] + i) % 8 for i in range(8) if (turn[p] + i) % 8 != 6]                # queue 6 first, the others in turn
+        q = next((q for q in order if queue[p, q] and not stopped(p, q, now) and allowed(p, q)), None)
+        if q is None:
+            return min([until[p, q] for q in range(8) if queue[p, q]] + [now + 1])
+        packet, key, pool, epool, paid = queue[p, q].popleft()
+        size = len(packet)
+        if r.state == &quot;INIT&quot; and init == &quot;discard&quot;:
+            count[p][LLR + &quot;TX_DISCARD&quot;] += 1
+        else:
+            put(p, packet, now)
+        if paid:                                                             # it has left: its room is free again, and the sender must know
+            credit[key[0]].held -= paid
+            release(key[0], paid)
+        if q == 3 and s[p][&quot;credit&quot;][0]:
+            c.used = c.used + CREDITS(packet) &amp; MASK
+            x, n = count[p], c.used - c.back &amp; MASK
+            x[PORT + &quot;STAT_CBFC_CONSUMED&quot;] += CREDITS(packet)
+            x[PORT + &quot;STAT_CBFC_MOST_IN_USE&quot;] = max(x[PORT + &quot;STAT_CBFC_MOST_IN_USE&quot;], n)
+        turn[p] = q + 1 if q != 6 else turn[p]
+        free[p] = max(free[p], now - 0.003) + size * 8 / SPEED
+        waiting[p, q] -= size
+        used[epool] -= size
+        extra = min(room[key], size)                                         # the headroom empties first
+        room[key] -= extra
+        held[key] -= size - extra
+        used[pool] -= size - extra
+        count[&quot;QUEUE&quot;, p, q][QUEUE + &quot;STAT_PACKETS&quot;] += 1
+        count[&quot;QUEUE&quot;, p, q][QUEUE + &quot;STAT_BYTES&quot;] += size
+    return free[p]
+
+
+while True:
+    now = time.monotonic()
+    for p in PORTS:
+        upkeep(p, now)
+    wake = min([leave_port(p, now) for p in PORTS] + [r.timer for r in retry.values() if r.timer])
+    for key in list(off):                                                    # below the threshold again: go on.  Still above: repeat in time
+        b = lossless(*key)
+        if not b or not room[key] and held[key] &lt;= max(b[4], limit(b) - b[5]):
+            del off[key]
+            pause(*key, 0)
+        elif now &gt;= off[key]:
+            pause(*key, 65535)
+            off[key] = now + REPEAT
+    for fd, _ in poll.poll(max(0.0, min(wake, tick + 0.05) - time.monotonic()) * 1000):
+        for _ in range(8):
+            try:
+                packet, where = wire[ports[fd]].recvfrom(10000, socket.MSG_DONTWAIT)
+            except BlockingIOError:
+                break
+            if where[2] != socket.PACKET_OUTGOING:
+                arrive(ports[fd], packet, time.monotonic())
+    now = time.monotonic()
+    if now - tick &gt;= 0.05:
+        for (p, prio), end in until.items():
+            count[p][f&quot;{PORT}STAT_PFC_{prio}_RX_PAUSE_DURATION_US&quot;] += max(0.0, min(now, end) - tick) * 1e6
+        for (p, q), n in waiting.items():
+            count[&quot;QUEUE&quot;, p, q][QUEUE + &quot;STAT_CURR_OCCUPANCY_BYTES&quot;] = n
+        for (kind, p, g, what), n in list(high[0].items()) + list(high[1].items()):
+            count[kind, p, g][PG + &quot;STAT_&quot; + what] = max(high[0].get((kind, p, g, what), 0), high[1].get((kind, p, g, what), 0))
+        for p in PORTS:
+            count[p][PORT + &quot;STAT_CBFC_IN_USE&quot;] = credit[p].used - credit[p].back &amp; MASK
+        tick = now
+        counters.send({k: dict(v) for k, v in count.items()})
+        while here.poll():
+            s = here.recv()
+        if now - told &gt; 1:
+            told, high = now, [zero(), high[0]]
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">nic.py</code>: NIC 를 대체하는 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-nic" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-nic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;nic.py: the NICs of the PFC page, now also with single writes.   (run as root)
+  nic.py SECONDS WHAT...      WHAT is one of
+    tray1/rail0:tray2/rail1[:PERCENT[:QPS]]      a flow, at the speed of the cable or at PERCENT of it, over 4 queue pairs
+    writes:tray1/rail0:tray2/rail1:PERCENT[:once]    single writes of 4,000 bytes that do not wait for each other, at PERCENT of the cable; prints how
+                                                 long they took.  A write without an answer is sent again after the timeout in plan.txt, with &quot;once&quot; never
+Every NIC sends one packet after the other, obeys PAUSE as asic.py does, and takes the packets of a queue pair only in order (go-back-N).&quot;&quot;&quot;
+import collections
+import ctypes
+import multiprocessing
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+plan = [line.split() for line in open(&quot;plan.txt&quot;) if line.strip() and line[0] != &quot;#&quot;]
+ADDR = {f&quot;{w[1]}/{w[2]}&quot;: w[3].split(&quot;/&quot;)[0] for w in plan if w[0] == &quot;host&quot;}
+SPEED, RESPONSE = next((float(w[1]), float(w[3])) for w in plan if w[0] == &quot;speed&quot;)
+QUANTUM, SIZE = 512 / SPEED, 4000
+REPEAT = 1024 * QUANTUM                                                      # as long as the queue is full, PAUSE is sent again and again; PFC watchdog looks for new ones every 100 ms
+LONG = lambda payload: (payload + 42) * 8 / SPEED                            # the time of a packet on the cable
+DATA, ACK, NAK, WRITE, DONE = range(5)
+US = 1e-6 * 400e9 / SPEED                                                    # a microsecond in a network of 400 Gbit/s takes so long here
+TIMEOUT = next(float(w[2]) for w in plan if w[0] == &quot;nic&quot;) * US
+
+
+def pfc(quanta):
+    return struct.pack(&quot;!HHH8H&quot;, 0x8808, 0x0101, 1 &lt;&lt; 3, *[quanta if i == 3 else 0 for i in range(8)]) + bytes(26)
+
+
+def nic(name, flows, writes, secs, start, pipe):
+    space, dev = name.split(&quot;/&quot;)
+    os.setns(os.open(f&quot;/run/netns/{space}&quot;, os.O_RDONLY))
+    wire = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x8808))
+    wire.bind((dev, 0))
+    mac = wire.getsockname()[4]
+
+    def opened(port, tos):
+        x = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        x.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 26)                         # SO_RCVBUFFORCE
+        x.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, tos &lt;&lt; 2)
+        x.bind((ADDR[name], port))
+        return x
+
+    rx = opened(4791, 48)                                                    # answers travel in priority 6
+    qps = []                                                                 # [socket, peer, flow, next packet, round]
+    for f, (peer, percent, n) in flows.items():
+        for i in range(n):
+            qps.append([opened(49152 + 16 * f + i, 26), (ADDR[peer], 4791), f, 0, 0])
+    ones = [[opened(49600 + 2 * i, 26), (ADDR[peer], 4791), LONG(SIZE) * 100 / percent, once, 0, start, {}, []] for i, (peer, percent, once) in enumerate(writes)]
+    lost = 0                                                                 # ones: socket, peer, distance, once, next number, when it is due, open writes, how long they took
+    gap = {f: LONG(SIZE) * 100 / percent for f, (_, percent, _) in flows.items()}
+    due = {f: start for f in flows}
+    want, asked, took = collections.Counter(), {}, collections.defaultdict(lambda: [0] * (secs + 1))
+    until, stop, silent, sent, again, turn, last = 0.0, 0.0, 0.0, 0, 0, 0, time.monotonic()
+    free, end = start, start + secs
+    poll = select.poll()
+    for x in [wire, rx] + [q[0] for q in qps + ones]:
+        poll.register(x, select.POLLIN)
+    at = {q[0].fileno(): q for q in qps + ones}
+    shut = lambda now: until &gt; now &gt;= stop
+    while (now := time.monotonic()) &lt; end:
+        silent += max(0.0, min(now, until) - max(last, stop)) if until &gt; last else 0.0
+        last = now
+        wake = now + 0.02
+        for w in ones:                                                       # writes: a new one when it is due, an old one again when nobody has answered
+            if w[5] &lt;= now &lt; end - 4:
+                late = [w[4]]
+                w[6][w[4]] = [now, 0, 0]
+                w[4], w[5] = w[4] + 1, w[5] + w[2]
+            else:
+                late = [k for k, (_, sent_at, tries) in w[6].items() if now &gt; sent_at + TIMEOUT * 2 ** (tries - 1)]
+                if late and w[3]:
+                    lost += len(late)
+                    w[6] = {k: v for k, v in w[6].items() if k not in late}
+                    late = []
+                again += len(late)
+            for k in late:
+                w[6][k][1:] = [now, w[6][k][2] + 1]
+                w[0].sendto(struct.pack(&quot;!BHIIB&quot;, WRITE, 0, k, 0, 0) + bytes(SIZE - 12), w[1])
+                sent += 1
+            wake = min(wake, w[5] if w[5] &gt; now else wake)
+        if qps and not shut(now):
+            if free &lt;= now:
+                for i in range(len(qps)):                                    # the queue pairs in turn
+                    q = qps[(turn + i) % len(qps)]
+                    if due[q[2]] &lt;= now:
+                        q[0].sendto(struct.pack(&quot;!BHIIB&quot;, DATA, q[2], q[3], q[4], 0) + bytes(SIZE - 12), q[1])
+                        q[3], sent, turn = q[3] + 1, sent + 1, (turn + i + 1) % len(qps)
+                        due[q[2]] = max(due[q[2]], now - 0.05) + gap[q[2]]
+                        free = max(free, now - 0.003) + LONG(SIZE)
+                        break
+            wake = min(wake, max(free, min(due.values())))
+        for fd, _ in poll.poll(max(0.0, min(wake, now + 0.02) - time.monotonic()) * 1000):
+            if fd == wire.fileno():
+                f = wire.recv(100)
+                if f[17] &gt;&gt; 3 &amp; 1:
+                    t, now = struct.unpack_from(&quot;!H&quot;, f, 18 + 6)[0] * QUANTUM, time.monotonic()
+                    if t and until &lt;= now:
+                        stop = now + RESPONSE * QUANTUM
+                    until = now + t
+            elif fd == rx.fileno():
+                data, peer = rx.recvfrom(9000)
+                what, f, k, turnno, _ = struct.unpack(&quot;!BHIIB&quot;, data[:12])
+                key = f, peer
+                if what == WRITE:
+                    rx.sendto(struct.pack(&quot;!BHIIB&quot;, DONE, f, k, 0, 0), peer)
+                elif k == want[key]:
+                    want[key] += 1
+                    took[f][int(time.monotonic() - start)] += SIZE
+                elif k &gt; want[key] and asked.get(key, -1) &lt; turnno:          # a gap: throw away and ask once for all from there
+                    asked[key] = turnno
+                    rx.sendto(struct.pack(&quot;!BHIIB&quot;, NAK, f, want[key], turnno, 0), peer)
+            else:
+                q = at[fd]
+                what, _, k, turnno, _ = struct.unpack(&quot;!BHIIB&quot;, q[0].recv(100))
+                if what == DONE:
+                    if k in q[6]:
+                        q[7].append(time.monotonic() - q[6].pop(k)[0])
+                elif what == NAK and turnno == q[4]:
+                    again += q[3] - k
+                    q[3], q[4] = k, q[4] + 1
+    pipe.send((name, sent, again, silent, {f: v[:secs] for f, v in took.items()}, sorted(x for w in ones for x in w[7]), lost))
+
+
+def frames(secs, start, pipe):                                               # every PFC frame that enters a cable, in order
+    x = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+    code = struct.pack(&quot;HBBIHBBIHBBIHBBI&quot;, 0x28, 0, 0, 12, 0x15, 0, 1, 0x8808, 0x6, 0, 0, 100, 0x6, 0, 0, 0)         # ether proto 0x8808
+    text = ctypes.create_string_buffer(code)
+    x.setsockopt(socket.SOL_SOCKET, 26, struct.pack(&quot;HL&quot;, 4, ctypes.addressof(text)))                               # SO_ATTACH_FILTER
+    log, state = collections.OrderedDict(), {}
+    while (now := time.monotonic()) &lt; start + secs:
+        if select.select([x], [], [], 0.1)[0]:
+            f, where = x.recvfrom(100)
+            if where[2] == socket.PACKET_OUTGOING or f[12:14] != b&quot;\x88\x08&quot; or now &lt; start:
+                continue
+            quanta, now = struct.unpack_from(&quot;!H&quot;, f, 24)[0], time.monotonic() - start
+            r = log.setdefault(where[0], [now, 0, 0, 0.0])
+            if quanta:
+                r[1] += 1
+                state.setdefault(where[0], now)
+            else:
+                r[2] += 1
+                r[3] += now - state.pop(where[0], now)
+    for k, t in state.items():
+        log[k][3] += secs - t
+    pipe.send(log)
+
+
+def main():
+    secs, flows, writes = int(sys.argv[1]), [], []
+    for what in sys.argv[2:]:
+        w = what.split(&quot;:&quot;)
+        if w[0] == &quot;writes&quot;:
+            writes.append((w[1], w[2], float(w[3]), len(w) &gt; 4))
+        else:
+            flows.append((w[0], w[1], float(w[2]) if len(w) &gt; 2 else 100.0, int(w[3]) if len(w) &gt; 3 else 4))
+    here, there = multiprocessing.Pipe()
+    begin, jobs = time.monotonic() + 2, []
+    for name in sorted({x for f in flows for x in f[:2]} | {x for w in writes for x in w[:2]}):
+        mine = {i: f[1:] for i, f in enumerate(flows) if f[0] == name}
+        jobs.append(multiprocessing.Process(target=nic, args=(name, mine, [w[1:] for w in writes if w[0] == name], secs, begin, there)))
+    jobs.append(multiprocessing.Process(target=frames, args=(secs, begin, there)))
+    for j in jobs:
+        j.start()
+    got, log = {}, {}
+    for _ in jobs:
+        r = here.recv()
+        if isinstance(r, tuple):
+            got[r[0]] = r[1:]
+        else:
+            log = r
+    for j in jobs:
+        j.join()
+    show = lambda n: n.replace(&quot;/&quot;, &quot; &quot;)
+    if flows:
+        print(f&quot;{&#x27;flow&#x27;:28}{&#x27;Mbit/s&#x27;:&gt;7}   in every second&quot;)
+    for i, (a, b, percent, n) in enumerate(flows):
+        took = got[b][3].get(i, [0] * secs)
+        print(f&quot;{show(a) + &#x27; -&gt; &#x27; + show(b):28}{sum(took) * 8 / secs / 1e6 * (SIZE + 42) / SIZE:7.1f}   &quot; + &quot; &quot;.join(f&quot;{x * 8 / 1e6 * (SIZE + 42) / SIZE:4.1f}&quot; for x in took))
+    for name, (_, _, _, _, times, lost) in sorted(got.items()):
+        if times:
+            at = lambda part: times[int(part * (len(times) - 1))] / US
+            print(f&quot;writes from {show(name)}: {len(times)} answered, {lost} given up.  Time in us: median {at(0.5):.2f}   P99 {at(0.99):.2f}   P99.9 {at(0.999):.2f}   worst {at(1):.2f}&quot;)
+    print(f&quot;{&#x27;NIC&#x27;:28}{&#x27;sent&#x27;:&gt;7}{&#x27;again&#x27;:&gt;7}   stopped by PAUSE&quot;)
+    for name, (sent, again, silent, *_) in sorted(got.items()):
+        if sent:
+            print(f&quot;{show(name):28}{sent:7}{again:7}   {100 * silent / secs:.0f} % of the time&quot;)
+    if not log:
+        print(&quot;no PAUSE frame on any cable&quot;)
+        return
+    print(f&quot;{&#x27;PAUSE frames&#x27;:28}{&#x27;first&#x27;:&gt;9}{&#x27;stop&#x27;:&gt;7}{&#x27;go on&#x27;:&gt;7}   priority 3 paused&quot;)
+    names = {f&quot;{w[1]}-p{k + 1}&quot;: f&quot;{w[1]} {w[2]}&quot; for h in (&quot;tray1&quot;, &quot;tray2&quot;) for k, w in enumerate([w for w in plan if w[0] == &quot;host&quot; and w[1] == h])}
+    far = dict(x for a, b in (line.split()[:2] for line in open(&quot;run/wires&quot;)) for x in ((a, b), (b, a)))
+    side = lambda d: names.get(d.replace(&quot;:&quot;, &quot;-p&quot;), d.split(&quot;:&quot;)[0])
+    for dev, (t, xoff, xon, silent) in sorted(log.items(), key=lambda x: x[1][0]):
+        end = dev.replace(&quot;-p&quot;, &quot;:&quot;)
+        print(f&quot;{side(end) + &#x27; to &#x27; + side(far.get(end, &#x27;?&#x27;)):28}{t * 1000:6.0f} ms{xoff:7}{xon:7}   {100 * silent / secs:.0f} % of the time&quot;)
+
+
+main()
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">watch.py</code>: 링크 하나에서 LLR 의 동작을 출력한다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-watch" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-watch" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;watch.py: what LLR does on a cable when a frame gets lost.   (run as root)
+  watch.py SWITCH:PORT      waits for the first NACK that arrives at this port and prints everything since the frame that got lost; times as in a network of 400 Gbit/s&quot;&quot;&quot;
+import collections
+import socket
+import struct
+import sys
+import time
+
+switch, port = sys.argv[1].split(&quot;:&quot;)
+far = next(x for a, b in (line.split()[:2] for line in open(&quot;run/wires&quot;)) for y, x in ((a, b), (b, a)) if y == sys.argv[1]).split(&quot;:&quot;)[0]
+speed = next(float(line.split()[1]) for line in open(&quot;plan.txt&quot;) if line.startswith(&quot;speed&quot;))
+x = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+x.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 24)                                 # SO_RCVBUFFORCE
+x.setsockopt(socket.SOL_SOCKET, 35, 1)                                       # SO_TIMESTAMPNS: the time comes from the kernel
+x.bind((f&quot;{switch}-p{port}&quot;, 0))
+x.settimeout(20)
+log, seen, after, end = collections.deque(maxlen=40), set(), 0, time.monotonic() + 20
+while after &lt; 12 and time.monotonic() &lt; end:
+    f, extra, _, where = x.recvmsg(64, 64)
+    if f[12:14] != b&quot;\x88\xb5&quot;:
+        continue
+    t, word, back = struct.unpack(&quot;qq&quot;, extra[0][2]), struct.unpack(&quot;!I&quot;, f[14:18])[0], where[2] == socket.PACKET_OUTGOING
+    kind, n = {1: &quot;ACK&quot;, 2: &quot;NACK&quot;, 3: &quot;INIT&quot;, 4: &quot;INIT_ECHO&quot;, 7: &quot;frame&quot;}.get(word &gt;&gt; 24, &quot;credits&quot;), word &amp; 0xFFFFF
+    log.append((t[0] + t[1] / 1e9, back, kind, n, kind == &quot;frame&quot; and n in seen))
+    if kind == &quot;frame&quot;:
+        seen.add(n)
+    if after or kind == &quot;NACK&quot; and back:
+        while not after and log[0][2:4] != (&quot;frame&quot;, n + 1) and len(log) &gt; 1:
+            log.popleft()
+        after += 1
+start = log[0][0]
+for t, back, kind, n, again in log:
+    print(f&quot;{(t - start) * speed / 400e9 * 1e6:6.2f} us   &quot; + (f&quot;{switch} &lt;- {far}   {kind} {n}&quot; if back else f&quot;{switch} -&gt; {far}   {kind} {n}&quot; + (&quot; again&quot; if again else &quot;&quot;)))
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">llrmgr.py</code>: SONiC 202611에 아직 없는 llrmgrd 와 llrorch 를 대체한다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-mgr" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-mgr" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;llrmgr.py: stands in for llrmgrd and llrorch, the parts of SONiC that are still missing in 202611.   (link.sh runs it on every switch, as root)
+It says that this switch can do LLR, and turns the LLR settings of CONFIG_DB into those of APPL_DB.  As in the design document of SONiC,
+the profile of a port comes from llr_profile_lookup.ini, by the speed of the port and the length of its cable, unless the port names another one.&quot;&quot;&quot;
+import time
+
+from swsscommon.swsscommon import DBConnector, FieldValuePairs, SonicV2Connector, Table
+
+INI = &quot;/usr/share/sonic/device/x86_64-kvm_x86_64-r0/Force10-S6000/llr_profile_lookup.ini&quot;
+LONG = {&quot;outstanding_frames&quot;: &quot;max_outstanding_frames&quot;, &quot;outstanding_bytes&quot;: &quot;max_outstanding_bytes&quot;, &quot;replay_timer&quot;: &quot;max_replay_timer&quot;, &quot;replay_count&quot;: &quot;max_replay_count&quot;, &quot;ctlos_spacing&quot;: &quot;ctlos_spacing_bytes&quot;}
+rows = [line.split() for line in open(INI) if line.strip() and line[0] != &quot;#&quot;]
+known = {(w[0], w[1]): {LONG.get(k, k): v for k, v in zip(rows[0][2:], w[2:])} for w in rows[1:]}
+counters = [f&quot;LLR_{way}_{x}&quot; for way in (&quot;TX&quot;, &quot;RX&quot;) for x in (&quot;INIT_CTL_OS&quot;, &quot;INIT_ECHO_CTL_OS&quot;, &quot;ACK_CTL_OS&quot;, &quot;NACK_CTL_OS&quot;, &quot;OK&quot;, &quot;REPLAY&quot;)]
+counters += [&quot;LLR_TX_DISCARD&quot;, &quot;LLR_RX_EXPECTED_SEQ_GOOD&quot;, &quot;LLR_RX_MISSING_SEQ&quot;, &quot;LLR_RX_DUPLICATE_SEQ&quot;]
+state, appl = DBConnector(&quot;STATE_DB&quot;, 0, True), DBConnector(&quot;APPL_DB&quot;, 0, True)
+Table(state, &quot;SWITCH_CAPABILITY&quot;).set(&quot;switch&quot;, FieldValuePairs([(&quot;LLR_CAPABLE&quot;, &quot;true&quot;)]))
+Table(state, &quot;PORT_COUNTER_CAPABILITIES&quot;).set(&quot;LLR&quot;, FieldValuePairs([(x, &quot;true&quot;) for x in counters]))
+ports, profiles, db, now = Table(appl, &quot;LLR_PORT_TABLE&quot;), Table(appl, &quot;LLR_PROFILE_TABLE&quot;), SonicV2Connector(), {}
+db.connect(&quot;CONFIG_DB&quot;)
+db.connect(&quot;STATE_DB&quot;)
+while True:
+    want = {}
+    for key in db.keys(&quot;CONFIG_DB&quot;, &quot;LLR_PORT|*&quot;) or []:
+        name = key.split(&quot;|&quot;)[1]
+        port, metres = db.get_all(&quot;CONFIG_DB&quot;, key), (db.get_all(&quot;CONFIG_DB&quot;, &quot;CABLE_LENGTH|AZURE&quot;) or {}).get(name, &quot;&quot;)
+        speed = (db.get_all(&quot;STATE_DB&quot;, f&quot;PORT_TABLE|{name}&quot;) or {}).get(&quot;speed&quot;, &quot;&quot;)
+        own = db.get_all(&quot;CONFIG_DB&quot;, f&quot;LLR_PROFILE|{port.get(&#x27;llr_profile&#x27;)}&quot;)
+        want[name] = port, speed, metres, port[&quot;llr_profile&quot;] if own else f&quot;llr_{speed}_{metres}_profile&quot;, own or known.get((speed, metres))
+    for name in set(want) | set(now):
+        if want.get(name) == now.get(name):
+            continue
+        port, speed, metres, chosen, profile = now[name] = want.pop(name, None) or ({}, &quot;&quot;, &quot;&quot;, &quot;&quot;, None)
+        on = port.get(&quot;llr_local&quot;) == port.get(&quot;llr_remote&quot;) == &quot;enabled&quot;
+        if on and profile:                                                   # llrmgrd passes a port on only with both directions and a profile
+            profiles.set(chosen, FieldValuePairs(sorted(profile.items())))
+            ports.set(name, FieldValuePairs(sorted({**port, &quot;llr_profile&quot;: chosen}.items())))
+        else:
+            ports._del(name)
+        if on and not profile:
+            print(f&quot;Port {name}: no INI profile entry for speed={speed} cable={metres}&quot;, flush=True)
+    time.sleep(0.3)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">llr_profile_lookup.ini</code>: 포트 속도와 케이블 길이로 조회하는 replay buffer 의 크기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ini" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-ini" translate="no"><code># the example of the design document (doc/llr/llr_profile_lookup.ini.sample); times in ns
+speed    cable  outstanding_frames outstanding_bytes replay_timer replay_count pcs_lost_timeout data_age_timeout ctlos_spacing init_action   flush_action
+200000    5m      61                31184             5000         3            50000            20000          2048          best_effort   block
+200000    40m     71                35952             5500         3            55000            24000          2048          best_effort   block
+400000    5m      115               58768             5000         3            50000            20000          2048          best_effort   best_effort
+400000    40m     133               67760             5500         3            55000            24000          2048          best_effort   discard
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x link.sh pfc.sh
+</code></pre></div>
+<details class="exact fold"><summary>재현 방법: 실행 순서와 절 사이에 필요한 명령</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./pfc.sh cables
+./pfc.sh on
+./pfc.sh map 26 3
+./pfc.sh told
+./pfc.sh asic
+
+# section 3: from now on, leaf1 to spine1 loses 1 % of the packets
+./link.sh corrupt leaf1:1 1
+./pfc.sh asic
+
+# section 5: set the counters to 0
+./pfc.sh asic
+
+# section 6, before the rare writes: 3 %
+./link.sh corrupt leaf1:1 3
+
+# section 6: the cable is healthy again
+./link.sh corrupt leaf1:1 0
+./pfc.sh asic
+
+# section 7, before the change of CABLE_LENGTH: 300 m
+./pfc.sh metres leaf1:1 300
+./pfc.sh asic
+
+# section 7, at the end: back to 40 m, without LLR and without the profile
+./pfc.sh told
+./link.sh llr disabled
+./pfc.sh metres leaf1:1 40
+./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HDEL &quot;LLR_PORT|Ethernet0&quot; llr_profile &gt; /dev/null; sonic-db-cli CONFIG_DB DEL &quot;LLR_PROFILE|far&quot; &gt; /dev/null&#x27;
+
+# section 8: a cable of 500 m, configured as 40 m
+./pfc.sh metres leaf2:1 500
+./pfc.sh asic
+
+# section 8: credits instead of PFC, with CC_Update every 20 us
+./link.sh credits 303104 20
+./pfc.sh asic
+
+# section 8, before the runs with another job: 40 m, few credits
+./link.sh credits 67760 20
+./pfc.sh metres leaf2:1 40
+./pfc.sh asic
+
+# section 8: more credits
+./link.sh credits 303104 20
+./pfc.sh asic
+
+# section 8: PFC again
+./link.sh credits off
+./pfc.sh asic
+
+# section 9: credits without CC_Update, and a cable that loses 1 %
+./link.sh credits 67760
+./link.sh corrupt leaf1:1 1
+./pfc.sh asic
+
+# section 9: 1 % again, now with CC_Update every 20 us
+./link.sh credits 67760 20
+./link.sh corrupt leaf1:1 1
+./pfc.sh asic
+
+# section 9: LLR as well
+./link.sh llr enabled
+./pfc.sh asic
+
+# section 10: a healthy cable, LLR and PFC
+./link.sh credits off
+./link.sh corrupt leaf1:1 0
+./pfc.sh asic
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>먼저 정상 링크에서 측정한다. tray1 rail0 이 tray2 rail1 의 메모리에 4 KB 를 쓰는 요청(RDMA write)을 링크 속도의 20 % 로 연속 전송한다. 요청 하나가 packet 하나이고, ACK 를 받으면 완료된다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9; ./bgp.sh advertise; ./pfc.sh cables; ./pfc.sh on; ./pfc.sh map 26 3; ./pfc.sh told; ./pfc.sh asic</b>
+<span class="pr">pc# </span><b>python3 nic.py 40 writes:tray1/rail0:tray2/rail1:20</b>
+writes from tray1 rail0: 4454 answered, 0 given up.  Time in us: median 1.06   P99 1.14   P99.9 1.20   worst 1.29
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4454      0   0 % of the time
+no PAUSE frame on any cable</pre></div>
+<p>4,454개가 모두 재전송 없이 완료됐다. 중간값 1.06 µs, 최댓값도 1.29 µs 다. <b>이 값이 baseline 이다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>경로는 leaf1, spine1, leaf2 를 지난다. 케이블 길이의 합은 90 m 이고, 전파 지연은 편도 0.45 µs 다. 나머지는 packet 을 네 번 전송하는 시간(serialization delay)이다.</li><li>65.5 µs 는 <a href="/ko/net/trimming/">앞 글</a>과 같은 MRC 의 timeout 식(1.024 × 2^n µs, n = 6)에서 가져온 값이다. RoCE 에서는 이보다 긴 timeout 을 쓴다. 예를 들어 <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener">NCCL</a> 은 기본값으로 약 4.3초(4.096 µs × 2^20)를 쓴다. 따라서 이 글의 비교 조건은 NIC 에 유리하다.</li><li><a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 1.1</a> 규격 5.1절의 LLR 은 sequence number 를 preamble 에 싣고, ACK 와 NACK 을 8 B control ordered set 으로 보낸다. 이 control ordered set 은 frame 사이뿐 아니라 전송 중인 frame 안에도 삽입할 수 있다. 가상 링크에는 preamble 이 없으므로, <code class="nb" translate="no">asic.py</code> 는 sequence number 를 frame 안에 6 B 로 추가하고 ACK 를 짧은 frame 으로 보낸다. sequence number 의 규칙은 규격과 같다.</li></ul></details>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. LLR 비활성화 상태: 링크 손실과 완료 시간</h2>
+<p>이제 leaf1 에서 spine1 방향의 링크에 packet 손실 1 % 를 주입한다. 다른 조건은 바꾸지 않았다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 40 writes:tray1/rail0:tray2/rail1:20</b>
+writes from tray1 rail0: 4454 answered, 0 given up.  Time in us: median 1.06   P99 1.19   P99.9 66.85   worst 67.13
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4494     40   0 % of the time
+no PAUSE frame on any cable</pre></div>
+<p>중간값은 1.06 µs 로 변화가 없다. 하지만 4,454개 가운데 40개는 NIC 가 timeout 뒤에 재전송했고, P99.9 는 1.20 µs 에서 66.85 µs 로 늘었다. 후속 packet 이 다른 요청에 속하므로 수신 측은 누락을 감지할 수 없고, NIC 는 timeout 까지 기다린다. collective 는 가장 늦은 요청이 완료되어야 다음 단계로 진행한다. 한 단계에서 이 링크를 지나는 요청이 100개라면, 63 % 의 확률로 하나 이상이 지연되고 <b>모든 GPU 가 67 µs 를 기다린다.</b></p>
+<p>다음은 큰 메시지를 순서대로 보내는 flow 다. 링크 속도의 50 % 로 송신한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1:50:1</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      9.3    9.3  9.2  9.0  9.7  9.2  8.7 10.0  9.7  9.2  9.0  8.7  9.8  9.5  9.5  9.2  9.4  9.3  9.8  8.9  9.5
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    6185    411   0 % of the time
+no PAUSE frame on any cable</pre></div>
+<p>후속 packet 이 있으므로 손실은 즉시 감지된다. 대신 go-back-N 은 손실된 packet 뒤의 packet 까지 모두 재전송한다. 6,185개 가운데 411개가 재전송이다. <b>손실은 1 % 인데 재전송은 6.6 % 다.</b></p>
+<p>마지막은 재전송하지 않는 NIC 다. SUE Lite 처럼 재전송을 링크에 위임하는 경량 transport 를 가정했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 40 writes:tray1/rail0:tray2/rail1:20:once</b>
+writes from tray1 rail0: 4409 answered, 45 given up.  Time in us: median 1.05   P99 1.12   P99.9 1.16   worst 1.26
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4454      0   0 % of the time
+no PAUSE frame on any cable</pre></div>
+<p>4,454개 가운데 45개가 완료되지 않았다. GPU 의 메모리 요청이라면 작업 전체가 오류로 종료된다. 이런 transport 는 lossless 링크를 전제로 한다.</p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. 설정: 방향별 활성화와 링크 길이에 맞춘 profile</h2>
+<p>SONiC 202611에는 LLR CLI 가 이미 포함되어 있다. 실행 결과는 다음과 같다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config llr interface mode Ethernet0 static; show llr interface; docker ps | grep llr | wc -l&#x27;</b>
+Error: LLR is not supported on this platform.
+No LLR interface configuration found.
+0</pre></div>
+<p><b>CLI 만 있고 이를 처리하는 구현은 없다.</b> 설정을 ASIC 에 전달하는 <code class="nb" translate="no">llrmgrd</code> 와 <code class="nb" translate="no">llrorch</code> 는 2026년 12월 26일 현재 merge 되지 않았고, 이 이미지에는 <code class="nb" translate="no">llr</code> 컨테이너도 없다(마지막 줄의 0). HLD 와 CLI 는 공개되어 있으므로, 빠진 부분은 같은 규칙으로 동작하는 간단한 프로그램으로 대체한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./link.sh parts; ./lab.sh sh leaf1 &#x27;sonic-db-cli STATE_DB HGET &quot;SWITCH_CAPABILITY|switch&quot; LLR_CAPABLE&#x27;</b>
+true
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config llr interface mode Ethernet0 static; for x in local remote; do sudo config llr interface $x Ethernet0 enabled; done; sleep 2; show llr interface; show llr profile&#x27;</b>
+
+LLR Interface Configuration
+----------------------------
+
+PORT       LLR Mode    LLR Local    LLR Remote    LLR Profile
+---------  ----------  -----------  ------------  ----------------------
+Ethernet0  static      enabled      enabled       llr_400000_40m_profile
+
++---------------------------------------+-------------+
+| LLR Profile: llr_400000_40m_profile   |             |
++=======================================+=============+
+| Maximum Outstanding Frames            | 133         |
++---------------------------------------+-------------+
+| Maximum Outstanding Bytes             | 67760       |
++---------------------------------------+-------------+
+| Maximum Replay Count                  | 3           |
++---------------------------------------+-------------+
+| Maximum Replay Timer(ns)              | 5500        |
++---------------------------------------+-------------+
+| PCS Lost Status Timeout(ns)           | 55000       |
++---------------------------------------+-------------+
+| Data Age Timeout(ns)                  | 24000       |
++---------------------------------------+-------------+
+| CTLOS Spacing Bytes                   | 2048        |
++---------------------------------------+-------------+
+| Init Action                           | best_effort |
++---------------------------------------+-------------+
+| Flush Action                          | discard     |
++---------------------------------------+-------------+</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 240" role="img" aria-label="LLR_PORT, CABLE_LENGTH, ini 파일이 llrmgrd 로 모이고 APPL_DB, llrorch 를 거쳐 ASIC 에 전달된다" style="min-width:820px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="14" y="30" width="196" height="50" rx="4" class="cell e"/><text x="112.0" y="51.0" class="t tb sm keep" text-anchor="middle">LLR_PORT</text><text x="112.0" y="67.0" class="t sm" text-anchor="middle">llr_local, llr_remote</text><line x1="210.0" y1="55.0" x2="283.0" y2="98.4" class="ar" marker-end="url(#ah-v)"/><rect x="14" y="92" width="196" height="50" rx="4" class="cell e"/><text x="112.0" y="113.0" class="t tb sm keep" text-anchor="middle">CABLE_LENGTH</text><text x="112.0" y="129.0" class="t sm" text-anchor="middle">케이블 길이</text><line x1="210.0" y1="117.0" x2="283.0" y2="117.0" class="ar" marker-end="url(#ah-v)"/><rect x="14" y="154" width="196" height="50" rx="4" class="cell e"/><text x="112.0" y="175.0" class="t tb sm keep" text-anchor="middle">llr_profile_lookup.ini</text><text x="112.0" y="191.0" class="t sm" text-anchor="middle">속도 × 길이 → 크기</text><line x1="210.0" y1="179.0" x2="283.0" y2="135.6" class="ar" marker-end="url(#ah-v)"/><text x="112.0" y="20.0" class="t sm keep" text-anchor="middle">CONFIG_DB + HWSKU</text><rect x="286" y="82" width="130" height="70" rx="4" class="cell b"/><text x="351.0" y="113.0" class="t tb sm keep" text-anchor="middle">llrmgrd</text><text x="351.0" y="129.0" class="t sm" text-anchor="middle">profile 선택</text><rect x="470" y="82" width="150" height="70" rx="4" class="cell c"/><text x="545.0" y="105.0" class="t sm keep" text-anchor="middle">APPL_DB</text><text x="545.0" y="121.0" class="t tb sm keep" text-anchor="middle">LLR_PORT_TABLE</text><text x="545.0" y="137.0" class="t sm keep" text-anchor="middle">LLR_PROFILE_TABLE</text><rect x="672" y="82" width="104" height="70" rx="4" class="cell b"/><text x="724.0" y="113.0" class="t tb sm keep" text-anchor="middle">llrorch</text><text x="724.0" y="129.0" class="t sm" text-anchor="middle">SAI</text><rect x="826" y="82" width="100" height="70" rx="4" class="cell c"/><text x="876.0" y="113.0" class="t tb sm keep" text-anchor="middle">ASIC</text><text x="876.0" y="129.0" class="t sm" text-anchor="middle">번호, 사본</text><line x1="416.0" y1="117.0" x2="467.0" y2="117.0" class="ar" marker-end="url(#ah-v)"/><line x1="620.0" y1="117.0" x2="669.0" y2="117.0" class="ar" marker-end="url(#ah-v)"/><line x1="776.0" y1="117.0" x2="823.0" y2="117.0" class="ar" marker-end="url(#ah-v)"/><path d="M876,152 L876,206 L623,206" class="ar" marker-end="url(#ah-v)"/><rect x="470" y="182" width="150" height="46" rx="4" class="cell e"/><text x="545.0" y="201.0" class="t tb sm keep" text-anchor="middle">COUNTERS_DB</text><text x="545.0" y="217.0" class="t sm" text-anchor="middle">show llr counters</text><text x="286.0" y="44.0" class="t sm tb" text-anchor="start">주황색: 202611 에 아직 없는 부분</text><text x="286.0" y="61.0" class="t sm" text-anchor="start">시험에서는 llrmgr.py 와 asic.py 가 대체한다</text></svg></div><figcaption>그림 3. SONiC 의 LLR 설정 경로. 운영자가 설정하는 것은 방향별 enable/disable 과 케이블 길이다. replay buffer 의 크기는 스위치 모델별 ini 파일에서 가져온다. 해당 길이의 항목이 없으면 LLR 은 활성화되지 않는다.</figcaption></figure>
+<ol class="steps">
+<li><b>방향별로 활성화한다</b>: <code class="nb" translate="no">local</code> 은 수신 방향이다. sequence number 를 검사하고 ACK 와 NACK 을 보낸다. <code class="nb" translate="no">remote</code> 는 송신 방향이다. sequence number 를 부여하고 사본을 보관한다. <code class="nb" translate="no">mode static</code> 은 peer 와 협상하지 않고 설정한 대로 동작한다는 뜻이다.</li>
+<li><b>buffer 크기는 직접 지정하지 않는다</b>: <code class="nb" translate="no">llr_400000_40m_profile</code> 은 포트 속도(400G)와 <code class="nb" translate="no">CABLE_LENGTH</code> 의 40 m 로 ini 파일에서 조회한 profile 이다. 사본은 frame 133개 또는 67,760 B 까지 보관하고, 5.5 µs 동안 응답이 없으면 재전송하며, 세 번 실패하면 재전송을 중단한다.</li>
+</ol>
+<h3>한쪽만 활성화한 경우</h3>
+<p>아직 leaf1 에만 설정한 상태다. <code class="nb" translate="no">show llr interface</code> 의 출력은 정상이지만, 카운터와 상태는 그렇지 않다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show llr counters; sudo journalctl -u asic | tail -2&#x27;</b>
+Port Rx    STATUS      RX_INIT    RX_INIT_ECHO    RX_ACK    RX_NACK    RX_OK  RX_BAD    RX_POISONED      RX_REPLAY
+---------  --------  ---------  --------------  --------  ---------  -------  --------  -------------  -----------
+Ethernet0  Enable            0               0         0          0        0  N/A       N/A                      0
+
+Port Tx    STATUS      TX_INIT    TX_INIT_ECHO    TX_ACK    TX_NACK    TX_OK    TX_DISCARD  TX_POISONED      TX_REPLAY
+---------  --------  ---------  --------------  --------  ---------  -------  ------------  -------------  -----------
+Ethernet0  Enable           78               0         0          0        0             0  N/A                      0
+Dec 26 21:07:29 leaf1 systemd[1]: Started asic.service.
+Dec 26 21:09:27 leaf1 python3[17981]: Ethernet0: LLR OFF -&gt; INIT</pre></div>
+<p>leaf1 이 <code class="nb" translate="no">TX_INIT</code> 을 78번 보냈지만 응답(<code class="nb" translate="no">RX_INIT_ECHO</code>)이 하나도 없다. 상태는 <code class="nb" translate="no">INIT</code> 에 머물러 있다. 이 profile 의 <code class="nb" translate="no">init_action</code> 은 <code class="nb" translate="no">best_effort</code> 이므로 packet 은 sequence number 없이 그대로 전송된다. <b>트래픽은 전달되고 <code class="nb" translate="no">show</code> 는 enabled 인데 LLR 보호는 전혀 없다.</b> peer 도 활성화해야 <code class="nb" translate="no">ADVANCE</code> 로 전이한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./link.sh llr enabled; ./lab.sh sh leaf1 &#x27;sudo journalctl -u asic | tail -3&#x27;</b>
+Dec 26 21:09:33 leaf1 python3[17981]: Ethernet0: LLR INIT -&gt; ADVANCE
+Dec 26 21:09:34 leaf1 python3[17981]: Ethernet4: LLR OFF -&gt; INIT
+Dec 26 21:09:34 leaf1 python3[17981]: Ethernet4: LLR INIT -&gt; ADVANCE</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>근거는 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/llr/Link_Layer_Retry_Design.md" target="_blank" rel="noopener">SONiC 의 LLR HLD</a>(2026년 7월 merge)다. HLD 에서 local 은 수신, remote 는 송신 방향으로 정의되어 있다. llrmgrd 와 llrorch 의 구현은 <a href="https://github.com/sonic-net/sonic-swss/pull/4528" target="_blank" rel="noopener">sonic-swss #4528</a>, YANG model 과 container 는 <a href="https://github.com/sonic-net/sonic-buildimage/pull/27028" target="_blank" rel="noopener">sonic-buildimage #27028</a> 에 있고 둘 다 아직 open 상태다. <code class="nb" translate="no">llrmgr.py</code> 는 #4528의 규칙을 따른다. 두 방향이 모두 enabled 이고 profile 을 찾았을 때만 APPL_DB 에 포트를 기록한다.</li><li><a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">규격</a>에서는 LLDP 로 peer 의 LLR 지원 여부를 확인할 수 있다. SONiC 의 첫 구현에는 <code class="nb" translate="no">static</code> 만 있다. 그래서 양쪽 설정의 일치 여부는 운영자가 확인해야 한다.</li><li><code class="nb" translate="no">init_action</code> 은 세 가지다. <code class="nb" translate="no">best_effort</code> 는 sequence number 없이 전송하고, <code class="nb" translate="no">block</code> 은 전송을 보류하고, <code class="nb" translate="no">discard</code> 는 drop 한다. 재전송이 없는 transport 를 쓰는 scale-up 망이라면 보호 없이 보내는 것보다 <code class="nb" translate="no">block</code> 이 적합할 수 있다.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. 설정 후 상태: NIC 에 보이지 않는 손실</h2>
+<p>링크의 손실률은 그대로 1 % 다. 3절의 세 가지 시험을 같은 조건으로 반복한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 40 writes:tray1/rail0:tray2/rail1:20</b>
+writes from tray1 rail0: 4454 answered, 0 given up.  Time in us: median 1.07   P99 1.92   P99.9 5.85   worst 7.62
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4454      0   0 % of the time
+no PAUSE frame on any cable
+<span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1:50:1</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     10.0    9.9 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    6186      0   0 % of the time
+no PAUSE frame on any cable
+<span class="pr">pc# </span><b>python3 nic.py 40 writes:tray1/rail0:tray2/rail1:20:once</b>
+writes from tray1 rail0: 4454 answered, 0 given up.  Time in us: median 1.08   P99 1.69   P99.9 2.07   worst 2.13
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4454      0   0 % of the time
+no PAUSE frame on any cable</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 218" role="img" aria-label="LLR 이 없으면 P99.9 가 66 µs 를 넘고, LLR 이 있으면 6 µs 안팎이다" style="min-width:820px"><line x1="200.0" y1="34" x2="200.0" y2="172" class="life"/><text x="200.0" y="190.0" class="t sm tn" text-anchor="middle">1</text><line x1="299.3" y1="34" x2="299.3" y2="172" class="life"/><text x="299.3" y="190.0" class="t sm tn" text-anchor="middle">2</text><line x1="430.7" y1="34" x2="430.7" y2="172" class="life"/><text x="430.7" y="190.0" class="t sm tn" text-anchor="middle">5</text><line x1="530.0" y1="34" x2="530.0" y2="172" class="life"/><text x="530.0" y="190.0" class="t sm tn" text-anchor="middle">10</text><line x1="629.3" y1="34" x2="629.3" y2="172" class="life"/><text x="629.3" y="190.0" class="t sm tn" text-anchor="middle">20</text><line x1="760.7" y1="34" x2="760.7" y2="172" class="life"/><text x="760.7" y="190.0" class="t sm tn" text-anchor="middle">50</text><line x1="860.0" y1="34" x2="860.0" y2="172" class="life"/><text x="860.0" y="190.0" class="t sm tn" text-anchor="middle">100</text><text x="530.0" y="208.0" class="t sm" text-anchor="middle">write 완료 시간 (µs, log scale)</text><text x="186.0" y="60.0" class="t sm tb" text-anchor="end">정상 링크</text><line x1="208.4" y1="56" x2="226.1" y2="56" class="ln c"/><circle cx="208.4" cy="56" r="6" class="dot none2x"/><circle cx="218.8" cy="56" r="6" class="dot ctl"/><circle cx="226.1" cy="56" r="6" class="dot node"/><text x="238.1" y="60.0" class="t sm tb tn" text-anchor="start">1.20</text><text x="186.0" y="104.0" class="t sm tb" text-anchor="end">1 % 손실, LLR 없음</text><line x1="208.4" y1="100" x2="802.3" y2="100" class="ln a"/><circle cx="208.4" cy="100" r="6" class="dot none2x"/><circle cx="224.9" cy="100" r="6" class="dot ctl"/><circle cx="802.3" cy="100" r="6" class="dot node"/><text x="814.3" y="104.0" class="t sm tb tn" text-anchor="start">66.9</text><text x="186.0" y="148.0" class="t sm tb" text-anchor="end">1 % 손실, LLR</text><line x1="209.7" y1="144" x2="453.2" y2="144" class="ln c"/><circle cx="209.7" cy="144" r="6" class="dot none2x"/><circle cx="293.5" cy="144" r="6" class="dot ctl"/><circle cx="453.2" cy="144" r="6" class="dot node"/><text x="465.2" y="148.0" class="t sm tb tn" text-anchor="start">5.85</text></svg></div><figcaption>그림 4. 4 KB write 의 중간값(빈 점), P99(보라색), P99.9(주황색). 100개에 하나가 손실되어도 중간값은 변하지 않는다. 달라지는 것은 가장 늦은 write 이고, collective 의 완료 시간은 이 값이 결정한다. 둘째 줄의 P99 가 작은 것은 지연된 write 가 40개, 곧 1 % 에 조금 못 미치기 때문이다.</figcaption></figure>
+<ul>
+<li><b>작은 write</b>: NIC 의 재전송은 40개에서 0개로 줄었다. P99.9 는 66.85 µs 에서 5.85 µs 로 줄었다. P99 는 1.92 µs 로, 정상 링크보다 0.8 µs 길다. 링크에서 한 번 재전송하는 데 걸리는 시간이다. P99.9 가 5.85 µs 인 것은 재전송한 frame 까지 손실된 경우가 한 번 있었기 때문이다. NACK 은 한 번만 전송되므로 replay timer 만료를 기다려야 했고(6절), 순서를 유지하기 위해 후속 write 도 함께 지연됐다.</li>
+<li><b>순서대로 보내는 flow</b>: throughput 이 9.3 Mbit/s 에서 10.0 Mbit/s 로 늘었다. offered load 와 같고, go-back-N 의 불필요한 재전송이 없어졌다.</li>
+<li><b>재전송하지 않는 NIC</b>: 완료되지 않은 요청이 45개에서 0개로 줄었다.</li>
+</ul>
+<p>손실이 없어진 것은 아니다. 링크 양 끝의 카운터를 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for s in leaf1 spine1; do echo $s; ./lab.sh sh $s &#x27;show llr counters&#x27; | grep -E &#x27;Port|Ethernet0&#x27;; done</b>
+leaf1
+Port Rx    STATUS      RX_INIT    RX_INIT_ECHO    RX_ACK    RX_NACK    RX_OK  RX_BAD    RX_POISONED      RX_REPLAY
+Ethernet0  Enable            2               2     15094        134        0  N/A       N/A                      0
+Port Tx    STATUS      TX_INIT    TX_INIT_ECHO    TX_ACK    TX_NACK    TX_OK    TX_DISCARD  TX_POISONED      TX_REPLAY
+Ethernet0  Enable            2               2         0          0    15571             0  N/A                    135
+spine1
+Port Rx    STATUS      RX_INIT    RX_INIT_ECHO    RX_ACK    RX_NACK    RX_OK  RX_BAD    RX_POISONED      RX_REPLAY
+Ethernet0  Enable            2               2         0          0    15434  N/A       N/A                    134
+Port Tx    STATUS      TX_INIT    TX_INIT_ECHO    TX_ACK    TX_NACK    TX_OK    TX_DISCARD  TX_POISONED      TX_REPLAY
+Ethernet0  Enable           34               2     15094        134        0             0  N/A                      0</pre></div>
+<p>leaf1 은 sequence number 를 부여한 frame 을 15,571개 보냈고(<code class="nb" translate="no">TX_OK</code>), NACK 을 134번 받아 135번 재전송했다(<code class="nb" translate="no">TX_REPLAY</code>). 나머지 한 번은 NACK 없이 replay timer 만료로 재전송한 것이다. <b>NIC 기준으로는 세 시험 모두 손실이 없었지만, 그동안 이 링크에서는 packet 이 백 번 넘게 손실됐다.</b> 이 카운터가 증가하는 포트는 커넥터를 청소하거나 케이블을 교체해야 한다. LLR 은 그때까지 성능을 유지하는 완화책이다.</p>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">6. LLR 의 동작: sequence number, NACK, replay</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 660" role="img" aria-label="INIT 과 INIT_ECHO 로 시작하고, ACK 로 사본을 삭제하고, NACK 을 받으면 그 뒤를 모두 재전송한다" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="250.0" y="20.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="250.0" y="38.0" class="tm keep" text-anchor="middle">송신 방향 (remote)</text><line x1="250" y1="46" x2="250" y2="652" class="life"/><text x="700.0" y="20.0" class="t tb keep" text-anchor="middle">spine1</text><text x="700.0" y="38.0" class="tm keep" text-anchor="middle">수신 방향 (local)</text><line x1="700" y1="46" x2="700" y2="652" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 초기화: 번호를 동기화한다</text><text x="14.0" y="114.0" class="t tn" text-anchor="start"></text><line x1="254.0" y1="110.0" x2="696.0" y2="110.0" class="ar" marker-end="url(#ah-q)"/><rect x="450.0" y="92.0" width="50.0" height="14" class="bg"/><text x="475.0" y="103.0" class="t" text-anchor="middle">INIT 0</text><rect x="409.2" y="114.0" width="131.6" height="14" class="bg"/><text x="475.0" y="125.0" class="tm sm" text-anchor="middle">응답이 올 때까지 반복 전송</text><text x="14.0" y="158.0" class="t tn" text-anchor="start"></text><line x1="696.0" y1="154.0" x2="254.0" y2="154.0" class="ar" marker-end="url(#ah-q)"/><rect x="431.8" y="136.0" width="86.5" height="14" class="bg"/><text x="475.0" y="147.0" class="t" text-anchor="middle">INIT_ECHO 0</text><text x="14.0" y="202.0" class="t tn" text-anchor="start"></text><rect x="164.0" y="179.0" width="172.0" height="38.0" rx="6" class="bx ctl"/><text x="250.0" y="195.0" class="t" text-anchor="middle">INIT → ADVANCE</text><text x="250.0" y="211.0" class="tm sm" text-anchor="middle">이후 번호를 부여한다</text><rect x="8" y="220" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="234.0" class="t tb sm keep" text-anchor="start">2. 정상: 번호를 부여하고 사본을 보관한다</text><text x="14.0" y="272.0" class="t tn" text-anchor="start"></text><line x1="254.0" y1="268.0" x2="696.0" y2="268.0" class="ar" marker-end="url(#ah-q)"/><rect x="446.1" y="250.0" width="57.9" height="14" class="bg"/><text x="475.0" y="261.0" class="t" text-anchor="middle">frame 41</text><rect x="411.2" y="272.0" width="127.6" height="14" class="bg"/><text x="475.0" y="283.0" class="tm sm" text-anchor="middle">사본은 replay buffer 에</text><text x="14.0" y="316.0" class="t tn" text-anchor="start"></text><line x1="696.0" y1="312.0" x2="254.0" y2="312.0" class="ar" marker-end="url(#ah-q)"/><rect x="450.2" y="294.0" width="49.6" height="14" class="bg"/><text x="475.0" y="305.0" class="t" text-anchor="middle">ACK 41</text><rect x="405.0" y="316.0" width="139.9" height="14" class="bg"/><text x="475.0" y="327.0" class="tm sm" text-anchor="middle">41번까지의 사본을 삭제한다</text><rect x="8" y="334" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="348.0" class="t tb sm keep" text-anchor="start">3. frame 하나가 손실됐을 때</text><text x="14.0" y="386.0" class="t tn" text-anchor="start"></text><line x1="254.0" y1="382.0" x2="696.0" y2="382.0" class="ar" marker-end="url(#ah-q)"/><rect x="405.4" y="364.0" width="139.1" height="14" class="bg"/><text x="475.0" y="375.0" class="t" text-anchor="middle">frame 42 (손실), 43, 44</text><text x="14.0" y="430.0" class="t tn" text-anchor="start"></text><rect x="614.0" y="407.0" width="172.0" height="38.0" rx="6" class="bx node"/><text x="700.0" y="423.0" class="t" text-anchor="middle">43, 44를 drop 한다</text><text x="700.0" y="439.0" class="tm sm" text-anchor="middle">NACK 은 한 번만 보낸다</text><text x="14.0" y="474.0" class="t tn" text-anchor="start"></text><line x1="696.0" y1="470.0" x2="254.0" y2="470.0" class="ar" marker-end="url(#ah-q)"/><rect x="446.2" y="452.0" width="57.5" height="14" class="bg"/><text x="475.0" y="463.0" class="t" text-anchor="middle">NACK 41</text><rect x="432.0" y="474.0" width="86.0" height="14" class="bg"/><text x="475.0" y="485.0" class="tm sm" text-anchor="middle">41번까지 받았다</text><text x="14.0" y="518.0" class="t tn" text-anchor="start"></text><line x1="254.0" y1="514.0" x2="696.0" y2="514.0" class="ar" marker-end="url(#ah-q)"/><rect x="415.2" y="496.0" width="119.5" height="14" class="bg"/><text x="475.0" y="507.0" class="t" text-anchor="middle">42, 43, 44 를 재전송</text><rect x="426.6" y="518.0" width="96.8" height="14" class="bg"/><text x="475.0" y="529.0" class="tm sm" text-anchor="middle">새 frame 보다 먼저</text><rect x="8" y="536" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="550.0" class="t tb sm keep" text-anchor="start">4. 응답이 없을 때</text><text x="14.0" y="588.0" class="t tn" text-anchor="start"></text><rect x="164.0" y="565.0" width="172.0" height="38.0" rx="6" class="bx node"/><text x="250.0" y="581.0" class="t" text-anchor="middle">replay timer 5.5 µs</text><text x="250.0" y="597.0" class="tm sm" text-anchor="middle">재전송한다. 세 번까지</text><text x="14.0" y="632.0" class="t tn" text-anchor="start"></text><rect x="164.0" y="609.0" width="172.0" height="38.0" rx="6" class="bx node"/><text x="250.0" y="625.0" class="t" text-anchor="middle">중단하고 INIT 으로</text><text x="250.0" y="641.0" class="tm sm" text-anchor="middle">사본을 모두 삭제한다</text></svg></div><figcaption>그림 5. 링크 하나, 한 방향의 LLR. 반대 방향도 독립적으로 같은 동작을 한다. frame 을 순서대로만 상위로 전달하므로, in-order 수신이 필요한 RoCE NIC 에는 손실도 reordering 도 보이지 않는다.</figcaption></figure>
+<p><code class="nb" translate="no">watch.py</code> 는 leaf1 의 포트에서 frame 하나가 손실될 때까지 기다린 뒤, 그 시점부터의 동작을 출력한다. 시간은 400 Gbit/s 로 환산한 값이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 12 tray1/rail0:tray2/rail1:50:1 &gt; /dev/null &amp; sleep 3; python3 watch.py leaf1:1; wait</b>
+  0.00 us   leaf1 -&gt; spine1   frame 15517
+  0.13 us   leaf1 &lt;- spine1   ACK 15515
+  0.16 us   leaf1 -&gt; spine1   frame 15518
+  0.27 us   leaf1 &lt;- spine1   ACK 15516
+  0.31 us   leaf1 -&gt; spine1   frame 15519
+  0.47 us   leaf1 -&gt; spine1   frame 15520
+  0.59 us   leaf1 &lt;- spine1   NACK 15516
+  0.62 us   leaf1 -&gt; spine1   frame 15517 again
+  0.62 us   leaf1 -&gt; spine1   frame 15518 again
+  0.64 us   leaf1 -&gt; spine1   frame 15519 again
+  0.75 us   leaf1 -&gt; spine1   frame 15520 again
+  0.81 us   leaf1 -&gt; spine1   frame 15521
+  0.91 us   leaf1 -&gt; spine1   frame 15522
+  0.99 us   leaf1 -&gt; spine1   frame 15523
+  1.07 us   leaf1 &lt;- spine1   ACK 15517
+  1.09 us   leaf1 &lt;- spine1   ACK 15518
+  1.10 us   leaf1 &lt;- spine1   ACK 15519
+  1.15 us   leaf1 -&gt; spine1   frame 15524</pre></div>
+<p>leaf1 이 0.00 µs 에 보낸 15517번 frame 은 도착하지 않았다. spine1 은 그다음 sequence number 를 받고 15516번을 담은 NACK 을 보냈다. “15516번까지 받았다” 는 뜻이다. leaf1 은 0.62 µs 에 15517번부터 재전송했다. <b>손실 후 0.62 µs 만이다.</b> 이미 보낸 후속 frame 도 함께 재전송한다. spine1 이 순서에 맞지 않는 frame 을 이미 drop 했기 때문이다.</p>
+<h3>후속 frame 이 없는 경우</h3>
+<p>NACK 은 다음 frame 이 도착해야 전송된다. 요청 간격이 길면 다음 frame 도 늦게 도착한다. 링크 속도의 1 % 로만 보내고, 손실률은 3 % 로 올렸다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 writes:tray1/rail0:tray2/rail1:1</b>
+writes from tray1 rail0: 347 answered, 0 given up.  Time in us: median 1.11   P99 6.70   P99.9 6.77   worst 6.77
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                     347      0   0 % of the time
+no PAUSE frame on any cable</pre></div>
+<p>P99 가 6.70 µs, 최댓값이 6.77 µs 다. 손실된 frame 은 replay timer 5.5 µs 가 만료된 뒤에 재전송됐다. 5절에서 NACK 으로 복구할 때의 1.9 µs 보다는 길지만 NIC 의 timeout 65.5 µs 보다는 훨씬 짧다. <b>timer 는 케이블 길이에 맞춰 설정해야 한다.</b> 왕복 시간보다 짧으면 정상 도착한 frame 까지 재전송하고, 너무 길면 이런 요청의 복구가 늦어진다.</p>
+<h3>정상 링크의 경우</h3>
+<p>링크를 정상 상태로 되돌리고 3절의 flow 를 다시 보낸다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1:50:1; ./link.sh counts</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     10.0    9.9 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    6185      0   0 % of the time
+no PAUSE frame on any cable
+switch  port        frames replays  expected  missing |  credits    most  got back
+leaf1   Ethernet0     6185       0         0        0 |        0       0         0
+leaf1   Ethernet4        0       0         0        0 |        0       0         0
+leaf2   Ethernet0        0       0      6185        0 |        0       0         0
+leaf2   Ethernet4        0       0         0        0 |        0       0         0
+spine1  Ethernet0        0       0      6185        0 |        0       0         0
+spine1  Ethernet4     6185       0         0        0 |        0       0         0
+spine2  Ethernet0        0       0         0        0 |        0       0         0
+spine2  Ethernet4        0       0         0        0 |        0       0         0</pre></div>
+<p>leaf1 이 6,185개를 보내는 동안 <code class="nb" translate="no">replays</code>(재전송 횟수)와 <code class="nb" translate="no">missing</code>(앞 sequence number 가 누락되어 drop 한 frame)은 모두 0이다. 정상 상태에서 LLR 의 overhead 는 ACK 뿐이다. 규격의 권장대로 2,048 B 마다 8 B 를 보내면 반대 방향 대역폭의 0.4 % 다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>규칙은 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 1.1</a> 의 5.1절에 있다. sequence number 는 20 bit 이고 최댓값 다음에는 0으로 wrap around 한다. 수신 측은 NACK 을 한 번만 보내고, 기대하는 sequence number 가 도착할 때까지 다른 frame 을 drop 한다. ACK 는 전송 중인 데이터 frame 안에도 삽입할 수 있어(frame 의 처음 256 byte 는 제외), 반대 방향의 부하가 높아도 거의 지연되지 않는다.</li><li>출력에서 재전송한 frame 사이의 간격이 매우 짧은 것은 시험 프로그램이 지연된 시간을 보정하기 때문이다. 실제 포트는 frame 하나에 0.08 µs 씩 순서대로 전송한다.</li><li>LLR 의 재전송은 PFC 의 PAUSE 로 중단되지 않는다. 그래서 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">규격</a>에서는 replay buffer 를 링크의 BDP 수준으로 제한하도록 권장한다. 더 크게 설정하면 PAUSE 를 받은 뒤에도 전송되는 양이 늘어난다.</li></ul></details>
+</section>
+<section id="length" aria-labelledby="h-length"><h2 id="h-length">7. 링크 길이와 replay buffer 크기</h2>
+<p>사본은 ACK 를 받을 때까지 삭제할 수 없다. 케이블이 길면 ACK 가 늦게 도착하고, 그만큼 사본이 많이 쌓인다. replay buffer 가 가득 차면 포트는 <b>보낼 packet 이 있어도 송신을 중단한다.</b> 40 m 용 profile(67,760 B)을 그대로 두고 leaf1 과 spine1 사이의 케이블 길이만 늘리면서, flow 하나를 링크 속도로 보냈다. 손실은 주입하지 않았다.</p>
+<details class="exact fold"><summary>여섯 길이의 전체 출력</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for m in 40 100 150 200 300 500; do ./pfc.sh metres leaf1:1 $m; ./pfc.sh asic; echo &quot;$m m&quot;; python3 nic.py 8 tray1/rail0:tray2/rail1:100:1; done</b>
+40 m
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     19.9   19.8 19.7 20.0 20.0 20.0 20.0 20.0 20.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4948      0   0 % of the time
+no PAUSE frame on any cable
+100 m
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     20.0   19.7 20.0 20.0 20.0 20.0 20.0 20.0 20.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4948      0   0 % of the time
+no PAUSE frame on any cable
+150 m
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     17.5   17.1 17.5 17.5 17.5 17.6 17.6 17.5 17.5
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4538      0   14 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf1 to tray1 rail0          2610 ms    290    170   53 % of the time
+200 m
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     13.2   13.0 13.2 13.1 13.2 13.2 13.3 13.2 13.3
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    3476      0   36 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf1 to tray1 rail0           988 ms    327    180   80 % of the time
+300 m
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      8.9    8.8  8.8  8.8  8.9  8.9  8.9  9.0  8.8
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    2412      0   55 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf1 to tray1 rail0           604 ms    235    111   82 % of the time
+500 m
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      5.4    5.5  5.1  5.4  5.5  5.5  5.1  5.3  5.5
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    1545      0   71 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf1 to tray1 rail0           466 ms    179     51   86 % of the time</pre></div></details>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 276" role="img" aria-label="128 m 까지는 400 Gbit/s 이고 500 m 에서는 약 100 Gbit/s 다" style="min-width:820px"><line x1="90" y1="226.0" x2="870" y2="226.0" class="life"/><text x="80.0" y="230.0" class="t sm tn" text-anchor="end">0</text><line x1="90" y1="178.5" x2="870" y2="178.5" class="life"/><text x="80.0" y="182.5" class="t sm tn" text-anchor="end">100</text><line x1="90" y1="131.0" x2="870" y2="131.0" class="life"/><text x="80.0" y="135.0" class="t sm tn" text-anchor="end">200</text><line x1="90" y1="83.5" x2="870" y2="83.5" class="life"/><text x="80.0" y="87.5" class="t sm tn" text-anchor="end">300</text><line x1="90" y1="36.0" x2="870" y2="36.0" class="life"/><text x="80.0" y="40.0" class="t sm tn" text-anchor="end">400</text><text x="90.0" y="246.0" class="t sm tn" text-anchor="middle">0</text><text x="246.0" y="246.0" class="t sm tn" text-anchor="middle">100</text><text x="402.0" y="246.0" class="t sm tn" text-anchor="middle">200</text><text x="558.0" y="246.0" class="t sm tn" text-anchor="middle">300</text><text x="714.0" y="246.0" class="t sm tn" text-anchor="middle">400</text><text x="870.0" y="246.0" class="t sm tn" text-anchor="middle">500</text><text x="480.0" y="266.0" class="t sm" text-anchor="middle">케이블 길이 (m)</text><text x="90.0" y="18.0" class="t sm" text-anchor="start">Gbit/s</text><polyline points="97.8,36.0 105.6,36.0 113.4,36.0 121.2,36.0 129.0,36.0 136.8,36.0 144.6,36.0 152.4,36.0 160.2,36.0 168.0,36.0 175.8,36.0 183.6,36.0 191.4,36.0 199.2,36.0 207.0,36.0 214.8,36.0 222.6,36.0 230.4,36.0 238.2,36.0 246.0,36.0 253.8,36.0 261.6,36.0 269.4,36.0 277.2,36.0 285.0,36.0 292.8,38.8 300.6,45.3 308.4,51.4 316.2,57.1 324.0,62.5 331.8,67.5 339.6,72.2 347.4,76.6 355.2,80.8 363.0,84.8 370.8,88.6 378.6,92.1 386.4,95.5 394.2,98.7 402.0,101.8 409.8,104.7 417.6,107.5 425.4,110.1 433.2,112.7 441.0,115.1 448.8,117.4 456.6,119.7 464.4,121.8 472.2,123.9 480.0,125.8 487.8,127.7 495.6,129.6 503.4,131.3 511.2,133.1 519.0,134.7 526.8,136.3 534.6,137.8 542.4,139.3 550.2,140.7 558.0,142.1 565.8,143.4 573.6,144.7 581.4,146.0 589.2,147.2 597.0,148.4 604.8,149.6 612.6,150.7 620.4,151.7 628.2,152.8 636.0,153.8 643.8,154.8 651.6,155.8 659.4,156.7 667.2,157.6 675.0,158.5 682.8,159.4 690.6,160.2 698.4,161.1 706.2,161.9 714.0,162.7 721.8,163.4 729.6,164.2 737.4,164.9 745.2,165.6 753.0,166.3 760.8,167.0 768.6,167.7 776.4,168.3 784.2,169.0 792.0,169.6 799.8,170.2 807.6,170.8 815.4,171.4 823.2,171.9 831.0,172.5 838.8,173.0 846.6,173.6 854.4,174.1 862.2,174.6 870.0,175.1" class="flow c"/><circle cx="152.4" cy="36.9" r="6" class="dot node"/><circle cx="246.0" cy="36.0" r="6" class="dot node"/><circle cx="324.0" cy="59.8" r="6" class="dot node"/><text x="334.0" y="51.8" class="t sm tb tn" text-anchor="start">350</text><circle cx="402.0" cy="100.6" r="6" class="dot node"/><text x="412.0" y="92.6" class="t sm tb tn" text-anchor="start">264</text><circle cx="558.0" cy="141.4" r="6" class="dot node"/><text x="568.0" y="133.4" class="t sm tb tn" text-anchor="start">178</text><circle cx="870.0" cy="174.7" r="6" class="dot node"/><text x="880.0" y="166.7" class="t sm tb tn" text-anchor="start">108</text><circle cx="558.0" cy="36.9" r="6" class="dot none2x"/><text x="570.0" y="54.9" class="t sm tb" text-anchor="start">200,000 B 로 늘렸을 때</text></svg></div><figcaption>그림 6. replay buffer 가 67,760 B 일 때 케이블 길이에 따른 throughput(400 Gbit/s 로 환산). 점은 측정값, 점선은 계산값이다. 약 128 m 부터는 ACK 를 기다리며 송신을 중단하는 시간이 생긴다. packet 손실은 없다.</figcaption></figure>
+<p>100 m 까지는 차이가 없다. 150 m 에서 350, 300 m 에서 178, 500 m 에서 108 Gbit/s 로 감소한다. packet 17개를 보낸 뒤에는 첫 ACK 를 받을 때까지 송신을 중단하기 때문이다. 오류 카운터는 모두 0이고 queue 도 다른 스위치가 아니라 leaf1 에 쌓인다. leaf1 은 결국 서버에 PAUSE 를 보낸다. <b>혼잡도 손실도 없는데 PAUSE 가 발생한다면 replay buffer 부족을 의심한다.</b></p>
+<h3>SONiC 에 실제 길이를 설정하면</h3>
+<p>케이블이 300 m 이므로 <code class="nb" translate="no">CABLE_LENGTH</code> 도 300 m 로 수정한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./pfc.sh told leaf1 Ethernet0 300m; ./lab.sh sh leaf1 &#x27;show llr interface; sudo journalctl -u llrmgr | tail -1; sudo journalctl -u asic | tail -1&#x27;</b>
+
+LLR Interface Configuration
+----------------------------
+
+PORT       LLR Mode    LLR Local    LLR Remote    LLR Profile
+---------  ----------  -----------  ------------  ----------------------
+Ethernet0  static      enabled      enabled       -
+Ethernet4  static      enabled      enabled       llr_400000_40m_profile
+
+Dec 26 21:15:35 leaf1 python3[19057]: Port Ethernet0: no INI profile entry for speed=400000 cable=300m
+Dec 26 21:15:35 leaf1 python3[31562]: Ethernet0: LLR ADVANCE -&gt; OFF</pre></div>
+<p><b>LLR 이 비활성화됐다.</b> ini 파일에 400G, 300 m 항목이 없기 때문이다. <code class="nb" translate="no">show</code> 에는 여전히 enabled 두 개가 표시되고, 달라진 것은 profile 열의 <code class="nb" translate="no">-</code> 뿐이다. 이 길이에 맞는 profile 을 직접 정의해야 한다. SONiC 에서 설정을 변경하는 표준 방법은 patch 인데, 이 table 에는 아직 쓸 수 없다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;echo &quot;[{\&quot;op\&quot;:\&quot;add\&quot;,\&quot;path\&quot;:\&quot;/LLR_PORT/Ethernet0/llr_profile\&quot;,\&quot;value\&quot;:\&quot;far\&quot;}]&quot; &gt; /tmp/far.json; sudo config apply-patch /tmp/far.json 2&gt;&amp;1 | grep -m1 -E &quot;^- |success&quot;; echo &quot;[{\&quot;op\&quot;:\&quot;add\&quot;,\&quot;path\&quot;:\&quot;/PORT/Ethernet0/description\&quot;,\&quot;value\&quot;:\&quot;to spine1\&quot;}]&quot; &gt; /tmp/text.json; sudo config apply-patch /tmp/text.json 2&gt;&amp;1 | grep -m1 -E &quot;^- |success&quot;&#x27;</b>
+- localhost: Given patch is not valid because it has changes to tables without YANG models
+Patch applied successfully.</pre></div>
+<p>LLR table 의 YANG model 이 merge 되지 않았기 때문이다. 지금은 CONFIG_DB 에 직접 쓴다. 300 m 의 왕복 시간은 3 µs 이고 400 Gbit/s 로 그동안 152 KB 를 보내므로, margin 을 두어 200,000 B 로 설정한다. replay timer 는 40 m 용 값 5.5 µs 에 왕복 시간 3 µs 를 더해 8.5 µs 로 정했다(HLD 에는 산정식이 없다).</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli CONFIG_DB HSET &quot;LLR_PROFILE|far&quot; max_outstanding_frames 400 max_outstanding_bytes 200000 max_replay_timer 8500 max_replay_count 3 ctlos_spacing_bytes 2048 init_action best_effort flush_action best_effort &gt; /dev/null; sonic-db-cli CONFIG_DB HSET &quot;LLR_PORT|Ethernet0&quot; llr_profile far &gt; /dev/null; sleep 2; show llr interface; sudo journalctl -u asic | tail -2&#x27;</b>
+
+LLR Interface Configuration
+----------------------------
+
+PORT       LLR Mode    LLR Local    LLR Remote    LLR Profile
+---------  ----------  -----------  ------------  ----------------------
+Ethernet0  static      enabled      enabled       far
+Ethernet4  static      enabled      enabled       llr_400000_40m_profile
+
+Dec 26 21:15:49 leaf1 python3[31562]: Ethernet0: LLR OFF -&gt; INIT
+Dec 26 21:15:49 leaf1 python3[31562]: Ethernet0: LLR INIT -&gt; ADVANCE
+<span class="pr">pc# </span><b>python3 nic.py 8 tray1/rail0:tray2/rail1:100:1</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     19.9   19.2 20.0 20.0 20.0 20.0 20.0 20.0 20.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4948      0   0 % of the time
+no PAUSE frame on any cable</pre></div>
+<p>300 m 에서도 398 Gbit/s 가 나온다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>계산식은 다음과 같다. throughput = 17 × 4,042 B ÷ (왕복 시간 + packet 하나의 전송 시간). 왕복 시간은 1 m 당 10.1 ns, packet 하나의 전송 시간은 0.081 µs 다. 17번째 packet 의 일부라도 67,760 B 안에 들어가면 그 packet 까지 전송한다.</li><li>실제 포트에서는 여기에 FEC 와 MAC 의 지연이 더해지므로, 같은 크기로 지원할 수 있는 거리는 128 m 보다 짧다. HLD 의 67,760 B 는 40 m 케이블의 왕복 시간에 해당하는 20 KB 의 세 배가 넘는다. 그 차이가 이런 지연을 위한 margin 이다.</li><li>규칙은 <a href="https://github.com/sonic-net/sonic-swss/pull/4528" target="_blank" rel="noopener">sonic-swss #4528</a>의 llrmgrd 를 따랐다. 운영자가 정의한 profile 에는 frame 수와 byte 수를 반드시 지정해야 하고, 존재하지 않는 profile 이름을 참조하면 ini 파일의 값으로 fallback 한다.</li></ul></details>
+</section>
+<section id="credit" aria-labelledby="h-credit"><h2 id="h-credit">8. PFC 와 CBFC 의 buffer 효율 비교</h2>
+<p>링크에서 손상된 packet 은 LLR 이 복구한다. 하지만 수신 측 buffer 의 overflow 로 인한 손실은 복구할 수 없다. 이 손실을 방지하는 것이 PFC 이고, CBFC 는 같은 목적을 다른 방식으로 달성한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 188" role="img" aria-label="PFC 는 임계값을 넘으면 PAUSE 를 보내고, CBFC 의 송신 측은 소비한 credit 과 반환받은 credit 을 비교한다" style="min-width:820px"><defs><marker id="ah-c" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="235.0" y="18.0" class="t tb keep" text-anchor="middle">PFC: 가득 차기 전에 송신을 중단시킨다</text><rect x="20" y="40" width="92" height="112" rx="4" class="cell c"/><text x="66.0" y="84.0" class="t tb sm keep" text-anchor="middle">송신</text><text x="66.0" y="100.0" class="t sm" text-anchor="middle">수신 상태</text><text x="66.0" y="116.0" class="t sm" text-anchor="middle">모름</text><rect x="132" y="70" width="26" height="22" rx="3" class="cell b"/><rect x="166" y="70" width="26" height="22" rx="3" class="cell b"/><rect x="200" y="70" width="26" height="22" rx="3" class="cell b"/><rect x="234" y="70" width="26" height="22" rx="3" class="cell b"/><line x1="116.0" y1="104.0" x2="276.0" y2="104.0" class="ar" marker-end="url(#ah-c)"/><path d="M276,132 L118,132" class="ar dash" marker-end="url(#ah-c)"/><text x="196.0" y="126.0" class="t sm tb tn hl" text-anchor="middle">PAUSE</text><rect x="282" y="40" width="160" height="112" rx="4" class="bx"/><rect x="282" y="40" width="160" height="40" class="cell a"/><rect x="282" y="80" width="160" height="72" class="cell b"/><text x="362.0" y="57.0" class="t sm tb keep" text-anchor="middle">headroom</text><text x="362.0" y="73.0" class="t sm" text-anchor="middle">전송 중인 packet 수용</text><text x="362.0" y="112.0" class="t sm" text-anchor="middle">임계값까지 찼다</text><text x="362.0" y="128.0" class="t sm tb" text-anchor="middle">→ PAUSE</text><text x="20.0" y="176.0" class="t sm tb" text-anchor="start">길이 설정이 틀리면 headroom overflow</text><text x="705.0" y="18.0" class="t tb keep" text-anchor="middle">CBFC: credit 만큼만 보낸다</text><rect x="490" y="40" width="92" height="112" rx="4" class="cell c"/><text x="536.0" y="68.0" class="t tb sm keep" text-anchor="middle">송신</text><text x="536.0" y="84.0" class="t sm tn" text-anchor="middle">소비 48</text><text x="536.0" y="100.0" class="t sm tn" text-anchor="middle">반환 40</text><text x="536.0" y="116.0" class="t sm tn" text-anchor="middle">buffer 16</text><text x="536.0" y="132.0" class="t sm tb tn" text-anchor="middle">→ 8 가능</text><rect x="602" y="70" width="26" height="22" rx="3" class="cell b"/><rect x="636" y="70" width="26" height="22" rx="3" class="cell b"/><line x1="586.0" y1="104.0" x2="746.0" y2="104.0" class="ar" marker-end="url(#ah-c)"/><path d="M746,132 L588,132" class="ar dash" marker-end="url(#ah-c)"/><text x="666.0" y="126.0" class="t sm tb tn hl" text-anchor="middle">반환 40</text><rect x="752" y="40" width="160" height="112" rx="4" class="bx"/><rect x="752" y="96" width="160" height="56" class="cell b"/><text x="832.0" y="72.0" class="t sm tb" text-anchor="middle">여유 = credit</text><text x="832.0" y="128.0" class="t sm" text-anchor="middle">forwarding 대기</text><text x="490.0" y="176.0" class="t sm tb" text-anchor="start">길이 설정이 틀리면 throughput 감소</text></svg></div><figcaption>그림 7. PAUSE 와 credit. PAUSE 는 링크를 거쳐 송신 측에 도착해야 하므로, 그동안 도착하는 packet 을 수용할 headroom 을 미리 확보해야 한다. credit 방식은 송신 측이 수신 측 buffer 의 여유를 직접 계산하므로 overflow 가 발생하지 않는다. 숫자는 예시다.</figcaption></figure>
+<p>SONiC 202611에는 CBFC 설정이 없다. SAI 에만 정의되어 있다. 그래서 <code class="nb" translate="no">CBFC_PORT</code> 라는 이 시험 전용 table 을 만들었고 <code class="nb" translate="no">link.sh credits</code> 가 여기에 쓴다. credit 하나는 256 B 이고, packet 하나가 16개를 소비한다.</p>
+<h3>케이블 길이를 잘못 설정한 경우</h3>
+<p><a href="/ko/net/pfc/">PFC 글</a>의 장애를 재현한다. leaf2 와 spine1 사이의 케이블을 500 m 로 바꾸고, 스위치 설정은 40 m 로 둔다. tray1 의 두 NIC 가 tray2 rail1 로 동시에 보낸다. SN5600 용 profile 이 40 m 포트에 할당하는 메모리는 303,104 B 다. 먼저 PFC 로 시험하고, 다음에는 같은 303,104 B 를 credit 으로 할당한다. PFC 는 여기에 더해 스위치의 shared buffer 도 쓸 수 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1; ./pfc.sh lost</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      9.2   10.1 13.0 11.6  6.3 10.4  6.1  7.3  7.5  6.5  7.5  6.4  7.9  7.6  9.8  8.7  7.2 10.3 11.9 12.8 14.3
+tray1 rail1 -&gt; tray2 rail1      6.6    9.9  7.0  5.8  5.8  7.0  5.6  7.4  6.2  5.2  7.3  5.5  6.8  6.8  5.5  7.1  5.5  7.4  6.6  7.2  5.8
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    9056   2724   28 % of the time
+tray1 rail1                    4168      0   69 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           469 ms    811    256   91 % of the time
+leaf2 to spine1                687 ms    489     31   64 % of the time
+leaf2 to spine2                688 ms    679    151   77 % of the time
+spine2 to leaf1               2530 ms    498     86   69 % of the time
+spine1 to leaf1               2826 ms    173     13   24 % of the time
+leaf1 to tray1 rail0          3732 ms    352    158   41 % of the time
+leaf2   Ethernet0   received, priority group 3: 86 dropped
+<span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1; ./pfc.sh lost; ./link.sh counts</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      7.9    9.3  7.9  7.8  8.0  7.9  8.1  7.7  8.0  8.1  8.0  7.7  7.8  8.1  8.1  7.8  7.4  7.5  7.4  7.6  7.5
+tray1 rail1 -&gt; tray2 rail1     12.1   10.7 12.1 12.3 12.0 12.1 11.9 12.3 12.1 11.9 12.0 12.3 12.2 11.9 11.9 12.2 12.6 12.4 12.6 12.4 12.5
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    5287      0   61 % of the time
+tray1 rail1                    7705      0   45 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           688 ms    853    410   92 % of the time
+leaf1 to tray1 rail0          1423 ms    860    280   89 % of the time
+switch  port        frames replays  expected  missing |  credits    most  got back
+leaf1   Ethernet0        0       0         0        0 |    42304    1184         0
+leaf1   Ethernet4        0       0         0        0 |    42288    1184         0
+leaf2   Ethernet0        0       0         0        0 |        0       0         0
+leaf2   Ethernet4        0       0         0        0 |        0       0         0
+spine1  Ethernet0        0       0         0        0 |        0       0         0
+spine1  Ethernet4        0       0         0        0 |    42304    1184         0
+spine2  Ethernet0        0       0         0        0 |        0       0         0
+spine2  Ethernet4        0       0         0        0 |    42288    1184         0</pre></div>
+<figure class="plate"><div class="legend"><span><i class="node"></i>tray1 rail0 → tray2 rail1</span><span><i class="ctl"></i>tray1 rail1 → tray2 rail1</span></div><div class="fig-scroll"><svg viewBox="0 0 940 142" role="img" aria-label="PFC 는 합계가 400 Gbit/s 에 미치지 못하고 packet 이 drop 된다. CBFC 는 합계가 400 Gbit/s 이고 손실이 없다" style="min-width:820px"><line x1="210.0" y1="14" x2="210.0" y2="96" class="life"/><text x="210.0" y="114.0" class="t sm tn" text-anchor="middle">0</text><line x1="350.0" y1="14" x2="350.0" y2="96" class="life"/><text x="350.0" y="114.0" class="t sm tn" text-anchor="middle">100</text><line x1="490.0" y1="14" x2="490.0" y2="96" class="life"/><text x="490.0" y="114.0" class="t sm tn" text-anchor="middle">200</text><line x1="630.0" y1="14" x2="630.0" y2="96" class="life"/><text x="630.0" y="114.0" class="t sm tn" text-anchor="middle">300</text><line x1="770.0" y1="14" x2="770.0" y2="96" class="life"/><text x="770.0" y="114.0" class="t sm tn" text-anchor="middle">400</text><text x="490.0" y="132.0" class="t sm" text-anchor="middle">tray2 rail1 의 수신 throughput (Gbit/s)</text><text x="200.0" y="38.0" class="t sm tb" text-anchor="end">PFC, 40 m 로 설정</text><rect x="210.0" y="20" width="256.6" height="26" rx="3" class="bar solid"/><rect x="468.6" y="20" width="183.8" height="26" rx="3" class="bar solidctl"/><text x="660.4" y="38.0" class="t sm tb tn" text-anchor="start">316, drop 86</text><text x="200.0" y="78.0" class="t sm tb" text-anchor="end">CBFC, 303,104 B</text><rect x="210.0" y="60" width="220.2" height="26" rx="3" class="bar solid"/><rect x="432.2" y="60" width="337.8" height="26" rx="3" class="bar solidctl"/><text x="778.0" y="78.0" class="t sm tb tn" text-anchor="start">400, drop 0</text></svg></div><figcaption>그림 8. 40 m 로 설정한 케이블이 실제로는 500 m 일 때, 두 NIC 가 한 NIC 로 보낸 결과. PFC 는 headroom overflow 로 packet 을 drop 하고, go-back-N 이 그 뒤를 모두 재전송하느라 링크 대역폭을 낭비한다. CBFC 는 손실이 없다.</figcaption></figure>
+<p>PFC 에서는 PAUSE 가 500 m 케이블로 전달되는 동안 headroom 이 overflow 됐다. 86개가 drop 됐고, go-back-N 이 2,724개를 재전송해 합계가 316 Gbit/s 에 그쳤다. CBFC 에서는 손실이 없었고 합계가 400 Gbit/s 다. 송신 측이 수신 측 buffer 의 여유를 초과해 보내지 않기 때문이다. <b>케이블 길이를 잘못 설정하면 PFC 는 packet 을 drop 하지만, CBFC 는 최대 throughput 이 credit ÷ 왕복 시간으로 제한될 뿐이다.</b> 이 시험에서는 303,104 B ÷ 5.05 µs = 480 Gbit/s 로 링크 속도보다 크므로 throughput 도 줄지 않았다.</p>
+<h3>CBFC 는 혼잡 제어가 아니다</h3>
+<p>케이블 길이를 40 m 로 되돌리고, 혼잡과 무관한 flow(victim) 하나를 추가한다. tray1 rail0 에서 tray2 rail0 으로 가는 flow 이고, 혼잡한 포트를 지나지 않는다. 세 가지 설정으로 비교했다.</p>
+<details class="exact fold"><summary>세 실행의 전체 출력</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray1/rail0:tray2/rail0; ./pfc.sh lost</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      2.8    5.3  2.9  2.7  2.6  2.7  2.7  2.7  2.7  2.7  2.6  2.7  2.7  2.6  2.7  2.7  2.7  2.6  2.7  2.7  2.7
+tray1 rail1 -&gt; tray2 rail1     17.2   14.7 17.1 17.3 17.4 17.3 17.4 17.3 17.3 17.3 17.4 17.3 17.3 17.4 17.3 17.3 17.3 17.4 17.3 17.3 17.4
+tray1 rail0 -&gt; tray2 rail0      3.2   10.0  6.7  2.7  2.8  2.5  2.7  2.7  2.7  2.5  2.7  2.6  2.7  2.7  2.7  2.6  2.7  2.7  2.7  2.5  2.7
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4002      0   71 % of the time
+tray1 rail1                   10840      0   22 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1          1397 ms   1122    575   86 % of the time
+leaf1 to tray1 rail0          1557 ms    804    199   90 % of the time
+<span class="pr">pc# </span><b>python3 nic.py 40 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray1/rail0:tray2/rail0; ./pfc.sh lost</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      8.2    6.6  7.6  8.2  8.2  8.3  8.4  8.1  8.2  8.4  8.2  8.1  8.3  8.3  8.1  8.3  8.3  8.2  8.3  8.4  8.3  8.2  8.2  8.3  8.3  8.2  8.3  8.3  8.3  8.1  8.4  8.1  8.2  8.4  8.2  8.2  8.3  8.3  8.2  8.2  8.3
+tray1 rail1 -&gt; tray2 rail1     11.8   13.4 12.4 11.8 11.8 11.7 11.6 11.9 11.7 11.6 11.7 11.9 11.7 11.7 11.9 11.7 11.7 11.8 11.7 11.6 11.7 11.8 11.8 11.7 11.7 11.8 11.7 11.7 11.7 11.8 11.6 11.8 11.8 11.6 11.8 11.8 11.7 11.7 11.8 11.7 11.7
+tray1 rail0 -&gt; tray2 rail0      8.6   10.0 10.0 10.1 10.0 10.0 10.1 10.0  9.7  8.3  8.2  8.2  8.4  8.1  8.3  8.2  8.3  8.3  8.3  8.2  8.3  8.3  8.2  8.3  8.2  8.2  8.4  8.2  8.2  8.3  8.3  8.2  8.2  8.2  8.3  8.2  8.3  8.3  8.2  8.3  8.3
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                   21294      0   19 % of the time
+tray1 rail1                   14794      0   47 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           990 ms   1590    797   93 % of the time
+leaf1 to tray1 rail0          7808 ms   1869   1253   62 % of the time
+<span class="pr">pc# </span><b>python3 nic.py 40 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray1/rail0:tray2/rail0; ./pfc.sh lost</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      9.9    6.6  9.0  9.9 10.1  9.9 10.0 10.0  9.9 10.1  9.9 10.2  9.9 10.0 10.1  9.9  9.9 10.1 10.0 10.0 10.0 10.0 10.1  9.9 10.1  9.9 10.1  9.9 10.0 10.0 10.1 10.0  9.9 10.1 10.0 10.0 10.1  9.9 10.2  9.9 10.0
+tray1 rail1 -&gt; tray2 rail1     10.1   13.4 11.0 10.1  9.9 10.1 10.0 10.0 10.1  9.9 10.1  9.9 10.1 10.0  9.9 10.1 10.1  9.9 10.0 10.1 10.0 10.0  9.9 10.1  9.9 10.1  9.9 10.1 10.0 10.0  9.9 10.0 10.1  9.9 10.1 10.0 10.0 10.1  9.9 10.1 10.0
+tray1 rail0 -&gt; tray2 rail0     10.0   10.0 10.0 10.1 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.1 10.0 10.0 10.1 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.1 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                   24740      0   0 % of the time
+tray1 rail1                   12651      0   55 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           795 ms   1777    706   95 % of the time</pre></div></details>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">설정 (단위: Gbit/s)</th><th scope="col" class="r">혼잡 1</th><th scope="col" class="r">혼잡 2</th><th scope="col" class="r">victim</th><th scope="col" class="r">Drop</th></tr></thead><tbody><tr><th scope="row">PFC, 40 m</th><td data-l="혼잡 1" class="r"><span>198</span></td><td data-l="혼잡 2" class="r"><span>202</span></td><td data-l="victim" class="r"><span>200</span></td><td data-l="Drop" class="r"><span>0</span></td></tr><tr><th scope="row">CBFC, 303,104 B</th><td data-l="혼잡 1" class="r"><span>164</span></td><td data-l="혼잡 2" class="r"><span>236</span></td><td data-l="victim" class="r"><span>172</span></td><td data-l="Drop" class="r"><span>0</span></td></tr><tr><th scope="row">CBFC, 67,760 B</th><td data-l="혼잡 1" class="r"><span>56</span></td><td data-l="혼잡 2" class="r"><span>344</span></td><td data-l="victim" class="r"><span>64</span></td><td data-l="Drop" class="r"><span>0</span></td></tr></tbody></table></div>
+<p>세 경우 모두 손실은 없었다. 하지만 credit 이 적은 설정에서는 victim flow 가 200 Gbit/s 에서 64 Gbit/s 로 줄었다. credit 이 소진된 spine 이 송신을 중단하고, 이어서 leaf1 이 중단하고, 결국 leaf1 이 tray1 rail0 전체에 PAUSE 를 보냈기 때문이다. 303,104 B 로 늘려도 약 400 µs 뒤에는 같은 현상이 시작됐다. <b>CBFC 도 PFC 처럼 송신을 중단시키는 방식이다. 혼잡 해소는 배치와 ECN 같은 혼잡 제어의 역할이다.</b></p>
+<p>이 비교에서 victim flow 의 throughput 은 PFC 에서 200, 303,104 B 를 할당한 CBFC 에서 172 Gbit/s 였다. PFC 는 스위치의 shared buffer 를 필요한 포트가 공유하지만, CBFC 의 buffer 는 링크마다 고정 할당되기 때문이다. 포트 간 buffer 공유는 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격</a>에도 PFC 의 장점으로 명시되어 있다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 1.1</a> 5.2절에 따르면 CBFC 는 virtual channel 을 32개까지 지원하고, channel 마다 credit 을 다르게 할당할 수 있다. throughput 요구가 낮은 channel 에는 적게 할당하면 된다. PFC 와 한 링크에서 함께 쓸 수도 있다. 규격에 명시된 PFC 의 장점은 단순성, 포트 간 buffer 공유, 정상 상태에서 제어 메시지가 없다는 점이다.</li><li>이 비교의 PFC 는 303,104 B 외에 스위치의 shared buffer 1.6 MB 도 쓸 수 있었다. 메모리를 더 쓰고도 500 m 에서 손실이 난 것은 PAUSE 가 도착할 때까지 유입되는 양을 headroom 이 수용하지 못했기 때문이다.</li><li>CBFC 를 정의한 SAI 변경은 <a href="https://github.com/opencomputeproject/SAI/pull/2263" target="_blank" rel="noopener">SAI #2263</a>(2026년 4월 merge)이다. 이 정의를 사용하는 SONiC orchagent 변경은 2026년 12월 26일까지 찾지 못했다.</li></ul></details>
+</section>
+<section id="leak" aria-labelledby="h-leak"><h2 id="h-leak">9. 링크 손실로 생기는 credit 불일치</h2>
+<p>CBFC 에는 PFC 에 없는 약점이 있다. 송신 측은 packet 을 보낼 때 credit 을 소비하고, 수신 측이 그 packet 을 forwarding 하면 반환받는다. <b>링크에서 손실된 packet 의 credit 은 반환되지 않는다.</b> 손실률 1 % 인 링크에 credit 67,760 B 를 할당하고 flow 하나를 보냈다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:100:1; ./link.sh counts</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      3.7   17.5 14.6  4.7  0.0  0.0  0.0  0.0  0.0  0.0  0.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    1740    472   72 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf1 to tray1 rail0          2497 ms    293     11   75 % of the time
+switch  port        frames replays  expected  missing |  credits    most  got back
+leaf1   Ethernet0        0       0         0        0 |    24432     256         0
+leaf1   Ethernet4        0       0         0        0 |        0       0         0
+leaf2   Ethernet0        0       0         0        0 |        0       0         0
+leaf2   Ethernet4        0       0         0        0 |        0       0         0
+spine1  Ethernet0        0       0         0        0 |        0       0         0
+spine1  Ethernet4        0       0         0        0 |    24176     144         0
+spine2  Ethernet0        0       0         0        0 |        0       0         0
+spine2  Ethernet4        0       0         0        0 |        0       0         0</pre></div>
+<p>약 150 µs 만에 송신이 완전히 중단됐다. 67,760 B 는 credit 264개다. packet 하나가 손실될 때마다 credit 16개가 반환되지 않으므로, packet 16개가 손실되면 8개만 남아 packet 하나도 보낼 수 없다. <code class="nb" translate="no">credits</code> 열에서 leaf1 이 소비한 24,432개와 spine1 이 forwarding 한 24,176개의 차이가 반환되지 않은 256개다. leaf1 은 수신 측 buffer 가 가득 찬 것으로 계산하지만 실제로는 비어 있다. 이 상태에서 링크를 정상으로 되돌리고 다시 측정했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./link.sh corrupt leaf1:1 0; python3 nic.py 5 tray1/rail0:tray2/rail1:100:1</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      0.0    0.0  0.0  0.0  0.0  0.0
+NIC                            sent  again   stopped by PAUSE
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf1 to tray1 rail0            46 ms    190      0   99 % of the time</pre></div>
+<p><b>링크가 정상으로 돌아와도 flow 는 재개되지 않는다.</b> 5초(실제 규모로 250 µs) 동안 packet 이 하나도 전달되지 않았고, leaf1 은 서버에 계속 PAUSE 를 보냈다. 그래서 Ultra Ethernet 은 송신 측이 소비한 credit 의 누적값을 주기적으로 통지하도록 규정했다(CC_Update). 수신 측은 받은 양과 비교해 손실된 packet 의 credit 을 계산하고 반환한다. 이 시험에서는 20 µs 주기로 설정했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1:100:1; ./link.sh counts</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     16.1   17.9 17.3 17.3 18.1 16.7 18.1 16.4 17.7 17.0 15.6 14.2 15.7 14.6 15.6 14.1 15.2 12.0 16.6 15.6 15.6
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                   12370   2411   0 % of the time
+no PAUSE frame on any cable
+switch  port        frames replays  expected  missing |  credits    most  got back
+leaf1   Ethernet0        0       0         0        0 |   197920     256         0
+leaf1   Ethernet4        0       0         0        0 |        0       0         0
+leaf2   Ethernet0        0       0         0        0 |        0       0         0
+leaf2   Ethernet4        0       0         0        0 |        0       0         0
+spine1  Ethernet0        0       0         0        0 |        0       0      2096
+spine1  Ethernet4        0       0         0        0 |   195808     160         0
+spine2  Ethernet0        0       0         0        0 |        0       0         0
+spine2  Ethernet4        0       0         0        0 |        0       0         0</pre></div>
+<p>수신 측인 spine1 이 손실된 packet 의 credit 2,096개를 반환했고(<code class="nb" translate="no">got back</code>) flow 는 중단되지 않았다. 하지만 packet 손실은 그대로이므로 NIC 가 2,411개를 재전송했다. 이제 같은 링크에 LLR 도 활성화한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 20 tray1/rail0:tray2/rail1:100:1; ./link.sh counts</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1     18.7   18.0 18.9 18.4 18.9 18.9 18.4 19.5 17.8 18.9 18.6 19.3 18.9 18.0 19.1 18.4 18.7 19.3 18.9 19.1 18.9
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                   11802      0   8 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf1 to tray1 rail0          4605 ms   1025    924   70 % of the time
+switch  port        frames replays  expected  missing |  credits    most  got back
+leaf1   Ethernet0    12648     114         0        0 |   188832     128         0
+leaf1   Ethernet4        0       0         0        0 |        0       0         0
+leaf2   Ethernet0        0       0     11854        0 |        0       0         0
+leaf2   Ethernet4        0       0         0        0 |        0       0         0
+spine1  Ethernet0        0       0     11854      675 |        0       0         0
+spine1  Ethernet4    11854       0         0        0 |   188832     144         0
+spine2  Ethernet0        0       0         0        0 |        0       0         0
+spine2  Ethernet4        0       0         0        0 |        0       0         0</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="동기화하지 않으면 150 µs 뒤에 throughput 이 0이 된다" style="min-width:820px"><line x1="90" y1="196.0" x2="750" y2="196.0" class="life"/><text x="80.0" y="200.0" class="t sm tn" text-anchor="end">0</text><line x1="90" y1="156.0" x2="750" y2="156.0" class="life"/><text x="80.0" y="160.0" class="t sm tn" text-anchor="end">100</text><line x1="90" y1="116.0" x2="750" y2="116.0" class="life"/><text x="80.0" y="120.0" class="t sm tn" text-anchor="end">200</text><line x1="90" y1="76.0" x2="750" y2="76.0" class="life"/><text x="80.0" y="80.0" class="t sm tn" text-anchor="end">300</text><line x1="90" y1="36.0" x2="750" y2="36.0" class="life"/><text x="80.0" y="40.0" class="t sm tn" text-anchor="end">400</text><text x="90.0" y="216.0" class="t sm tn" text-anchor="middle">0</text><text x="222.0" y="216.0" class="t sm tn" text-anchor="middle">100</text><text x="354.0" y="216.0" class="t sm tn" text-anchor="middle">200</text><text x="486.0" y="216.0" class="t sm tn" text-anchor="middle">300</text><text x="618.0" y="216.0" class="t sm tn" text-anchor="middle">400</text><text x="750.0" y="216.0" class="t sm tn" text-anchor="middle">500</text><text x="420.0" y="234.0" class="t sm" text-anchor="middle">시간 (µs)</text><text x="90.0" y="18.0" class="t sm" text-anchor="start">Gbit/s</text><path d="M123.0,52.0 L189.0,44.8 L255.0,48.8 L321.0,44.8 L387.0,44.8 L453.0,48.8 L519.0,40.0 L585.0,53.6 L651.0,44.8 L717.0,47.2" class="flow c"/><path d="M123.0,52.8 L189.0,57.6 L255.0,57.6 L321.0,51.2 L387.0,62.4 L453.0,51.2 L519.0,64.8 L585.0,54.4 L651.0,60.0 L717.0,71.2" class="flow a" stroke-dasharray="2 4"/><path d="M123.0,56.0 L189.0,79.2 L255.0,158.4 L321.0,196.0 L387.0,196.0 L453.0,196.0 L519.0,196.0 L585.0,196.0 L651.0,196.0 L717.0,196.0" class="flow a"/><text x="760.0" y="51.2" class="t sm tb" text-anchor="start">LLR 도 함께</text><text x="760.0" y="75.2" class="t sm tb" text-anchor="start">CC_Update, 20 µs 마다</text><text x="760.0" y="200.0" class="t sm tb" text-anchor="start">CC_Update 없음</text></svg></div><figcaption>그림 9. packet 의 1 % 가 손실되는 링크에 CBFC 를 적용한 결과. 손실된 packet 의 credit 은 반환되지 않는다. CC_Update 로 동기화하지 않으면 약 150 µs 만에 송신이 완전히 중단되고, 링크가 정상으로 돌아와도 재개되지 않는다.</figcaption></figure>
+<p>NIC 의 재전송은 0이고, 복구할 credit 도 0이다. <b>LLR 이 손실을 먼저 복구하므로 CBFC 에는 손실이 보이지 않는다.</b> throughput 이 400이 아니라 374 Gbit/s 인 것은 leaf1 이 114번에 걸쳐 후속 frame 까지 재전송하느라 링크 대역폭을 썼기 때문이다. 두 기능을 함께 쓰는 이유가 여기에 있다. CBFC 는 queue 에서의 손실을 방지하고, LLR 은 링크 손실을 복구한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>InfiniBand 도 같은 방식을 쓴다. <a href="https://grouper.ieee.org/groups/802/1/files/public/docs2014/new-dcb-crupnicoff-ibcreditstutorial-0314.pdf" target="_blank" rel="noopener">Mellanox 의 발표</a>에 따르면 credit packet 의 손실은 누적값을 보내므로 문제가 되지 않고, 데이터 packet 의 손실은 송신 측이 누적값을 주기적으로 보내 동기화한다. Ultra Ethernet 에서도 두 카운터는 누적값이다.</li><li>LLR 재전송 중에 CC_Update 가 먼저 도착하면, 아직 전송 중인 packet 까지 손실로 계산하게 된다. 그래서 규격에서는 CC_Update 에도 LLR 의 sequence number 를 부여해 데이터와 같은 순서로 도착하게 한다. 시험용 <code class="nb" translate="no">asic.py</code> 의 첫 버전은 이 순서를 지키지 않아, credit 이 중복 반환되고 buffer 가 overflow 됐다.</li></ul></details>
+</section>
+<section id="dead" aria-labelledby="h-dead"><h2 id="h-dead">10. 단방향 장애와 LLR 재초기화</h2>
+<p>LLR 의 재전송 횟수에는 상한이 있다. 송신을 시작하고 5초 뒤(실제 규모로 250 µs)에 leaf1 에서 spine1 방향만 완전히 차단했다가 4초 뒤에 복구했다. 반대 방향은 정상이고 포트는 up 상태다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>(sleep 5; ./link.sh corrupt leaf1:1 100; sleep 4; ./link.sh corrupt leaf1:1 0) &amp; python3 nic.py 16 tray1/rail0:tray2/rail1:50:1; ./lab.sh sh leaf1 &#x27;sudo journalctl -u asic | tail -2; show llr counters | sed -n &quot;/Port Tx/,/Ethernet0/p&quot;&#x27;</b>
+flow                         Mbit/s   in every second
+tray1 rail0 -&gt; tray2 rail1      7.5    9.9 10.0  9.8  0.0  0.0  0.0  0.0  9.8 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again   stopped by PAUSE
+tray1 rail0                    4948   1249   0 % of the time
+no PAUSE frame on any cable
+Dec 26 21:22:47 leaf1 python3[45617]: Ethernet0: LLR ADVANCE -&gt; INIT, no answer for 22.4 us
+Dec 26 21:22:51 leaf1 python3[45617]: Ethernet0: LLR INIT -&gt; ADVANCE
+Port Tx    STATUS      TX_INIT    TX_INIT_ECHO    TX_ACK    TX_NACK    TX_OK    TX_DISCARD  TX_POISONED      TX_REPLAY
+---------  --------  ---------  --------------  --------  ---------  -------  ------------  -------------  -----------
+Ethernet0  Enable          638               1         0          0     3771            17  N/A                      3</pre></div>
+<p>leaf1 은 응답 없이 22.4 µs 를 기다렸다. 최초 전송 한 번과 재시도 세 번, 5.5 µs 씩 네 번이다. 그다음 사본을 모두 삭제하고(<code class="nb" translate="no">TX_DISCARD</code>) <code class="nb" translate="no">INIT</code> 으로 돌아갔다. 링크가 복구되자 spine1 이 응답했고, 다시 <code class="nb" translate="no">ADVANCE</code> 로 전이했다. 삭제된 packet 은 NIC 가 재전송해야 하므로 1,249개가 재전송됐다. <b>LLR 이 있어도 NIC 의 재전송은 필요하다.</b></p>
+<p>차단된 4초 동안 트래픽은 다른 spine 으로 우회하지 않았다. 포트가 down 되지 않아 BGP 가 감지하지 못했기 때문이다. 이런 장애는 <a href="/ko/net/bfd/">BFD</a> 가 감지한다. LLR 카운터에서 먼저 드러날 수도 있다. <code class="nb" translate="no">TX_INIT</code> 이 증가하고 <code class="nb" translate="no">RX_INIT_ECHO</code> 가 그대로인 포트는 peer 의 응답을 받지 못하는 상태다.</p>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">11. 실제 규모</h2>
+<h3>replay buffer 의 최소 크기</h3>
+<p>케이블의 왕복 시간 동안 보내는 양이다. 포트 속도와 케이블 길이에 비례한다. 포트의 FEC 와 MAC 지연은 포함하지 않았다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">케이블</th><th scope="col" class="r">400G</th><th scope="col" class="r">800G</th><th scope="col" class="r">1.6T</th></tr></thead><tbody><tr><th scope="row">5 m</th><td data-l="400G" class="r"><span>2.5 KB</span></td><td data-l="800G" class="r"><span>5.0 KB</span></td><td data-l="1.6T" class="r"><span>10 KB</span></td></tr><tr><th scope="row">40 m</th><td data-l="400G" class="r"><span>20 KB</span></td><td data-l="800G" class="r"><span>40 KB</span></td><td data-l="1.6T" class="r"><span>81 KB</span></td></tr><tr><th scope="row">150 m</th><td data-l="400G" class="r"><span>76 KB</span></td><td data-l="800G" class="r"><span>152 KB</span></td><td data-l="1.6T" class="r"><span>303 KB</span></td></tr><tr><th scope="row">500 m</th><td data-l="400G" class="r"><span>252 KB</span></td><td data-l="800G" class="r"><span>505 KB</span></td><td data-l="1.6T" class="r"><span>1,010 KB</span></td></tr></tbody></table></div>
+<p><a href="https://ethernetalliance.org/wp-content/uploads/2025/12/Ran_TEF_2512.pdf" target="_blank" rel="noopener">UEC 물리 계층 working group 공동 의장의 발표 자료</a>(2025년 12월)에서는 LLR 의 목표 거리를 약 150 m 로 잡고, 400G 포트 하나에 77 ~ 92 KB 가 필요하다고 계산했다. 이 가운데 6 ~ 20 KB 는 FEC 같은 물리 계층의 지연에 해당한다. lane 하나를 200G 포트 하나로 쓰는 1,024포트 스위치라면 포트당 39 KB, 전체 39 MB 가 필요하다. <b>이 메모리만큼 packet buffer 가 줄어든다.</b> 링크가 길수록 필요한 메모리도 커진다. 데이터센터 간 10 km 링크라면 400G 포트 하나에 5 MB 가 필요하다.</p>
+<h3>오류는 소수의 불량 링크에서 발생한다</h3>
+<p><a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격</a> 6.3절에 참고할 계산이 있다. 400G 링크 하나가 Ethernet 규격을 겨우 만족한다면 최악의 경우 7.3분마다 한 번 FEC 로 정정하지 못하는 오류가 발생한다. 규격에서는 대부분의 링크가 이보다 몇 자릿수 양호할 것으로 예상한다. 링크 100,000개 가운데 10개만 불량이고(1분에 한 번 오류) 나머지는 오류가 거의 없다면, 망 전체에서는 <b>6초마다</b> 오류가 발생한다. 그 10개만 조치하면 <b>7일에 한 번</b>이 된다. 망 전체의 오류율은 가장 나쁜 소수의 링크가 결정한다.</p>
+<p>그래서 LLR 활성화와 불량 케이블 식별은 함께 진행해야 한다. LLR 을 활성화하면 작업이 느려지지 않으므로 해당 링크를 즉시 drain 할 필요가 없다. 대신 <code class="nb" translate="no">TX_REPLAY</code> 와 FEC corrected codeword 수로 우선순위를 정해 maintenance window 에 교체한다. FEC 카운터는 오류가 발생하기 전부터 증가한다.</p>
+<h3>지원 현황 (2026년 12월)</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">구성 요소</th><th scope="col">상태</th></tr></thead><tbody><tr><th scope="row">ASIC</th><td data-l="상태"><span>Broadcom Tomahawk Ultra 와 Tomahawk 6 이 LLR 을 지원한다. Keysight 가 각각 400GE 와 1.6T 로 시연했다</span></td></tr><tr><th scope="row">SONiC</th><td data-l="상태"><span>CLI 와 HLD 는 merge 됐다. llrmgrd, llrorch, YANG model 은 아직 merge 되지 않았다. CBFC 는 SAI 정의만 있다</span></td></tr><tr><th scope="row">시험</th><td data-l="상태"><span>SONiC Foundation 의 scale-up 시험 22개를 Alibaba 의 스위치가 모두 통과했다</span></td></tr><tr><th scope="row">NIC, GPU</th><td data-l="상태"><span>선택 기능이다. 스위치만 지원하면 스위치 간 링크만 보호된다. 이 글의 시험망도 같다</span></td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>표의 값은 속도 × 길이 × 2 × 5.05 ns 로 계산했다. 출처: <a href="https://www.storagenewsletter.com/2026/10/21/ocp-global-summit-2026-keysight-showcased-link-layer-retry-interoperability-with-alibaba-cloud/" target="_blank" rel="noopener">Keysight 와 Alibaba Cloud 의 시연</a>, <a href="https://sonicfoundation.dev/?p=2070" target="_blank" rel="noopener">SONiC Foundation 의 시험 결과</a>, <a href="https://github.com/sonic-net/SONiC/blob/master/doc/llr/Link_Layer_Retry_Design.md" target="_blank" rel="noopener">SONiC HLD</a>, <a href="https://github.com/sonic-net/sonic-utilities/pull/4499" target="_blank" rel="noopener">CLI 를 추가한 PR</a>.</li><li>시험의 손실률 1 % 는 심한 경우다. <a href="https://www.comp.nus.edu.sg/~chanmc/papers-by-year/2023-link-guardian.pdf" target="_blank" rel="noopener">LinkGuardian 논문</a>의 표 1에 따르면 Microsoft 데이터센터에서 packet 손상이 발생한 링크 가운데 12.67 % 는 손실률이 0.1 % 이상이었다. 같은 논문은 손상 링크의 약 15 % 는 용량 제약 때문에 비활성화할 수 없다는 연구 결과도 인용한다. 불량 링크를 즉시 제외할 수 없는 기간이 생기고, LLR 은 그 기간에 필요하다.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">12. 권장 설정</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:36.0em"><colgroup><col style="--w:9.0em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">LLR local, remote</th><td data-l="값"><span>링크 양 끝에서 모두 enabled</span></td><td data-l="이유"><span>한쪽만 활성화하면 보호 없이 packet 이 전송된다 (4절)</span></td></tr><tr><th scope="row">CABLE_LENGTH</th><td data-l="값"><span>실제 길이. LLR 과 PFC 가 함께 참조한다</span></td><td data-l="이유"><span>짧게 설정하면 LLR 은 throughput 이 줄고 PFC 는 drop 한다 (7, 8절)</span></td></tr><tr><th scope="row">replay buffer</th><td data-l="값"><span>속도 × 왕복 시간 + 포트의 지연. 400G 40 m 의 예: 67,760 B</span></td><td data-l="이유"><span>작으면 throughput 이 줄고, 크면 PAUSE 를 받은 뒤에도 전송되는 양이 늘어난다 (6, 7절)</span></td></tr><tr><th scope="row">replay timer</th><td data-l="값"><span>왕복 시간보다 길게. 예: 5.5 µs</span></td><td data-l="이유"><span>후속 frame 이 없을 때의 복구 시간이다 (6절)</span></td></tr><tr><th scope="row">init_action</th><td data-l="값"><span>scale-out 은 best_effort, 재전송 없는 scale-up 은 block 을 검토</span></td><td data-l="이유"><span>LLR 초기화가 끝나지 않은 링크로 보호 없이 전송할지 결정한다 (4절)</span></td></tr><tr><th scope="row">CBFC credit</th><td data-l="값"><span>속도 × 왕복 시간 이상. 여유가 있으면 더</span></td><td data-l="이유"><span>부족하면 throughput 이 줄고, 혼잡이 더 빨리 전파된다 (8절)</span></td></tr><tr><th scope="row">CC_Update</th><td data-l="값"><span>항상 활성화</span></td><td data-l="이유"><span>없으면 손실된 credit 이 누적되어 송신이 중단된다 (9절)</span></td></tr><tr><th scope="row">NIC 의 재전송</th><td data-l="값"><span>유지한다</span></td><td data-l="이유"><span>LLR 이 discard 한 것은 NIC 만 복구한다 (10절)</span></td></tr><tr><th scope="row">모니터링</th><td data-l="값"><span>TX_REPLAY, RX_NACK, TX_DISCARD, FEC corrected codeword. 정상 상태에서는 앞의 셋이 0</span></td><td data-l="이유"><span>LLR 이 복구하는 손실은 NIC 에서 보이지 않는다 (5, 11절)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">13. 장애 증상과 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.8em"><colgroup><col style="--w:8.8em"><col style="--w:10.4em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">TX_REPLAY 가 한 포트에서만 증가한다</th><td data-l="원인"><span>케이블, 커넥터, 트랜시버 불량</span></td><td data-l="조치"><span>FEC 카운터를 함께 확인하고, 커넥터를 청소하거나 케이블을 교체한다 (5절)</span></td></tr><tr><th scope="row">TX_INIT 은 증가하고 RX_INIT_ECHO 는 그대로다</th><td data-l="원인"><span>peer 가 LLR 을 활성화하지 않았거나 단방향 장애다</span></td><td data-l="조치"><span>peer 포트의 <code translate="no">show llr interface</code> 를 확인한다. enabled 이면 케이블을 점검한다 (4, 10절)</span></td></tr><tr><th scope="row"><code translate="no">show</code> 는 enabled 인데 profile 이 <code translate="no">-</code> 다</th><td data-l="원인"><span>ini 파일에 이 속도와 길이의 항목이 없다</span></td><td data-l="조치"><span>log 에서 <code translate="no">no INI profile entry</code> 를 확인하고 profile 을 정의한다 (7절)</span></td></tr><tr><th scope="row">손실도 혼잡도 없는데 throughput 이 낮고 PAUSE 가 발생한다</th><td data-l="원인"><span>replay buffer 나 credit 이 케이블 길이에 비해 작다</span></td><td data-l="조치"><span>케이블의 실제 길이를 확인하고 크기를 늘린다 (7, 8절)</span></td></tr><tr><th scope="row">CBFC 링크의 throughput 이 점점 줄다가 0이 된다</th><td data-l="원인"><span>손실된 packet 의 credit 이 반환되지 않는다</span></td><td data-l="조치"><span>CC_Update 가 활성화되어 있는지, 링크에 packet 손실이 있는지 확인한다 (9절)</span></td></tr><tr><th scope="row">TX_DISCARD 가 증가한다</th><td data-l="원인"><span>LLR 이 재전송을 중단했다. 수십 µs 동안 응답이 없었다</span></td><td data-l="조치"><span>포트 flap 인지 단방향 장애인지 확인한다. BFD 를 활성화한다 (10절)</span></td></tr><tr><th scope="row">LLR 이 정상인데 NIC 의 timeout 이 계속 발생한다</th><td data-l="원인"><span>queue 에서 drop 되거나, LLR 이 없는 서버 측 링크에서 손실된다</span></td><td data-l="조치"><span>스위치의 drop 카운터와 서버 측 포트의 FEC, CRC 오류를 확인한다</span></td></tr></tbody></table></div>
+<p><b>먼저 손실 위치를 확인한다.</b> drop 카운터가 증가하면 queue 에서의 손실이고, trimming, ECN, PFC, CBFC 로 대응한다. replay 나 FEC 오류가 증가하면 링크 손실이고, LLR 과 정비로 대응한다.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">14. 주요 명령어</h2>
+<p>명령 9개를 모두 leaf1 에서 실행해 확인했다. LLR 명령은 SONiC 202611에 포함된 것이고, ASIC 과 SONiC 이 LLR 을 지원해야 동작한다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">기능</th></tr></thead><tbody><tr><td translate="no">sonic-db-cli STATE_DB HGET &quot;SWITCH_CAPABILITY|<wbr>switch&quot; LLR_CAPABLE</td><td>ASIC 의 LLR 지원 여부</td></tr><tr><td translate="no">show llr interface</td><td>포트별 활성화 여부와 profile 이름. CONFIG_DB 의 값이다</td></tr><tr><td translate="no">show llr profile</td><td>replay buffer 의 크기와 timer</td></tr><tr><td translate="no">sudo config llr interface mode Ethernet0 static</td><td>이 포트의 LLR mode 를 static 으로 설정한다. 협상 없이 동작한다</td></tr><tr><td translate="no">sudo config llr interface local Ethernet0 enabled</td><td>수신 방향을 활성화한다</td></tr><tr><td translate="no">sudo config llr interface remote Ethernet0 enabled</td><td>송신 방향을 활성화한다</td></tr><tr><td translate="no">show llr counters</td><td>sequence number 를 부여해 보낸 frame, 재전송 횟수, ACK 와 NACK</td></tr><tr><td translate="no">show llr counters detailed Ethernet0</td><td>한 포트의 모든 카운터</td></tr><tr><td translate="no">show interfaces counters fec-stats</td><td>포트별 FEC corrected / uncorrectable codeword. 가상 스위치에서는 N/A</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">15. 확인하지 못한 것</h2>
+<ul><li>실제 ASIC 과 케이블. LLR 과 CBFC 는 스위치 안의 Python 프로그램이 처리했다. FEC 와 MAC 의 지연, preamble 안의 sequence number, frame 안에 삽입하는 control ordered set 은 반영하지 않았다.</li><li>SONiC 의 llrmgrd 와 llrorch. 아직 merge 되지 않은 PR 을 읽고 같은 규칙으로 구현한 <code class="nb" translate="no">llrmgr.py</code> 를 썼다. merge 될 때 이름과 동작이 바뀔 수 있다.</li><li>LLDP 협상과 virtual channel 32개. 이 글에서는 static 설정과 channel 하나만 사용했다.</li><li>서버 측 링크의 LLR. NIC 도 지원해야 하므로 시험하지 않았다.</li><li>LLR 을 활성화했을 때의 PFC headroom. 재전송 frame 은 PAUSE 로 중단되지 않으므로 headroom 을 늘려야 하는지 확인이 필요하다.</li><li>운영 중인 AI 클러스터에서 LLR 과 CBFC 의 효과. Slingshot 외에는 공개된 수치를 찾지 못했다.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>규격: <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet specification 1.1</a> · <a href="https://www.opencompute.org/documents/ocp-esun-network-operator-requirements-base-specification-rev-1-0-final-pdf" target="_blank" rel="noopener">OCP ESUN 1.0</a> · <a href="https://www.opencompute.org/documents/ocp-sue-spec-final-pdf-1/" target="_blank" rel="noopener">OCP SUE</a> · <a href="https://grouper.ieee.org/groups/802/1/files/public/docs2014/new-dcb-crupnicoff-ibcreditstutorial-0314.pdf" target="_blank" rel="noopener">InfiniBand credit-based flow control (IEEE 802.1, 2014)</a></span><span>논문과 발표: <a href="https://arxiv.org/abs/2508.08906" target="_blank" rel="noopener">Ultra Ethernet&#x27;s design principles (2025)</a> · <a href="https://www.comp.nus.edu.sg/~chanmc/papers-by-year/2023-link-guardian.pdf" target="_blank" rel="noopener">LinkGuardian (SIGCOMM 2023)</a> · <a href="https://arxiv.org/abs/2610.41707" target="_blank" rel="noopener">Ordered Chaos (2026)</a> · <a href="https://arxiv.org/abs/2008.08886" target="_blank" rel="noopener">Slingshot (2020)</a> · <a href="https://arxiv.org/abs/2512.04291" target="_blank" rel="noopener">The network of Aurora (2025)</a> · <a href="https://ethernetalliance.org/wp-content/uploads/2025/12/Ran_TEF_2512.pdf" target="_blank" rel="noopener">Ran: LLR and the PHY (TEF 2025)</a></span><span>제품과 시험: <a href="https://www.storagenewsletter.com/2026/10/21/ocp-global-summit-2026-keysight-showcased-link-layer-retry-interoperability-with-alibaba-cloud/" target="_blank" rel="noopener">Keysight and Alibaba Cloud (press release, StorageNewsletter, 2026)</a> · <a href="https://sonicfoundation.dev/?p=2070" target="_blank" rel="noopener">SONiC Foundation: scale-up tests</a> · <a href="https://docs.nvidia.com/datacenter/dcgm/latest/learn/core-services/topology-and-links.html" target="_blank" rel="noopener">NVIDIA DCGM: NVLink</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/llr/Link_Layer_Retry_Design.md" target="_blank" rel="noopener">LLR design</a> · <a href="https://github.com/sonic-net/sonic-utilities/pull/4499" target="_blank" rel="noopener">sonic-utilities #4499</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/4528" target="_blank" rel="noopener">sonic-swss #4528</a> · <a href="https://github.com/sonic-net/sonic-buildimage/pull/27028" target="_blank" rel="noopener">sonic-buildimage #27028</a> · <a href="https://github.com/opencomputeproject/SAI/pull/2263" target="_blank" rel="noopener">SAI #2263</a></span><span>관련 글: <a href="/ko/net/pfc/">PFC 와 watchdog</a> · <a href="/ko/net/trimming/">Packet trimming</a> · <a href="/ko/net/ecn/">ECN 과 DCQCN</a> · <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> · <a href="/ko/ai-infra/pcie-gen5/">PCIe 5.0</a> · <a href="/ko/net/ip-plan/">기준망과 IP 설계</a></span><span>시험 환경: 2026-12-26, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 스위치를 새로 만든 뒤 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다.</span><span>문서와 소스는 2026년 12월 26일에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="llr-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 18 / 25</a> <a class="site-order-pn" href="/ko/net/trimming/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">Packet trimming: payload 를 제거하고 헤더를 전달하는 손실 통지</span></a> <a class="site-order-pn" href="/ko/net/gnmi/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">gNMI: ON_CHANGE 와 SAMPLE 구독, 그리고 연결 감시</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

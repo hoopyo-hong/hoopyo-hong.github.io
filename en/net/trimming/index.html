@@ -1,0 +1,1205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Packet trimming: loss notification by removing the payload and forwarding the header</title>
+<meta name="description" content="In AI networks without PFC, loss detection time determines performance. Recovery with trimming on SONiC is compared with timeouts and OOO detection, and the delay is measured with queue thresholds of 1 MB and 55 KB. The page also covers path selection by trim location and mismatched switch and NIC settings that render trimming ineffective."><meta property="og:title" content="Packet trimming: loss notification by removing the payload and forwarding the header"><meta property="og:description" content="In AI networks without PFC, loss detection time determines performance. Recovery with trimming on SONiC is compared with timeouts and OOO detection, and the delay is measured with queue thresholds of 1 MB and 55 KB. The page also covers path selection by trim location and mismatched switch and NIC settings that render trimming ineffective."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/trimming/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/trimming/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/trimming/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/trimming/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("trimming-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 17 · congestion and loss</span>
+<h1>Packet trimming: loss notification by removing the payload and forwarding the header</h1><p class="lede">Packet trimming is a feature in which a switch with a full queue does not drop a packet but <b>keeps only its leading part and forwards it to the receiving NIC with priority.</b> The payload is lost, but which packet was lost is reported immediately. The receiving NIC requests retransmission of that packet only, and the sending NIC does not wait for a timeout. It is one of the methods by which recent AI networks recover quickly from loss with PFC disabled. This page starts from the settings without PFC that SONiC provides, enables trimming, and measures how much faster recovery becomes. It then examines how far the queue threshold can be lowered when trimming is in place, how the trim location is used for path selection, and what happens when the settings do not match.</p>
+<div class="keep"><p><b>Key points</b></p><ol class="keep3">
+<li><b>Trimming does not reduce congestion. It only reports loss immediately.</b> The completion time of the same incast was 97 µs when waiting for timeouts and 63 µs with trimming; in an ideal network it is 62 µs. The number of retransmitted packets did not decrease.</li>
+<li><b>The queue threshold can therefore be lowered.</b> Lowering the threshold from 1 MB to 55 KB reduced the P99 packet delay from 17 to 1.7 µs. The completion time increased slightly, from 125 to 132 µs. Lowering the threshold without trimming results in 252 to 645 µs.</li>
+<li><b>The same DSCP must be configured on switches and NICs.</b> Even if a switch trims correctly, there is no benefit unless the NICs recognize that DSCP. Loss from causes other than congestion, such as packets corrupted on a link, cannot be detected by trimming.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">0</b><span>trimmed packets when traffic stays within its rail, as designed</span></div><div><b class="k">4,042 → 256 B</b><span>size of a packet before and after trimming, with the default of Cumulus Linux (256 B)</span></div><div><b class="k">97 → 63 µs</b><span>completion time of an incast of 192 messages (ideal network: 62 µs)</span></div><div><b class="k">17 → 1.7 µs</b><span>P99 packet delay with the queue threshold lowered from 1 MB to 55 KB</span></div><div><b class="k">73 → 98 %</b><span>packets of another job that arrived untrimmed, before and after path avoidance by trim location</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Why it is used</a></li><li><a href="#plan">Test network and IP plan</a></li><li><a href="#before">Trimming disabled</a></li><li><a href="#set">Settings</a></li><li><a href="#state">Resulting state</a></li><li><a href="#inside">Trimmed packet forwarding</a></li><li><a href="#short">Shallow queue</a></li><li><a href="#where">Trim location</a></li><li><a href="#wrong">Mismatched settings</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres use packet trimming</h2>
+<p><a href="/en/net/ecn/">The page on ECN</a> covered congestion control, which acts only after a queue has built up. If the buffer fills before congestion control reacts, the packet is dropped, and the receiver detects the loss only when subsequent packets arrive or a timeout expires. A switch with trimming <b>keeps only the leading part of the packet instead of dropping it, and sends it to a separate queue.</b> This queue is nearly empty, so the trimmed packet is forwarded ahead of the queued data. The remaining header carries the packet number, so the receiver immediately requests retransmission of that packet only. Trimming does not recover the payload; it reports the lost packet immediately.</p>
+<h3>Three loss detection methods</h3>
+<p>With PFC enabled, a switch pauses transmission before its buffer fills, so there is no loss due to congestion. However, traffic unrelated to the congestion is paused as well. For this reason, AI networks without PFC are also in operation. <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC</a>, developed by OpenAI, Microsoft and others, assumes best-effort (lossy) Ethernet with PFC disabled. Without PFC, packets can be lost, and <b>how quickly loss is detected determines performance</b>, because a collective completes only when its last packet has arrived.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 340" role="img" aria-label="The timeout waits for 65.5 µs, OOO detection needs ACKs of subsequent packets, and a trimmed packet triggers an immediate NACK" style="min-width:820px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="158.0" y="18.0" class="t tb keep" text-anchor="middle">wait for the timeout</text><text x="158.0" y="35.0" class="t sm" text-anchor="middle">loss unknown until expiry</text><text x="48.0" y="58.0" class="t sm" text-anchor="middle">sender</text><line x1="48" y1="66" x2="48" y2="330" class="life"/><text x="158.0" y="58.0" class="t sm" text-anchor="middle">switch</text><line x1="158" y1="66" x2="158" y2="330" class="life"/><text x="268.0" y="58.0" class="t sm" text-anchor="middle">receiver</text><line x1="268" y1="66" x2="268" y2="330" class="life"/><text x="40.0" y="82.0" class="t sm tn" text-anchor="end">1</text><line x1="48.0" y1="78.0" x2="264.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><text x="40.0" y="99.0" class="t sm tn" text-anchor="end">2</text><line x1="48.0" y1="95.0" x2="153.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><path d="M153,108 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="40.0" y="116.0" class="t sm tn" text-anchor="end">3</text><line x1="48.0" y1="112.0" x2="264.0" y2="146.0" class="ar" marker-end="url(#ah-w)"/><path d="M268,146 L53,180" class="ar dash" marker-end="url(#ah-w)"/><rect x="43" y="112" width="10" height="176" class="bar hot"/><text x="62.0" y="238.0" class="t sm tb tn" text-anchor="start">65.5 µs</text><line x1="48.0" y1="288.0" x2="264.0" y2="322.0" class="ar" marker-end="url(#ah-w)"/><text x="40.0" y="292.0" class="t sm tb tn" text-anchor="end">2</text><text x="146.0" y="328.0" class="t sm hl" text-anchor="start">retransmit 2</text><text x="470.0" y="18.0" class="t tb keep" text-anchor="middle">detect by OOO</text><text x="470.0" y="35.0" class="t sm" text-anchor="middle">needs subsequent packets</text><text x="360.0" y="58.0" class="t sm" text-anchor="middle">sender</text><line x1="360" y1="66" x2="360" y2="330" class="life"/><text x="470.0" y="58.0" class="t sm" text-anchor="middle">switch</text><line x1="470" y1="66" x2="470" y2="330" class="life"/><text x="580.0" y="58.0" class="t sm" text-anchor="middle">receiver</text><line x1="580" y1="66" x2="580" y2="330" class="life"/><text x="352.0" y="82.0" class="t sm tn" text-anchor="end">1</text><line x1="360.0" y1="78.0" x2="576.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="99.0" class="t sm tn" text-anchor="end">2</text><line x1="360.0" y1="95.0" x2="465.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><path d="M465,108 l10,10 m0,-10 l-10,10" class="gone" fill="none"/><text x="352.0" y="116.0" class="t sm tn" text-anchor="end">3</text><line x1="360.0" y1="112.0" x2="576.0" y2="146.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="133.0" class="t sm tn" text-anchor="end">4</text><line x1="360.0" y1="129.0" x2="576.0" y2="163.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="150.0" class="t sm tn" text-anchor="end">5</text><line x1="360.0" y1="146.0" x2="576.0" y2="180.0" class="ar" marker-end="url(#ah-w)"/><path d="M580,146 L365,180" class="ar dash" marker-end="url(#ah-w)"/><path d="M580,163 L365,197" class="ar dash" marker-end="url(#ah-w)"/><path d="M580,180 L365,214" class="ar dash" marker-end="url(#ah-w)"/><line x1="360.0" y1="226.0" x2="576.0" y2="260.0" class="ar" marker-end="url(#ah-w)"/><text x="352.0" y="230.0" class="t sm tb tn" text-anchor="end">2</text><text x="458.0" y="266.0" class="t sm hl" text-anchor="start">retransmit 2</text><text x="782.0" y="18.0" class="t tb keep" text-anchor="middle">receive the trimmed packet</text><text x="782.0" y="35.0" class="t sm" text-anchor="middle">detected after one RTT</text><text x="672.0" y="58.0" class="t sm" text-anchor="middle">sender</text><line x1="672" y1="66" x2="672" y2="330" class="life"/><text x="782.0" y="58.0" class="t sm" text-anchor="middle">switch</text><line x1="782" y1="66" x2="782" y2="330" class="life"/><text x="892.0" y="58.0" class="t sm" text-anchor="middle">receiver</text><line x1="892" y1="66" x2="892" y2="330" class="life"/><text x="664.0" y="82.0" class="t sm tn" text-anchor="end">1</text><line x1="672.0" y1="78.0" x2="888.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><text x="664.0" y="99.0" class="t sm tn" text-anchor="end">2</text><line x1="672.0" y1="95.0" x2="777.0" y2="112.0" class="ar" marker-end="url(#ah-w)"/><circle cx="782" cy="113" r="5" class="dot node"/><line x1="787" y1="113" x2="888" y2="127" class="ln a" stroke-dasharray="5 4" marker-end="url(#ah-w)"/><text x="664.0" y="116.0" class="t sm tn" text-anchor="end">3</text><line x1="672.0" y1="112.0" x2="888.0" y2="146.0" class="ar" marker-end="url(#ah-w)"/><path d="M892,128 L677,162" class="ar dash" marker-end="url(#ah-w)"/><text x="798.0" y="160.0" class="t sm tb tn hl" text-anchor="start">NACK 2</text><line x1="672.0" y1="170.0" x2="888.0" y2="204.0" class="ar" marker-end="url(#ah-w)"/><text x="664.0" y="174.0" class="t sm tb tn" text-anchor="end">2</text><text x="770.0" y="210.0" class="t sm hl" text-anchor="start">retransmit 2</text></svg></div><figcaption>Figure 1. Three methods by which a sending NIC detects that a switch could not forward packet 2. Time runs from top to bottom and is not to scale. The method in the middle works only with enough subsequent packets. If the end of a message is lost, the sender waits for the timeout, as on the left.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Method</th><th scope="col">Detection time</th><th scope="col">Limitation</th></tr></thead><tbody><tr><th scope="row">Timeout</th><td data-l="Detection time"><span>after 65.5 µs, about 60 times the RTT</span></td><td data-l="Limitation"><span>a 400G link can carry 3.3 MB in this time; a shorter timeout also retransmits packets that are only delayed</span></td></tr><tr><th scope="row">OOO (out-of-order) detection</th><td data-l="Detection time"><span>after several subsequent packets have arrived</span></td><td data-l="Limitation"><span>packet spraying reorders packets even without loss; the end of a message has no subsequent packets</span></td></tr><tr><th scope="row">Trimming</th><td data-l="Detection time"><span>after one RTT: 1.1 µs plus queuing delay</span></td><td data-l="Limitation"><span>detects only loss due to congestion; requires support in both switches and NICs</span></td></tr></tbody></table></div>
+<h3>Adoption as of 2026</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Item</th><th scope="col">How it is used</th></tr></thead><tbody><tr><th scope="row">MRC (OpenAI, Microsoft and others)</th><td data-l="How it is used"><span>Microsoft Fairwater runs MRC with PFC disabled: packet spraying over many paths and a NACK for each trimmed packet. <b>Loss without trimming indicates a path failure</b></span></td></tr><tr><th scope="row">Ultra Ethernet 1.1</th><td data-l="How it is used"><span>optional in switches, but NICs must be able to process trimmed packets. The recommended queue threshold is one BDP with trimming, and two to five BDP without</span></td></tr><tr><th scope="row">NVIDIA Spectrum (Cumulus Linux 5.19)</th><td data-l="How it is used"><span>enabled by default in the RoCE profile without PFC (lossy multi TC), on Spectrum-4 and later</span></td></tr><tr><th scope="row">SONiC 202511 ~</th><td data-l="How it is used"><span>provides settings and counters; disabled by default, enabled by the operator</span></td></tr></tbody></table></div>
+<h3>Trimming is not intended for continuous operation either</h3>
+<p>A trimmed packet has already consumed the bandwidth of the upstream links before losing its payload. The retransmission uses the same links once more. If traffic stays within its rail and there are enough uplinks, no trimming occurs. <a href="/en/net/switch-burst/">The page on bursts</a> sets out the principle, which applies here as well: <b>trimmed packets that occur continuously during normal operation indicate a problem with placement or settings.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>The source for Fairwater is <a href="https://techcommunity.microsoft.com/blog/azurehighperformancecomputingblog/building-resilient-networks-for-ai-supercomputers/4516919" target="_blank" rel="noopener">an article by Microsoft</a> (May 2026). How MRC distinguishes between types of loss is described in <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">the MRC paper</a> (2026) and <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">its transport paper</a>. Not every loss is a failure, so MRC re-checks the paths it has excluded with probes. In <a href="https://www.opencompute.org/documents/ocp-mrc-1-0-pdf/" target="_blank" rel="noopener">the MRC 1.0 specification by OCP</a>, receiving trimmed packets is mandatory, and generating NACKs is an optional feature determined by negotiation.</li><li>In the <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet specification 1.1</a>, section 3.6.4.4 has the requirements for NICs and switches, section 3.6.17 the recommended thresholds, and section 4.1 the trimming rules. The BDP (bandwidth-delay product) is link speed × RTT: 55 KB for 400 Gbit/s and 1.1 µs. Section 4.1 also summarizes the history of trimming: <a href="https://www.usenix.org/conference/nsdi14/technical-sessions/presentation/cheng" target="_blank" rel="noopener">Cutting Payload</a> (NSDI 2014) placed trimmed packets in the same queue as data, and NDP (SIGCOMM 2017) then forwarded them with priority in a separate queue.</li><li>65.5 µs is the value of the timeout formula in <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">the MRC paper</a>, 1.024 × 2^n µs, for n = 6. <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">The Ultra Ethernet specification</a> has an example that uses 30 µs as the initial value. The actual value is set according to the scale of the network.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. Test network and IP plan: DSCPs and three queues</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 392" role="img" aria-label="Packets from both NICs of tray1 concentrate at the port of leaf2 toward tray2 rail1" style="min-width:820px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="300.0" y1="60.0" x2="300.0" y2="142.0" class="wire r0"/><line x1="594.0" y1="60.0" x2="346.0" y2="142.0" class="wire r0"/><line x1="346.0" y1="60.0" x2="594.0" y2="142.0" class="wire r0"/><line x1="640.0" y1="60.0" x2="640.0" y2="142.0" class="wire r0"/><line x1="257.0" y1="190.0" x2="214.0" y2="268.0" class="wire r0"/><line x1="343.0" y1="190.0" x2="386.0" y2="268.0" class="wire"/><line x1="597.0" y1="190.0" x2="554.0" y2="268.0" class="wire r0"/><line x1="683.0" y1="190.0" x2="726.0" y2="268.0" class="wire r0"/><rect x="220.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="300.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="560.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="640.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="220.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="300.0" y="171.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="560.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="640.0" y="171.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="140.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="214.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="214.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><rect x="312.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="386.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail0</text><text x="386.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.2</text><rect x="480.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="554.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail1</text><text x="554.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.0</text><rect x="652.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="726.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="726.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><circle cx="700" cy="226" r="12" class="dot node"/><text x="700.0" y="230.0" class="t sm tb tn keep onfill" text-anchor="middle">1</text><circle cx="726" cy="350" r="12" class="dot node"/><text x="726.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">2</text><circle cx="214" cy="350" r="12" class="dot node"/><text x="214.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">3</text><circle cx="554" cy="350" r="12" class="dot node"/><text x="554.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">3</text><text x="214.0" y="380.0" class="t sm tb keep" text-anchor="middle">sending NIC: retransmits</text><text x="554.0" y="380.0" class="t sm tb keep" text-anchor="middle">sending NIC</text><text x="746.0" y="380.0" class="t sm tb keep" text-anchor="middle">receiving NIC: NACK</text><text x="724.0" y="222.0" class="t sm tb keep" text-anchor="start">the port with a full</text><text x="724.0" y="239.0" class="t sm tb keep" text-anchor="start">queue 3: trims or drops</text><text x="14.0" y="28.0" class="t tb sm keep" text-anchor="start">DSCP → queue</text><text x="14.0" y="50.0" class="t sm tn" text-anchor="start">5</text><text x="62.0" y="50.0" class="t sm tn" text-anchor="start">→ 3</text><text x="94.0" y="50.0" class="t sm" text-anchor="start">data</text><text x="14.0" y="68.0" class="t sm tn" text-anchor="start">11, 21</text><text x="62.0" y="68.0" class="t sm tn" text-anchor="start">→ 4</text><text x="94.0" y="68.0" class="t sm" text-anchor="start">trimmed packets</text><text x="14.0" y="86.0" class="t sm tn" text-anchor="start">48</text><text x="62.0" y="86.0" class="t sm tn" text-anchor="start">→ 5</text><text x="94.0" y="86.0" class="t sm" text-anchor="start">ACK, NACK</text></svg></div><figcaption>Figure 2. The test network and the incast of this page. When both NICs of tray1 send to tray2 rail1 at the same time, packets concentrate at the port of leaf2 toward tray2 rail1 (1). The NIC that receives a trimmed packet (2) sends a NACK, and the sending NIC (3) retransmits only that packet.</figcaption></figure>
+<p><a href="/en/net/ip-plan/">The reference network</a> is used here with its E-W network; the addresses are unchanged. In addition to the IP plan, trimming requires a <b>DSCP plan</b>. Data, trimmed packets and control packets use different DSCPs, and every switch must map each DSCP to the same queue.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Packet</th><th scope="col">From → to</th><th scope="col">DSCP</th><th scope="col">Queue</th></tr></thead><tbody><tr><th scope="row">data (4,042 B)</th><td data-l="From → to"><span>172.16.0.0 → 172.16.64.2</span></td><td data-l="DSCP"><span>5</span></td><td data-l="Queue"><span>3; trims when full</span></td></tr><tr><th scope="row">trimmed packet (256 B)</th><td data-l="From → to"><span>same as the data</span></td><td data-l="DSCP"><span>11 (and 21 in section 8)</span></td><td data-l="Queue"><span>4</span></td></tr><tr><th scope="row">ACK, NACK</th><td data-l="From → to"><span>172.16.64.2 → 172.16.0.0</span></td><td data-l="DSCP"><span>48</span></td><td data-l="Queue"><span>5</span></td></tr></tbody></table></div>
+<p>These values are from <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/device/mellanox/x86_64-nvidia_sn5600-r0/Mellanox-SN5600-C256S1" target="_blank" rel="noopener">the template without PFC that SONiC provides for the SN5600</a> (<code class="nb" translate="no">Mellanox-SN5600-C256S1</code>). NVIDIA Cumulus Linux uses the same values in its RoCE profile without PFC. A single data queue can grow to about 1 MB, depending on the free space in the shared buffer, and the trim queue and the data queues share the link bandwidth by DWRR.</p>
+<p>As on <a href="/en/net/ecn/">the last two pages</a>, programs replace the switch ASIC and the server NICs. <code class="nb" translate="no">asic.py</code> trims packets according to the settings that SONiC has written to ASIC_DB. <code class="nb" translate="no">nic.py</code> emulates the behavior of a recent NIC: it distributes packets over 16 paths, retransmits only lost packets, and limits the number of unacknowledged packets (its window). The links run at 20 Mbit/s instead of 400 Gbit/s, but <b>all times in the outputs are converted to 400 Gbit/s.</b></p>
+<p>Save the four files in the directory of the reference network.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: the address table with the DSCPs and the NIC values added</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: packet trimming
+# switch  its role in SONiC&#x27;s templates  ports that carry RDMA: to trays / to other switches
+trim    leaf1   ToRRouter   Ethernet16=tray1  Ethernet20=tray2  Ethernet0=spine1  Ethernet4=spine2
+trim    leaf2   ToRRouter   Ethernet16=tray1  Ethernet20=tray2  Ethernet0=spine1  Ethernet4=spine2
+trim    spine1  LeafRouter  Ethernet0=leaf1   Ethernet4=leaf2
+trim    spine2  LeafRouter  Ethernet0=leaf1   Ethernet4=leaf2
+# DSCP: data goes into queue 3, control (ACK, NACK) into queue 5, cut packets into queue 4
+dscp    data 5  control 48  fabric 11  last 21
+# every cable carries 20 Mbit/s instead of 400 Gbit/s, so time runs 20,000 times slower.  One metre of cable takes 5.05 ns, here 101 us
+speed   bits 20000000
+cable   tray-leaf 5   leaf-spine 40
+# the NICs, in real units: us, and packets of 4,042 bytes.  start: what the longest round trip without queues (1.1 us) holds
+nic     start 14  target 1.1  timeout 65.5  avoid 100  paths 16
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">trim.sh</code>: applies the template, enables and disables trimming, reads the counters</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-trim" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-trim" translate="no"><code>#!/bin/bash
+# trim.sh: packet trimming on the switches named in plan.txt.   (run as root, after bgp.sh)
+#   cables                     gives every cable its length, the time that a packet travels, and tells SONiC that the ports have 400 Gbit/s
+#   lossy                      the buffer and QoS settings that SONiC ships for an SN5600 without PFC
+#   asic                       starts asic.py on every switch, with all counters at 0
+#   on SIZE DSCP QUEUE [SWITCH]    cuts packets that do not fit into queue 3, instead of dropping them
+#   off [SWITCH]               drops them again
+#   ports SIZE TC QUEUE        the DSCP of a cut packet depends on the port: one for ports to trays, one for ports to switches
+#   depth BYTES                queue 3 holds at most so much, and ECN begins at a fifth of it; &quot;shipped&quot; goes back to SONiC&#x27;s values
+#   corrupt SWITCH:PORT N      this cable loses N percent of the packets, as a bad connector does
+#   cut                        what every switch has cut, sent and dropped since asic.py started
+#   stop                       stops asic.py
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+switches=$(awk &#x27;$1 == &quot;trim&quot; { print $2 }&#x27; plan.txt)
+ports() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;trim&quot; &amp;&amp; $2 == s { for (i = 4; i &lt;= NF; i++) { split($i, a, &quot;=&quot;); print a[1], a[2] } }&#x27; plan.txt; }
+word() { awk -v k=&quot;$1&quot; -v n=&quot;$2&quot; &#x27;$1 == k { print $n }&#x27; plan.txt; }
+each() { for s in ${2:-$switches}; do L &quot;$s&quot; &quot;$1&quot; &amp; done; wait; }
+long() { tc qdisc replace dev &quot;$1&quot; root netem delay &quot;$(($2 * 101))us&quot; limit 100000; }
+data=&#x27;$(sonic-db-cli CONFIG_DB KEYS &quot;BUFFER_PROFILE|queue3_*&quot; | cut -d&quot;|&quot; -f2)&#x27;                 # the profiles of queue 3
+case ${1:-} in
+cables)
+  for d in leaf1-p{1,2} leaf2-p{1,2} spine1-p{1,2} spine2-p{1,2}; do long &quot;$d&quot; &quot;$(word cable 5)&quot;; done
+  for d in leaf1-p{5,6} leaf2-p{5,6} tray1-p{1,2} tray2-p{1,2}; do long &quot;$d&quot; &quot;$(word cable 3)&quot;; done
+  for s in $switches; do L &quot;$s&quot; &quot;for p in $(ports &quot;$s&quot; | cut -d&#x27; &#x27; -f1 | paste -sd&#x27; &#x27;); do sudo config interface speed \$p 400000; done&quot; &amp; done; wait; sleep 5
+  for t in &quot;tray1 172.16.0.0 172.16.64.2&quot; &quot;tray2 172.16.0.2 172.16.64.0&quot;; do                # a new speed takes the port down and up
+    set -- $t; until ip netns exec &quot;$1&quot; ping -c 1 -W 1 -I &quot;$2&quot; &quot;$3&quot; &gt; /dev/null; do sleep 1; done; done ;;
+lossy)
+  for s in $switches; do
+    role=$(awk -v s=&quot;$s&quot; &#x27;$1 == &quot;trim&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt)
+    c=&quot;sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; type $role &gt; /dev/null&quot;
+    while read -r p n; do r=$(awk -v s=&quot;$n&quot; &#x27;$1 == &quot;trim&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt)
+      c+=&quot;; sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_NEIGHBOR|$p&#x27; name $n &gt; /dev/null; sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_NEIGHBOR_METADATA|$n&#x27; type ${r:-Server} &gt; /dev/null&quot;; done &lt; &lt;(ports &quot;$s&quot;)
+    L &quot;$s&quot; &quot;$c; X=/usr/share/sonic/device/x86_64-kvm_x86_64-r0/Mellanox-SN5600-C256S1
+      sudo sonic-cfggen -d -t \$X/buffers.json.j2,config-db -t \$X/qos.json.j2,config-db -y /etc/sonic/sonic_version.yml --write-to-db&quot; &amp; done; wait; sleep 10 ;;
+asic)
+  for s in $switches; do
+    L &quot;$s&quot; &quot;echo $(base64 -w0 asic.py) | base64 -d | sudo tee /usr/local/bin/asic.py &gt; /dev/null; sudo systemctl stop asic 2&gt; /dev/null; docker exec swss swssloglevel -l WARN -c syncd &gt; /dev/null
+      printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/asic.py $(word speed 3) $(ports &quot;$s&quot; | cut -d&#x27; &#x27; -f1 | paste -sd&#x27; &#x27;)\nRestart=on-failure\n&#x27; | sudo tee /etc/systemd/system/asic.service &gt; /dev/null
+      sudo counterpoll queue interval 1000 &gt; /dev/null; sudo counterpoll watermark interval 1000 &gt; /dev/null; sudo systemctl daemon-reload; sudo systemctl start asic; sleep 3&quot; &amp; done; wait; sleep 1 ;;
+on) each &quot;for p in $data; do sudo config mmu -p \$p -t on &gt; /dev/null; done; sudo config switch-trimming global --size $2 --dscp $3 --queue $4&quot; &quot;${5:-}&quot;; sleep 1 ;;
+off) each &quot;for p in $data; do sudo config mmu -p \$p -t off &gt; /dev/null; done&quot; &quot;${2:-}&quot;; sleep 1 ;;
+ports)
+  for s in $switches; do c=
+    while read -r p n; do case $n in tray*) m=TO_TRAY ;; *) m=TO_SWITCH ;; esac; c+=&quot;; sonic-db-cli CONFIG_DB HSET &#x27;PORT_QOS_MAP|$p&#x27; tc_to_dscp_map $m &gt; /dev/null&quot;; done &lt; &lt;(ports &quot;$s&quot;)
+    L &quot;$s&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;TC_TO_DSCP_MAP|TO_TRAY&#x27; $3 $(word dscp 9) &gt; /dev/null; sonic-db-cli CONFIG_DB HSET &#x27;TC_TO_DSCP_MAP|TO_SWITCH&#x27; $3 $(word dscp 7) &gt; /dev/null; sleep 1$c
+      sudo config switch-trimming global --size $2 --dscp from-tc --tc $3 --queue $4&quot; &amp; done; wait; sleep 1 ;;
+depth)
+  if [ &quot;$2&quot; = shipped ]; then c= e=&quot;166912 282624 5&quot;; else e=&quot;$(($2 / 5)) $(($2 * 4 / 5)) 100&quot;
+    c=&quot;t=\$(sonic-db-cli CONFIG_DB HGET &#x27;BUFFER_PROFILE|queue3_downlink_lossy_profile&#x27; packet_discard_action)
+      sonic-db-cli CONFIG_DB HSET &#x27;BUFFER_POOL|egress_fixed_pool&#x27; type egress mode static size 13221785 &gt; /dev/null; sleep 1
+      sonic-db-cli CONFIG_DB HSET &#x27;BUFFER_PROFILE|queue3_fixed&#x27; pool egress_fixed_pool size 0 static_th $2 packet_discard_action \${t:-drop} &gt; /dev/null; sleep 1&quot;
+  fi
+  read -r min max most &lt;&lt;&lt; &quot;$e&quot;; c+=$&#x27;\n&#x27;&quot;for w in DOWNLINK UPLINK; do sudo ecnconfig -p AZURE_LOSSY_\${w}_Q3 -gmin $min -gmax $max -gdrop $most &gt; /dev/null; done&quot;
+  for s in $switches; do q=
+    while read -r p n; do case $s-$n in leaf*-tray* | spine*) m=downlink ;; *) m=uplink ;; esac; m=queue3_${m}_lossy_profile; [ &quot;$2&quot; = shipped ] || m=queue3_fixed
+      q+=&quot;; sonic-db-cli CONFIG_DB HSET &#x27;BUFFER_QUEUE|$p|3&#x27; profile $m &gt; /dev/null&quot;; done &lt; &lt;(ports &quot;$s&quot;)
+    L &quot;$s&quot; &quot;$c$q&quot; &amp; done; wait; sleep 2 ;;
+corrupt) d=${2/:/-p}; e=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;); for x in &quot;$d&quot; &quot;${e/:/-p}&quot;; do tc qdisc replace dev &quot;$x&quot; root netem delay &quot;$(($(word cable 5) * 101))us&quot; loss &quot;$3%&quot; limit 100000; done ;;
+stop) each &quot;sudo systemctl stop asic 2&gt; /dev/null; true&quot; ;;
+cut)
+  for s in $switches; do
+    L &quot;$s&quot; &#x27;show queue counters --all&#x27; | awk -v s=&quot;$s&quot; &#x27;/^ *Ethernet/ { gsub(&quot;,&quot;, &quot;&quot;); if ($5 + $7 &gt; 0) printf &quot;%-7s %-11s queue %s: %d cut, %d of them sent, %d dropped; dropped whole: %d\n&quot;, s, $1, substr($2, 3), $7, $8, $9, $5 }&#x27;; done ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">asic.py</code>: program that replaces the ASIC</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-asic" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-asic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;asic.py: the part of a switch ASIC that packet trimming needs, in software.   (trim.sh runs it on every switch, as root)
+It takes its settings from ASIC_DB, where SONiC writes them for a real chip, and carries the RoCE packets through the queues of every port.
+A packet that finds its queue full is dropped, or cut and sent on in the trim queue.  The counters go to the virtual chip of SONiC, so that `show queue counters` sees them.
+  asic.py BITS_PER_SECOND PORT...&quot;&quot;&quot;
+import collections
+import json
+import multiprocessing
+import random
+import re
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+from swsscommon.swsscommon import DBConnector, FieldValuePairs, NotificationProducer, SonicV2Connector
+
+SPEED, PORTS = float(sys.argv[1]), sys.argv[2:]
+QUEUE, PORT, TRIM, PROFILE = &quot;SAI_QUEUE_&quot;, &quot;SAI_PORT_&quot;, &quot;SAI_SWITCH_ATTR_PACKET_TRIM_&quot;, &quot;SAI_BUFFER_PROFILE_ATTR_&quot;
+
+
+def settings(db):                                                            # what SONiC has told the chip
+    asic = lambda kind, oid: (db.get_all(&quot;ASIC_DB&quot;, f&quot;ASIC_STATE:SAI_OBJECT_TYPE_{kind}:{oid}&quot;) or {}) if oid else {}
+    conf = lambda key: db.get_all(&quot;CONFIG_DB&quot;, key) or {}
+    name, seen = {k: db.get_all(&quot;COUNTERS_DB&quot;, f&quot;COUNTERS_{k}_NAME_MAP&quot;) or {} for k in (&quot;PORT&quot;, &quot;QUEUE&quot;)}, {}
+
+    def once(kind, oid, make):                                               # many queues share one profile
+        if (kind, oid) not in seen:
+            seen[kind, oid] = make(asic(kind, oid))
+        return seen[kind, oid]
+
+    def qos(a, b):
+        return lambda m: {x[&quot;key&quot;][a]: x[&quot;value&quot;][b] for x in json.loads(m.get(&quot;SAI_QOS_MAP_ATTR_MAP_TO_VALUE_LIST&quot;, &#x27;{&quot;list&quot;: []}&#x27;))[&quot;list&quot;]}
+
+    def buffer(b):                                                           # pool, its size, alpha, a fixed threshold instead of alpha, and whether to cut
+        n = lambda k: int(b.get(PROFILE + k, 0))
+        return (b.get(PROFILE + &quot;POOL_ID&quot;), once(&quot;BUFFER_POOL&quot;, b.get(PROFILE + &quot;POOL_ID&quot;), lambda x: int(x.get(&quot;SAI_BUFFER_POOL_ATTR_SIZE&quot;, 0))), 2.0 ** n(&quot;SHARED_DYNAMIC_TH&quot;),
+                n(&quot;SHARED_STATIC_TH&quot;) if b.get(PROFILE + &quot;THRESHOLD_MODE&quot;, &quot;&quot;).endswith(&quot;STATIC&quot;) else None, b.get(PROFILE + &quot;PACKET_ADMISSION_FAIL_ACTION&quot;, &quot;&quot;).endswith(&quot;TRIM&quot;))
+
+    def ecn(w):                                                              # from where to where the probability of CE grows, and how far
+        n = lambda k: int(w.get(&quot;SAI_WRED_ATTR_GREEN_&quot; + k, 0))
+        return (n(&quot;MIN_THRESHOLD&quot;), n(&quot;MAX_THRESHOLD&quot;), n(&quot;DROP_PROBABILITY&quot;) / 100) if re.search(&quot;GREEN|ALL&quot;, w.get(&quot;SAI_WRED_ATTR_ECN_MARK_MODE&quot;, &quot;&quot;)) else None
+
+    s = {&quot;oid&quot;: {**{p: name[&quot;PORT&quot;].get(p) for p in PORTS}, **{(p, n): name[&quot;QUEUE&quot;].get(f&quot;{p}:{n}&quot;) for p in PORTS for n in range(8)}}}
+    chip = next((db.get_all(&quot;ASIC_DB&quot;, k) for k in db.keys(&quot;ASIC_DB&quot;, &quot;ASIC_STATE:SAI_OBJECT_TYPE_SWITCH:*&quot;) or []), {})
+    s[&quot;trim&quot;] = (int(chip.get(TRIM + &quot;SIZE&quot;, 128)), int(chip[TRIM + &quot;QUEUE_INDEX&quot;]), chip.get(TRIM + &quot;DSCP_RESOLUTION_MODE&quot;, &quot;&quot;).endswith(&quot;FROM_TC&quot;),
+                 int(chip.get(TRIM + &quot;DSCP_VALUE&quot;, 0)), int(chip.get(TRIM + &quot;TC_VALUE&quot;, 0))) if TRIM + &quot;QUEUE_INDEX&quot; in chip else None
+    for p in PORTS:
+        port, q = asic(&quot;PORT&quot;, s[&quot;oid&quot;][p]), [asic(&quot;QUEUE&quot;, s[&quot;oid&quot;][p, n]) for n in range(8)]
+        to = lambda k, a, b: once(&quot;QOS_MAP&quot;, port.get(PORT + &quot;ATTR_QOS_&quot; + k), qos(a, b))
+        s[p] = {&quot;tc&quot;: to(&quot;DSCP_TO_TC_MAP&quot;, &quot;dscp&quot;, &quot;tc&quot;), &quot;q&quot;: to(&quot;TC_TO_QUEUE_MAP&quot;, &quot;tc&quot;, &quot;qidx&quot;), &quot;dscp&quot;: to(&quot;TC_AND_COLOR_TO_DSCP_MAP&quot;, &quot;tc&quot;, &quot;dscp&quot;),
+                &quot;out&quot;: [once(&quot;BUFFER_PROFILE&quot;, x.get(QUEUE + &quot;ATTR_BUFFER_PROFILE_ID&quot;), buffer) for x in q], &quot;mark&quot;: [once(&quot;WRED&quot;, x.get(QUEUE + &quot;ATTR_WRED_PROFILE_ID&quot;), ecn) for x in q],
+                &quot;weight&quot;: [int(conf(&quot;SCHEDULER|&quot; + conf(f&quot;QUEUE|{p}|{n}&quot;).get(&quot;scheduler&quot;, &quot;-&quot;)).get(&quot;weight&quot;, 1)) for n in range(8)]}
+    s[&quot;route&quot;] = []
+    for key in db.keys(&quot;APPL_DB&quot;, &quot;ROUTE_TABLE:172.16.*&quot;) or []:
+        r, net = db.get_all(&quot;APPL_DB&quot;, key) or {}, key.split(&quot;:&quot;, 1)[1]
+        addr, _, bits = net.partition(&quot;/&quot;)
+        hops = []
+        for port, hop in zip(r.get(&quot;ifname&quot;, &quot;&quot;).split(&quot;,&quot;), r.get(&quot;nexthop&quot;, &quot;&quot;).split(&quot;,&quot;)):
+            for k in [f&quot;NEIGH_TABLE:{port}:{hop}&quot;] if hop not in (&quot;&quot;, &quot;0.0.0.0&quot;) else db.keys(&quot;APPL_DB&quot;, f&quot;NEIGH_TABLE:{port}:172.16.*&quot;) or []:
+                mac = (db.get_all(&quot;APPL_DB&quot;, k) or {}).get(&quot;neigh&quot;)
+                if port in PORTS and mac and mac != &quot;00:00:00:00:00:00&quot;:
+                    hops.append((port, bytes.fromhex((mac + open(f&quot;/sys/class/net/{port}/address&quot;).read().strip()).replace(&quot;:&quot;, &quot;&quot;)) + b&quot;\x08\x00&quot;))
+        s[&quot;route&quot;].append((32 - int(bits or 32), struct.unpack(&quot;!I&quot;, socket.inet_aton(addr))[0], sorted(hops)))
+    s[&quot;route&quot;].sort()                                                        # the longest prefix first
+    return s
+
+
+def redis(*names):
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    db = SonicV2Connector()
+    for name in names:
+        db.connect(name)
+    return db
+
+
+def follow(pipe):                                                            # a process of its own: tells about every change of the settings
+    db, last = redis(&quot;ASIC_DB&quot;, &quot;APPL_DB&quot;, &quot;COUNTERS_DB&quot;, &quot;CONFIG_DB&quot;), None
+    while True:
+        s = settings(db)
+        if s != last:
+            pipe.send(s)
+            last = s
+        time.sleep(0.2)
+
+
+def report(pipe, oids):                                                      # another one: hands the counters to the virtual chip
+    db, told = redis(&quot;ASIC_DB&quot;), {}
+    real = {name: db.get(&quot;ASIC_DB&quot;, &quot;VIDTORID&quot;, oid) for name, oid in oids.items() if oid}
+    chip = NotificationProducer(DBConnector(&quot;ASIC_DB&quot;, 0, True), &quot;SAI_VS_UNITTEST_CHANNEL&quot;)     # the door through which SONiC&#x27;s own tests set counters
+    chip.send(&quot;enable_unittests&quot;, &quot;true&quot;, FieldValuePairs())
+    while True:
+        for name, stats in pipe.recv().items():
+            if name in real and told.get(name) != stats:
+                chip.send(&quot;set_stats&quot;, real[name], FieldValuePairs([(k, str(int(v))) for k, v in stats.items()]))
+                told[name] = stats
+
+
+def kernel(forwards):                                                        # while asic.py runs, the kernel must not forward the same packets
+    tc = lambda *a: subprocess.run([&quot;docker&quot;, &quot;exec&quot;, &quot;swss&quot;, &quot;tc&quot;, *a], stderr=subprocess.DEVNULL)
+    for p in PORTS:
+        tc(&quot;qdisc&quot;, &quot;replace&quot;, &quot;dev&quot;, p, &quot;clsact&quot;)
+        tc(&quot;filter&quot;, &quot;del&quot;, &quot;dev&quot;, p, &quot;ingress&quot;)
+        if not forwards:
+            tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, p, &quot;ingress&quot;, &quot;protocol&quot;, &quot;ip&quot;, &quot;flower&quot;, &quot;ip_proto&quot;, &quot;udp&quot;, &quot;dst_port&quot;, &quot;4791&quot;, &quot;action&quot;, &quot;drop&quot;)
+
+
+def leave(*_):
+    kernel(True)
+    for h in helpers:
+        h.kill()
+    sys.exit(0)
+
+
+here, there = multiprocessing.Pipe()
+counters, chip = multiprocessing.Pipe()
+helpers = [multiprocessing.Process(target=follow, args=(there,), daemon=True)]
+helpers[0].start()
+s = here.recv()
+helpers.append(multiprocessing.Process(target=report, args=(chip, s[&quot;oid&quot;]), daemon=True))
+helpers[1].start()
+kernel(False)
+signal.signal(signal.SIGTERM, leave)
+wire, ports = {}, {}
+for p in PORTS:
+    w = wire[p] = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))    # ETH_P_ALL: sees a packet before the tc filter drops it
+    w.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 25)                             # SO_RCVBUFFORCE
+    w.bind((p, 0))
+    ports[w.fileno()] = p
+poll = select.poll()
+for fd in ports:
+    poll.register(fd, select.POLLIN)
+queue = {(p, n): collections.deque() for p in PORTS for n in range(8)}       # packets waiting to leave
+waiting, used, free = collections.Counter(), collections.Counter(), collections.Counter()    # bytes in a queue, in a pool; when a port has time again
+served, clock = collections.Counter(), collections.Counter()                 # fair queueing by weight, as DWRR does it
+kinds = [&quot;PACKETS&quot;, &quot;BYTES&quot;, &quot;DROPPED_PACKETS&quot;, &quot;TRIM_PACKETS&quot;, &quot;TX_TRIM_PACKETS&quot;, &quot;DROPPED_TRIM_PACKETS&quot;, &quot;WRED_ECN_MARKED_PACKETS&quot;, &quot;SHARED_WATERMARK_BYTES&quot;]
+count = {**{(p, n): dict.fromkeys([QUEUE + &quot;STAT_&quot; + k for k in kinds], 0) for p, n in queue}, **{p: dict.fromkeys([PORT + &quot;STAT_&quot; + k for k in kinds[3:6]], 0) for p in PORTS}}
+high = [collections.Counter(), collections.Counter()]
+tick = told = time.monotonic()
+
+
+def add(p, q, what, n=1):                                                    # one more in a counter of the queue, and for trimming also of the port
+    count[p, q][QUEUE + &quot;STAT_&quot; + what] += n
+    if &quot;TRIM&quot; in what:
+        count[p][PORT + &quot;STAT_&quot; + what] += n
+
+
+def fits(p, q, size):                                                        # admission: a fixed threshold, or alpha times what is still free in the pool
+    pool, total, alpha, fixed, _ = s[p][&quot;out&quot;][q]
+    return waiting[p, q] + size &lt;= (alpha * max(0, total - used[pool]) if fixed is None else fixed)
+
+
+def plus(packet, tos, hops):                                                 # another DSCP/ECN byte, fewer hops, and the checksum that goes with it
+    x = struct.unpack(&quot;!H&quot;, packet[24:26])[0] + 0x100 * hops + packet[15] - tos + 0xFFFF
+    x = (x &amp; 0xFFFF) + (x &gt;&gt; 16)
+    return packet[:15] + bytes([tos]) + packet[16:22] + bytes([packet[22] - hops, 17]) + struct.pack(&quot;!H&quot;, (x &amp; 0xFFFF) + (x &gt;&gt; 16)) + packet[26:]
+
+
+def arrive(p, packet):
+    if packet[12:14] != b&quot;\x08\x00&quot; or packet[23] != 17 or packet[36:38] != b&quot;\x12\xb7&quot;:
+        return                                                               # only RoCE: UDP to port 4791
+    to = struct.unpack(&quot;!I&quot;, packet[30:34])[0]
+    hops = next((h for bits, net, h in s[&quot;route&quot;] if to &gt;&gt; bits == net &gt;&gt; bits and h), None)
+    if not hops or packet[22] &lt; 2:
+        return
+    out, head = hops[struct.unpack(&quot;!H&quot;, packet[34:36])[0] % len(hops)]      # the source port chooses the cable: even ports the first one
+    q = s[p][&quot;q&quot;].get(s[p][&quot;tc&quot;].get(packet[15] &gt;&gt; 2, 0), 0)
+    packet, was = head + plus(packet, packet[15], 1)[14:], None
+    if not fits(out, q, len(packet)):
+        if not (s[&quot;trim&quot;] and s[out][&quot;out&quot;][q][4]):
+            add(out, q, &quot;DROPPED_PACKETS&quot;)
+            return
+        size, queue_index, from_tc, dscp, tc = s[&quot;trim&quot;]                     # cut it; the length in the IP header stays as it was, as on the ASICs that SONiC supports
+        packet, was = plus(packet, (s[out][&quot;dscp&quot;].get(tc, 0) if from_tc else dscp) &lt;&lt; 2 | packet[15] &amp; 3, 0)[:size], q
+        add(out, was, &quot;TRIM_PACKETS&quot;)
+        q = queue_index
+        if not fits(out, q, len(packet)):                                    # the trim queue is full as well
+            add(out, was, &quot;DROPPED_TRIM_PACKETS&quot;)
+            return
+    if not queue[out, q]:
+        served[out, q] = max(served[out, q], clock[out])
+    waiting[out, q] += len(packet)
+    used[s[out][&quot;out&quot;][q][0]] += len(packet)
+    high[0][out, q] = max(high[0][out, q], waiting[out, q])
+    queue[out, q].append((packet, s[out][&quot;out&quot;][q][0], was))
+
+
+def leave_port(p, now):                                                      # sends what may be sent; returns when to look again
+    while free[p] &lt;= now:
+        q = min((n for n in range(8) if queue[p, n]), key=lambda n: served[p, n], default=None)
+        if q is None:
+            return now + 1
+        packet, pool, was = queue[p, q].popleft()
+        size, mark = len(packet), s[p][&quot;mark&quot;][q]
+        if mark and packet[15] &amp; 3 and (waiting[p, q] &gt;= mark[1] or waiting[p, q] &gt; mark[0] and random.random() &lt; mark[2] * (waiting[p, q] - mark[0]) / (mark[1] - mark[0])):
+            packet = plus(packet, packet[15] | 3, 0)                         # CE is set when a packet leaves, as switches do
+            add(p, q, &quot;WRED_ECN_MARKED_PACKETS&quot;)
+        wire[p].send(packet)
+        clock[p] = served[p, q]
+        served[p, q] += size / s[p][&quot;weight&quot;][q]
+        free[p] = max(free[p], now - 0.003) + size * 8 / SPEED
+        waiting[p, q] -= size
+        used[pool] -= size
+        add(p, q, &quot;PACKETS&quot;)
+        add(p, q, &quot;BYTES&quot;, size)
+        if was is not None:
+            add(p, was, &quot;TX_TRIM_PACKETS&quot;)
+    return free[p]
+
+
+while True:
+    now = time.monotonic()
+    wake = min(leave_port(p, now) for p in PORTS)
+    for fd, _ in poll.poll(max(0.0, min(wake, tick + 0.05) - time.monotonic()) * 1000):
+        for _ in range(8):
+            try:
+                packet, where = wire[ports[fd]].recvfrom(10000, socket.MSG_DONTWAIT)
+            except BlockingIOError:
+                break
+            if where[2] != socket.PACKET_OUTGOING:
+                arrive(ports[fd], packet)
+    now = time.monotonic()
+    if now - tick &gt;= 0.05:
+        tick = now
+        for key in queue:
+            count[key][QUEUE + &quot;STAT_SHARED_WATERMARK_BYTES&quot;] = max(high[0][key], high[1][key])
+        counters.send({k: dict(v) for k, v in count.items()})
+        while here.poll():
+            s = here.recv()
+        if now - told &gt; 1:
+            told, high = now, [collections.Counter(waiting), high[0]]
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">nic.py</code>: program that replaces the NICs</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-nic" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-nic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;nic.py: NICs in the trays that spread the packets of a message over all paths and send single packets again.   (run as root)
+  nic.py ROUNDS WHAT...      WHAT is one of
+    tray1/rail0:tray2/rail1:N:PACKETS    N messages of so many packets of 4,000 bytes; in every round all messages start together
+    steady:tray2/rail0:tray1/rail1       another job: one path, the full speed of the cable, no congestion control
+    gap:N                                a packet also counts as lost when N packets that were sent later have been acknowledged
+    avoid                                after a cut in the fabric the sender does not use that path for a while
+Every packet is acknowledged.  A NIC that receives a cut packet asks for it at once.  When neither happens, the sender waits for its timeout.&quot;&quot;&quot;
+import collections
+import multiprocessing
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+plan = [line.split() for line in open(&quot;plan.txt&quot;) if line.strip() and line[0] != &quot;#&quot;]
+ADDR = {f&quot;{w[1]}/{w[2]}&quot;: w[3].split(&quot;/&quot;)[0] for w in plan if w[0] == &quot;host&quot;}
+SPEED, DSCP, NIC = ({k: float(v) for k, v in zip(w[1::2], w[2::2])} for kind in (&quot;speed&quot;, &quot;dscp&quot;, &quot;nic&quot;) for w in plan if w[0] == kind)
+DSCP, SPEED, SIZE, PATHS = {k: int(v) for k, v in DSCP.items()}, SPEED[&quot;bits&quot;], 4000, int(NIC[&quot;paths&quot;])
+US = 1e-6 * 400e9 / SPEED                                                    # a microsecond in a network of 400 Gbit/s takes so long here
+TIME = lambda size: (size + 42) * 8 / SPEED                                  # the time of a packet on the cable
+DATA, ACK, NACK, ASK, HERE = range(5)
+HEAD = struct.Struct(&quot;!BBHHIHd&quot;)                                             # what, the DSCP of a cut packet, round, message, packet, try, time of sending
+
+
+class Message:
+    &quot;&quot;&quot;The sender&#x27;s side: which packets are on their way, which are to be sent again, and how many may be on their way.
+    The last is NSCC of Ultra Ethernet 1.1, simplified: ECN tells when, delay tells how much, and every lost packet takes one away.&quot;&quot;&quot;
+    def __init__(self, number, peer, packets):
+        self.number, self.peer, self.packets = number, ADDR[peer], packets
+        self.fresh()
+
+    def fresh(self):
+        self.next, self.size, self.wait, self.flying, self.again = 0, NIC[&quot;start&quot;], 0.0, {}, collections.deque()
+        self.tries, self.waits = collections.Counter(), collections.Counter()
+
+    def take(self):                                                          # the next packet to send, if one may be sent
+        if len(self.flying) &gt;= int(self.size) or not self.again and self.next == self.packets:
+            return None
+        if self.again:
+            return self.again.popleft()
+        self.next += 1
+        return self.next - 1
+
+    def acked(self, k, trial, trip, base, ce, now):
+        late = (trip - base) / (NIC[&quot;target&quot;] * US)                          # what the queues have added, 1 = the target
+        if not ce:
+            self.size = min(1.5 * NIC[&quot;start&quot;], self.size + max(4 * (1 - late), 0.25) / self.size)
+        elif late &gt; 1 and now &gt;= self.wait:
+            self.size, self.wait = max(1.0, self.size * max(0.5, 1 - 0.8 * (1 - 1 / late))), now + trip
+        if k in self.again:                                                  # it was not lost after all
+            self.again.remove(k)
+        return self.flying.pop(k, None)
+
+    def lost(self, k):
+        del self.flying[k]
+        self.again.append(k)
+        self.size = max(1.0, self.size - 1)
+
+
+def nic(name, sends, lengths, steady, gap, avoid, start, left, done, results):
+    space, dev = name.split(&quot;/&quot;)
+    os.setns(os.open(f&quot;/run/netns/{space}&quot;, os.O_RDONLY))
+    wire = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x800))     # sees cut packets as well; the kernel throws them away
+    wire.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 26)                          # SO_RCVBUFFORCE
+    wire.bind((dev, 0))
+    deaf = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)                  # keeps the kernel from answering &quot;port unreachable&quot;
+    deaf.bind((ADDR[name], 4791))
+    out = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+    out.bind((ADDR[name], 0))
+
+    def send(peer, path, dscp, *head, size=HEAD.size):                       # the source port chooses the path
+        nonlocal free
+        ip = struct.pack(&quot;!BBHHHBBH4s4s&quot;, 0x45, dscp &lt;&lt; 2 | 2 * (dscp == DSCP[&quot;data&quot;]), 28 + size, 0, 0x4000, 64, 17, 0, socket.inet_aton(ADDR[name]), socket.inet_aton(peer))
+        out.sendto(ip + struct.pack(&quot;!HHHH&quot;, 49152 + path, 4791, 8 + size, 0) + HEAD.pack(*head) + bytes(size - HEAD.size), (peer, 0))
+        free = max(free, time.monotonic() - 0.003) + TIME(size)              # when the cable is free for the next packet
+
+    free, messages = 0.0, [Message(*x) for x in sends]
+    at = {m.number: m for m in messages}
+    base, bad, got, delays, tally = {}, {}, collections.defaultdict(set), [], collections.Counter()
+    for peer in {m.peer for m in messages}:                                  # the round trip without queues
+        for path in range(PATHS):
+            send(peer, path, DSCP[&quot;control&quot;], ASK, 0, 0, 0, path, 0, time.monotonic())
+            time.sleep(0.02)
+    look, path, turn, now_in = 0.0, 0, 0, -1
+    poll = select.poll()
+    poll.register(wire, select.POLLIN)
+    while not done.value:
+        now = time.monotonic()
+        if now_in + 1 &lt; len(start) and 0 &lt; start[now_in + 1] &lt;= now:         # the next round
+            now_in += 1
+            for m in messages:
+                m.fresh()
+        if now &gt;= look:                                                      # is anything overdue?  Every further timeout of a packet is twice as long
+            look = now + 0.005
+            for m in messages:
+                for k, (sent, trial, _, _) in list(m.flying.items()):
+                    if now &gt; sent + NIC[&quot;timeout&quot;] * US * 2 ** m.waits[k]:
+                        m.lost(k)
+                        m.waits[k] += 1
+                        tally[&quot;timeout&quot;] += 1
+        if free &lt;= now and now_in &gt;= 0:
+            peer = None
+            for i in range(len(messages)):                                   # the messages in turn
+                m = messages[(turn + i) % len(messages)]
+                if (k := m.take()) is not None:
+                    for _ in range(PATHS):                                   # the next path that is not to be avoided
+                        path = (path + 1) % PATHS
+                        if bad.get((m.peer, path), 0.0) &lt;= now:
+                            break
+                    m.tries[k] += 1
+                    m.flying[k] = [now, m.tries[k], path, 0]
+                    peer, head, turn = m.peer, (DATA, 0, now_in, m.number, k, m.tries[k], now), (turn + i + 1) % len(messages)
+                    break
+            if steady:
+                peer, path, head = ADDR[steady], 0, (DATA, 0, now_in, 0xFFFF, 0, 1, now)
+            if peer:
+                send(peer, path, DSCP[&quot;data&quot;], *head, size=SIZE)
+                tally[&quot;sent&quot;] += 1
+        poll.poll(max(0.0, min(free if free &gt; now else now + 0.002, now + 0.005) - time.monotonic()) * 1000)
+        for _ in range(32):
+            try:
+                packet = wire.recv(9000, socket.MSG_DONTWAIT)
+            except BlockingIOError:
+                break
+            if packet[9] != 17 or packet[22:24] != b&quot;\x12\xb7&quot; or len(packet) &lt; 28 + HEAD.size:
+                continue
+            what, code, r, number, k, trial, born = HEAD.unpack_from(packet, 28)
+            now, dscp, peer = time.monotonic(), packet[1] &gt;&gt; 2, socket.inet_ntoa(packet[12:16])
+            if what == ASK:
+                send(peer, k, DSCP[&quot;control&quot;], HERE, 0, 0, 0, k, 0, born)
+            elif what == HERE:
+                base[peer] = min(base.get(peer, 9.0), now - born)
+            elif what == DATA and len(packet) &lt; struct.unpack(&quot;!H&quot;, packet[2:4])[0]:                    # cut on the way
+                tally[&quot;cut&quot;, dscp] += 1
+                if dscp in (DSCP[&quot;fabric&quot;], DSCP[&quot;last&quot;]):                 # a NIC knows it by its DSCP and asks for the whole packet at once
+                    send(peer, k % PATHS, DSCP[&quot;control&quot;], NACK, dscp, r, number, k, trial, born)
+            elif what == DATA:
+                if number == 0xFFFF:
+                    tally[&quot;steady&quot;] += 1
+                    continue
+                delays.append(now - born)
+                send(peer, k % PATHS, DSCP[&quot;control&quot;], ACK, packet[1] &amp; 3 == 3, r, number, k, trial, born)
+                tally[&quot;marked&quot;] += packet[1] &amp; 3 == 3
+                tally[&quot;twice&quot;] += k in got[r, number]
+                got[r, number].add(k)
+                if len(got[r, number]) == lengths[number]:
+                    got[r, number].add(-1)                                   # complete
+                    with left.get_lock():
+                        left.value -= 1
+            elif r == now_in and number in at:
+                m = at[number]
+                if what == ACK:
+                    was = m.acked(k, trial, now - born, base.get(peer, 0.0), code, now)
+                    for x, f in list(m.flying.items()) if gap and was else ():
+                        f[3] += f[0] &lt; was[0]
+                        if f[3] &gt;= gap:
+                            m.lost(x)
+                            tally[&quot;gap&quot;] += 1
+                elif k in m.flying and m.flying[k][1] == trial:
+                    if avoid and code == DSCP[&quot;fabric&quot;]:
+                        tally[&quot;avoided&quot;] += bad.get((peer, m.flying[k][2]), 0.0) &lt;= now
+                        bad[peer, m.flying[k][2]] = now + NIC[&quot;avoid&quot;] * US
+                    m.lost(k)
+                    tally[&quot;nack&quot;] += 1
+    results.put((name, tally, delays))
+
+
+def main():
+    rounds, sends, steady, gap, avoid = int(sys.argv[1]), [], {}, 0, False
+    for what in sys.argv[2:]:
+        w = what.split(&quot;:&quot;)
+        if w[0] == &quot;steady&quot;:
+            steady[w[1]] = w[2]
+        elif w[0] == &quot;gap&quot;:
+            gap = int(w[1])
+        elif w[0] == &quot;avoid&quot;:
+            avoid = True
+        else:
+            sends += [(w[0], w[1], int(w[3]))] * int(w[2])
+    start, left, done = multiprocessing.Array(&quot;d&quot;, rounds), multiprocessing.Value(&quot;i&quot;, 0), multiprocessing.Value(&quot;i&quot;, 0)
+    results, jobs = multiprocessing.SimpleQueue(), []
+    for name in sorted({x for s in sends for x in s[:2]} | set(steady) | set(steady.values())):
+        mine = [(n, peer, packets) for n, (a, peer, packets) in enumerate(sends) if a == name]
+        lengths = {n: packets for n, (_, b, packets) in enumerate(sends) if b == name}
+        jobs.append(multiprocessing.Process(target=nic, args=(name, mine, lengths, steady.get(name), gap, avoid, start, left, done, results), daemon=True))
+    for j in jobs:
+        j.start()
+    time.sleep(2)
+    took = []
+    for r in range(rounds):
+        left.value = len(sends)
+        start[r] = begin = time.monotonic() + 0.1
+        while left.value &gt; 0 and time.monotonic() &lt; begin + 5000 * US:
+            time.sleep(0.001)
+        took.append((time.monotonic() - begin) / US if left.value &lt;= 0 else float(&quot;inf&quot;))
+        time.sleep(20 * US)
+    done.value = 1
+    got = dict((n, (t, d)) for n, t, d in (results.get() for _ in jobs))
+    into = collections.Counter()
+    for _, b, packets in sends:
+        into[b] += packets
+    best = max(into.values()) * TIME(SIZE) / US
+    delays = sorted(x / US for _, d in got.values() for x in d)
+    at = lambda v, part: sorted(v)[int(part * (len(v) - 1))]
+    size = SIZE * sum(x[2] for x in sends) / 1e6
+    print(f&quot;{len(sends)} messages, {size:.1f} MB, {rounds} times.  With an ideal network they would take {best:.0f} us&quot;)
+    print(f&quot;all messages complete after    {at(took, 0.5):6.0f} us   best {min(took):.0f}   worst {max(took):.0f}&quot;)
+    print(f&quot;a packet arrives after         {at(delays, 0.5):6.1f} us   P99 {at(delays, 0.99):.1f}&quot;)
+    print(f&quot;{&#x27;NIC&#x27;:13}{&#x27;sent&#x27;:&gt;6} | again after {&#x27;NACK&#x27;:&gt;6}{&#x27;gap&#x27;:&gt;6}{&#x27;timeout&#x27;:&gt;9} | whole ones received | cut ones received, by DSCP&quot;)
+    for n, (t, d) in sorted(got.items()):
+        cut = &quot;  &quot;.join(f&quot;{k[1]}: {v}&quot; for k, v in sorted((k, v) for k, v in t.items() if isinstance(k, tuple)))
+        print(f&quot;{n.replace(&#x27;/&#x27;, &#x27; &#x27;):13}{t[&#x27;sent&#x27;]:6} | {t[&#x27;nack&#x27;]:18}{t[&#x27;gap&#x27;]:6}{t[&#x27;timeout&#x27;]:9} | {len(d) + t[&#x27;steady&#x27;]:19} | {cut or &#x27;-&#x27;}&quot;)
+    twice = sum(t[&quot;twice&quot;] for t, _ in got.values())
+    if twice:
+        print(f&quot;{twice} packets arrived twice&quot;)
+    if avoid:
+        print(f&quot;a path was avoided {sum(t[&#x27;avoided&#x27;] for t, _ in got.values())} times&quot;)
+    for a, b in steady.items():
+        print(f&quot;the other job: {100 * got[b][0][&#x27;steady&#x27;] / max(1, got[a][0][&#x27;sent&#x27;]):.1f} % of its packets arrived whole&quot;)
+
+
+main()
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x trim.sh
+</code></pre></div>
+<details class="exact fold"><summary>How to reproduce: execution order and the commands required between sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./trim.sh cables
+./trim.sh lossy
+./trim.sh asic
+
+# section 4, at the end: the same settings on all four switches, and all counters at 0 again
+./trim.sh on 256 11 4
+./trim.sh asic
+
+# section 7, before the first run. To repeat the removed and the refused setting of section 9 as shown,
+# run those commands now: they need a switch that has never had --tc (section 8)
+./trim.sh asic
+
+# section 7: queue 3 holds one BDP
+./trim.sh depth 55000
+./trim.sh asic
+
+# section 7, before the runs without trimming
+./trim.sh off
+./trim.sh asic
+
+# section 7, before the run with five BDPs
+./trim.sh depth 275000
+./trim.sh asic
+
+# section 8, before the first run
+./trim.sh depth 55000
+./trim.sh on 256 11 4
+./trim.sh asic
+
+# section 8, before the last two runs
+./trim.sh asic
+
+# section 9, cut packets stay in the data queue
+./trim.sh on 256 11 3
+./trim.sh asic
+
+# section 9, a DSCP that the NICs do not know
+./trim.sh on 256 48 6
+./trim.sh asic
+
+# section 9, one switch without trimming
+./trim.sh on 256 11 4
+./trim.sh off leaf2
+./trim.sh asic
+
+# section 9, a cable that loses packets
+./trim.sh on 256 11 4 leaf2
+./trim.sh corrupt leaf1:1 1
+./trim.sh asic
+
+# section 9, the cable is replaced
+./trim.sh corrupt leaf1:1 0
+./trim.sh asic
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>First, traffic is sent as designed. All four NICs simultaneously send eight messages of 128 KB each to the destination NIC in their own rail, and this is repeated ten times. Trimming is still disabled.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9; ./bgp.sh advertise; ./trim.sh cables; ./trim.sh lossy; ./trim.sh asic</b>
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail0:8:128 tray2/rail0:tray1/rail0:8:128 tray1/rail1:tray2/rail1:8:128 tray2/rail1:tray1/rail1:8:128; ./trim.sh cut</b>
+32 messages, 16.4 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 84
+a packet arrives after            0.1 us   P99 0.3
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10240 |                  0     0        0 |               10240 | -
+tray1 rail1   10240 |                  0     0        0 |               10240 | -
+tray2 rail0   10240 |                  0     0        0 |               10240 | -
+tray2 rail1   10240 |                  0     0        0 |               10240 | -</pre></div>
+<p>The transfer completed in 84 µs, close to the 83 µs of an ideal network, and no packet was retransmitted. The output of <code class="nb" translate="no">trim.sh cut</code> is empty as well: no packet was trimmed or dropped. <b>This is the normal state. The following sections cover cases outside the design.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>The template source is in <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/device/mellanox/x86_64-nvidia_sn5600-r0/Mellanox-SN5600-C256S1" target="_blank" rel="noopener">sonic-buildimage</a>; the Cumulus values are under “Lossy Multi TC Profile” in <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE/" target="_blank" rel="noopener">its RoCE documentation</a>. DSCP 5 and 6 are mapped to queue 3, 11 to 40 to queue 4, and 41 to 50 to queue 5. Queues 3 and 4 have the same DWRR weight, 22.</li><li>The threshold of a queue is not a fixed value; it is 1/128 of the free buffer (alpha 2^−7). With a buffer of 132,217,856 B and a single congested queue, the queue grows to 1.02 MB, or 254 packets.</li><li>The “ideal network” value is the time required when the link of the most heavily loaded receiving NIC carries only data from start to finish without idle time. Headers and path delay are not included.</li><li>The NIC window is a simplified form of NSCC in <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet</a>. It starts at 14 packets (one BDP) and decreases by one for every lost packet. This is not the behavior of any particular product.</li></ul></details>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. Trimming disabled: timeouts and an idle link</h2>
+<p>Both NICs of tray1 simultaneously send 96 messages of 16 KB each to tray2 rail1, 192 in total. This is an incast in which small messages are concentrated on one NIC at the same time. Each message has only four packets, so all of them are transmitted before congestion control can react.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        97 us   best 97   worst 97
+a packet arrives after           10.5 us   P99 21.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    4575 |                  0     0      735 |                   0 | -
+tray1 rail1    4337 |                  0     0      497 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 1232</pre></div>
+<p>Of 8,912 packets, 1,232 were dropped at leaf2, because the queue reached its threshold of about 1 MB. The dropped packets were retransmitted only after the 65.5 µs timeout, and the completion time was 97 µs, 56 % longer than the 62 µs of an ideal network. <b>The link to the receiver was idle, but the sending NICs could not detect the loss and waited for the timeout.</b></p>
+<p>Loss detection from gaps in the sequence (OOO detection) was tested as well. The same incast was sent again, with a packet declared lost once eight subsequent packets have been acknowledged. The value of eight was chosen for this test. With packet spraying, packets are reordered even without loss, so some margin is required.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4 gap:8</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        97 us   best 97   worst 97
+a packet arrives after           10.5 us   P99 21.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    4480 |                  0     0      640 |                   0 | -
+tray1 rail1    4434 |                  0     0      594 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | -</pre></div>
+<p>The result is the same. A message has only four packets, so <b>there are never eight subsequent packets.</b> This method does not work for short messages or for the end of long ones. All 1,234 packets waited for the timeout.</p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. Configuration: trim size, DSCP and trim queue</h2>
+<p>Check whether leaf2 supports trimming and which profile is currently bound to queue 3.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;show switch-trimming global; redis-cli -n 6 HGETALL &quot;SWITCH_CAPABILITY|switch&quot; | paste -d&quot; &quot; - - | grep TRIM; sonic-db-cli CONFIG_DB HGETALL &quot;BUFFER_QUEUE|Ethernet20|3&quot;; sonic-db-cli CONFIG_DB HGETALL &quot;BUFFER_PROFILE|queue3_downlink_lossy_profile&quot;&#x27;</b>
+No configuration is present in CONFIG DB
+SWITCH|PACKET_TRIMMING_DSCP_RESOLUTION_MODE DSCP_VALUE,FROM_TC
+SWITCH_TRIMMING_CAPABLE true
+SWITCH|PACKET_TRIMMING_QUEUE_RESOLUTION_MODE STATIC,DYNAMIC
+{&#x27;profile&#x27;: &#x27;queue3_downlink_lossy_profile&#x27;}
+{&#x27;dynamic_th&#x27;: &#x27;-7&#x27;, &#x27;pool&#x27;: &#x27;egress_lossy_pool&#x27;, &#x27;size&#x27;: &#x27;0&#x27;}</pre></div>
+<p><code class="nb" translate="no">SWITCH_TRIMMING_CAPABLE</code> in STATE_DB is <code class="nb" translate="no">true</code>. This is the capability reported by SAI, and it is <code class="nb" translate="no">true</code> on the virtual switch as well. The other two lines list the supported modes for determining the DSCP and the queue. Queue 3 uses <code translate="no">queue3_downlink_lossy_profile</code>, and there is no trimming setting yet. Two settings are added.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;for p in queue3_downlink_lossy_profile queue3_uplink_lossy_profile; do sudo config mmu -p $p -t on; done; sudo config switch-trimming global --size 256 --dscp 11 --queue 4; show switch-trimming global&#x27;</b>
++-----------------------------+---------+
+| Configuration               | Value   |
++=============================+=========+
+| Packet trimming size        | 256     |
++-----------------------------+---------+
+| Packet trimming DSCP value  | 11      |
++-----------------------------+---------+
+| Packet trimming TC value    | N/A     |
++-----------------------------+---------+
+| Packet trimming queue index | 4       |
++-----------------------------+---------+</pre></div>
+<ol class="steps">
+<li><b>What to trim</b>: <code class="nb" translate="no">config mmu -p … -t on</code> sets <code translate="no">packet_discard_action = trim</code> in a buffer profile. Queues that use this profile trim instead of dropping when they are full.</li>
+<li><b>How to trim</b>: <code translate="no">config switch-trimming global</code> is a single setting for the whole switch. It keeps the first 256 B, rewrites the DSCP to 11 and sends the packet to queue 4.</li>
+</ol>
+<p>No restart is required. Check in ASIC_DB that both settings have been applied.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;redis-cli -n 1 HGETALL &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; | paste -d&quot; &quot; - - | grep TRIM; q=$(sonic-db-cli COUNTERS_DB HGET COUNTERS_QUEUE_NAME_MAP Ethernet20:3); b=$(sonic-db-cli ASIC_DB HGET ASIC_STATE:SAI_OBJECT_TYPE_QUEUE:$q SAI_QUEUE_ATTR_BUFFER_PROFILE_ID); redis-cli -n 1 HGETALL ASIC_STATE:SAI_OBJECT_TYPE_BUFFER_PROFILE:$b | paste -d&quot; &quot; - - | grep -E &quot;TH |FAIL&quot;&#x27;</b>
+SAI_SWITCH_ATTR_PACKET_TRIM_QUEUE_RESOLUTION_MODE SAI_PACKET_TRIM_QUEUE_RESOLUTION_MODE_STATIC
+SAI_SWITCH_ATTR_PACKET_TRIM_DSCP_VALUE 11
+SAI_SWITCH_ATTR_PACKET_TRIM_QUEUE_INDEX 4
+SAI_SWITCH_ATTR_PACKET_TRIM_SIZE 256
+SAI_SWITCH_ATTR_PACKET_TRIM_DSCP_RESOLUTION_MODE SAI_PACKET_TRIM_DSCP_RESOLUTION_MODE_DSCP_VALUE
+SAI_BUFFER_PROFILE_ATTR_SHARED_DYNAMIC_TH -7
+SAI_BUFFER_PROFILE_ATTR_PACKET_ADMISSION_FAIL_ACTION SAI_BUFFER_PROFILE_PACKET_ADMISSION_FAIL_ACTION_DROP_AND_TRIM</pre></div>
+<p><code class="nb" translate="no">DROP_AND_TRIM</code> in the last line is the buffer profile setting. The other lines, which begin with <code class="nb" translate="no">PACKET_TRIM</code>, are the switch-wide settings. The same settings are applied to all four switches with <code class="nb" translate="no">trim.sh on 256 11 4</code>.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The structure is described in <a href="https://github.com/sonic-net/SONiC/blob/master/doc/packet_trimming/packet-trimming-design.md" target="_blank" rel="noopener">the design document of SONiC</a>. With <code class="nb" translate="no">dynamic</code> instead of a queue number, the new DSCP is looked up in the QoS map. Lossless queues are never trimmed. The ACL action <code class="nb" translate="no">DISABLE_TRIM</code> can exempt certain packets.</li><li>The trim size must be large enough to include all headers, because generating a NACK requires the connection and the packet number. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/Packet-Trimming/" target="_blank" rel="noopener">Cumulus Linux</a> accepts 256 to 1,024 B, with 256 B as the default. On some ASICs the size cannot be selected (section 10).</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. State after configuration: retransmission without timeouts</h2>
+<p>The same incast as in section 3 is sent again.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        63 us   best 63   worst 63
+a packet arrives after           15.4 us   P99 22.1
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    5064 |               1224     0        0 |                   0 | -
+tray1 rail1    4940 |               1100     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 11: 2324
+leaf2   Ethernet20  queue 3: 2324 cut, 2324 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>The completion time fell from 97 µs to 63 µs, close to the 62 µs of an ideal network. There were no timeouts; every retransmitted packet had been requested by a NACK. The counts match: leaf2 trimmed 2,324 packets and forwarded all of them, and tray2 rail1 received 2,324 with DSCP 11.</p>
+<p>One more point must be noted. <b>The number of packets that did not arrive intact actually increased</b>: 2,324 now, 1,232 in section 3. A sending NIC that receives a NACK retransmits immediately, and some of these packets are trimmed again because the queue is still full. The link to the receiver was never idle, so the completion time did not suffer. However, that much additional bandwidth was used on the links between tray1, the leaves and the spines. <b>Trimming did not remove the congestion; it brought the recovery forward.</b></p>
+<p>On a switch in production, this is checked with the SONiC counters.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;show queue counters Ethernet20 --all | grep -E &quot;Port|---|UC[345] &quot;; show interfaces counters trim | grep -E &quot;IFACE|Ethernet20&quot;&#x27;</b>
+      Port    TxQ    Counter/pkts    Counter/bytes    Drop/pkts    Drop/bytes    Trim/pkts    TrimSent/pkts    TrimDrop/pkts
+----------  -----  --------------  ---------------  -----------  ------------  -----------  ---------------  ---------------
+Ethernet20    UC3            7680         31042560            0             0         2324             2324                0
+Ethernet20    UC4            2324           594944            0             0            0                0                0
+Ethernet20    UC5              32             1984            0             0            0                0                0
+      IFACE    STATE    TRIM_PKTS    TRIM_TX_PKTS    TRIM_DRP_PKTS
+ Ethernet20        U        2,324           2,324                0</pre></div>
+<p>For queue 3 (UC3), <code class="nb" translate="no">Trim</code> counts the trimmed packets, <code class="nb" translate="no">TrimSent</code> those that were forwarded, and <code class="nb" translate="no">TrimDrop</code> those that were dropped because queue 4 was full as well. The trimmed packets were transmitted through queue 4 (UC4): 2,324 packets with 594,944 B, 256 B each. <b>If <code class="nb" translate="no">Trim</code> increases and <code class="nb" translate="no">Drop</code> stays at 0, trimming is working correctly. If <code class="nb" translate="no">TrimDrop</code> increases, timeouts occur again.</b></p>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">6. Packet walk: a trimmed packet</h2>
+<p>One packet was captured at each of three points: data leaving tray1 rail0, a trimmed packet from tray1 rail1 arriving at tray2 rail1, and a NACK returning to tray1 rail0.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>cap() { ip netns exec $1 timeout 14 tcpdump -tnvi $2 --immediate-mode -c 1 &quot;src portrange 49153-49167 and udp[8] = $3 and ip[1] &amp; 0xfc = $4&quot; 2&gt; /dev/null &amp; }; cap tray1 rail0 0 20; cap tray2 rail1 0 44; cap tray1 rail0 2 192; sleep 1; python3 nic.py 2 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4 &gt; /dev/null; sleep 1; ip netns exec tray2 nstat -az IpExtInTruncatedPkts</b>
+IP (tos 0x16,ECT(0), ttl 64, id 0, offset 0, flags [DF], proto UDP (17), length 4028)
+    172.16.0.0.49153 &gt; 172.16.64.2.4791: UDP, length 4000
+IP truncated-ip - 3786 bytes missing! (tos 0x2e,ECT(0), ttl 63, id 0, offset 0, flags [DF], proto UDP (17), length 4028)
+    172.16.64.0.49160 &gt; 172.16.64.2.4791: UDP, length 4000
+IP (tos 0xc0, ttl 61, id 0, offset 0, flags [DF], proto UDP (17), length 48)
+    172.16.64.2.49154 &gt; 172.16.0.0.4791: UDP, length 20
+#kernel
+IpExtInTruncatedPkts            2783               0.0</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 236" role="img" aria-label="A packet of 4,042 B is trimmed to 256 B, and its DSCP changes from 5 to 11" style="min-width:820px"><text x="14.0" y="56.0" class="t sm tb keep" text-anchor="start">original packet</text><text x="14.0" y="74.0" class="t sm tn" text-anchor="start">4,042 B</text><rect x="150" y="34" width="92" height="52" rx="4" class="cell e"/><text x="196.0" y="56.0" class="t sm" text-anchor="middle">Ethernet</text><text x="196.0" y="72.0" class="t sm tn" text-anchor="middle">14</text><rect x="246" y="34" width="150" height="52" rx="4" class="cell c"/><text x="321.0" y="56.0" class="t sm tb" text-anchor="middle">IP</text><text x="321.0" y="72.0" class="t sm tb tn" text-anchor="middle">DSCP 5</text><rect x="400" y="34" width="70" height="52" rx="4" class="cell c"/><text x="435.0" y="56.0" class="t sm" text-anchor="middle">UDP</text><text x="435.0" y="72.0" class="t sm tn" text-anchor="middle">8</text><rect x="474" y="34" width="120" height="52" rx="4" class="cell c"/><text x="534.0" y="56.0" class="t sm" text-anchor="middle">numbers, time</text><text x="534.0" y="72.0" class="t sm tn" text-anchor="middle">20</text><rect x="598" y="34" width="330" height="52" rx="4" class="cell a"/><text x="763.0" y="56.0" class="t sm" text-anchor="middle">data</text><text x="763.0" y="72.0" class="t sm tn" text-anchor="middle">3,980</text><text x="14.0" y="172.0" class="t sm tb keep" text-anchor="start">trimmed packet</text><text x="14.0" y="190.0" class="t sm tn" text-anchor="start">256 B</text><rect x="150" y="150" width="92" height="52" rx="4" class="cell e"/><text x="196.0" y="172.0" class="t sm" text-anchor="middle">Ethernet</text><text x="196.0" y="188.0" class="t sm tn" text-anchor="middle">14</text><rect x="246" y="150" width="150" height="52" rx="4" class="cell b"/><text x="321.0" y="172.0" class="t sm tb" text-anchor="middle">IP</text><text x="321.0" y="188.0" class="t sm tb tn" text-anchor="middle">DSCP 11</text><rect x="400" y="150" width="70" height="52" rx="4" class="cell c"/><text x="435.0" y="172.0" class="t sm" text-anchor="middle">UDP</text><text x="435.0" y="188.0" class="t sm tn" text-anchor="middle">8</text><rect x="474" y="150" width="120" height="52" rx="4" class="cell c"/><text x="534.0" y="172.0" class="t sm" text-anchor="middle">numbers, time</text><text x="534.0" y="188.0" class="t sm tn" text-anchor="middle">20</text><rect x="598" y="150" width="74" height="52" rx="4" class="cell a"/><text x="635.0" y="172.0" class="t sm" text-anchor="middle">data</text><text x="635.0" y="188.0" class="t sm tn" text-anchor="middle">194</text><rect x="676" y="150" width="252" height="52" rx="4" class="bx none2"/><text x="802.0" y="181.0" class="t sm" text-anchor="middle">3,786 B removed</text><text x="246.0" y="222.0" class="t sm tb" text-anchor="start">length still 4,028, checksum updated</text><text x="246.0" y="106.0" class="t sm" text-anchor="start">length 4,028</text></svg></div><figcaption>Figure 3. A captured packet before and after trimming. Only the first 256 B remain, and the DSCP is rewritten. The message number and the packet number are in the remaining header, so the receiving NIC identifies the lost packet exactly. The widths of the fields are not to scale.</figcaption></figure>
+<p>The tcpdump output contains the warning <code translate="no">truncated-ip - 3786 bytes missing!</code> The length in the IP header is still 4,028, but only 242 B were received. <code class="nb" translate="no">tos</code> changed from 0x16 (DSCP 5) to 0x2e (DSCP 11), and the two low-order bits (ECT) are unchanged. The TTL went from 64 to 63, so the packet passed through one switch, leaf2. <b>leaf2 trimmed the packet and still forwarded it to its original destination.</b> The NACK has a TTL of 61: it returned through leaf2, a spine and leaf1.</p>
+<p>The last line is a counter of the Linux kernel. The kernel classified these packets as invalid and dropped them (<code class="nb" translate="no">IpExtInTruncatedPkts</code> 2,783). <b>If the receiver is TCP or UDP in the Linux kernel, a trimmed packet that arrives does not lead to a retransmission.</b> A NIC that recognizes trimmed packets and generates NACKs (MRC, Ultra Ethernet) is required.</p>
+<h3>Inside SONiC</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 292" role="img" aria-label="SWITCH_TRIMMING goes through SwitchOrch to the SWITCH object, BUFFER_PROFILE through BufferOrch to its object" style="min-width:820px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="117.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="394.0" y="20.0" class="t tb keep" text-anchor="middle">swss container</text><text x="628.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC_DB</text><text x="836.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC</text><rect x="14" y="40" width="206" height="56" rx="4" class="cell e"/><text x="117.0" y="64.0" class="t tb sm keep" text-anchor="middle">SWITCH_TRIMMING</text><text x="117.0" y="80.0" class="t sm" text-anchor="middle">size, DSCP, queue</text><rect x="316" y="40" width="156" height="56" rx="4" class="cell c"/><text x="394.0" y="72.0" class="t tb sm keep" text-anchor="middle">SwitchOrch</text><rect x="540" y="40" width="176" height="56" rx="4" class="cell c"/><text x="628.0" y="64.0" class="t tb sm keep" text-anchor="middle">SWITCH</text><text x="628.0" y="80.0" class="t sm tn" text-anchor="middle">PACKET_TRIM_*</text><line x1="220.0" y1="68.0" x2="313.0" y2="68.0" class="ar" marker-end="url(#ah-v)"/><line x1="472.0" y1="68.0" x2="537.0" y2="68.0" class="ar" marker-end="url(#ah-v)"/><line x1="716.0" y1="68.0" x2="759.0" y2="98.8" class="ar" marker-end="url(#ah-v)"/><rect x="14" y="128" width="206" height="56" rx="4" class="cell e"/><text x="117.0" y="152.0" class="t tb sm keep" text-anchor="middle">BUFFER_PROFILE</text><text x="117.0" y="168.0" class="t sm" text-anchor="middle">packet_discard_action</text><rect x="316" y="128" width="156" height="56" rx="4" class="cell c"/><text x="394.0" y="160.0" class="t tb sm keep" text-anchor="middle">BufferOrch</text><rect x="540" y="128" width="176" height="56" rx="4" class="cell c"/><text x="628.0" y="152.0" class="t tb sm keep" text-anchor="middle">BUFFER_PROFILE</text><text x="628.0" y="168.0" class="t sm tn" text-anchor="middle">DROP_AND_TRIM</text><line x1="220.0" y1="156.0" x2="313.0" y2="156.0" class="ar" marker-end="url(#ah-v)"/><line x1="472.0" y1="156.0" x2="537.0" y2="156.0" class="ar" marker-end="url(#ah-v)"/><line x1="716.0" y1="156.0" x2="759.0" y2="125.2" class="ar" marker-end="url(#ah-v)"/><rect x="762" y="56" width="164" height="112" rx="4" class="cell b"/><text x="844.0" y="92.0" class="t sm" text-anchor="middle">queue is full:</text><text x="844.0" y="108.0" class="t sm" text-anchor="middle">keep 256 B, set the</text><text x="844.0" y="124.0" class="t sm" text-anchor="middle">DSCP, and put it</text><text x="844.0" y="140.0" class="t sm" text-anchor="middle">into queue 4</text><rect x="540" y="232" width="176" height="48" rx="4" class="cell e"/><text x="628.0" y="252.0" class="t tb sm keep" text-anchor="middle">COUNTERS_DB</text><text x="628.0" y="268.0" class="t sm tn" text-anchor="middle">Trim, TrimSent, TrimDrop</text><path d="M844,168 L844,256 L719,256" class="ar" marker-end="url(#ah-v)"/><line x1="540.0" y1="256.0" x2="475.0" y2="256.0" class="ar" marker-end="url(#ah-v)"/><rect x="316" y="232" width="156" height="48" rx="4" class="cell c"/><text x="394.0" y="252.0" class="t tb sm keep" text-anchor="middle">show queue counters</text><text x="394.0" y="268.0" class="t sm tn" text-anchor="middle">--all</text></svg></div><figcaption>Figure 4. The trimming settings are in two places. How to trim is set once for the whole switch (top), and what to trim is set per buffer profile (bottom). With only one of the two, no packet is trimmed. In the test, asic.py replaces the ASIC; everything else is real SONiC.</figcaption></figure>
+<h3>From preparation to retransmission</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 634" role="img" aria-label="The switch trims packet 7 and forwards it, the receiving NIC sends a NACK, and the sending NIC retransmits only packet 7" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="120.0" y="20.0" class="t tb keep" text-anchor="middle">Sending NIC</text><text x="120.0" y="38.0" class="tm keep" text-anchor="middle">tray1 rail0</text><line x1="120" y1="46" x2="120" y2="626" class="life"/><text x="480.0" y="20.0" class="t tb keep" text-anchor="middle">Congested switch</text><text x="480.0" y="38.0" class="tm keep" text-anchor="middle">leaf2</text><line x1="480" y1="46" x2="480" y2="626" class="life"/><text x="836.0" y="20.0" class="t tb keep" text-anchor="middle">Receiving NIC</text><text x="836.0" y="38.0" class="tm keep" text-anchor="middle">tray2 rail1</text><line x1="836" y1="46" x2="836" y2="626" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. Preparation</text><text x="14.0" y="114.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="91.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="480.0" y="107.0" class="t" text-anchor="middle">queues, maps, scheduler</text><text x="480.0" y="123.0" class="tm sm" text-anchor="middle">lossy template for SN5600</text><text x="14.0" y="158.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="135.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="480.0" y="151.0" class="t" text-anchor="middle">SWITCH_TRIMMING, trim</text><text x="480.0" y="167.0" class="tm sm" text-anchor="middle">256 B, DSCP 11, queue 4</text><text x="14.0" y="202.0" class="t tn" text-anchor="start"></text><rect x="750.0" y="179.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="836.0" y="203.0" class="t" text-anchor="middle">DSCP 11 and 21 set</text><rect x="8" y="220" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="234.0" class="t tb sm keep" text-anchor="start">2. When the queue is full</text><text x="14.0" y="272.0" class="t tn" text-anchor="start"></text><line x1="124.0" y1="268.0" x2="476.0" y2="268.0" class="ar" marker-end="url(#ah-q)"/><rect x="246.6" y="250.0" width="106.8" height="14" class="bg"/><text x="300.0" y="261.0" class="t" text-anchor="middle">packet 7, DSCP 5</text><rect x="274.9" y="272.0" width="50.2" height="14" class="bg"/><text x="300.0" y="283.0" class="tm sm" text-anchor="middle">4,042 B</text><text x="14.0" y="316.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="293.0" width="172.0" height="38.0" rx="6" class="bx node"/><text x="480.0" y="309.0" class="t" text-anchor="middle">keeps the first 256 B</text><text x="480.0" y="325.0" class="tm sm" text-anchor="middle">queue 3 → queue 4</text><text x="14.0" y="360.0" class="t tn" text-anchor="start"></text><line x1="484.0" y1="356.0" x2="832.0" y2="356.0" class="ar" marker-end="url(#ah-q)"/><rect x="600.9" y="338.0" width="114.2" height="14" class="bg"/><text x="658.0" y="349.0" class="t" text-anchor="middle">packet 7, DSCP 11</text><rect x="638.6" y="360.0" width="38.7" height="14" class="bg"/><text x="658.0" y="371.0" class="tm sm" text-anchor="middle">256 B</text><text x="14.0" y="404.0" class="t tn" text-anchor="start"></text><line x1="832.0" y1="400.0" x2="124.0" y2="400.0" class="ar" marker-end="url(#ah-q)"/><rect x="453.0" y="382.0" width="50.0" height="14" class="bg"/><text x="478.0" y="393.0" class="t" text-anchor="middle">NACK 7</text><rect x="428.1" y="404.0" width="99.9" height="14" class="bg"/><text x="478.0" y="415.0" class="tm sm" text-anchor="middle">DSCP 48, queue 5</text><text x="14.0" y="448.0" class="t tn" text-anchor="start"></text><rect x="34.0" y="425.0" width="172.0" height="38.0" rx="6" class="bx node"/><text x="120.0" y="441.0" class="t" text-anchor="middle">decrements window</text><text x="120.0" y="457.0" class="tm sm" text-anchor="middle">sends packet 7 first</text><text x="14.0" y="492.0" class="t tn" text-anchor="start"></text><line x1="124.0" y1="488.0" x2="476.0" y2="488.0" class="ar" marker-end="url(#ah-q)"/><rect x="246.6" y="470.0" width="106.8" height="14" class="bg"/><text x="300.0" y="481.0" class="t" text-anchor="middle">packet 7, DSCP 5</text><rect x="249.3" y="492.0" width="101.5" height="14" class="bg"/><text x="300.0" y="503.0" class="tm sm" text-anchor="middle">via another spine</text><text x="14.0" y="536.0" class="t tn" text-anchor="start"></text><line x1="484.0" y1="532.0" x2="832.0" y2="532.0" class="ar" marker-end="url(#ah-q)"/><rect x="629.6" y="514.0" width="56.8" height="14" class="bg"/><text x="658.0" y="525.0" class="t" text-anchor="middle">packet 7</text><rect x="638.3" y="536.0" width="39.4" height="14" class="bg"/><text x="658.0" y="547.0" class="tm sm" text-anchor="middle">ACK 7</text><rect x="8" y="554" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="568.0" class="t tb sm keep" text-anchor="start">3. If the trimmed packet is dropped too</text><text x="14.0" y="606.0" class="t tn" text-anchor="start"></text><rect x="34.0" y="583.0" width="172.0" height="38.0" rx="6" class="bx "/><text x="120.0" y="599.0" class="t" text-anchor="middle">timeout: retransmits</text><text x="120.0" y="615.0" class="tm sm" text-anchor="middle">65.5 µs, 131 µs, …</text></svg></div><figcaption>Figure 5. The sequence from preparation to retransmission. A trimmed packet also passes through queues and can be dropped. The timeout is therefore retained even with trimming enabled.</figcaption></figure>
+<details class="exact"><summary>To be exact</summary><ul><li>According to section 4.1 of Ultra Ethernet, a switch updates the IP length and the checksum after trimming, and the IPv4 checksum must be valid (MUST). In contrast, <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testplan/Packet_Trimming_Testplan.md" target="_blank" rel="noopener">the test plan of SONiC</a> states that the two values are not recalculated. <code class="nb" translate="no">asic.py</code> in the test setup leaves the length unchanged and applies only the TTL and DSCP changes to the checksum. The specification requires a receiving NIC to identify trimmed packets by the DSCP alone, without checking the length; this appears to allow for such implementation differences (my interpretation).</li><li>The test packets use a simple 20 B header in place of the InfiniBand header (BTH). It carries the message number, the packet number and the transmit timestamp. The UDP destination port, the DSCP and path selection work as in a real network.</li><li>Under the Ultra Ethernet rules, packets trimmed due to congestion are not additionally marked with CE, because the trim itself is the stronger congestion signal. In queue 4 of the template as well, the ECN min threshold is a value that is unreachable in practice (158 MB).</li></ul></details>
+</section>
+<section id="short" aria-labelledby="h-short"><h2 id="h-short">7. Why a shallow queue is sufficient</h2>
+<p>In section 5, the completion time was close to that of an ideal network, but the queue filled to 1 MB, and the <code class="nb" translate="no">P99</code> packet delay was 22 µs. Packets of other jobs on the same link experience the same delay. A higher queue threshold means less loss and more delay; a lower one the opposite. <b>With trimming, the cost of a loss is smaller, so the threshold can be set low.</b></p>
+<p>This time, 48 messages of 128 KB are sent. The first run uses the template unchanged (up to 1 MB). For the second, the threshold of queue 3 is lowered to one BDP, that is 55 KB, <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">which Ultra Ethernet recommends with trimming</a>. The ECN min and max thresholds are set to the recommended ratios as well (20 % and 80 %).</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       125 us   best 124   worst 125
+a packet arrives after            5.4 us   P99 17.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    7680 |                  0     0        0 |                   0 | -
+tray1 rail1    7680 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       132 us   best 132   worst 134
+a packet arrives after            1.2 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   15937 |               8257     0        0 |                   0 | -
+tray1 rail1   15467 |               7787     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | 11: 16044
+leaf2   Ethernet20  queue 3: 16044 cut, 16044 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 264" role="img" aria-label="With a threshold of 55 KB, trimming gives a short delay and nearly the same completion time; dropping more than doubles the completion time" style="min-width:820px"><text x="355.0" y="18.0" class="t sm tb keep" text-anchor="middle">completion time, 48 messages (µs)</text><text x="755.0" y="18.0" class="t sm tb keep" text-anchor="middle">P99 delay of a packet (µs)</text><text x="182.0" y="55.0" class="t sm" text-anchor="end">1 MB, trim</text><rect x="190" y="38" width="80.9" height="24" rx="3" class="bar solidtask"/><text x="277.9" y="55.0" class="t sm tb tn" text-anchor="start">125</text><rect x="640" y="38" width="230.0" height="24" rx="3" class="bar solidtask"/><text x="877.0" y="55.0" class="t sm tb tn" text-anchor="start">17.0</text><text x="182.0" y="95.0" class="t sm tb" text-anchor="end">55 KB, cuts</text><rect x="190" y="78" width="85.4" height="24" rx="3" class="bar solid"/><text x="282.4" y="95.0" class="t sm tb tn" text-anchor="start">132</text><rect x="640" y="78" width="23.0" height="24" rx="3" class="bar solid"/><text x="670.0" y="95.0" class="t sm tb tn" text-anchor="start">1.7</text><text x="182.0" y="135.0" class="t sm" text-anchor="end">55 KB, drop, timeout</text><rect x="190" y="118" width="330.0" height="24" rx="3" class="bar grey"/><text x="527.0" y="135.0" class="t sm tb tn" text-anchor="start">510</text><rect x="640" y="118" width="21.6" height="24" rx="3" class="bar grey"/><text x="668.6" y="135.0" class="t sm tb tn" text-anchor="start">1.6</text><text x="182.0" y="175.0" class="t sm" text-anchor="end">55 KB, drop, OOO</text><rect x="190" y="158" width="167.6" height="24" rx="3" class="bar grey"/><text x="364.6" y="175.0" class="t sm tb tn" text-anchor="start">259</text><rect x="640" y="158" width="21.6" height="24" rx="3" class="bar grey"/><text x="668.6" y="175.0" class="t sm tb tn" text-anchor="start">1.6</text><text x="182.0" y="215.0" class="t sm" text-anchor="end">275 KB, drop, OOO</text><rect x="190" y="198" width="96.4" height="24" rx="3" class="bar grey"/><text x="293.4" y="215.0" class="t sm tb tn" text-anchor="start">149</text><rect x="640" y="198" width="81.2" height="24" rx="3" class="bar grey"/><text x="728.2" y="215.0" class="t sm tb tn" text-anchor="start">6.0</text><line x1="270.2" y1="30" x2="270.2" y2="238" class="life" style="stroke:var(--ink)"/><text x="270.2" y="254.0" class="t sm" text-anchor="middle">ideal network 124</text></svg></div><figcaption>Figure 6. The same incast, 48 messages of 128 KB, sent with only the queue threshold and the loss detection method changed. Lowering the threshold to 55 KB reduces the packet delay to about one tenth. With trimming, the completion time is nearly the same; with drops, it more than doubles.</figcaption></figure>
+<p>The P99 delay fell from 17.0 to 1.7 µs. In return, the completion time increased by 6 %, because the 16,044 trimmed packets also use the bandwidth of the same link. 16,044 × 256 B is 6.6 % of the data that arrived.</p>
+<p>For comparison, trimming is disabled at the same 55 KB: first with the timeout only, then with OOO detection added, and finally with the threshold raised to five BDP (275 KB), <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">which Ultra Ethernet recommends for networks without trimming</a>.</p>
+<details class="exact fold"><summary>The full outputs of the three runs</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       510 us   best 252   worst 645
+a packet arrives after            1.1 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   11160 |                  0     0     3480 |                   0 | -
+tray1 rail1   10673 |                  0     0     2993 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 6473
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32 gap:8</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       259 us   best 146   worst 382
+a packet arrives after            1.1 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   11009 |                  0  1237     2092 |                   0 | -
+tray1 rail1   10598 |                  0  1828     1090 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:24:32 tray1/rail1:tray2/rail1:24:32 gap:8; ./trim.sh cut</b>
+48 messages, 6.1 MB, 10 times.  With an ideal network they would take 124 us
+all messages complete after       149 us   best 146   worst 219
+a packet arrives after            2.3 us   P99 6.0
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    8372 |                  0    25      667 |                   0 | -
+tray1 rail1    8191 |                  0   141      370 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               15360 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 1203</pre></div></details>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.3em"><colgroup><col style="--w:8.7em"><col style="--w:6.4em"><col style="--w:5.9em"><col style="--w:5.3em"><col style="--w:5.0em"></colgroup><thead><tr><th scope="col">Threshold and method</th><th scope="col" class="r">Completion</th><th scope="col" class="r">P99 delay</th><th scope="col" class="r">Trim or drop</th><th scope="col" class="r">Timeout</th></tr></thead><tbody><tr><th scope="row">1 MB, trim</th><td data-l="Completion" class="r"><span>125 µs</span></td><td data-l="P99 delay" class="r"><span>17.0 µs</span></td><td data-l="Trim or drop" class="r"><span>0</span></td><td data-l="Timeout" class="r"><span>0</span></td></tr><tr><th scope="row"><b>55 KB, trim</b></th><td data-l="Completion" class="r"><span>132 µs</span></td><td data-l="P99 delay" class="r"><span>1.7 µs</span></td><td data-l="Trim or drop" class="r"><span>16,044</span></td><td data-l="Timeout" class="r"><span>0</span></td></tr><tr><th scope="row">55 KB, drop, timeout</th><td data-l="Completion" class="r"><span>510 µs</span></td><td data-l="P99 delay" class="r"><span>1.6 µs</span></td><td data-l="Trim or drop" class="r"><span>6,473</span></td><td data-l="Timeout" class="r"><span>6,473</span></td></tr><tr><th scope="row">55 KB, drop, OOO detection</th><td data-l="Completion" class="r"><span>259 µs</span></td><td data-l="P99 delay" class="r"><span>1.6 µs</span></td><td data-l="Trim or drop" class="r"><span>6,247</span></td><td data-l="Timeout" class="r"><span>3,182</span></td></tr><tr><th scope="row">275 KB, drop, OOO detection</th><td data-l="Completion" class="r"><span>149 µs</span></td><td data-l="P99 delay" class="r"><span>6.0 µs</span></td><td data-l="Trim or drop" class="r"><span>1,203</span></td><td data-l="Timeout" class="r"><span>1,037</span></td></tr></tbody></table></div>
+<p>Without trimming, the transfer took 149 µs even with the higher queue threshold. OOO detection detected 3,065 losses in these longer messages. Under congestion, however, the window shrinks to one or two packets, there are too few subsequent packets, and 3,182 packets again waited for the timeout. <b>The more loss there is, the less effective OOO detection is.</b> Both methods showed large variation: the completion time over ten runs was 252 to 645 µs with the timeout only and 146 to 382 µs with OOO detection. With trimming enabled it is 132 to 134 µs.</p>
+<p>Check whether 55 KB is also sufficient for traffic sent within its rail, as designed.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail0:8:128 tray2/rail0:tray1/rail0:8:128 tray1/rail1:tray2/rail1:8:128 tray2/rail1:tray1/rail1:8:128</b>
+32 messages, 16.4 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 84
+a packet arrives after            0.1 us   P99 0.2
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10240 |                  0     0        0 |               10240 | -
+tray1 rail1   10240 |                  0     0        0 |               10240 | -
+tray2 rail0   10240 |                  0     0        0 |               10240 | -
+tray2 rail1   10240 |                  0     0        0 |               10240 | -</pre></div>
+<p>84 µs, and no packet was trimmed. The shallow queue does not affect normal traffic.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>With 55 KB, half of the 31,404 transmitted packets were trimmed. There are 48 connections, so even with the window at its minimum of one packet, 48 packets are in flight at the same time, while the link and the queue hold only about 27 (two BDP). An incast of this kind cannot be resolved by sender-side windows. It requires a scheme in which the receiver determines how much is sent, such as the credits in section 9 of <a href="/en/net/ecn/">the page on ECN</a>. According to section 3.6.14 of the <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet specification</a>, RCCC benefits from trimming: even under incast, the trimmed packets give the receiver an accurate view of how much each sender still has to send.</li><li>The smallest alpha of a dynamic threshold in SONiC is 2^−8, about 515 KB with this buffer. A threshold of 55 KB requires a separate pool and profile with static thresholds. <code class="nb" translate="no">trim.sh depth 55000</code> creates them. The template has no such setting, so whether a real ASIC accepts it must be verified.</li><li>The recommended values are in section 3.6.17 of the <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet specification</a>, which states that they were obtained from simulations and may need tuning in real networks.</li></ul></details>
+</section>
+<section id="where" aria-labelledby="h-where"><h2 id="h-where">8. Trim location: path change and rate reduction</h2>
+<p>So far, packets were trimmed at the port directly connected to the server. All paths share the same last link, so changing the path has no effect. If packets are trimmed inside the fabric, the sender can route around the congestion through another spine. Two traffic flows reproduce this case. In one, tray1 rail0 sends messages to tray2 rail1, distributed over 16 paths. In the other, tray2 rail0 sends continuously to tray1 rail1 at line rate through spine1 only (other job in the table).</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128 steady:tray2/rail0:tray1/rail1; ./trim.sh cut</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after       105 us   best 102   worst 123
+a packet arrives after            0.6 us   P99 2.1
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   12454 |               2214     0        0 |                   0 | -
+tray1 rail1       0 |                  0     0        0 |               11931 | 11: 4400
+tray2 rail0   16355 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10240 | 11: 2214
+the other job: 73.0 % of its packets arrived whole
+leaf1   Ethernet0   queue 3: 6614 cut, 6614 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>Congestion occurred at the port of leaf1 toward spine1 (Ethernet0). Only 73.0 % of the packets of the other job arrived untrimmed, and tray1 rail0 took 105 µs for a transfer that takes 83 µs in an ideal network, because it kept sending half of its packets through spine1. It received NACKs but could not determine the trim location.</p>
+<h3>Per-port DSCP</h3>
+<p>In SONiC, the DSCP of trimmed packets can be set per egress port (asymmetric DSCP). Instead of a fixed value, the setting is <code class="nb" translate="no">from-tc</code>, and the DSCP is looked up in the <code class="nb" translate="no">TC_TO_DSCP_MAP</code> bound to each port: 11 for switch-facing ports, 21 for server-facing ports.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./trim.sh ports 256 8 4; ./lab.sh sh leaf2 &#x27;show switch-trimming global; for p in 0 20; do m=$(sonic-db-cli CONFIG_DB HGET &quot;PORT_QOS_MAP|Ethernet$p&quot; tc_to_dscp_map); echo &quot;Ethernet$p $m $(sonic-db-cli CONFIG_DB HGETALL &quot;TC_TO_DSCP_MAP|$m&quot;)&quot;; done&#x27;</b>
++-----------------------------+---------+
+| Configuration               | Value   |
++=============================+=========+
+| Packet trimming size        | 256     |
++-----------------------------+---------+
+| Packet trimming DSCP value  | from-tc |
++-----------------------------+---------+
+| Packet trimming TC value    | 8       |
++-----------------------------+---------+
+| Packet trimming queue index | 4       |
++-----------------------------+---------+
+Ethernet0 TO_SWITCH {&#x27;8&#x27;: &#x27;11&#x27;}
+Ethernet20 TO_TRAY {&#x27;8&#x27;: &#x27;21&#x27;}</pre></div>
+<figure class="plate"><div class="legend"><span><i class="node"></i>tray1 rail0 → tray2 rail1</span><span><i class="ctl"></i>the other job (only spine1)</span></div><div class="fig-scroll"><svg viewBox="0 0 940 330" role="img" aria-label="Trimmed at the port of leaf1 toward spine1: DSCP 11. Trimmed at the port of leaf2 toward the server: DSCP 21" style="min-width:820px"><defs><marker id="ah-x" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="300.0" y1="60.0" x2="300.0" y2="142.0" class="wire r0"/><line x1="594.0" y1="60.0" x2="346.0" y2="142.0" class="wire r0"/><line x1="346.0" y1="60.0" x2="594.0" y2="142.0" class="wire r0"/><line x1="640.0" y1="60.0" x2="640.0" y2="142.0" class="wire r0"/><line x1="257.0" y1="190.0" x2="214.0" y2="268.0" class="wire r0"/><line x1="343.0" y1="190.0" x2="386.0" y2="268.0" class="wire r1"/><line x1="597.0" y1="190.0" x2="554.0" y2="268.0" class="wire r1"/><line x1="683.0" y1="190.0" x2="726.0" y2="268.0" class="wire r0"/><rect x="220.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="300.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="560.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="640.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="220.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="300.0" y="171.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="560.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="640.0" y="171.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="140.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="214.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="214.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><rect x="312.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="386.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail0</text><text x="386.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.2</text><rect x="480.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="554.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail1</text><text x="554.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.0</text><rect x="652.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="726.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="726.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><circle cx="300" cy="126" r="12" class="dot node"/><text x="300.0" y="130.0" class="t sm tb tn keep onfill" text-anchor="middle">1</text><circle cx="700" cy="226" r="12" class="dot node"/><text x="700.0" y="230.0" class="t sm tb tn keep onfill" text-anchor="middle">2</text><text x="14.0" y="108.0" class="t sm tb keep" text-anchor="start">1: congested port to spine</text><text x="14.0" y="126.0" class="t sm tb tn" text-anchor="start">DSCP 11</text><text x="14.0" y="143.0" class="t sm" text-anchor="start">reroute via another spine</text><text x="730.0" y="210.0" class="t sm tb keep" text-anchor="start">2: congested port to server</text><text x="730.0" y="228.0" class="t sm tb tn" text-anchor="start">DSCP 21</text><text x="730.0" y="245.0" class="t sm" text-anchor="start">path change: no effect</text></svg></div><figcaption>Figure 7. Even on the same switch, the DSCP depends on the port that trimmed the packet: 11 at switch-facing ports (1), 21 at server-facing ports (2). The violet links are the sender-side and receiver-side links of the other job, which uses only spine1.</figcaption></figure>
+<p>The NIC behaves differently depending on the DSCP carried in the NACK. For 11, it does not use that path for 100 µs. For 21, it only reduces its window.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128 steady:tray2/rail0:tray1/rail1 avoid; ./trim.sh cut</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 85
+a packet arrives after            0.6 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10335 |                 95     0        0 |                   0 | -
+tray1 rail1       0 |                  0     0        0 |               13172 | 11: 265
+tray2 rail0   13457 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10240 | 11: 95
+a path was avoided 80 times
+the other job: 97.9 % of its packets arrived whole
+leaf1   Ethernet0   queue 3: 360 cut, 360 of them sent, 0 dropped; dropped whole: 0
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4 avoid; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        66 us   best 66   worst 67
+a packet arrives after            1.2 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    7970 |               4130     0        0 |                   0 | -
+tray1 rail1    7548 |               3708     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 21: 7838
+a path was avoided 0 times
+leaf1   Ethernet0   queue 3: 360 cut, 360 of them sent, 0 dropped; dropped whole: 0
+leaf2   Ethernet20  queue 3: 7838 cut, 7838 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>The completion time fell from 105 to 84 µs, close to the ideal 83 µs, and 97.9 % of the packets of the other job arrived untrimmed. The number of trimmed packets fell from 6,614 to 360. In the incast below, all 7,838 arrived with DSCP 21, and the path was never changed (the 360 at leaf1 are accumulated from the previous run). <b>The trim notification is the same, but the sender&#x27;s response must depend on the trim location.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>In <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet</a>, these are called DSCP_TRIMMED (11) and DSCP_TRIMMED_LASTHOP (21). The operator selects the values; this page uses those from <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE/" target="_blank" rel="noopener">Cumulus Linux</a> and the SN6600 template of SONiC. Traffic class 8 is a number used only to look up the per-port DSCP.</li><li>A “path” is a UDP source port; the switch selects the spine from this value. In the test, even port numbers go to spine1 and odd ones to spine2; the other job uses a single even number. The 100 µs value was chosen for this test. MRC and Ultra Ethernet also temporarily avoid a path that shows problems, but the duration and the method depend on the implementation.</li></ul></details>
+</section>
+<section id="wrong" aria-labelledby="h-wrong"><h2 id="h-wrong">9. Settings that render trimming ineffective</h2>
+<p>Queue 3 still holds at most 55 KB. This is the incast of section 3 again, with one setting changed at a time. With the right settings it took 66 µs.</p>
+<h3>Trimmed packets sent to the same queue as data</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after       108 us   best 106   worst 109
+a packet arrives after            1.1 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    6680 |               1667     0     1173 |                   0 | -
+tray1 rail1    6233 |               1424     0      969 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 11: 3091
+leaf2   Ethernet20  queue 3: 5233 cut, 3091 of them sent, 2142 dropped; dropped whole: 0</pre></div>
+<p>The setting was changed to <code class="nb" translate="no">--queue 3</code>. Of 5,233 trimmed packets, 2,142 were then dropped, because the switch tried to enqueue each trimmed packet in the same queue that was full of data when the packet was trimmed. When the trimmed packet is dropped as well, recovery waits for the timeout. The completion time increased from 66 to 108 µs. <b>If <code class="nb" translate="no">TrimDrop</code> increases, check this setting first.</b></p>
+<h3>A DSCP that is not configured on the NICs</h3>
+<p>The switches were configured with the values from the example in the SONiC design document (DSCP 48, queue 6). The NIC settings remain 11 and 21.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after       227 us   best 225   worst 228
+a packet arrives after            1.2 us   P99 1.7
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    5976 |                  0     0     2136 |                   0 | -
+tray1 rail1    5694 |                  0     0     1854 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | 48: 3990
+leaf2   Ethernet20  queue 3: 3990 cut, 3990 of them sent, 0 dropped; dropped whole: 0</pre></div>
+<p>The switch counters are normal: all 3,990 trimmed packets were forwarded. However, there is not a single NACK, and the completion time of 227 µs is even longer than the 97 µs with drops in section 3, because the trimmed packets that arrived only consumed link bandwidth and did not result in NACKs. <b>From the switch counters alone, operation appears normal. They must be checked together with the NACK count of the NICs.</b></p>
+<h3>One switch does not trim</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:96:4 tray1/rail1:tray2/rail1:96:4; ./trim.sh cut</b>
+192 messages, 3.1 MB, 10 times.  With an ideal network they would take 62 us
+all messages complete after        97 us   best 97   worst 97
+a packet arrives after            0.8 us   P99 1.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0    5921 |                  0     0     2081 |                   0 | -
+tray1 rail1    5387 |                  0     0     1547 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |                7680 | -
+leaf2   Ethernet20  queue 3: 0 cut, 0 of them sent, 0 dropped; dropped whole: 3628</pre></div>
+<p>On leaf2 only, <code class="nb" translate="no">packet_discard_action</code> was set back to <code class="nb" translate="no">drop</code>. The settings of the other three switches are unchanged, but the congestion point is leaf2, so trimming has no effect. The completion time is 97 µs. In a network with MRC the impact is greater. <b>A packet lost without being trimmed is interpreted as a path failure</b>, so the NICs exclude paths that were only congested.</p>
+<h3>Loss from link errors rather than congestion</h3>
+<p>The link between leaf1 and spine1 was set to lose 1 % of its packets. This reproduces loss caused by a contaminated connector or a degraded optical module; the rate is deliberately high for the test. Trimming is configured correctly on all four switches.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128; ./trim.sh cut</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after       139 us   best 113   worst 149
+a packet arrives after            0.5 us   P99 0.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10340 |                  0     0      100 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10286 | -
+46 packets arrived twice
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128 gap:8</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        84 us   best 84   worst 147
+a packet arrives after            0.5 us   P99 0.6
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10338 |                  0    95        3 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10296 | -
+56 packets arrived twice
+<span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1:8:128</b>
+8 messages, 4.1 MB, 10 times.  With an ideal network they would take 83 us
+all messages complete after        83 us   best 83   worst 84
+a packet arrives after            0.5 us   P99 0.9
+NIC            sent | again after   NACK   gap  timeout | whole ones received | cut ones received, by DSCP
+tray1 rail0   10240 |                  0     0        0 |                   0 | -
+tray2 rail1       0 |                  0     0        0 |               10240 | -</pre></div>
+<p>A transfer that would complete in 83 µs took 139 µs. <b>The packets were lost before reaching a switch that could trim them, so no notification is sent.</b> With OOO detection added, the time fell to 84 µs, because loss is rare and the messages are long, so there are enough subsequent packets. The two methods do not replace each other. Trimming suits congestion; for rare corruption, OOO detection or LLR (link-level retry), which retransmits on the link segment, is suitable. LLR is covered on the next page.</p>
+<h3>The setting is removed, but the ASIC keeps trimming</h3>
+<p>The next two items are issues in the SONiC implementation. First, the trimming setting is removed with the generic config updater.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;echo &quot;[{\&quot;op\&quot;:\&quot;remove\&quot;,\&quot;path\&quot;:\&quot;/SWITCH_TRIMMING\&quot;}]&quot; &gt; /tmp/off.json; sudo config apply-patch /tmp/off.json 2&gt;&amp;1 | tail -1; show switch-trimming global; a() { sonic-db-cli ASIC_DB HGET &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; SAI_SWITCH_ATTR_PACKET_TRIM_$1; }; echo &quot;ASIC: size $(a SIZE), queue $(a QUEUE_INDEX)&quot;; sudo grep -a &quot;ERR.*rimming&quot; /var/log/syslog | tail -1&#x27;</b>
+Patch applied successfully.
+No configuration is present in CONFIG DB
+ASIC: size 256, queue 4
+2026 Dec 26 19:38:36.731039 leaf2 ERR swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to remove switch trimming: operation is not supported: ASIC and CONFIG DB are diverged</pre></div>
+<p>The patch succeeded, and the entry was removed from CONFIG_DB. However, the ASIC still trims to 256 B and uses queue 4. orchagent has no delete handling for this setting and only logs <code translate="no">ASIC and CONFIG DB are diverged</code> to syslog. The same occurs on a rollback to a checkpoint. <b>To disable trimming, do not remove the setting; set <code class="nb" translate="no">-t off</code> in the buffer profile.</b></p>
+<h3>Reverting a rejected setting does not update the ASIC</h3>
+<p>Next, trim size 512 and queue 12, which does not exist, are configured together. After the error is confirmed, the original values are restored.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;a() { sonic-db-cli ASIC_DB HGET &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; SAI_SWITCH_ATTR_PACKET_TRIM_$1; }; echo &quot;[{\&quot;op\&quot;:\&quot;add\&quot;,\&quot;path\&quot;:\&quot;/SWITCH_TRIMMING\&quot;,\&quot;value\&quot;:{\&quot;GLOBAL\&quot;:{\&quot;size\&quot;:\&quot;512\&quot;,\&quot;dscp_value\&quot;:\&quot;11\&quot;,\&quot;queue_index\&quot;:\&quot;12\&quot;}}}]&quot; &gt; /tmp/bad.json; sudo config apply-patch /tmp/bad.json 2&gt;&amp;1 | tail -1; sleep 1; sudo config switch-trimming global --size 256 --dscp 11 --queue 4; sleep 1; show switch-trimming global | grep size; echo &quot;ASIC: size $(a SIZE), queue $(a QUEUE_INDEX)&quot;; sudo grep -a &quot;orchagent.*rimming&quot; /var/log/syslog | tail -3&#x27;</b>
+Patch applied successfully.
+| Packet trimming size        | 256     |
+ASIC: size 512, queue 4
+2026 Dec 26 19:38:41.816359 leaf2 ERR swss#orchagent: :- setSwitchTrimming: Failed to validate switch trimming queue index: capability is not supported
+2026 Dec 26 19:38:41.816366 leaf2 ERR swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to set switch trimming: ASIC and CONFIG DB are diverged
+2026 Dec 26 19:38:44.596533 leaf2 NOTICE swss#orchagent: :- setSwitchTrimming: Switch trimming in SAI is up-to-date</pre></div>
+<p>The <code class="nb" translate="no">show</code> output is 256, but <b>the ASIC trims to 512.</b> orchagent wrote the size to the ASIC first, then rejected queue 12, and did not update its internal state. When 256 was configured again, it therefore evaluated the setting as <code class="nb" translate="no">up-to-date</code> and did not write to the ASIC. Setting a different value once and then returning to 256 applies the value to the ASIC.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;a() { sonic-db-cli ASIC_DB HGET &quot;$(redis-cli -n 1 --scan --pattern &quot;*OBJECT_TYPE_SWITCH:*&quot;)&quot; SAI_SWITCH_ATTR_PACKET_TRIM_$1; }; for n in 257 256; do sudo config switch-trimming global --size $n --dscp 11 --queue 4; sleep 1; done; echo &quot;ASIC: size $(a SIZE), queue $(a QUEUE_INDEX)&quot;&#x27;</b>
+ASIC: size 256, queue 4</pre></div>
+<p>The <code class="nb" translate="no">--tc</code> used in section 8 also cannot be removed from the ASIC once it has been set. If the setting is removed and then configured again without <code class="nb" translate="no">--tc</code>, orchagent logs an error that it failed to remove the TC, and CONFIG_DB and the ASIC are no longer consistent (top). When <code class="nb" translate="no">--tc 8</code> is specified as well, the setting is applied correctly (bottom).</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;sudo config apply-patch /tmp/off.json 2&gt;&amp;1 | tail -1; for tc in &quot;&quot; &quot;--tc 8&quot;; do sudo config switch-trimming global --size 256 --dscp 11 --queue 4 $tc; sleep 1; sudo grep -a &quot;orchagent.*rimming&quot; /var/log/syslog | tail -2 | cut -d&quot; &quot; -f7-; echo; done&#x27;</b>
+Patch applied successfully.
+swss#orchagent: :- setSwitchTrimming: Failed to remove switch trimming TC configuration: operation is not supported
+swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to set switch trimming: ASIC and CONFIG DB are diverged
+
+swss#orchagent: :- doCfgSwitchTrimmingTableTask: Failed to set switch trimming: ASIC and CONFIG DB are diverged
+swss#orchagent: :- setSwitchTrimming: Switch trimming in SAI is up-to-date</pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>These problems are reported in SONiC issues <a href="https://github.com/sonic-net/sonic-buildimage/issues/31612" target="_blank" rel="noopener">#31612</a> (patch and rollback) and <a href="https://github.com/sonic-net/sonic-buildimage/issues/31679" target="_blank" rel="noopener">#31679</a> (rejected settings, TC removal). Both were open as of December 26, 2026. #31679 states that recovery requires a config reload or a reboot; in this test, setting a different value once also restored the state.</li><li>The 227 µs with the mismatched DSCP result from two consecutive timeouts. The trimmed packets used about 6 % of the link bandwidth, so some of the retransmitted packets were trimmed again, and the second timeout is 131 µs.</li><li><a href="https://arxiv.org/abs/2610.41707" target="_blank" rel="noopener">The “Ordered Chaos” paper</a> (October 2026) makes the same point: packets lost to corruption are dropped before they enter a queue, so no trimmed packet is generated. The authors propose a method for fast loss detection at the receiver without trimming, and report that the additional gain from trimming is small for multipath schemes.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. At real scale</h2>
+<h3>Trimmed packets alone can saturate a link</h3>
+<p>In the test network, two NICs sent to one. When more NICs start transmitting at line rate at the same time, the volume of trimmed packets increases. The share of the last link occupied by trimmed packets was calculated under the assumption that trimmed packets are always transmitted first.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Incast</th><th scope="col" class="r">Trimmed</th><th scope="col" class="r">Data</th></tr></thead><tbody><tr><th scope="row">2 to 1</th><td data-l="Trimmed" class="r"><span>7 %</span></td><td data-l="Data" class="r"><span>93 %</span></td></tr><tr><th scope="row">4 to 1</th><td data-l="Trimmed" class="r"><span>20 %</span></td><td data-l="Data" class="r"><span>80 %</span></td></tr><tr><th scope="row">8 to 1</th><td data-l="Trimmed" class="r"><span>47 %</span></td><td data-l="Data" class="r"><span>53 %</span></td></tr><tr><th scope="row">16 to 1</th><td data-l="Trimmed" class="r"><span>100 %</span></td><td data-l="Data" class="r"><span>0 %</span></td></tr></tbody></table></div>
+<p>With about 16 NICs, trimmed packets alone saturate the link, and no data is forwarded at all. Two measures are therefore required. First, <b>configure the trim queue with DWRR, not strict priority.</b> The weights in the SONiC template are 22:22, so data gets at least half of the link when only these two queues compete. Second, senders must reduce their window immediately on receiving a NACK, so that this state lasts only until the first NACK returns.</p>
+<h3>On some ASICs the trim size is fixed</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">ASIC / OS</th><th scope="col">Size</th><th scope="col">Constraints</th></tr></thead><tbody><tr><th scope="row">NVIDIA Spectrum-4 and later, Cumulus Linux 5.19</th><td data-l="Size"><span>256 to 1,024 B, 256 B by default</span></td><td data-l="Constraints"><span>Spectrum-4 uses one service port for trimming; VXLAN and multicast are not trimmed</span></td></tr><tr><th scope="row">Broadcom Tomahawk 5 family, Juniper QFX5240</th><td data-l="Size"><span>206 B or less</span></td><td data-l="Constraints"><span>a DSCP rewrite rule overwrites the trim DSCP</span></td></tr><tr><th scope="row">Broadcom Tomahawk 6, SONiC</th><td data-l="Size"><span>392 B, fixed</span></td><td data-l="Constraints"><span>SAI rejects 256</span></td></tr><tr><th scope="row">Nokia 7220 IXR-H5 and H6, SR Linux 26.7</th><td data-l="Size"><span>fixed</span></td><td data-l="Constraints"><span>cannot be used with PFC on the same interface</span></td></tr></tbody></table></div>
+<p>In a multi-vendor environment, the trim size may differ. However, <b>the DSCP of trimmed packets must be identical on every switch and every NIC, and the DSCP-to-queue mapping must be identical on every switch.</b> One plane of the GB300 reference design has 22 switches and 576 NIC ports. As section 9 showed, a single device with mismatched values produces no error.</p>
+<h3>Back-to-sender: returning trimmed packets directly to the sender</h3>
+<p>A trimmed packet is forwarded to its destination and returns as a NACK. In the test network the round trip takes 1.1 µs, but between data centres 100 km apart, the round-trip propagation delay of the fiber alone is about 1 ms. On Spectrum-6, Cumulus Linux 5.19 added a feature that <b>returns the trimmed packet directly to the sending NIC</b> instead of the destination (back-to-sender). The closer the congested switch is to the sender, the greater the gain. The same type of notification is used for link failures: a packet that arrives for a link that is down before routing has been updated is returned to the sending NIC, so the NIC can use another path without waiting for control plane convergence. Ultra Ethernet 1.1 does not have this feature.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The shares are calculated as follows. During the transmission time of one packet, n packets arrive; x of them are transmitted untrimmed and the remaining n − x with 256 B. x is obtained from 4,042x + 256(n − x) = 4,042. This is the state after the queue has filled, and it applies only during the first RTT.</li><li>Sources: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/Packet-Trimming/" target="_blank" rel="noopener">Cumulus Linux 5.19</a> (with back-to-sender), <a href="https://www.juniper.net/documentation/us/en/software/junos/traffic-mgmt-qfx/topics/topic-map/drop-congestion-notification.html" target="_blank" rel="noopener">drop congestion notification in Junos</a>, for Tomahawk 6 the SAI error quoted in <a href="https://github.com/sonic-net/sonic-mgmt/pull/29812" target="_blank" rel="noopener">a change to the test code of SONiC</a>, and <a href="https://documentation.nokia.com/srlinux/26-7/books/qos/packet-trimming.html" target="_blank" rel="noopener">Nokia SR Linux</a>. For the weight of the trim queue, the Ultra Ethernet specification gives 75 % (section 3.6.17), and 50 % and 25 % (section 4.1) as examples. According to the specification, 25 % leaves a larger share for data, but some trimmed packets are lost in large incasts.</li><li>The numbers of switches and ports are calculated for eight racks and one plane (16 leaves, 6 spines) of the <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a>. The propagation delay of optical fiber is taken as about 5 µs per 1 km.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Reason</th></tr></thead><tbody><tr><th scope="row">NIC</th><td data-l="Value"><span>a transport that processes trimmed packets (MRC, Ultra Ethernet and others)</span></td><td data-l="Reason"><span>ordinary NICs and kernels drop trimmed packets (section 6)</span></td></tr><tr><th scope="row">DSCP</th><td data-l="Value"><span>different values for data, trimmed packets and control packets, for example 5, 11 and 21, 48</span></td><td data-l="Reason"><span>NICs identify packets by DSCP only (section 9)</span></td></tr><tr><th scope="row">trim size</th><td data-l="Value"><span>the smallest value the ASIC allows that includes all headers, for example 256 B</span></td><td data-l="Reason"><span>the smaller it is, the larger the bandwidth share of data in a large incast (section 10)</span></td></tr><tr><th scope="row">trim queue</th><td data-l="Value"><span>a queue separate from data, DWRR. The SONiC template uses the same weight as data (22:22)</span></td><td data-l="Reason"><span>in the same queue, trimmed packets are dropped as well (section 9)</span></td></tr><tr><th scope="row">data queue threshold</th><td data-l="Value"><span>begin with one BDP and adjust</span></td><td data-l="Reason"><span>shallow queues are the main gain (section 7)</span></td></tr><tr><th scope="row">scope</th><td data-l="Value"><span>all leaves and spines, the profiles of all data queues</span></td><td data-l="Reason"><span>loss at a switch without it is not reported (section 9)</span></td></tr><tr><th scope="row">timeout</th><td data-l="Value"><span>retain</span></td><td data-l="Reason"><span>recovery is by timeout only if the trimmed packet is dropped or the end of a message is lost on a link (sections 3 and 9)</span></td></tr><tr><th scope="row">monitoring</th><td data-l="Value"><span>Trim, TrimDrop, and the NACKs and timeouts of the NICs; all should be 0 in normal operation</span></td><td data-l="Reason"><span>if Trim keeps increasing, check placement and paths first (section 1)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Check and action</th></tr></thead><tbody><tr><th scope="row">Trim increases, but the NIC NACK count is 0</th><td data-l="Cause"><span>the DSCP is not set on the NICs, or they do not support trimming</span></td><td data-l="Check and action"><span>compare the DSCP in <code translate="no">show switch-trimming global</code> with the settings of the NICs (section 9)</span></td></tr><tr><th scope="row">TrimDrop increases</th><td data-l="Cause"><span>the trim queue is the data queue or has a low weight, or the incast is too large</span></td><td data-l="Check and action"><span>check the queue number and the scheduler; if they are correct, reduce the incast size (sections 9 and 10)</span></td></tr><tr><th scope="row">on one switch only, Drop increases and Trim is 0</th><td data-l="Cause"><span>its buffer profile has trimming disabled</span></td><td data-l="Check and action"><span>check <code translate="no">packet_discard_action</code> in the profile that <code translate="no">BUFFER_QUEUE</code> references for this queue (sections 4 and 9)</span></td></tr><tr><th scope="row">timeouts, but Drop and Trim are both 0</th><td data-l="Cause"><span>packets are lost on a cable or connector</span></td><td data-l="Check and action"><span>check the FEC and CRC errors of the ports; trimming cannot detect this (section 9)</span></td></tr><tr><th scope="row">the actual trim size differs from <code translate="no">show</code></th><td data-l="Cause"><span>after a rejected setting, the ASIC was not restored</span></td><td data-l="Check and action"><span>check <code translate="no">PACKET_TRIM_SIZE</code> in ASIC_DB, set a different value once, then set the value again (section 9)</span></td></tr><tr><th scope="row">the setting was removed, but packets are still trimmed</th><td data-l="Cause"><span>SONiC cannot remove it from the ASIC</span></td><td data-l="Check and action"><span>disable it in the profile with <code translate="no">config mmu -p … -t off</code> (section 9)</span></td></tr><tr><th scope="row">Trim increases although traffic stays within its rail</th><td data-l="Cause"><span>placement or paths differ from the design</span></td><td data-l="Check and action"><span>find the port that trims: toward a server it is an incast, toward a spine it is path imbalance (section 8)</span></td></tr></tbody></table></div>
+<p><b>Check four counters together: Drop, Trim, TrimDrop, and the NACKs of the NICs.</b> If Trim and NACKs match, trimming is working correctly. If there is Trim but no NACKs, check the NICs; if there is only Drop, check the switch settings; if all are 0 but there are timeouts, check the cables.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. Key commands</h2>
+<p>All 8 were run and verified on leaf2.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Description</th></tr></thead><tbody><tr><td translate="no">sonic-db-cli STATE_DB HGET &quot;SWITCH_CAPABILITY|<wbr>switch&quot; SWITCH_TRIMMING_CAPABLE</td><td>whether this ASIC supports trimming</td></tr><tr><td translate="no">show switch-trimming global</td><td>size, DSCP and trim queue, as they are in CONFIG_DB</td></tr><tr><td translate="no">sudo config switch-trimming global --size 256 --dscp 11 --queue 4</td><td>changes them for the whole switch</td></tr><tr><td translate="no">sudo config mmu -p queue3_downlink_lossy_profile -t on</td><td>queues with this buffer profile cut instead of dropping</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGET &quot;BUFFER_PROFILE|<wbr>queue3_downlink_lossy_profile&quot; packet_discard_action</td><td>whether the profile cuts or drops</td></tr><tr><td translate="no">show queue counters Ethernet20 --all</td><td>for every queue: packets cut, cut ones sent, cut ones dropped</td></tr><tr><td translate="no">show interfaces counters trim</td><td>the same for every port</td></tr><tr><td translate="no">sudo sonic-clear queuecounters</td><td>starts again at 0</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. Not verified</h2>
+<ul><li>A real ASIC. Trimming and queuing were handled by a Python program inside each switch, because the SONiC virtual switch has no data plane that trims packets. Per-ASIC trim sizes, service port constraints and counter differences were verified from documentation only.</li><li>A real NIC. No NIC that supports MRC or Ultra Ethernet was available, so <code class="nb" translate="no">nic.py</code> replaced it. The retransmission and window rules are simplified from the specifications.</li><li>An incast of dozens of NICs. The shares in section 10 are calculated.</li><li>Trimming together with PFC, and lossless queues. All queues on this page are lossy.</li><li>Back-to-sender. Verified from documentation only.</li><li>LLR and CBFC, methods that eliminate the loss itself on the link segment. They are covered on the next page.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Specifications and papers: <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet specification 1.1</a> · <a href="https://www.opencompute.org/documents/ocp-mrc-1-0-pdf/" target="_blank" rel="noopener">OCP MRC 1.0</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC and SRv6 paper (2026)</a> · <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">MRC transport paper (2026)</a> · <a href="https://www.usenix.org/conference/nsdi14/technical-sessions/presentation/cheng" target="_blank" rel="noopener">Cheng et al.: Catch the Whole Lot in an Action (NSDI 2014)</a> · <a href="https://arxiv.org/abs/2610.41707" target="_blank" rel="noopener">Ordered Chaos (2026)</a></span><span>AI data centres: <a href="https://techcommunity.microsoft.com/blog/azurehighperformancecomputingblog/building-resilient-networks-for-ai-supercomputers/4516919" target="_blank" rel="noopener">Microsoft: Fairwater network (2026)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA: logical architecture</a></span><span>Product documentation: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/Packet-Trimming/" target="_blank" rel="noopener">Cumulus Linux 5.19: Packet Trimming</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE/" target="_blank" rel="noopener">Cumulus Linux 5.19: RoCE</a> · <a href="https://www.juniper.net/documentation/us/en/software/junos/traffic-mgmt-qfx/topics/topic-map/drop-congestion-notification.html" target="_blank" rel="noopener">Junos: drop congestion notification</a> · <a href="https://documentation.nokia.com/srlinux/26-7/books/qos/packet-trimming.html" target="_blank" rel="noopener">Nokia SR Linux 26.7: packet trimming</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/packet_trimming/packet-trimming-design.md" target="_blank" rel="noopener">packet trimming design</a> · <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/device/mellanox/x86_64-nvidia_sn5600-r0/Mellanox-SN5600-C256S1" target="_blank" rel="noopener">SN5600-C256S1 settings</a> · <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testplan/Packet_Trimming_Testplan.md" target="_blank" rel="noopener">test plan</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/29812" target="_blank" rel="noopener">test for Tomahawk 6</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31612" target="_blank" rel="noopener">issue #31612</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31679" target="_blank" rel="noopener">issue #31679</a></span><span>Related pages: <a href="/en/net/ecn/">ECN and DCQCN</a> · <a href="/en/net/pfc/">PFC and its watchdog</a> · <a href="/en/net/switch-burst/">Bursts at the switch</a> · <a href="/en/net/adaptive-routing/">Adaptive routing</a> · <a href="/en/net/ip-plan/">Reference network and IP plan</a></span><span>Test setup: 2026-12-26, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12). Starting from newly created switches, a script ran the commands shown with a prompt in the order of this page and recorded the output. There is one exception: the setting removal and the rejected setting in section 9 must be verified on a switch on which --tc has never been set, so they were run after section 6.</span><span>Documents and sources were downloaded and checked on December 26, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="trimming-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 17 of 25</a> <a class="site-order-pn" href="/en/net/ecn/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">ECN and DCQCN: reducing PFC with sender rate control</span></a> <a class="site-order-pn" href="/en/net/llr-cbfc/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">LLR and CBFC: link-level retry and credit-based flow control</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

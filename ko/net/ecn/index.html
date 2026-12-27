@@ -1,0 +1,1484 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ECN 과 DCQCN: 송신 속도 제어로 PFC 를 줄이는 방법</title>
+<meta name="description" content="ECN 은 혼잡을 일으킨 flow 의 송신 속도만 줄인다. SONiC 의 기본 임계값에서 PFC 가 ECN 보다 먼저 동작하는 조건을 기준망에서 확인하고, 임계값별 PAUSE, 처리량, P99 지연을 비교한다. 스위치나 NIC 한 대에 ECN 설정이 누락된 경우를 재현하고, DCQCN 을 window 방식, 수신 측 credit 방식과 같은 조건에서 비교한다."><meta property="og:title" content="ECN 과 DCQCN: 송신 속도 제어로 PFC 를 줄이는 방법"><meta property="og:description" content="ECN 은 혼잡을 일으킨 flow 의 송신 속도만 줄인다. SONiC 의 기본 임계값에서 PFC 가 ECN 보다 먼저 동작하는 조건을 기준망에서 확인하고, 임계값별 PAUSE, 처리량, P99 지연을 비교한다. 스위치나 NIC 한 대에 ECN 설정이 누락된 경우를 재현하고, DCQCN 을 window 방식, 수신 측 credit 방식과 같은 조건에서 비교한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/ecn/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/ecn/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/ecn/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/ecn/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("ecn-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 16 · 혼잡과 손실</span>
+<h1>ECN 과 DCQCN: 송신 속도 제어로 PFC 를 줄이는 방법</h1><p class="lede">ECN(explicit congestion notification)은 queue 가 길어진 스위치가 통과하는 packet 을 CE(congestion experienced)로 마킹하는 방식이다. RoCE 에서는 CE 를 수신한 NIC 가 송신 NIC 에 통지하고, 송신 NIC 가 속도를 줄인다. 속도를 줄이고 다시 올리는 알고리즘이 DCQCN 이다. PFC 는 링크에서 해당 priority 의 송신을 모두 중지시키지만, ECN 은 혼잡을 일으킨 flow 의 속도만 줄인다. 그래서 ECN 이 먼저 동작하고 PFC 는 마지막에 동작해야 한다. 이 글에서는 SONiC 의 기본 설정에서 실제로 그 순서로 동작하는지 확인하고, 임계값을 바꿔 가며 trade-off 를 측정한다. 이어서 스위치나 NIC 하나의 설정이 누락됐을 때의 동작을 재현하고, 최근의 AI 망에서 DCQCN 대신 쓰는 두 방식과 비교한다.</p>
+<div class="keep"><p><b>핵심 세 가지</b></p><ol class="keep3">
+<li><b>ECN 이 PFC 보다 먼저 동작하도록 임계값을 확인해야 한다.</b> 시험에서는 SONiC 의 기본 임계값에서 CE 마킹이 충분히 발생하기 전에 PFC 가 동작했다. ECN 을 활성화했는데도 NIC 하나가 전체 시간의 95 % 동안 PAUSE 로 송신하지 못했고, 임계값을 낮추자 6 % 가 됐다. 여러 queue 가 동시에 혼잡할수록 PFC 가 먼저 동작하기 쉽다.</li>
+<li><b>DCQCN 에는 처리량 손실이 따른다.</b> PAUSE 가 거의 발생하지 않고 victim flow(incast 와 무관한 flow)의 P99 지연도 70 µs 에서 12 µs 로 줄었다. 하지만 incast 의 두 flow 는 합계 20 Mbit/s 중 14.6 만 썼다. PFC 만 쓸 때는 20.0 이었다.</li>
+<li><b>모든 NIC 가 DCQCN 을 적용해야 한다.</b> NIC 하나에서 DCQCN 을 비활성화하자 그 NIC 가 18.3 Mbit/s 를 점유했고, 속도를 줄인 NIC 는 1.7, victim flow 는 2.5 이 됐다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">0</b><span>설계대로 rail 안에서 보낼 때 CE 로 마킹된 packet</span></div><div><b class="k">1 ~ 2 MB</b><span>SONiC 기본 template 의 ECN 임계값 (최대 확률 5 %)</span></div><div><b class="k">39 → 0.4 MB</b><span>SN5600 에서 PFC 가 시작되는 queue 의 길이. 혼잡한 queue 가 1개일 때와 128개일 때 (계산)</span></div><div><b class="k">95 → 6 %</b><span>NIC 하나가 PAUSE 로 송신하지 못한 시간. 기본 임계값과 낮춘 임계값</span></div><div><b class="k">14.6 / 20</b><span>DCQCN 을 적용한 두 flow 의 합계 처리량 (Mbit/s)</span></div><div><b class="k">44 → 1.6 µs</b><span>P99 지연. DCQCN 과 window 방식(ECN + 지연 측정)</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#why">사용 이유</a></li><li><a href="#plan">시험망과 IP plan</a></li><li><a href="#before">PFC 만 쓸 때</a></li><li><a href="#set">설정과 임계값</a></li><li><a href="#state">설정 후 상태</a></li><li><a href="#inside">제어 loop</a></li><li><a href="#trade">임계값의 trade-off</a></li><li><a href="#wrong">설정 누락</a></li><li><a href="#newer">DCQCN 이후의 방식</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">증상과 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 ECN 과 DCQCN 을 쓰는 이유</h2>
+<p><a href="/ko/net/pfc/">PFC 글</a>에서 확인한 것처럼 PFC 는 링크의 peer 장비가 보내는 해당 priority 의 송신을 모두 중지시키므로, 그 priority 를 공유하는 다른 flow 도 영향을 받는다. ECN 은 혼잡을 일으킨 송신 측에 직접 통지하는 방식이다. queue 가 임계값을 넘으면 스위치는 <b>통과하는 packet 의 IP 헤더에 CE 를 마킹하기만 한다.</b> CE 를 수신한 NIC 가 송신 NIC 에 CNP 를 보내고, 송신 NIC 는 해당 QP(queue pair)의 속도를 줄인다(DCQCN). 혼잡과 무관한 flow 는 영향을 받지 않는다. 한계도 있다. 통지가 송신 측에 도착할 때까지 queue 는 계속 길어지고, CNP 를 받고도 속도를 줄이지 않는 송신 측이 있으면 DCQCN 을 따르는 flow 만 대역폭을 잃는다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col"></th><th scope="col">PFC</th><th scope="col">ECN + DCQCN</th></tr></thead><tbody><tr><th scope="row">통지 대상</th><td data-l="PFC"><span>링크의 peer 장비</span></td><td data-l="ECN + DCQCN"><span>혼잡을 일으킨 NIC</span></td></tr><tr><th scope="row">영향 범위</th><td data-l="PFC"><span>해당 링크의 priority 전체</span></td><td data-l="ECN + DCQCN"><span>해당 QP 만</span></td></tr><tr><th scope="row">반응 시간</th><td data-l="PFC"><span>링크 왕복 지연과 반응 시간. 수 µs</span></td><td data-l="ECN + DCQCN"><span>수신 NIC 까지의 왕복 시간(RTT)과 CNP 간격. 수 µs ~ 수십 µs</span></td></tr><tr><th scope="row">손실 방지 여부</th><td data-l="PFC"><span>방지함</span></td><td data-l="ECN + DCQCN"><span>단독으로는 방지하지 못함</span></td></tr></tbody></table></div>
+<p>그래서 둘을 함께 쓴다. <b>일반적인 혼잡은 ECN 이 처리하고, ECN 이 반응하기 전의 짧은 구간에서만 PFC 가 손실을 방지한다.</b> DCQCN 을 처음 제안한 <a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf" target="_blank" rel="noopener">2015년 논문</a>에도 DCQCN 이 PFC 를 대체하지는 못한다고 적혀 있다.</p>
+<h3>2026년의 대규모 GPU 망</h3>
+<p>SONiC 의 <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/build_templates/qos_config.j2" target="_blank" rel="noopener">QoS template</a> 과 Cumulus Linux 의 RoCE 기본 설정에는 모두 ECN 이 포함되어 있다. 차이는 스위치가 아니라 NIC 에 있다. <b>CE 를 받은 뒤 어느 쪽이 어떤 방식으로 속도를 정하는지</b>는 운영사와 벤더마다 다르다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">속도 결정 방식</th><th scope="col">사례</th><th scope="col">특징</th></tr></thead><tbody><tr><th scope="row">ECN → CNP → DCQCN</th><td data-l="사례"><span>Azure 의 스토리지 망 (2026), SONiC 으로 운영하는 800G GPU 클러스터 SAKURAONE (2025)</span></td><td data-l="특징"><span>표준 RoCE NIC 의 기본 기능이다. 임계값과 DCQCN parameter 를 함께 조정해야 한다</span></td></tr><tr><th scope="row">NIC 가 RTT 를 측정해 속도를 줄인다</th><td data-l="사례"><span>NVIDIA Spectrum-X (2026)</span></td><td data-l="특징"><span>ECN 임계값을 높게 두고, adaptive routing 으로도 분산할 수 없는 혼잡에만 마킹한다</span></td></tr><tr><th scope="row">ECN 과 지연으로 window 를 정한다</th><td data-l="사례"><span>OpenAI, Microsoft 등의 MRC, Ultra Ethernet 의 NSCC (2026)</span></td><td data-l="특징"><span>PFC 없이도 동작한다. Microsoft 의 Fairwater 는 PFC 를 비활성화하고 MRC 를 쓴다</span></td></tr><tr><th scope="row">수신 측 credit 만큼만 송신한다</th><td data-l="사례"><span>Meta 의 400G 망 (2024), Ultra Ethernet 의 RCCC</span></td><td data-l="특징"><span>Meta 는 DCQCN 을 비활성화하고 collective 라이브러리에서 제어한다. PFC 는 활성화한다</span></td></tr></tbody></table></div>
+<p>이 글의 1~8절에서는 SONiC 의 기본 설정에 직접 대응하는 첫 번째 방식을 다루고, 9절에서 나머지 방식과 같은 조건으로 비교한다.</p>
+<h3>혼잡 제어도 상시 동작을 전제로 하지 않는다</h3>
+<p>혼잡 제어를 적용했다고 해서 혼잡을 허용해도 된다는 뜻은 아니다. 트래픽을 rail 안에 두고 uplink 용량을 충분히 확보하면 queue 는 길어지지 않는다. <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> 글의 원칙대로, <b>정상 운영 중에 CE 와 CNP 가 지속적으로 발생한다면 설계나 설정에 문제가 있다는 신호</b>다. DCQCN 의 한 주기를 µs 단위로 계산한 그림도 해당 글에 있다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf" target="_blank" rel="noopener">DCQCN 논문</a>(SIGCOMM 2015) 3절에 “DCQCN does not obviate the need for PFC” 라고 적혀 있다. <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">MRC transport 논문</a>(2026)에서는 현재 운영 중인 AI 클러스터의 주된 개방형 표준이 RoCEv2 RC 이지만, 그 혼잡 제어(PFC 만 쓰거나 DCQCN)는 대규모 클러스터로 확장되지 않는다고 평가한다.</li><li>Azure 의 사례는 <a href="https://techcommunity.microsoft.com/blog/azurenetworkingblog/-/4468417" target="_blank" rel="noopener">2026년 1월의 글</a>이고 GPU 망이 아니라 스토리지 망이다. SAKURAONE 의 값은 <a href="https://arxiv.org/abs/2604.13600" target="_blank" rel="noopener">논문</a> 8.2절과 표 15에 있다. 관측 기간은 2025년 1~3월이다. Spectrum-X 는 <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">논문</a> 4.2절, Fairwater 는 <a href="https://techcommunity.microsoft.com/blog/azurehighperformancecomputingblog/building-resilient-networks-for-ai-supercomputers/4516919" target="_blank" rel="noopener">Microsoft 의 글</a>(2026년 5월), Ultra Ethernet 은 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">규격 1.1</a> 3.6.13, 3.6.14절을 참고했다.</li><li><a href="https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf" target="_blank" rel="noopener">Meta 의 논문</a>(SIGCOMM 2024) 5.2절에는 200G 망에서 ECN 임계값을 엄격하게 두자 collective 가 약 5 % 느려졌고, NIC 의 DCQCN parameter 를 완화하면 3 % 빨라지지만 PFC 가 2~3배로 늘었다는 결과가 있다. 400G 망에서는 NIC 펌웨어의 DCQCN 에서 결함을 발견해 비활성화하고 운영했다.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. 시험망과 IP plan: 송신 측 IP 로 라우팅되는 CNP</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 408" role="img" aria-label="tray1 rail0 에서 tray2 rail1 로 가는 packet 에 leaf2 가 CE 를 마킹하고, tray2 rail1 이 CNP 를 tray1 rail0 으로 돌려보낸다" style="min-width:820px"><defs><marker id="ah-n" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="300.0" y1="60.0" x2="300.0" y2="142.0" class="wire r0"/><line x1="594.0" y1="60.0" x2="346.0" y2="142.0" class="wire r1"/><line x1="346.0" y1="60.0" x2="594.0" y2="142.0" class="wire r0"/><line x1="640.0" y1="60.0" x2="640.0" y2="142.0" class="wire r1"/><line x1="257.0" y1="190.0" x2="214.0" y2="268.0" class="wire r0"/><line x1="343.0" y1="190.0" x2="386.0" y2="268.0" class="wire"/><line x1="597.0" y1="190.0" x2="554.0" y2="268.0" class="wire"/><line x1="683.0" y1="190.0" x2="726.0" y2="268.0" class="wire r0"/><rect x="220.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="300.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="560.0" y="12.0" width="160.0" height="48.0" rx="6" class="bx task"/><text x="640.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="220.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="300.0" y="171.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="560.0" y="142.0" width="160.0" height="48.0" rx="6" class="bx ctl"/><text x="640.0" y="171.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="140.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="214.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="214.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><rect x="312.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="386.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail0</text><text x="386.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.0.2</text><rect x="480.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="554.0" y="289.0" class="t tb keep" text-anchor="middle">tray1 rail1</text><text x="554.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.0</text><rect x="652.0" y="268.0" width="148.0" height="48.0" rx="6" class="bx node"/><text x="726.0" y="289.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="726.0" y="307.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><circle cx="700" cy="226" r="12" class="dot node"/><text x="700.0" y="230.0" class="t sm tb tn keep onfill" text-anchor="middle">1</text><circle cx="726" cy="350" r="12" class="dot node"/><text x="726.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">2</text><circle cx="214" cy="350" r="12" class="dot node"/><text x="214.0" y="354.0" class="t sm tb tn keep onfill" text-anchor="middle">3</text><text x="726.0" y="380.0" class="t sm tb keep" text-anchor="middle">수신 NIC: CNP 를 보낸다</text><text x="726.0" y="397.0" class="t sm" text-anchor="middle">notification point</text><text x="214.0" y="380.0" class="t sm tb keep" text-anchor="middle">송신 NIC: 속도를 줄인다</text><text x="214.0" y="397.0" class="t sm" text-anchor="middle">reaction point</text><text x="724.0" y="222.0" class="t sm tb keep" text-anchor="start">스위치: CE 마킹</text><text x="724.0" y="239.0" class="t sm" text-anchor="start">congestion point</text><text x="14.0" y="34.0" class="t tb sm keep" text-anchor="start">RoCE packet</text><text x="14.0" y="52.0" class="t sm tn" text-anchor="start">172.16.0.0 → 172.16.64.2</text><line x1="14.0" y1="62.0" x2="74.0" y2="62.0" class="wire r0"/><text x="14.0" y="98.0" class="t tb sm keep" text-anchor="start">역방향 CNP</text><text x="14.0" y="116.0" class="t sm tn" text-anchor="start">172.16.64.2 → 172.16.0.0</text><line x1="14.0" y1="126.0" x2="74.0" y2="126.0" class="wire r1"/></svg></div><figcaption>그림 1. ECN 이 동작하는 순서와 세 가지 역할. 혼잡한 스위치(1)는 통과하는 packet 의 IP 헤더에 CE 만 마킹한다. 수신 NIC(2)가 CNP 를 보내고, 송신 NIC(3)가 속도를 줄인다. CNP 도 IP packet 이므로 스위치가 routing table 에 따라 전달하며, 데이터와 다른 spine 을 지날 수 있다.</figcaption></figure>
+<p><a href="/ko/net/ip-plan/">기준망</a>의 E-W 망을 그대로 쓴다. PAUSE 는 링크 하나에서만 전달되는 frame 이었지만, <b>CE 는 IP 헤더에 들어 있고 CNP 는 그 자체가 IP packet 이다.</b> 그래서 ECN 이 동작하려면 IP plan 에서 두 가지 조건을 만족해야 한다. 양쪽 NIC 의 주소가 서로에게 광고되어 있어야 하고, 두 종류의 packet 이 지정된 queue 로 분류되어야 한다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:40.1em"><colgroup><col style="--w:7.0em"><col style="--w:9.7em"><col style="--w:4.0em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Packet</th><th scope="col">출발지 → 목적지</th><th scope="col">DSCP</th><th scope="col">ECN 2 bit</th><th scope="col">Queue</th></tr></thead><tbody><tr><th scope="row">RoCE 데이터</th><td data-l="출발지 → 목적지"><span>172.16.0.0 → 172.16.64.2</span></td><td data-l="DSCP"><span>26</span></td><td data-l="ECN 2 bit"><span>ECT(0) → 혼잡하면 CE</span></td><td data-l="Queue"><span>3 (PFC, ECN 사용)</span></td></tr><tr><th scope="row">CNP</th><td data-l="출발지 → 목적지"><span>172.16.64.2 → 172.16.0.0</span></td><td data-l="DSCP"><span>48</span></td><td data-l="ECN 2 bit"><span>쓰지 않음</span></td><td data-l="Queue"><span>6 (별도 queue)</span></td></tr></tbody></table></div>
+<p>CNP 는 데이터와 다른 queue 로 분리하고 우선 처리한다. CNP 가 늦게 도착하면 그동안 송신 측이 기존 속도로 계속 송신하기 때문이다. CNP 는 데이터의 역방향으로 전달되지만, 그 방향에도 다른 작업의 데이터가 있다. lossless queue 를 함께 쓰면 CNP 도 그 queue 의 대기와 PAUSE 의 영향을 받는다. <a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf" target="_blank" rel="noopener">DCQCN 논문</a> 3.3절에서도 빠른 수렴을 위해 CNP 를 높은 priority 로 보낸다.</p>
+<p><a href="/ko/net/pfc/">PFC 글</a>과 마찬가지로 <code class="nb" translate="no">asic.py</code> 가 스위치의 ASIC 을, <code class="nb" translate="no">nic.py</code> 가 서버의 NIC 를 대신한다. <code class="nb" translate="no">asic.py</code> 는 SONiC 이 ASIC_DB 에 쓴 ECN 설정을 읽어 CE 를 마킹하고, <code class="nb" translate="no">nic.py</code> 는 CNP 를 보내고 DCQCN 으로 속도를 정한다. 링크는 400 Gbit/s 대신 20 Mbit/s 로 동작한다. <b>시간은 2만으로 나눠 환산하고, byte 단위의 값은 그대로 비교한다.</b> 이 글의 60초는 실제 망의 3 ms 에 해당한다. 표의 P99 는 이미 환산한 값이다.</p>
+<p>파일은 다섯 개다. PFC 글의 파일이 있는 디렉터리에 저장한다. <code class="nb" translate="no">pfc.sh</code> 는 PFC 글과 같고, 나머지에는 ECN 에 필요한 부분이 추가됐다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: 주소표에 DCQCN parameter 를 추가했다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# these pages: PFC and ECN
+# switch  ports that carry RDMA
+pfc     leaf1   Ethernet0 Ethernet4 Ethernet16 Ethernet20
+pfc     leaf2   Ethernet0 Ethernet4 Ethernet16 Ethernet20
+pfc     spine1  Ethernet0 Ethernet4
+pfc     spine2  Ethernet0 Ethernet4
+# every cable carries 20 Mbit/s instead of 400 Gbit/s, so time runs 20,000 times slower.  A NIC or switch stops at most 905 quanta after PAUSE (IEEE 802.3)
+speed   20000000  response  905
+# metres of cable; one metre takes 5.05 ns, here 101 us
+cable   tray-leaf 5   leaf-spine 40
+# packet memory of a switch: what 4 ports of 400 Gbit/s have in an SN5600 (52161690 bytes for 128 ports)
+memory  1630053
+# DCQCN in the NICs, in real units: us, Mbit/s, bytes.  paper = the values of the SIGCOMM paper of 2015, nvidia = the defaults in the DOCA documentation
+dcqcn   paper   cnp 50  alpha 55  g 0.00390625  timer 55   bytes 10000000  fast 5  step 40  hyper 400  keep 0
+dcqcn   nvidia  cnp 4   alpha 1   g 0.0048828   timer 300  bytes 2097088   fast 1  step 5   hyper 50   keep 1
+# the two newer ways, in real units: us, and packets of 4,042 bytes.  Without queues the longest round trip here takes 1.1 us, in which a NIC sends 14 packets
+window  -       target 1.1  start 14
+credit  -       ahead 24
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">ecn.sh</code>: 임계값 변경, ECN 활성화/비활성화, 카운터 조회</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-ecnsh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-ecnsh" translate="no"><code>#!/bin/bash
+# ecn.sh: explicit congestion notification on the switches named in plan.txt.   (run as root, after pfc.sh on, map and told)
+#   mark MIN MAX PERCENT [SWITCH]   CE from MIN bytes in the queue on, with a probability that grows to PERCENT at MAX; above MAX every packet
+#   ecn SWITCH on|off               switches ECN on or off for queue 3 of every port of this switch
+#   counters                        counts marked packets on every switch from now on (off by default)
+#   longest SWITCH                  the most that was ever in queue 3 of each port of this switch, and starts again at 0
+#   marked                          the packets that each port has marked with CE, or dropped because the sender does not know ECN
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+switches=$(awk &#x27;$1 == &quot;pfc&quot; { print $2 }&#x27; plan.txt)
+each() { for s in ${2:-$switches}; do L &quot;$s&quot; &quot;$1&quot; &amp; done; wait; }
+case ${1:-} in
+mark) each &quot;sudo ecnconfig -p AZURE_LOSSLESS -gmin $2 -gmax $3 -gdrop $4 &gt; /dev/null&quot; &quot;${5:-}&quot;; sleep 1 ;;
+ecn) c=&quot;HDEL&quot;; v=&quot;&quot;; [ &quot;$3&quot; = on ] &amp;&amp; c=&quot;HSET&quot; v=&quot;AZURE_LOSSLESS&quot;
+  L &quot;$2&quot; &quot;for p in $(awk -v s=&quot;$2&quot; &#x27;$1 == &quot;pfc&quot; &amp;&amp; $2 == s { $1 = $2 = &quot;&quot;; print }&#x27; plan.txt); do sonic-db-cli CONFIG_DB $c \&quot;QUEUE|\$p|3\&quot; wred_profile $v &gt; /dev/null; done&quot;; sleep 1 ;;
+counters) each &quot;sudo counterpoll wredqueue enable &gt; /dev/null; sudo counterpoll wredqueue interval 1000 &gt; /dev/null&quot;; sleep 2 ;;
+longest) L &quot;$2&quot; &#x27;show queue watermark unicast; sudo sonic-clear queue watermark unicast &gt; /dev/null&#x27; | awk -v s=&quot;$2&quot; &#x27;/^ *Ethernet/ &amp;&amp; $5 &gt; 0 { printf &quot;%-7s %-11s queue 3: at most %d B\n&quot;, s, $1, $5 }&#x27; ;;
+marked) for s in $switches; do L &quot;$s&quot; &#x27;show queue wredcounters&#x27; | awk -v s=&quot;$s&quot; &#x27;/^ *Ethernet/ { gsub(&quot;,&quot;, &quot;&quot;); if ($3 + $5 &gt; 0) printf &quot;%-7s %-11s queue %s: %d marked, %d dropped\n&quot;, s, $1, $2, $5, $3 }&#x27;; done ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">pfc.sh</code>: PFC 와 케이블 설정 (PFC 글과 같다)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-pfcsh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-pfcsh" translate="no"><code>#!/bin/bash
+# pfc.sh: priority flow control on the switches named in plan.txt.   (run as root, after bgp.sh)
+#   cables                     gives every cable its length, the time that a packet travels, and tells SONiC that the ports have 400 Gbit/s
+#   asic                       starts asic.py on every switch: one queue for everything, no PFC
+#   on                         the buffer and QoS settings that SONiC ships for the SN5600
+#   map DSCP TC                packets with this DSCP go into this traffic class, on every switch
+#   metres SWITCH:PORT N       replaces one cable by one of N metres
+#   told [SWITCH PORT Nm]      tells SONiC how long the cable at a port is; without a port: every cable as in plan.txt
+#   memory BYTES               another size for the shared part of the packet memory
+#   watch SERVER FABRIC        PFC watchdog on every port: detection time in ms of the ports to trays and of the ports between switches
+#   stormed                    what the watchdogs have done
+#   lost                       the packets that each switch has dropped since asic.py started
+#   off                        stops asic.py
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+switches=$(awk &#x27;$1 == &quot;pfc&quot; { print $2 }&#x27; plan.txt)
+ports() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;pfc&quot; &amp;&amp; $2 == s { $1 = $2 = &quot;&quot;; print }&#x27; plan.txt; }
+word() { awk -v k=&quot;$1&quot; -v n=&quot;$2&quot; &#x27;$1 == k { print $n }&#x27; plan.txt; }
+each() { for s in $switches; do L &quot;$s&quot; &quot;$1&quot; &amp; done; wait; }
+long() { tc qdisc replace dev &quot;$1&quot; root netem delay &quot;$(($2 * 101))us&quot; limit 100000; }
+service() { each &quot;sudo systemctl $1 asic 2&gt; /dev/null; sudo systemctl reset-failed asic 2&gt; /dev/null; true&quot;; }
+case ${1:-} in
+cables)
+  for d in leaf1-p{1,2} leaf2-p{1,2} spine1-p{1,2} spine2-p{1,2}; do long &quot;$d&quot; &quot;$(word cable 5)&quot;; done
+  for d in leaf1-p{5,6} leaf2-p{5,6} tray1-p{1,2} tray2-p{1,2}; do long &quot;$d&quot; &quot;$(word cable 3)&quot;; done
+  for s in $switches; do L &quot;$s&quot; &quot;for p in $(ports &quot;$s&quot;); do sudo config interface speed \$p 400000; done&quot; &amp; done; wait; sleep 5
+  for t in &quot;tray1 172.16.0.0 172.16.64.2&quot; &quot;tray2 172.16.0.2 172.16.64.0&quot;; do                # a new speed takes the port down and up
+    set -- $t; until ip netns exec &quot;$1&quot; ping -c 1 -W 1 -I &quot;$2&quot; &quot;$3&quot; &gt; /dev/null; do sleep 1; done; done ;;
+asic)
+  for s in $switches; do
+    L &quot;$s&quot; &quot;echo $(base64 -w0 asic.py) | base64 -d | sudo tee /usr/local/bin/asic.py &gt; /dev/null; sudo systemctl stop asic 2&gt; /dev/null; docker exec swss swssloglevel -l WARN -c syncd &gt; /dev/null
+      printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/asic.py $(word speed 2) $(word speed 4) $(word memory 2) $(ports &quot;$s&quot;)\nRestart=on-failure\n&#x27; | sudo tee /etc/systemd/system/asic.service &gt; /dev/null
+      sudo counterpoll watermark interval 1000 &gt; /dev/null; sudo counterpoll queue interval 1000 &gt; /dev/null; sudo counterpoll pg-drop interval 1000 &gt; /dev/null
+      sudo systemctl daemon-reload; sudo systemctl start asic; sleep 3
+      sudo sonic-clear priority-group watermark headroom &gt; /dev/null; sudo sonic-clear priority-group watermark shared &gt; /dev/null&quot; &amp; done; wait; sleep 1 ;;
+on)
+  for s in $switches; do
+    L &quot;$s&quot; &quot;D=/usr/share/sonic/device/x86_64-kvm_x86_64-r0; sudo cp \$D/ACS-SN5600/pg_profile_lookup.ini \$D/Force10-S6000/; docker exec swss supervisorctl restart buffermgrd &gt; /dev/null
+      sudo sonic-cfggen -d -t \$D/ACS-SN5600/buffers.json.j2,config-db -t \$D/ACS-SN5600/qos.json.j2,config-db -y /etc/sonic/sonic_version.yml --write-to-db
+      for x in ingress_lossless ingress_lossy egress_lossy; do sonic-db-cli CONFIG_DB HSET \&quot;BUFFER_POOL|\${x}_pool\&quot; size $(word memory 2) &gt; /dev/null; done&quot; &amp; done; wait; sleep 8 ;;
+map) each &quot;sonic-db-cli CONFIG_DB HSET &#x27;DSCP_TO_TC_MAP|AZURE&#x27; $2 $3 &gt; /dev/null&quot;; sleep 1 ;;
+metres) d=${2/:/-p}; e=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;); long &quot;$d&quot; &quot;$3&quot;; long &quot;${e/:/-p}&quot; &quot;$3&quot; ;;
+told)
+  if [ $# = 4 ]; then L &quot;$2&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;CABLE_LENGTH|AZURE&#x27; $3 $4 &gt; /dev/null&quot;; sleep 5; exit; fi
+  for s in $switches; do c=
+    for p in $(ports &quot;$s&quot;); do n=$(word cable 5); case $p in Ethernet16 | Ethernet20) n=$(word cable 3) ;; esac; c+=&quot; $p ${n}m&quot;; done
+    L &quot;$s&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;CABLE_LENGTH|AZURE&#x27; $c &gt; /dev/null&quot; &amp; done; wait; sleep 5 ;;
+memory) each &quot;for x in ingress_lossless ingress_lossy egress_lossy; do sonic-db-cli CONFIG_DB HSET \&quot;BUFFER_POOL|\${x}_pool\&quot; size $2 &gt; /dev/null; done&quot;; sleep 1 ;;
+watch)
+  for s in $switches; do c=&quot;sudo pfcwd stop &gt; /dev/null;&quot;
+    for p in $(ports &quot;$s&quot;); do t=$3; case $p in Ethernet16 | Ethernet20) t=$2 ;; esac; c+=&quot; sudo pfcwd start --action drop --restoration-time 400 $p $t;&quot;; done
+    L &quot;$s&quot; &quot;$c&quot; &amp; done; wait; sleep 2 ;;
+stormed) for s in $switches; do L &quot;$s&quot; &#x27;show pfcwd stats&#x27; | awk -v s=&quot;$s&quot; &#x27;NR &gt; 2 { printf &quot;%-7s %-13s storms detected/restored %-6s packets sent/dropped %s\n&quot;, s, $1, $3, $4 }&#x27;; done ;;
+lost)
+  for s in $switches; do
+    L &quot;$s&quot; &#x27;show priority-group drop counters&#x27; | awk -v s=&quot;$s&quot; &#x27;/^ *Ethernet/ { for (i = 2; i &lt;= 9; i++) if ($i + 0) printf &quot;%-7s %-11s received, priority group %d: %d dropped\n&quot;, s, $1, i - 2, $i }&#x27;
+    L &quot;$s&quot; &#x27;show queue counters&#x27; | awk -v s=&quot;$s&quot; &#x27;/^ *Ethernet/ &amp;&amp; $5 + 0 { printf &quot;%-7s %-11s to be sent, queue %s: %d dropped\n&quot;, s, $1, $2, $5 }&#x27;; done ;;
+off) service stop ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">asic.py</code>: ASIC 을 대신하는 프로그램. CE 마킹이 추가됐다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-asic" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-asic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;asic.py: the part of the switch ASIC that PFC and ECN need, in software.   (pfc.sh runs it on every switch, as root)
+It takes its settings from ASIC_DB, where SONiC writes them for a real chip, carries the RoCE packets through one queue per priority, marks them
+with CE when a queue is long, sends and obeys PAUSE frames, and hands its counters to the virtual chip of SONiC, so that `show pfc counters` and PFC watchdog see them.
+  asic.py BITS_PER_SECOND RESPONSE_QUANTA MEMORY PORT...&quot;&quot;&quot;
+import collections
+import json
+import multiprocessing
+import random
+import re
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+from swsscommon.swsscommon import DBConnector, FieldValuePairs, NotificationProducer, SonicV2Connector
+
+SPEED, QUANTUM = float(sys.argv[1]), 512 / float(sys.argv[1])                 # a quantum is the time of 512 bits
+RESPONSE, REPEAT, MEMORY, PORTS = float(sys.argv[2]) * QUANTUM, 1024 * QUANTUM, int(sys.argv[3]), sys.argv[4:]
+PG, QUEUE, PORT = &quot;SAI_INGRESS_PRIORITY_GROUP_&quot;, &quot;SAI_QUEUE_&quot;, &quot;SAI_PORT_&quot;
+
+
+def settings(db, seen):                                                      # what SONiC has told the chip
+    asic = lambda kind, oid: db.get_all(&quot;ASIC_DB&quot;, f&quot;ASIC_STATE:SAI_OBJECT_TYPE_{kind}:{oid}&quot;) or {}
+    names = {k: db.get_all(&quot;COUNTERS_DB&quot;, f&quot;COUNTERS_{k}_NAME_MAP&quot;) or {} for k in (&quot;PORT&quot;, &quot;PG&quot;, &quot;QUEUE&quot;)}
+
+    def qos(oid, a, b):
+        if oid and oid not in seen:
+            text = asic(&quot;QOS_MAP&quot;, oid).get(&quot;SAI_QOS_MAP_ATTR_MAP_TO_VALUE_LIST&quot;)
+            seen[oid] = text, {}
+        text = asic(&quot;QOS_MAP&quot;, oid).get(&quot;SAI_QOS_MAP_ATTR_MAP_TO_VALUE_LIST&quot;) if oid else None
+        if oid and text != seen[oid][0] or oid and not seen[oid][1] and text:
+            seen[oid] = text, {x[&quot;key&quot;][a]: x[&quot;value&quot;][b] for x in json.loads(text)[&quot;list&quot;]}
+        return seen[oid][1] if oid else {}
+
+    def buffer(oid):                                                         # pool, its size, alpha, headroom, XON threshold and offset
+        p = asic(&quot;BUFFER_PROFILE&quot;, oid) if oid else {}
+        if not p:
+            return None
+        pool, n = p[&quot;SAI_BUFFER_PROFILE_ATTR_POOL_ID&quot;], lambda k: int(p.get(&quot;SAI_BUFFER_PROFILE_ATTR_&quot; + k, 0))
+        return pool, int(asic(&quot;BUFFER_POOL&quot;, pool).get(&quot;SAI_BUFFER_POOL_ATTR_SIZE&quot;, 0)), 2.0 ** n(&quot;SHARED_DYNAMIC_TH&quot;), n(&quot;XOFF_TH&quot;), n(&quot;XON_TH&quot;), n(&quot;XON_OFFSET_TH&quot;)
+
+    def wred(oid):                                                           # ECN: from where to where the probability grows, and how far
+        w = asic(&quot;WRED&quot;, oid) if oid else {}
+        n = lambda k: int(w.get(&quot;SAI_WRED_ATTR_GREEN_&quot; + k, 0))
+        return (w.get(&quot;SAI_WRED_ATTR_ECN_MARK_MODE&quot;), n(&quot;MIN_THRESHOLD&quot;), n(&quot;MAX_THRESHOLD&quot;), n(&quot;DROP_PROBABILITY&quot;) / 100) if w.get(&quot;SAI_WRED_ATTR_GREEN_ENABLE&quot;) == &quot;true&quot; else None
+
+    s = {&quot;oid&quot;: {}}
+    for p in PORTS:
+        a, qa = asic(&quot;PORT&quot;, names[&quot;PORT&quot;].get(p)), PORT + &quot;ATTR_QOS_&quot;
+        s[p] = {&quot;pfc&quot;: int(a.get(PORT + &quot;ATTR_PRIORITY_FLOW_CONTROL&quot;, 0)), &quot;tc&quot;: qos(a.get(qa + &quot;DSCP_TO_TC_MAP&quot;), &quot;dscp&quot;, &quot;tc&quot;),
+                &quot;pg&quot;: qos(a.get(qa + &quot;TC_TO_PRIORITY_GROUP_MAP&quot;), &quot;tc&quot;, &quot;pg&quot;), &quot;q&quot;: qos(a.get(qa + &quot;TC_TO_QUEUE_MAP&quot;), &quot;tc&quot;, &quot;qidx&quot;),
+                &quot;in&quot;: [buffer(asic(&quot;INGRESS_PRIORITY_GROUP&quot;, names[&quot;PG&quot;].get(f&quot;{p}:{n}&quot;)).get(PG + &quot;ATTR_BUFFER_PROFILE&quot;)) for n in range(8)],
+                &quot;out&quot;: [buffer(asic(&quot;QUEUE&quot;, names[&quot;QUEUE&quot;].get(f&quot;{p}:{n}&quot;)).get(QUEUE + &quot;ATTR_BUFFER_PROFILE_ID&quot;)) for n in range(8)],
+                &quot;mark&quot;: [wred(asic(&quot;QUEUE&quot;, names[&quot;QUEUE&quot;].get(f&quot;{p}:{n}&quot;)).get(QUEUE + &quot;ATTR_WRED_PROFILE_ID&quot;)) for n in range(8)]}
+        s[&quot;oid&quot;].update({p: names[&quot;PORT&quot;].get(p), **{(kind, p, n): names[kind].get(f&quot;{p}:{n}&quot;) for kind in (&quot;PG&quot;, &quot;QUEUE&quot;) for n in range(8)}})
+    s[&quot;route&quot;] = []
+    for key in db.keys(&quot;APPL_DB&quot;, &quot;ROUTE_TABLE:172.16.*&quot;) or []:
+        r, net = db.get_all(&quot;APPL_DB&quot;, key), key.split(&quot;:&quot;, 1)[1]
+        addr, _, bits = net.partition(&quot;/&quot;)
+        hops = []
+        for port, hop in zip(r.get(&quot;ifname&quot;, &quot;&quot;).split(&quot;,&quot;), r.get(&quot;nexthop&quot;, &quot;&quot;).split(&quot;,&quot;)):
+            for k in [f&quot;NEIGH_TABLE:{port}:{hop}&quot;] if hop not in (&quot;&quot;, &quot;0.0.0.0&quot;) else db.keys(&quot;APPL_DB&quot;, f&quot;NEIGH_TABLE:{port}:172.16.*&quot;) or []:
+                mac = (db.get_all(&quot;APPL_DB&quot;, k) or {}).get(&quot;neigh&quot;)
+                if port in PORTS and mac and mac != &quot;00:00:00:00:00:00&quot;:
+                    hops.append((port, bytes.fromhex((mac + open(f&quot;/sys/class/net/{port}/address&quot;).read().strip()).replace(&quot;:&quot;, &quot;&quot;)) + b&quot;\x08\x00&quot;))
+        s[&quot;route&quot;].append((32 - int(bits or 32), struct.unpack(&quot;!I&quot;, socket.inet_aton(addr))[0], hops))
+    s[&quot;route&quot;].sort()                                                        # the longest prefix first
+    return s
+
+
+def redis(*names):
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    db = SonicV2Connector()
+    for name in names:
+        db.connect(name)
+    return db
+
+
+def follow(pipe):                                                            # a process of its own: tells about every change of the settings
+    db, seen, last = redis(&quot;ASIC_DB&quot;, &quot;APPL_DB&quot;, &quot;COUNTERS_DB&quot;), {}, None
+    while True:
+        s = settings(db, seen)
+        if s != last:
+            pipe.send(s)
+            last = s
+        time.sleep(0.05)
+
+
+def report(pipe, oids):                                                      # another one: hands the counters to the virtual chip
+    db, told = redis(&quot;ASIC_DB&quot;), {}
+    real = {name: db.get(&quot;ASIC_DB&quot;, &quot;VIDTORID&quot;, oid) for name, oid in oids.items() if oid}
+    chip = NotificationProducer(DBConnector(&quot;ASIC_DB&quot;, 0, True), &quot;SAI_VS_UNITTEST_CHANNEL&quot;)     # the door through which SONiC&#x27;s own tests set counters
+    chip.send(&quot;enable_unittests&quot;, &quot;true&quot;, FieldValuePairs())
+    while True:
+        for name, stats in pipe.recv().items():
+            if name in real and told.get(name) != stats:
+                chip.send(&quot;set_stats&quot;, real[name], FieldValuePairs([(k, str(int(v))) for k, v in stats.items()]))
+                told[name] = stats
+
+
+def kernel(forwards):                                                        # while asic.py runs, the kernel must not forward the same packets
+    tc = lambda *a: subprocess.run([&quot;docker&quot;, &quot;exec&quot;, &quot;swss&quot;, &quot;tc&quot;, *a], stderr=subprocess.DEVNULL)
+    for p in PORTS:
+        tc(&quot;qdisc&quot;, &quot;replace&quot;, &quot;dev&quot;, p, &quot;clsact&quot;)
+        tc(&quot;filter&quot;, &quot;del&quot;, &quot;dev&quot;, p, &quot;ingress&quot;)
+        if not forwards:
+            tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, p, &quot;ingress&quot;, &quot;protocol&quot;, &quot;ip&quot;, &quot;flower&quot;, &quot;ip_proto&quot;, &quot;udp&quot;, &quot;dst_port&quot;, &quot;4791&quot;, &quot;action&quot;, &quot;drop&quot;)
+
+
+def leave(*_):
+    kernel(True)
+    for h in helpers:
+        h.kill()
+    sys.exit(0)
+
+
+here, there = multiprocessing.Pipe()
+counters, chip = multiprocessing.Pipe()
+helpers = [multiprocessing.Process(target=follow, args=(there,), daemon=True)]
+helpers[0].start()
+s = here.recv()
+helpers.append(multiprocessing.Process(target=report, args=(chip, s[&quot;oid&quot;]), daemon=True))
+helpers[1].start()
+kernel(False)
+signal.signal(signal.SIGTERM, leave)
+wire, ports = {}, {}
+for p in PORTS:
+    w = wire[p] = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))    # ETH_P_ALL: sees a packet before the tc filter drops it
+    w.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 25)                             # SO_RCVBUFFORCE
+    w.bind((p, 0))
+    ports[w.fileno()] = p
+poll = select.poll()
+for fd in ports:
+    poll.register(fd, select.POLLIN)
+zero = lambda: collections.defaultdict(float)
+queue = collections.defaultdict(collections.deque)                           # (port, queue) -&gt; packets waiting to leave
+held, room, used, waiting = zero(), zero(), zero(), zero()                   # bytes of a priority group, in its headroom, of a pool, of a queue
+off, stop, until, free, turn = {}, {}, zero(), zero(), collections.Counter()
+count, high = collections.defaultdict(zero), [zero(), zero()]
+for p in PORTS:                                                              # every counter starts at 0 again
+    for n in range(8):
+        count[p].update({f&quot;{PORT}STAT_PFC_{n}_RX_PKTS&quot;: 0, f&quot;{PORT}STAT_PFC_{n}_TX_PKTS&quot;: 0})
+        count[&quot;PG&quot;, p, n].update({PG + &quot;STAT_&quot; + x: 0 for x in (&quot;DROPPED_PACKETS&quot;, &quot;XOFF_ROOM_WATERMARK_BYTES&quot;, &quot;SHARED_WATERMARK_BYTES&quot;)})
+        count[&quot;QUEUE&quot;, p, n].update({QUEUE + &quot;STAT_&quot; + x: 0 for x in (&quot;DROPPED_PACKETS&quot;, &quot;WRED_DROPPED_PACKETS&quot;, &quot;WRED_ECN_MARKED_PACKETS&quot;, &quot;WRED_ECN_MARKED_BYTES&quot;, &quot;SHARED_WATERMARK_BYTES&quot;)})
+tick = told = time.monotonic()
+
+
+def pause(p, prio, quanta):                                                  # an 802.1Qbb frame for one priority; quanta 0 = go on
+    times = [quanta if i == prio else 0 for i in range(8)]
+    own = bytes.fromhex(open(f&quot;/sys/class/net/{p}/address&quot;).read().strip().replace(&quot;:&quot;, &quot;&quot;))
+    wire[p].send(bytes.fromhex(&quot;0180c2000001&quot;) + own + struct.pack(&quot;!HHH8H&quot;, 0x8808, 0x0101, 1 &lt;&lt; prio, *times) + bytes(26))
+    count[p][f&quot;{PORT}STAT_PFC_{prio}_TX_PKTS&quot;] += 1
+
+
+def lossless(p, g):                                                          # PFC is on for this priority and the priority group has headroom
+    b = s[p][&quot;in&quot;][g]
+    return b if b and b[3] and s[p][&quot;pfc&quot;] &gt;&gt; g &amp; 1 else None
+
+
+def limit(b):                                                                # dynamic threshold: alpha times what is still free in the pool
+    return b[2] * max(0.0, b[1] - used[b[0]])
+
+
+def chosen(p, q):                                                            # WRED: is it this packet&#x27;s turn?  The mode of ECN, or None
+    mode, low, top, most = s[p][&quot;mark&quot;][q] or (None, 0, 0, 0)
+    n = waiting[p, q]
+    return mode if mode and (n &gt;= top or n &gt; low and random.random() &lt; most * (n - low) / (top - low)) else None
+
+
+def plus(packet, tos, hops):                                                 # another DSCP/ECN byte, fewer hops, and the checksum that goes with it
+    x = struct.unpack(&quot;!H&quot;, packet[24:26])[0] + 0x100 * hops + packet[15] - tos + 0xFFFF
+    x = (x &amp; 0xFFFF) + (x &gt;&gt; 16)
+    return packet[:15] + bytes([tos]) + packet[16:22] + bytes([packet[22] - hops, 17]) + struct.pack(&quot;!H&quot;, (x &amp; 0xFFFF) + (x &gt;&gt; 16)) + packet[26:]
+
+
+def arrive(p, packet, now):
+    if packet[12:14] == b&quot;\x88\x08&quot;:
+        if packet[14:16] != b&quot;\x01\x01&quot;:
+            return
+        for prio in range(8):
+            if packet[17] &gt;&gt; prio &amp; 1:
+                t, key = struct.unpack_from(&quot;!H&quot;, packet, 18 + 2 * prio)[0] * QUANTUM, (p, prio)
+                count[p][f&quot;{PORT}STAT_PFC_{prio}_RX_PKTS&quot;] += 1
+                if t and until[key] &lt;= now:
+                    stop[key] = now + RESPONSE                               # what is already on its way through the MAC still goes out
+                until[key] = now + t
+        return
+    if packet[12:14] != b&quot;\x08\x00&quot; or packet[23] != 17 or packet[36:38] != b&quot;\x12\xb7&quot;:
+        return                                                               # only RoCE: UDP to port 4791
+    to, size = struct.unpack(&quot;!I&quot;, packet[30:34])[0], len(packet)
+    hops = next((h for bits, net, h in s[&quot;route&quot;] if to &gt;&gt; bits == net &gt;&gt; bits and h), None)
+    if not hops or packet[22] &lt; 2:
+        return
+    out, head = hops[struct.unpack(&quot;!H&quot;, packet[34:36])[0] % len(hops)]      # one queue pair, one cable
+    tc = s[p][&quot;tc&quot;].get(packet[15] &gt;&gt; 2, 0)
+    g, q = s[p][&quot;pg&quot;].get(tc, 0), s[p][&quot;q&quot;].get(tc, 0)
+    b, e, key = lossless(p, g), s[out][&quot;out&quot;][q] or (&quot;&quot;, MEMORY, 1.0), (p, g)
+    if waiting[out, q] + size &gt; limit(e):                                    # a watchdog that drops gives the queue a pool of size 0
+        count[&quot;QUEUE&quot;, out, q][QUEUE + &quot;STAT_DROPPED_PACKETS&quot;] += 1
+        return
+    if not packet[15] &amp; 3 and chosen(out, q):                                # the sender does not know ECN: WRED can only drop
+        for x in (&quot;WRED_DROPPED_PACKETS&quot;, &quot;DROPPED_PACKETS&quot;):
+            count[&quot;QUEUE&quot;, out, q][QUEUE + &quot;STAT_&quot; + x] += 1
+        return
+    if b and (key in off or held[key] + size &gt; limit(b)):                    # above the threshold: into the headroom
+        if room[key] + size &gt; b[3]:
+            count[&quot;PG&quot;, p, g][PG + &quot;STAT_DROPPED_PACKETS&quot;] += 1
+            return
+        room[key] += size
+        high[0][&quot;PG&quot;, p, g, &quot;XOFF_ROOM_WATERMARK_BYTES&quot;] = max(high[0][&quot;PG&quot;, p, g, &quot;XOFF_ROOM_WATERMARK_BYTES&quot;], room[key])
+        if key not in off:
+            pause(p, g, 65535)
+            off[key] = now + REPEAT
+    else:
+        held[key] += size
+        used[b and b[0]] += size
+    high[0][&quot;PG&quot;, p, g, &quot;SHARED_WATERMARK_BYTES&quot;] = max(high[0][&quot;PG&quot;, p, g, &quot;SHARED_WATERMARK_BYTES&quot;], held[key])
+    used[e[0]] += size
+    waiting[out, q] += size
+    high[0][&quot;QUEUE&quot;, out, q, &quot;SHARED_WATERMARK_BYTES&quot;] = max(high[0][&quot;QUEUE&quot;, out, q, &quot;SHARED_WATERMARK_BYTES&quot;], waiting[out, q])
+    queue[out, q].append((head + plus(packet, packet[15], 1)[14:], key, b and b[0], e[0]))
+
+
+def stopped(p, q, now):                                                      # a paused queue; without PFC on the port PAUSE means nothing
+    return s[p][&quot;pfc&quot;] &gt;&gt; q &amp; 1 and until[p, q] &gt; now &gt;= stop.get((p, q), 0)
+
+
+def leave_port(p, now):                                                      # sends what may be sent; returns when to look again
+    while free[p] &lt;= now:
+        order = [6] + [(turn[p] + i) % 8 for i in range(8) if (turn[p] + i) % 8 != 6]                # queue 6 first, the others in turn
+        q = next((q for q in order if queue[p, q] and not stopped(p, q, now)), None)
+        if q is None:
+            return min([until[p, q] for q in range(8) if queue[p, q]] + [now + 1])
+        packet, key, pool, epool = queue[p, q].popleft()
+        if packet[15] &amp; 3 and re.search(&quot;GREEN|ALL&quot;, chosen(p, q) or &quot;&quot;):                               # CE is set when a packet leaves, as switches do
+            packet = plus(packet, packet[15] | 3, 0)
+            count[&quot;QUEUE&quot;, p, q][QUEUE + &quot;STAT_WRED_ECN_MARKED_PACKETS&quot;] += 1
+            count[&quot;QUEUE&quot;, p, q][QUEUE + &quot;STAT_WRED_ECN_MARKED_BYTES&quot;] += len(packet)
+        wire[p].send(packet)
+        size = len(packet)
+        turn[p] = q + 1 if q != 6 else turn[p]
+        free[p] = max(free[p], now - 0.003) + size * 8 / SPEED
+        waiting[p, q] -= size
+        used[epool] -= size
+        extra = min(room[key], size)                                         # the headroom empties first
+        room[key] -= extra
+        held[key] -= size - extra
+        used[pool] -= size - extra
+        c = count[&quot;QUEUE&quot;, p, q]
+        c[QUEUE + &quot;STAT_PACKETS&quot;] += 1
+        c[QUEUE + &quot;STAT_BYTES&quot;] += size
+    return free[p]
+
+
+while True:
+    now = time.monotonic()
+    wake = min(leave_port(p, now) for p in PORTS)
+    for key in list(off):                                                    # below the threshold again: go on.  Still above: repeat in time
+        b = lossless(*key)
+        if not b or not room[key] and held[key] &lt;= max(b[4], limit(b) - b[5]):
+            del off[key]
+            pause(*key, 0)
+        elif now &gt;= off[key]:
+            pause(*key, 65535)
+            off[key] = now + REPEAT
+    for fd, _ in poll.poll(max(0.0, min(wake, tick + 0.05) - time.monotonic()) * 1000):
+        for _ in range(8):
+            try:
+                packet, where = wire[ports[fd]].recvfrom(10000, socket.MSG_DONTWAIT)
+            except BlockingIOError:
+                break
+            if where[2] != socket.PACKET_OUTGOING:
+                arrive(ports[fd], packet, time.monotonic())
+    now = time.monotonic()
+    if now - tick &gt;= 0.05:
+        for (p, prio), end in until.items():
+            count[p][f&quot;{PORT}STAT_PFC_{prio}_RX_PAUSE_DURATION_US&quot;] += max(0.0, min(now, end) - tick) * 1e6
+        for (p, q), n in waiting.items():
+            count[&quot;QUEUE&quot;, p, q][QUEUE + &quot;STAT_CURR_OCCUPANCY_BYTES&quot;] = n
+        for (kind, p, g, what), n in list(high[0].items()) + list(high[1].items()):
+            count[kind, p, g][(PG if kind == &quot;PG&quot; else QUEUE) + &quot;STAT_&quot; + what] = max(high[0].get((kind, p, g, what), 0), high[1].get((kind, p, g, what), 0))
+        tick = now
+        counters.send({k: dict(v) for k, v in count.items()})
+        while here.poll():
+            s = here.recv()
+        if now - told &gt; 1:
+            told, high = now, [zero(), high[0]]
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">nic.py</code>: NIC 를 대신하는 프로그램. DCQCN 과 9절의 두 방식이 들어 있다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-nic" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-nic" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;nic.py: RDMA between the trays for some seconds, and what every flow got.   (run as root)
+  nic.py SECONDS WHAT...      WHAT is one of
+    tray1/rail0:tray2/rail1[:PERCENT[:QPS]]      a flow, at the speed of the cable or at PERCENT of it, over 4 queue pairs
+    broken:tray2/rail1:FROM:TO                   this NIC handles nothing from second FROM to second TO and sends PAUSE all the time
+    slow:tray2/rail1:PERCENT                     this NIC takes the packets of priority 3 at PERCENT of the speed of the cable
+    dscp:N                                       the packets carry this DSCP instead of 26
+    dcqcn[:SET[:NAME=VALUE...]]                  congestion control by ECN: a line of plan.txt that begins with dcqcn SET
+    window                                       congestion control by ECN and delay: a sender has only so many packets on their way
+    credit                                       congestion control by the receiver: a sender sends only what the receiver has asked for
+    without:tray1/rail0                          this NIC has no congestion control
+    noect                                        the packets say that this NIC does not know ECN
+    cnp:N                                        CNPs carry this DSCP instead of 48
+Every NIC sends one packet after the other, obeys PAUSE as asic.py does, and takes the packets of a queue pair only in order (go-back-N).&quot;&quot;&quot;
+import collections
+import ctypes
+import multiprocessing
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+plan = [line.split() for line in open(&quot;plan.txt&quot;) if line.strip() and line[0] != &quot;#&quot;]
+ADDR = {f&quot;{w[1]}/{w[2]}&quot;: w[3].split(&quot;/&quot;)[0] for w in plan if w[0] == &quot;host&quot;}
+SPEED, RESPONSE = next((float(w[1]), float(w[3])) for w in plan if w[0] == &quot;speed&quot;)
+QUANTUM, SIZE = 512 / SPEED, 4000
+REPEAT = 1024 * QUANTUM                                                      # as long as the queue is full, PAUSE is sent again and again; PFC watchdog looks for new ones every 100 ms
+LONG = lambda payload: (payload + 42) * 8 / SPEED                            # the time of a packet on the cable
+DATA, NAK, CNP, ACK, ASK, CREDIT = range(6)
+SCALE = 400e9 / SPEED                                                        # so many times slower than 400 Gbit/s
+
+
+class Free:
+    &quot;&quot;&quot;A queue pair without congestion control: it may always send.  The others say when, and up to which packet.&quot;&quot;&quot;
+    next, open, cuts = 0.0, float(&quot;inf&quot;), 0
+
+    def __init__(self, c=None):
+        self.c = c
+
+    def look(self, now, size=0):
+        pass
+
+
+class Window(Free):
+    &quot;&quot;&quot;At most `size` packets are on their way.  The four cases of NSCC (Ultra Ethernet 1.1, section 3.6.13), simplified: ECN tells early, delay tells how much.&quot;&quot;&quot;
+    def __init__(self, c):
+        self.c, self.size, self.open, self.base, self.wait = c, c[&quot;start&quot;], c[&quot;start&quot;], 0.0, 0.0               # base: the round trip without queues
+
+    def ack(self, k, trip, ce, now):
+        late = (trip - self.base) / self.c[&quot;target&quot;]                         # what the queues have added, 1 = the target
+        if not ce:
+            self.size += (max(4 * (1 - late), 0.25)) / self.size             # empty network: up to 4 packets more in a round trip; else a little
+        elif late &gt; 1 and now &gt;= self.wait:                                  # both: less, at most once in a round trip
+            self.size, self.cuts = max(1.0, self.size * max(0.5, 1 - 0.8 * (1 - 1 / late))), self.cuts + 1
+            self.wait = now + trip
+        self.open = max(self.open, k + 1 + int(self.size))
+
+
+class Credit(Free):
+    &quot;&quot;&quot;Nothing leaves before the receiver has asked for it.&quot;&quot;&quot;
+    open = 0
+
+
+class Rate(Free):
+    &quot;&quot;&quot;The reaction point of DCQCN (SIGCOMM 2015, section 3.1): one for every queue pair.&quot;&quot;&quot;
+    def __init__(self, c):
+        self.c, self.now, self.goal, self.alpha = c, SPEED, SPEED, 1.0
+        self.timer = self.fade = float(&quot;inf&quot;)
+        self.t = self.b = self.sent = self.cuts = 0
+        self.fell = False
+
+    def cnp(self, now):                                                      # go down, and remember the rate for later
+        c = self.c
+        if not (c[&quot;keep&quot;] and self.fell):
+            self.goal = self.now
+        self.now, self.alpha, self.fell = max(self.now * (1 - self.alpha / 2), 1e6 / SCALE), self.alpha + (1 - self.alpha) * c[&quot;g&quot;], True
+        self.t = self.b = self.sent = 0
+        self.timer, self.fade, self.cuts = now + c[&quot;timer&quot;], now + c[&quot;alpha&quot;], self.cuts + 1
+
+    def up(self):                                                            # halfway to the old rate, and later beyond it
+        c = self.c
+        if max(self.t, self.b) &gt;= c[&quot;fast&quot;]:
+            self.goal = min(SPEED, self.goal + (c[&quot;hyper&quot;] if min(self.t, self.b) &gt; c[&quot;fast&quot;] else c[&quot;step&quot;]))
+        self.now, self.fell = (self.now + self.goal) / 2, False
+
+    def look(self, now, size=0):
+        while now &gt;= self.fade:
+            self.alpha, self.fade = self.alpha * (1 - self.c[&quot;g&quot;]), self.fade + self.c[&quot;alpha&quot;]
+        while now &gt;= self.timer:
+            self.t, self.timer = self.t + 1, self.timer + self.c[&quot;timer&quot;]
+            self.up()
+        if size and self.timer &lt; float(&quot;inf&quot;):
+            self.sent += size
+            if self.sent &gt;= self.c[&quot;bytes&quot;]:
+                self.b, self.sent = self.b + 1, 0
+                self.up()
+
+
+def control(kind, name=&quot;-&quot;, *words):                                         # real units in plan.txt, here everything is SCALE times slower
+    line = next(w for w in plan if w[0] == kind and name in (w[1], &quot;-&quot;))
+    c = {k: float(v) for k, v in [*zip(line[2::2], line[3::2]), *[w.split(&quot;=&quot;) for w in words]]}
+    for k in {&quot;cnp&quot;, &quot;alpha&quot;, &quot;timer&quot;, &quot;target&quot;} &amp; c.keys():
+        c[k] *= 1e-6 * SCALE
+    for k in {&quot;step&quot;, &quot;hyper&quot;} &amp; c.keys():
+        c[k] *= 1e6 / SCALE
+    return {&quot;dcqcn&quot;: Rate, &quot;window&quot;: Window, &quot;credit&quot;: Credit}[kind], c
+
+
+def pfc(quanta):
+    return struct.pack(&quot;!HHH8H&quot;, 0x8808, 0x0101, 1 &lt;&lt; 3, *[quanta if i == 3 else 0 for i in range(8)]) + bytes(26)
+
+
+def nic(name, flows, secs, dscp, slow, broken, kind, c, alone, ect, cnpdscp, start, results):
+    space, dev = name.split(&quot;/&quot;)
+    os.setns(os.open(f&quot;/run/netns/{space}&quot;, os.O_RDONLY))
+    wire = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x8808))
+    wire.bind((dev, 0))
+    mac = wire.getsockname()[4]
+
+    def opened(port, tos):
+        x = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        x.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 26)                         # SO_RCVBUFFORCE
+        x.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, tos)
+        x.bind((ADDR[name], port))
+        return x
+
+    rx = opened(4791, 48 &lt;&lt; 2)                                               # answers travel in priority 6
+    rx.setsockopt(socket.IPPROTO_IP, 13, 1)                                  # IP_RECVTOS: shows whether a switch has set CE
+    qps = []                                                                 # [socket, peer, flow, next packet, round, congestion control]
+    for f, (peer, percent, n) in flows.items():
+        for i in range(n):
+            qps.append([opened(49152 + 16 * f + i, dscp &lt;&lt; 2 | 2 * ect), (ADDR[peer], 4791), f, 0, 0, Free() if alone else kind(c)])
+    gap = {f: LONG(SIZE) * 100 / percent for f, (_, percent, _) in flows.items()}
+    due = {f: start for f in flows}
+    known, granted, pace = [], collections.Counter(), 0.0                    # credit: who wants to send, up to where they may, when the next credit is due
+    want, asked, took = collections.Counter(), {}, collections.defaultdict(lambda: [0] * (secs + 1))
+    late, told, marked, cnps = collections.defaultdict(list), {}, 0, 0
+    until, stop, silent, sent, again, turn = 0.0, 0.0, 0.0, 0, 0, 0
+    backlog, full, last, shout = 0.0, False, time.monotonic(), 0.0
+    free, end = start, start + secs
+    poll = select.poll()
+    for x in [wire, rx] + [q[0] for q in qps]:
+        poll.register(x, select.POLLIN)
+    asks = [(start - 0.5 + 0.04 * i, q) for i, q in enumerate(qps)] if kind in (Window, Credit) else []             # one after the other, on empty cables
+    at = {q[0].fileno(): q for q in qps}
+    shut = lambda now: until &gt; now &gt;= stop
+    while (now := time.monotonic()) &lt; end:
+        ill = broken and start + broken[0] &lt;= now &lt; start + broken[1]
+        if ill and now &gt;= shout:                                             # a stuck receiver: PAUSE without end
+            wire.send(bytes.fromhex(&quot;0180c2000001&quot;) + mac + pfc(65535))
+            shout = now + REPEAT
+        elif broken and shout and now &gt;= start + broken[1]:
+            wire.send(bytes.fromhex(&quot;0180c2000001&quot;) + mac + pfc(0))
+            shout = 0.0
+            while select.select([rx], [], [], 0)[0]:                         # after the restart nothing is left of what had arrived
+                rx.recv(9000)
+        if slow:                                                             # the buffer of the NIC empties more slowly than the cable fills it
+            backlog = max(0.0, backlog - (now - last) * SPEED / 8 * slow / 100)
+            if full and backlog &lt; 64e3:
+                wire.send(bytes.fromhex(&quot;0180c2000001&quot;) + mac + pfc(0))
+                full = False
+            elif backlog &gt; 128e3 and (not full or now &gt;= shout):
+                wire.send(bytes.fromhex(&quot;0180c2000001&quot;) + mac + pfc(65535))
+                full, shout = True, now + REPEAT
+        silent += max(0.0, min(now, until) - max(last, stop)) if until &gt; last else 0.0
+        last = now
+        wake = now + 0.02
+        if asks and now &gt;= asks[0][0]:
+            q = asks.pop(0)[1]
+            q[0].sendto(struct.pack(&quot;!BHIId&quot;, ASK, q[2], 0, 0, time.monotonic()) + bytes(SIZE - 19), q[1])
+        if known and now &gt;= pace:                                            # one packet asked for in the time of one packet, from everybody in turn
+            asked_for = sum(granted[x] - want[x] for x in known) + backlog / SIZE            # and no more than its own memory can take
+            key = known[0] if asked_for &lt; c[&quot;ahead&quot;] and now &gt;= start else None
+            if key:
+                known.append(known.pop(known.index(key)))
+                granted[key] += 1
+                rx.sendto(struct.pack(&quot;!BHIId&quot;, CREDIT, key[0], granted[key], 0, 0.0), key[1])
+            pace = max(pace, now - 0.003) + LONG(SIZE) if key else now + 0.001
+        wake = min(wake, pace) if known else wake
+        if qps and not shut(now):
+            if free &lt;= now:
+                for i in range(len(qps)):                                    # the queue pairs in turn
+                    q = qps[(turn + i) % len(qps)]
+                    q[5].look(now)
+                    if due[q[2]] &lt;= now and q[5].next &lt;= now and q[3] &lt; q[5].open:
+                        q[0].sendto(struct.pack(&quot;!BHIId&quot;, DATA, q[2], q[3], q[4], now) + bytes(SIZE - 19), q[1])
+                        q[5].look(now, SIZE + 42)
+                        if isinstance(q[5], Rate):
+                            q[5].next = max(q[5].next, now - 0.02) + (SIZE + 42) * 8 / q[5].now
+                        q[3], sent, turn = q[3] + 1, sent + 1, (turn + i + 1) % len(qps)
+                        due[q[2]] = max(due[q[2]], now - 0.05) + gap[q[2]]
+                        free = max(free, now - 0.003) + LONG(SIZE)
+                        break
+            wake = min(wake, max(free, min((max(due[q[2]], q[5].next) for q in qps if q[3] &lt; q[5].open), default=wake)))
+        for fd, _ in poll.poll(max(0.0, min(wake, now + 0.02) - time.monotonic()) * 1000):
+            if fd == wire.fileno():
+                f = wire.recv(100)
+                if f[17] &gt;&gt; 3 &amp; 1:
+                    t, now = struct.unpack_from(&quot;!H&quot;, f, 18 + 6)[0] * QUANTUM, time.monotonic()
+                    if t and until &lt;= now:
+                        stop = now + RESPONSE * QUANTUM
+                    until = now + t
+            elif fd == rx.fileno():
+                if ill:
+                    continue
+                data, extra, _, peer = rx.recvmsg(9000, 64)
+                what, f, k, turnno, born = struct.unpack(&quot;!BHIId&quot;, data[:19])
+                key, now = (f, peer), time.monotonic()
+                if what == ASK:                                              # before the start: here I am
+                    if kind is Credit:
+                        known.append(key)
+                    rx.sendto(struct.pack(&quot;!BHIId&quot;, ASK, f, 0, 0, born), peer)
+                    continue
+                late[f].append(now - born)
+                ce = bool(extra) and extra[0][2][0] &amp; 3 == 3
+                if ce:                                                       # ask this queue pair to slow down, but not for every packet
+                    marked += 1
+                    if kind is Rate and now &gt;= told.get(key, 0.0):
+                        rx.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, cnpdscp &lt;&lt; 2)
+                        rx.sendto(struct.pack(&quot;!BHIId&quot;, CNP, f, k, turnno, born), peer)
+                        rx.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, 48 &lt;&lt; 2)
+                        told[key], cnps = now + c[&quot;cnp&quot;], cnps + 1
+                backlog += len(data) + 42 if slow else 0
+                if k == want[key]:
+                    want[key] += 1
+                    took[f][int(time.monotonic() - start)] += SIZE
+                    if kind is Window:
+                        rx.sendto(struct.pack(&quot;!BHIId&quot;, ACK, f, k, ce, born), peer)
+                elif k &gt; want[key] and asked.get(key, -1) &lt; turnno:          # a gap: throw away and ask once for all from there
+                    asked[key] = turnno
+                    rx.sendto(struct.pack(&quot;!BHIId&quot;, NAK, f, want[key], turnno, born), peer)
+            else:
+                q = at[fd]
+                what, _, k, turnno, born = struct.unpack(&quot;!BHIId&quot;, q[0].recv(100))
+                now = time.monotonic()
+                if what == CNP and isinstance(q[5], Rate):
+                    q[5].look(now)
+                    q[5].cnp(now)
+                elif what == ASK:
+                    q[5].base = now - born
+                elif what == ACK and isinstance(q[5], Window):
+                    q[5].ack(k, now - born, turnno, now)
+                elif what == CREDIT and isinstance(q[5], Credit):
+                    q[5].open = max(q[5].open, k)
+                elif what == NAK and turnno == q[4]:
+                    again += q[3] - k
+                    q[3], q[4] = k, q[4] + 1
+        if ill:
+            time.sleep(0.01)
+    if full or shout:                                                        # do not leave the switch paused
+        wire.send(bytes.fromhex(&quot;0180c2000001&quot;) + mac + pfc(0))
+    late = {f: sorted(v)[int(0.99 * (len(v) - 1))] for f, v in late.items()}
+    results.put((name, sent, again, silent, {f: v[:secs] for f, v in took.items()}, late, marked, cnps, sum(q[5].cuts for q in qps)))
+
+
+def frames(secs, start, results):                                              # every PFC frame that enters a cable, in order
+    x = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+    code = struct.pack(&quot;HBBIHBBIHBBIHBBI&quot;, 0x28, 0, 0, 12, 0x15, 0, 1, 0x8808, 0x6, 0, 0, 100, 0x6, 0, 0, 0)         # ether proto 0x8808
+    text = ctypes.create_string_buffer(code)
+    x.setsockopt(socket.SOL_SOCKET, 26, struct.pack(&quot;HL&quot;, 4, ctypes.addressof(text)))                               # SO_ATTACH_FILTER
+    log, state = collections.OrderedDict(), {}
+    while (now := time.monotonic()) &lt; start + secs:
+        if select.select([x], [], [], 0.1)[0]:
+            f, where = x.recvfrom(100)
+            if where[2] == socket.PACKET_OUTGOING or f[12:14] != b&quot;\x88\x08&quot; or now &lt; start:
+                continue
+            quanta, now = struct.unpack_from(&quot;!H&quot;, f, 24)[0], time.monotonic() - start
+            r = log.setdefault(where[0], [now, 0, 0, 0.0])
+            if quanta:
+                r[1] += 1
+                state.setdefault(where[0], now)
+            else:
+                r[2] += 1
+                r[3] += now - state.pop(where[0], now)
+    for k, t in state.items():
+        log[k][3] += secs - t
+    results.put(log)
+
+
+def main():
+    secs, flows, slow, broken, dscp, cc, ect, cnpdscp, alone = int(sys.argv[1]), [], {}, {}, 26, (Free, None), 1, 48, []
+    for what in sys.argv[2:]:
+        w = what.split(&quot;:&quot;)
+        if w[0] == &quot;broken&quot;:
+            broken[w[1]] = float(w[2]), float(w[3])
+        elif w[0] == &quot;slow&quot;:
+            slow[w[1]] = float(w[2])
+        elif w[0] == &quot;dscp&quot;:
+            dscp = int(w[1])
+        elif w[0] in (&quot;dcqcn&quot;, &quot;window&quot;, &quot;credit&quot;):
+            cc = control(*w)
+        elif w[0] == &quot;without&quot;:
+            alone.append(w[1])
+        elif w[0] == &quot;noect&quot;:
+            ect = 0
+        elif w[0] == &quot;cnp&quot;:
+            cnpdscp = int(w[1])
+        else:
+            flows.append((w[0], w[1], float(w[2]) if len(w) &gt; 2 else 100.0, int(w[3]) if len(w) &gt; 3 else 4))
+    results = multiprocessing.SimpleQueue()
+    begin, jobs = time.monotonic() + 2, []
+    for name in sorted({x for f in flows for x in f[:2]}):
+        mine = {i: f[1:] for i, f in enumerate(flows) if f[0] == name}
+        jobs.append(multiprocessing.Process(target=nic, args=(name, mine, secs, dscp, slow.get(name), broken.get(name), *cc, name in alone, ect, cnpdscp, begin, results)))
+    jobs.append(multiprocessing.Process(target=frames, args=(secs, begin, results)))
+    for j in jobs:
+        j.start()
+    got, log = {}, {}
+    for _ in jobs:
+        r = results.get()
+        if isinstance(r, tuple):
+            got[r[0]] = r[1:]
+        else:
+            log = r
+    for j in jobs:
+        j.join()
+    show = lambda n: n.replace(&quot;/&quot;, &quot; &quot;)
+    step = -(-secs // 10)                                                     # at most ten columns
+    print(f&quot;{&#x27;flow&#x27;:28}{&#x27;Mbit/s&#x27;:&gt;7}{&#x27;P99&#x27;:&gt;8}   in every {&#x27;second&#x27; if step == 1 else f&#x27;{step} seconds&#x27;}&quot;)
+    for i, (a, b, percent, n) in enumerate(flows):
+        took, late = got[b][3].get(i, [0] * secs), got[b][4].get(i, 0.0)
+        print(f&quot;{show(a) + &#x27; -&gt; &#x27; + show(b):28}{sum(took) * 8 / secs / 1e6 * (SIZE + 42) / SIZE:7.1f}{late * 1e6 / SCALE:6.1f}us   &quot;
+              + &quot; &quot;.join(f&quot;{sum(took[k:k + step]) * 8 / len(took[k:k + step]) / 1e6 * (SIZE + 42) / SIZE:4.1f}&quot; for k in range(0, secs, step)))
+    print(f&quot;{&#x27;NIC&#x27;:28}{&#x27;sent&#x27;:&gt;7}{&#x27;again&#x27;:&gt;7}{&#x27;got CE&#x27;:&gt;8}{&#x27;CNPs&#x27;:&gt;6}   stopped by PAUSE&quot;)
+    for name, (sent, again, silent, _, _, marked, cnps, cuts) in sorted(got.items()):
+        print(f&quot;{show(name):28}{sent:7}{again:7}{marked:8}{cnps:6}   {100 * silent / secs:.0f} % of the time&quot;)
+    if not log:
+        print(&quot;no PAUSE frame on any cable&quot;)
+        return
+    print(f&quot;{&#x27;PAUSE frames&#x27;:28}{&#x27;first&#x27;:&gt;9}{&#x27;stop&#x27;:&gt;7}{&#x27;go on&#x27;:&gt;7}   priority 3 paused&quot;)
+    names = {f&quot;{w[1]}-p{k + 1}&quot;: f&quot;{w[1]} {w[2]}&quot; for h in (&quot;tray1&quot;, &quot;tray2&quot;) for k, w in enumerate([w for w in plan if w[0] == &quot;host&quot; and w[1] == h])}
+    far = dict(x for a, b in (line.split()[:2] for line in open(&quot;run/wires&quot;)) for x in ((a, b), (b, a)))
+    side = lambda d: names.get(d.replace(&quot;:&quot;, &quot;-p&quot;), d.split(&quot;:&quot;)[0])
+    for dev, (t, xoff, xon, silent) in sorted(log.items(), key=lambda x: x[1][0]):
+        end = dev.replace(&quot;-p&quot;, &quot;:&quot;)
+        print(f&quot;{side(end) + &#x27; to &#x27; + side(far.get(end, &#x27;?&#x27;)):28}{t * 1000:6.0f} ms{xoff:7}{xon:7}   {100 * silent / secs:.0f} % of the time&quot;)
+
+
+main()
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x pfc.sh ecn.sh
+</code></pre></div>
+<details class="exact fold"><summary>재현 절차: 실행 순서와 절 사이에 필요한 명령</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-order" translate="no"><code># section 3, at the beginning
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./pfc.sh cables
+./pfc.sh on
+./pfc.sh map 26 3
+./pfc.sh told
+./ecn.sh counters
+./pfc.sh asic
+
+# section 4, before the 60 s with the default thresholds: all counters at 0 again
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 5, before the first run
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 5, before the run inside the rails
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 7, first run: the default thresholds, and a switch with room
+./ecn.sh mark 1048576 2097152 5
+./pfc.sh memory 52161690
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 7, second run: thresholds that are too low
+./pfc.sh memory 1630053
+./ecn.sh mark 5000 10000 100
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 7, third run: the thresholds of section 4 again
+./ecn.sh mark 150000 1500000 100
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 8, ECN off on one switch
+./ecn.sh ecn leaf2 off
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 8, before the NICs that do not support ECN
+./ecn.sh ecn leaf2 on
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 8, before the NIC without congestion control
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 8, before the slow NIC
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 9, before the window: thresholds as Ultra Ethernet recommends them
+./ecn.sh mark 11000 44000 100
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# section 9, before the credits
+./pfc.sh asic
+./ecn.sh longest leaf2 &gt; /dev/null
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>DCQCN parameter 는 <a href="https://networking-docs.nvidia.com/doca/sdk/dcqcn-cc-parameters" target="_blank" rel="noopener">NVIDIA 의 DOCA 문서</a>에 있는 기본값을 썼다. 알고리즘은 논문의 식대로 구현했다. 실제 NIC 의 펌웨어에는 공개되지 않은 동작이 더 있을 수 있으므로, 이 글의 수치는 특정 NIC 의 성능을 나타내지 않는다.</li><li>시험 환경의 CNP 는 UDP 4791 로 보내는 19 byte packet 이다. 실제 CNP 는 InfiniBand 헤더(BTH)의 opcode 0x81 로 구분하며, 송신 측 QP 번호가 들어 있다. 주소, DSCP, 경로는 실제와 같다.</li><li><code class="nb" translate="no">asic.py</code> 는 queue 6을 strict priority 로 처리한다. <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/build_templates/qos_config.j2" target="_blank" rel="noopener">SONiC 의 기본 template</a> 은 그렇지 않다. queue 6에도 다른 queue 와 같은 DWRR(가중치 14)을 쓴다. <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD</a> 와 <a href="https://www.juniper.net/documentation/us/en/software/junos/traffic-mgmt-qfx/topics/topic-map/cos-qfx-series-DCQCN.html" target="_blank" rel="noopener">Juniper</a> 의 설정 예에서는 CNP 의 queue 를 strict priority 로 둔다.</li></ul></details>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. PFC 만 쓸 때: CE 마킹은 이미 동작한다</h2>
+<p>PFC 글의 마지막 상태에서 시작한다. <code class="nb" translate="no">pfc.sh on</code> 으로 적용한 SONiC 의 SN5600 template 이 그대로 있고, DSCP 와 케이블 길이도 맞춰 두었다. tray1 의 두 NIC 가 tray2 rail1 로 동시에 송신하고, incast 와 무관한 flow(tray2 rail0 → tray1 rail1, 이하 victim flow)는 링크 속도의 절반으로 송신한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9; ./bgp.sh advertise; ./pfc.sh cables; ./pfc.sh on; ./pfc.sh map 26 3; ./pfc.sh told; ./ecn.sh counters; ./pfc.sh asic</b>
+<span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1     13.2  77.9us   12.8 13.3 13.1 13.3 13.2 13.1 13.2 13.1 13.2 13.2
+tray1 rail1 -&gt; tray2 rail1      6.8  26.5us    7.2  6.7  6.9  6.7  6.7  6.9  6.8  6.9  6.8  6.8
+tray2 rail0 -&gt; tray1 rail1      9.8  53.0us    8.3 10.1 10.0 10.1 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   25020      0       0     0   37 % of the time
+tray1 rail1                   12799      0       0     0   69 % of the time
+tray2 rail0                   18556      0       0     0   0 % of the time
+tray2 rail1                       0      0     376     0   0 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           448 ms   2590    803   96 % of the time
+leaf2 to spine2                660 ms   2480   1341   64 % of the time
+leaf2 to spine1                664 ms   2439   1304   64 % of the time
+spine1 to leaf1               1895 ms   1428    430   59 % of the time
+spine2 to leaf1               1897 ms   1434    435   59 % of the time
+leaf1 to tray1 rail0          2821 ms   2359   1325   69 % of the time
+leaf1 to tray2 rail0          3539 ms     44     39   1 % of the time
+leaf2   Ethernet20  queue UC3: 378 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 44462 B
+leaf2   Ethernet20  queue 3: at most 1341944 B</pre></div>
+<p>손실은 없고 두 flow 는 링크 대역폭을 모두 사용했다. 비용은 다른 곳에서 발생했다. tray1 rail1 은 전체 시간의 96 % 동안, spine 의 leaf2 방향 포트도 64 % 동안 송신하지 못했다. victim flow 는 처음 6초 동안 8.3 Mbit/s 로 떨어졌다가 10 으로 회복했다. 링크 대역폭의 절반만 쓰는 flow 여서 PAUSE 가 해제될 때마다 쌓인 packet 을 보낼 여유가 있었다. 하지만 이 flow 의 packet 1 % 는 지연이 53 µs 를 넘었다.</p>
+<p>이 결과는 2:1 incast 의 영향이다. <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a>의 400G 시험에서는 PFC 만 쓰는 조건에서 7:1 incast 가 발생하자, 같은 랙으로 향하는 victim flow 의 전송 속도가 400 Gbit/s 에서 30 ~ 100 Gbit/s 로 떨어졌다.</p>
+<p>주목할 부분은 아래쪽 출력이다. <b>스위치는 이미 packet 378개를 CE 로 마킹했다.</b> SONiC 의 template 에는 PFC 와 함께 ECN 도 포함되어 있기 때문이다. tray2 rail1 은 CE 로 마킹된 packet 을 376개 수신했지만 CNP 는 하나도 보내지 않았다. 아직 NIC 에서 혼잡 제어를 활성화하지 않았기 때문이다. <b>스위치에서만 활성화한 ECN 은 아무 효과가 없다.</b></p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. 설정: PFC 보다 먼저 동작하는 ECN 임계값</h2>
+<p>SONiC 이 leaf2 에 적용한 ECN 설정을 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;show ecn; sonic-db-cli CONFIG_DB HGETALL &quot;QUEUE|Ethernet20|3&quot;; for d in 26 48; do t=$(sonic-db-cli CONFIG_DB HGET &quot;DSCP_TO_TC_MAP|AZURE&quot; $d); echo &quot;DSCP $d: TC $t, queue $(sonic-db-cli CONFIG_DB HGET &quot;TC_TO_QUEUE_MAP|AZURE&quot; $t)&quot;; done&#x27;</b>
+Profile: AZURE_LOSSLESS
+-----------------------  -------
+ecn                      ecn_all
+green_drop_probability   5
+green_max_threshold      2097152
+green_min_threshold      1048576
+red_drop_probability     5
+red_max_threshold        2097152
+red_min_threshold        1048576
+wred_green_enable        true
+wred_red_enable          true
+wred_yellow_enable       true
+yellow_drop_probability  5
+yellow_max_threshold     2097152
+yellow_min_threshold     1048576
+-----------------------  -------
+
+{&#x27;scheduler&#x27;: &#x27;scheduler.1&#x27;, &#x27;wred_profile&#x27;: &#x27;AZURE_LOSSLESS&#x27;}
+DSCP 26: TC 3, queue 3
+DSCP 48: TC 6, queue 6</pre></div>
+<ol class="steps">
+<li><b>WRED_PROFILE</b> <code class="nb" translate="no">AZURE_LOSSLESS</code>: queue 길이가 1,048,576 B 를 넘으면 마킹을 시작하고, 2,097,152 B 에서 확률이 5 % 가 된다. 그보다 길면 모두 마킹한다. color 는 green 만 확인하면 된다. 별도로 분류하지 않은 packet 은 모두 green 이다.</li>
+<li><b>QUEUE</b>: 이 profile 을 쓰는 queue 다. template 은 queue 3과 4에 연결한다.</li>
+<li><b>DSCP → traffic class → queue</b>: RoCE(DSCP 26)는 queue 3, CNP(DSCP 48)는 queue 6으로 간다.</li>
+</ol>
+<p>이제 NIC 에서 DCQCN 을 활성화하고 같은 트래픽을 60초 동안 보낸다. parameter 는 <a href="https://networking-docs.nvidia.com/doca/sdk/dcqcn-cc-parameters" target="_blank" rel="noopener">NVIDIA 문서의 기본값</a>이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:nvidia; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1     12.2  94.1us   12.8  9.1 11.0 12.3 12.3 12.3 13.0 13.0 12.9 13.0
+tray1 rail1 -&gt; tray2 rail1      7.8  26.4us    7.2 10.9  9.0  7.7  7.7  7.7  7.0  7.0  7.1  7.0
+tray2 rail0 -&gt; tray1 rail1      9.9  70.4us    9.4  9.9  9.6 10.0 10.1 10.0  9.9  9.9 10.1 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   23095      0       0     0   33 % of the time
+tray1 rail1                   14622      0       0     0   65 % of the time
+tray2 rail0                   18555      0       0     0   0 % of the time
+tray2 rail1                       0      0     304   284   0 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           446 ms   2615    904   95 % of the time
+leaf2 to spine1                664 ms   1786    794   54 % of the time
+leaf2 to spine2                665 ms    971    445   28 % of the time
+spine2 to leaf1               1890 ms    108     37   4 % of the time
+spine1 to leaf1               1898 ms   1176    341   49 % of the time
+leaf1 to tray1 rail0          2799 ms   1962   1142   45 % of the time
+leaf1 to tray2 rail0          3516 ms     34     29   0 % of the time
+leaf1   Ethernet0   queue UC3: 1 marked, 0 dropped
+leaf2   Ethernet20  queue UC3: 304 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 44462 B
+leaf2   Ethernet20  queue 3: at most 1345986 B</pre></div>
+<p>결과는 거의 같다. CNP 가 284개 발생했는데도 tray1 rail1 은 여전히 전체 시간의 95 % 동안 송신하지 못했다. 원인은 출력의 마지막 줄에 있다. queue watermark 는 1,345,986 B 였다. ECN 구간의 시작점을 조금 넘은 길이이고, 이때 마킹 확률은 1.4 % 다. <b>queue 가 더 길어지기 전에 PFC 가 먼저 송신을 중지시켰다.</b> 속도를 정한 것은 여전히 PFC 다.</p>
+<h3>PFC 의 임계값은 고정된 값이 아니다</h3>
+<p>ECN 의 임계값은 byte 로 고정되어 있지만, PFC 의 임계값은 buffer 사용량에 따라 변한다(dynamic threshold). SONiC 의 template 에서 priority group 하나의 임계값은 <code class="nb" translate="no">alpha × 남은 buffer pool</code> 이고 alpha 는 1이다. 혼잡한 queue 가 하나뿐이면 남은 pool 이 커서 queue 가 수십 MB 까지 길어진 뒤에야 PFC 가 동작한다. 여러 queue 가 동시에 혼잡하면 남은 pool 이 줄고 임계값도 함께 낮아져 훨씬 일찍 동작한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 340" role="img" aria-label="혼잡한 queue 가 늘수록 PFC 가 시작되는 길이가 39 MB 에서 0.4 MB 까지 줄어 ECN 구간 아래로 내려간다" style="min-width:780px"><line x1="150" y1="290.0" x2="850" y2="290.0" class="grid"/><text x="142.0" y="294.0" class="t sm tn" text-anchor="end">100 KB</text><line x1="150" y1="198.0" x2="850" y2="198.0" class="grid"/><text x="142.0" y="202.0" class="t sm tn" text-anchor="end">1 MB</text><line x1="150" y1="106.0" x2="850" y2="106.0" class="grid"/><text x="142.0" y="110.0" class="t sm tn" text-anchor="end">10 MB</text><line x1="150" y1="41.7" x2="850" y2="41.7" class="grid"/><text x="142.0" y="45.7" class="t sm tn" text-anchor="end">50 MB</text><text x="150.0" y="310.0" class="t sm tn" text-anchor="middle">1</text><text x="250.0" y="310.0" class="t sm tn" text-anchor="middle">2</text><text x="350.0" y="310.0" class="t sm tn" text-anchor="middle">4</text><text x="450.0" y="310.0" class="t sm tn" text-anchor="middle">8</text><text x="550.0" y="310.0" class="t sm tn" text-anchor="middle">16</text><text x="650.0" y="310.0" class="t sm tn" text-anchor="middle">32</text><text x="750.0" y="310.0" class="t sm tn" text-anchor="middle">64</text><text x="850.0" y="310.0" class="t sm tn" text-anchor="middle">128</text><text x="500.0" y="330.0" class="t sm" text-anchor="middle">동시에 혼잡한 queue 의 수 (포트 128개인 SN5600)</text><rect x="150" y="168.4" width="700" height="27.7" class="cell c"/><rect x="150" y="181.8" width="700" height="92.0" class="cell b"/><text x="160.0" y="187.1" class="t sm hl" text-anchor="start">SONiC 기본값의 ECN 구간: 1 MB ~ 2 MB</text><text x="160.0" y="264.8" class="t sm hl" text-anchor="start">4절에서 바꾼 ECN 구간: 150 KB ~ 1.5 MB</text><path d="M150.0,51.5 L175.0,56.8 L200.0,62.3 L225.0,68.0 L250.0,73.9 L275.0,79.9 L300.0,86.0 L325.0,92.2 L350.0,98.6 L375.0,105.0 L400.0,111.5 L425.0,118.1 L450.0,124.7 L475.0,131.4 L500.0,138.1 L525.0,144.8 L550.0,151.6 L575.0,158.4 L600.0,165.2 L625.0,172.0 L650.0,178.9 L675.0,185.7 L700.0,192.6 L725.0,199.5 L750.0,206.4 L775.0,213.3 L800.0,220.2 L825.0,227.1 L850.0,234.0" class="ln t"/><text x="263.8" y="63.1" class="t sm tb hl" text-anchor="start">PFC 가 시작되는 queue 의 길이</text><circle cx="690.4" cy="190.0" r="7" class="dot task"/><text x="702.4" y="164.0" class="t sm tb hl" text-anchor="start">시험 환경</text><line x1="694.4" y1="184.0" x2="708.4" y2="168.0" class="grid"/></svg></div><figcaption>그림 2. ECN 과 PFC 의 동작 순서. 굵은 선은 혼잡한 queue 의 수에 따라 PFC 가 시작되는 길이를 계산한 것이다. 선이 ECN 구간보다 위에 있어야 ECN 이 먼저 동작한다. 동시에 혼잡한 queue 가 많을수록 선이 내려가, 기본값에서는 순서가 바뀐다. 두 축 모두 log scale 이다.</figcaption></figure>
+<p>시험 환경의 buffer pool 은 포트 네 개에 해당하는 크기(1,630,053 B)다. 포트 128개인 SN5600 에서 queue 약 42개가 동시에 혼잡한 상황에 해당한다. all-to-all 같은 collective 에서는 여러 NIC 가 동시에 송신하므로, 임계값은 이런 상황까지 가정해 정하는 것이 안전하다고 판단했다. 그래서 임계값을 낮춘다. 아래 값은 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/" target="_blank" rel="noopener">NVIDIA Cumulus Linux 의 기본값</a>이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecn.sh mark 150000 1500000 100; ./lab.sh sh leaf2 &#x27;show ecn&#x27;</b>
+Profile: AZURE_LOSSLESS
+-----------------------  -------
+ecn                      ecn_all
+green_drop_probability   100
+green_max_threshold      1500000
+green_min_threshold      150000
+red_drop_probability     5
+red_max_threshold        2097152
+red_min_threshold        1048576
+wred_green_enable        true
+wred_red_enable          true
+wred_yellow_enable       true
+yellow_drop_probability  5
+yellow_max_threshold     2097152
+yellow_min_threshold     1048576
+-----------------------  -------</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>PFC 가 시작되는 길이는 dynamic threshold 의 식에서 유도했다. ingress 포트 세 개의 트래픽이 queue 하나로 집중되고 그런 queue 가 k개면, priority group 3k개가 같은 양 T 를 쓴다. alpha 가 1이므로 <b>T = pool − 3k × T</b>, 즉 <b>T = pool ÷ (1 + 3k)</b> 이고 queue 길이는 3T 다. pool 은 SONiC 의 SN5600 설정에 있는 52,161,690 B 를 썼다. 시험 환경에서는 1,222,540 B 로 계산되고, 실측값은 headroom 에 들어온 packet 까지 더해 1,345,986 B 였다.</li><li><a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/" target="_blank" rel="noopener">Cumulus Linux 5.19</a> 의 기본 임계값은 150,000 B 와 1,500,000 B, 최대 확률은 100 % 다. Spectrum-4 이상에서는 임계값을 byte 가 아니라 <b>현재 가용한 buffer 의 비율</b>로 정하는 dynamic ECN 도 쓸 수 있다. 그림 2의 문제를 직접 해결하는 기능이다. <a href="https://www.juniper.net/documentation/us/en/software/junos/traffic-mgmt-qfx/topics/topic-map/cos-qfx-series-DCQCN.html" target="_blank" rel="noopener">Junos 문서</a>에도 같은 문제가 나온다. ingress 포트 두 개의 트래픽이 집중되는 예에서 ECN 의 min threshold 를 50 % 로 두면 PFC 가 먼저 동작해 마킹이 전혀 발생하지 않는다고 설명한다.</li><li><code class="nb" translate="no">ecnconfig</code> 는 WRED_PROFILE 을 수정하는 SONiC 명령이다. <code class="nb" translate="no">-gmin</code>, <code class="nb" translate="no">-gmax</code>, <code class="nb" translate="no">-gdrop</code> 이 green 의 min threshold, max threshold, 최대 확률이다. 옵션 이름은 drop 이지만 ECT packet 에는 마킹 확률로 적용된다.</li><li>실제 NIC 에서는 DCQCN 과 CNP 를 priority 별로 활성화하고, CNP 의 DSCP 를 스위치의 map 과 일치시킨다. <a href="https://networking-docs.nvidia.com/doca/sdk/dcqcn-cc-parameters" target="_blank" rel="noopener">DOCA 문서</a>에 parameter 이름과 기본값이 정리되어 있다. NVIDIA NIC 의 CNP 는 기본으로 DSCP 48을 쓴다.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. 설정 후 상태: PAUSE 감소</h2>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:nvidia</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1      7.2  44.5us    2.1  7.4  6.2  6.2  7.4  7.1  9.1  7.8  9.6  9.2
+tray1 rail1 -&gt; tray2 rail1      7.4  25.9us    2.5  5.8  4.8  6.1  8.4  7.7 10.0  8.7 10.3  9.5
+tray2 rail0 -&gt; tray1 rail1      9.8  12.4us   10.0  8.1  9.6 10.4 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   13393      0       0     0   0 % of the time
+tray1 rail1                   13696      0      86    49   4 % of the time
+tray2 rail0                   18197      0       0     0   0 % of the time
+tray2 rail1                       0      0    3964   979   0 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1          7511 ms    174     60   6 % of the time
+leaf2 to spine2               7657 ms    150     83   4 % of the time
+leaf2 to spine1               7727 ms    162     81   5 % of the time</pre></div>
+<figure class="plate"><div class="legend"><span><i class="node"></i>incast 의 두 flow (실선 rail0, 점선 rail1)</span><span><i class="dashctl"></i>victim</span></div><div class="fig-scroll"><svg viewBox="0 0 940 294" role="img" aria-label="PFC 만 쓸 때와 기본 임계값일 때는 비슷하고, 임계값을 낮추면 두 incast flow 가 크게 줄었다가 천천히 늘어난다" style="min-width:860px"><text x="174.0" y="18.0" class="t tb keep" text-anchor="middle">PFC 만</text><line x1="44" y1="226.0" x2="304" y2="226.0" class="grid"/><text x="38.0" y="230.0" class="t sm tn" text-anchor="end">0</text><line x1="44" y1="183.0" x2="304" y2="183.0" class="grid"/><text x="38.0" y="187.0" class="t sm tn" text-anchor="end">5</text><line x1="44" y1="140.0" x2="304" y2="140.0" class="grid"/><text x="38.0" y="144.0" class="t sm tn" text-anchor="end">10</text><line x1="44" y1="97.0" x2="304" y2="97.0" class="grid"/><text x="38.0" y="101.0" class="t sm tn" text-anchor="end">15</text><line x1="44" y1="54.0" x2="304" y2="54.0" class="grid"/><text x="38.0" y="58.0" class="t sm tn" text-anchor="end">20</text><path d="M57.0,115.9 L83.0,111.6 L109.0,113.3 L135.0,111.6 L161.0,112.5 L187.0,113.3 L213.0,112.5 L239.0,113.3 L265.0,112.5 L291.0,112.5" class="ln a"/><path d="M57.0,164.1 L83.0,168.4 L109.0,166.7 L135.0,168.4 L161.0,168.4 L187.0,166.7 L213.0,167.5 L239.0,166.7 L265.0,167.5 L291.0,167.5" class="ln b"/><path d="M57.0,154.6 L83.0,139.1 L109.0,140.0 L135.0,139.1 L161.0,140.0 L187.0,140.0 L213.0,140.0 L239.0,140.0 L265.0,140.0 L291.0,140.0" class="ln c"/><text x="44.0" y="244.0" class="t sm tn" text-anchor="middle">0</text><text x="130.7" y="244.0" class="t sm tn" text-anchor="middle">1</text><text x="217.3" y="244.0" class="t sm tn" text-anchor="middle">2</text><text x="304.0" y="244.0" class="t sm tn" text-anchor="middle">3</text><text x="174.0" y="262.0" class="t sm" text-anchor="middle">시간 (400 Gbit/s 로 환산한 ms)</text><text x="174.0" y="284.0" class="t sm tb" text-anchor="middle">tray1 rail1 의 송신 중지 96 %</text><text x="480.0" y="18.0" class="t tb keep" text-anchor="middle">DCQCN, 기본 임계값</text><line x1="350" y1="226.0" x2="610" y2="226.0" class="grid"/><text x="344.0" y="230.0" class="t sm tn" text-anchor="end">0</text><line x1="350" y1="183.0" x2="610" y2="183.0" class="grid"/><text x="344.0" y="187.0" class="t sm tn" text-anchor="end">5</text><line x1="350" y1="140.0" x2="610" y2="140.0" class="grid"/><text x="344.0" y="144.0" class="t sm tn" text-anchor="end">10</text><line x1="350" y1="97.0" x2="610" y2="97.0" class="grid"/><text x="344.0" y="101.0" class="t sm tn" text-anchor="end">15</text><line x1="350" y1="54.0" x2="610" y2="54.0" class="grid"/><text x="344.0" y="58.0" class="t sm tn" text-anchor="end">20</text><path d="M363.0,115.9 L389.0,147.7 L415.0,131.4 L441.0,120.2 L467.0,120.2 L493.0,120.2 L519.0,114.2 L545.0,114.2 L571.0,115.1 L597.0,114.2" class="ln a"/><path d="M363.0,164.1 L389.0,132.3 L415.0,148.6 L441.0,159.8 L467.0,159.8 L493.0,159.8 L519.0,165.8 L545.0,165.8 L571.0,164.9 L597.0,165.8" class="ln b"/><path d="M363.0,145.2 L389.0,140.9 L415.0,143.4 L441.0,140.0 L467.0,139.1 L493.0,140.0 L519.0,140.9 L545.0,140.9 L571.0,139.1 L597.0,140.0" class="ln c"/><text x="350.0" y="244.0" class="t sm tn" text-anchor="middle">0</text><text x="436.7" y="244.0" class="t sm tn" text-anchor="middle">1</text><text x="523.3" y="244.0" class="t sm tn" text-anchor="middle">2</text><text x="610.0" y="244.0" class="t sm tn" text-anchor="middle">3</text><text x="480.0" y="262.0" class="t sm" text-anchor="middle">시간 (400 Gbit/s 로 환산한 ms)</text><text x="480.0" y="284.0" class="t sm tb" text-anchor="middle">tray1 rail1 의 송신 중지 95 %</text><text x="786.0" y="18.0" class="t tb keep" text-anchor="middle">DCQCN, 낮춘 임계값</text><line x1="656" y1="226.0" x2="916" y2="226.0" class="grid"/><text x="650.0" y="230.0" class="t sm tn" text-anchor="end">0</text><line x1="656" y1="183.0" x2="916" y2="183.0" class="grid"/><text x="650.0" y="187.0" class="t sm tn" text-anchor="end">5</text><line x1="656" y1="140.0" x2="916" y2="140.0" class="grid"/><text x="650.0" y="144.0" class="t sm tn" text-anchor="end">10</text><line x1="656" y1="97.0" x2="916" y2="97.0" class="grid"/><text x="650.0" y="101.0" class="t sm tn" text-anchor="end">15</text><line x1="656" y1="54.0" x2="916" y2="54.0" class="grid"/><text x="650.0" y="58.0" class="t sm tn" text-anchor="end">20</text><path d="M669.0,207.9 L695.0,162.4 L721.0,172.7 L747.0,172.7 L773.0,162.4 L799.0,164.9 L825.0,147.7 L851.0,158.9 L877.0,143.4 L903.0,146.9" class="ln a"/><path d="M669.0,204.5 L695.0,176.1 L721.0,184.7 L747.0,173.5 L773.0,153.8 L799.0,159.8 L825.0,140.0 L851.0,151.2 L877.0,137.4 L903.0,144.3" class="ln b"/><path d="M669.0,140.0 L695.0,156.3 L721.0,143.4 L747.0,136.6 L773.0,140.0 L799.0,140.0 L825.0,140.0 L851.0,140.0 L877.0,140.0 L903.0,140.0" class="ln c"/><text x="656.0" y="244.0" class="t sm tn" text-anchor="middle">0</text><text x="742.7" y="244.0" class="t sm tn" text-anchor="middle">1</text><text x="829.3" y="244.0" class="t sm tn" text-anchor="middle">2</text><text x="916.0" y="244.0" class="t sm tn" text-anchor="middle">3</text><text x="786.0" y="262.0" class="t sm" text-anchor="middle">시간 (400 Gbit/s 로 환산한 ms)</text><text x="786.0" y="284.0" class="t sm tb" text-anchor="middle">tray1 rail1 의 송신 중지 6 %</text></svg></div><figcaption>그림 3. 같은 incast 를 세 가지 설정으로 60초(400 Gbit/s 로 환산하면 3 ms) 동안 보낸 결과. 세로축은 시험망의 Mbit/s 다. 기본 임계값에서는 PFC 만 쓸 때와 거의 같다. 임계값을 낮추면 DCQCN 이 두 flow 의 속도를 줄여 PAUSE 가 거의 발생하지 않는다. 대신 두 flow 가 링크 대역폭을 모두 쓰지 못한다.</figcaption></figure>
+<p>이번에는 DCQCN 이 속도를 정했다. tray1 rail1 의 송신 중지 시간은 95 % 에서 6 % 로, spine 포트의 송신 중지 시간은 54 % 에서 5 % 로 줄었다. victim flow 의 P99 지연은 70 µs 에서 12 µs 가 됐다. <b>혼잡의 영향이 혼잡을 일으킨 flow 로 한정됐다.</b> 다만 두 가지를 더 확인해야 한다.</p>
+<ol class="steps">
+<li><b>PAUSE 가 완전히 없어지지는 않았다.</b> 처음 7.5초(실제 망의 376 µs) 동안은 PAUSE 가 발생하지 않았다. 첫 CNP 를 받은 두 flow 가 합계 4.6 Mbit/s 까지 속도를 크게 줄였기 때문이다. 그러나 회복 주기 6초(실제 망의 300 µs)가 지나자 모든 QP 가 거의 동시에 속도를 올렸고, 이때 PAUSE 가 발생했다. 이 구간에는 victim flow 의 packet 도 86개가 CE 로 마킹되어 일시적으로 8.1 Mbit/s 까지 떨어졌다.</li>
+<li><b>링크 대역폭을 모두 쓰지 못한다.</b> 두 flow 의 합계는 14.6 Mbit/s 로, PFC 만 쓸 때의 20.0 보다 적다. 크게 줄인 속도를 천천히 회복하기 때문이다. 그림 3의 오른쪽처럼 60초, 실제 망으로는 3 ms 가 지나야 링크 대역폭을 거의 다 쓴다.</li>
+</ol>
+<p>운영 중인 스위치에서는 SONiC 의 카운터 두 가지로 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;show queue wredcounters Ethernet20 | sed -n &quot;1,2p;/UC3/p&quot;; show queue watermark unicast | grep -E &quot;Port|Ethernet20 &quot;&#x27;</b>
+      Port    TxQ    WredDrp/pkts    WredDrp/bytes    EcnMarked/pkts    EcnMarked/bytes
+----------  -----  --------------  ---------------  ----------------  -----------------
+Ethernet20    UC3               0                0              3935           15905270
+       Port    UC0    UC1    UC2      UC3    UC4    UC5    UC6    UC7    UC8    UC9
+ Ethernet20      0      0      0  1337902      0      0      0      0      0      0</pre></div>
+<p>queue 3(UC3)에서 packet 3,935개를 마킹했고 drop 은 없다. queue watermark 는 1,337,902 B 였다. <b>혼잡할 때 마킹 수만 늘고 PAUSE 수가 그대로면 ECN 이 먼저 동작하는 것이고, PAUSE 가 함께 늘면 임계값을 재검토해야 한다.</b> 마킹 카운터는 기본으로 비활성화되어 있으므로 <code translate="no">counterpoll wredqueue enable</code> 로 먼저 활성화한다.</p>
+<p>설계대로 rail 안에서만 송신하는 경우도 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail0 tray2/rail0:tray1/rail0 tray1/rail1:tray2/rail1 tray2/rail1:tray1/rail1 dcqcn:nvidia; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every second
+tray1 rail0 -&gt; tray2 rail0     20.0   0.1us   20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0
+tray2 rail0 -&gt; tray1 rail0     20.0   0.1us   20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0
+tray1 rail1 -&gt; tray2 rail1     20.0   0.1us   20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0
+tray2 rail1 -&gt; tray1 rail1     20.0   0.1us   20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0 20.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                    6185      0       0     0   0 % of the time
+tray1 rail1                    6185      0       0     0   0 % of the time
+tray2 rail0                    6185      0       0     0   0 % of the time
+tray2 rail1                    6185      0       0     0   0 % of the time
+no PAUSE frame on any cable
+leaf2   Ethernet16  queue 3: at most 8084 B
+leaf2   Ethernet20  queue 3: at most 8084 B</pre></div>
+<p>네 flow 모두 20 Mbit/s 를 모두 사용하고, CE, CNP, PAUSE 는 모두 0이다. queue 에는 최대 packet 2개(8,084 B)가 있었다. DCQCN 을 활성화해도 처리량은 줄지 않는다. <b>혼잡 제어가 동작하지 않는 이 상태가 정상 상태여야 한다.</b></p>
+</section>
+<section id="inside" aria-labelledby="h-inside"><h2 id="h-inside">6. 제어 loop: CE 마킹에서 속도 감소까지</h2>
+<p>QP 하나를 선택해 세 지점에서 packet 을 하나씩 캡처했다. tray1 rail0 에서 나가는 데이터, tray2 rail1 에 도착한 데이터, 그리고 tray1 rail0 으로 돌아온 CNP 다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>cap() { ip netns exec $1 timeout 14 tcpdump -tnvi $2 --immediate-mode -c 1 &quot;udp and $3&quot; 2&gt; /dev/null &amp; }; cap tray1 rail0 &#x27;src port 49153&#x27;; cap tray2 rail1 &#x27;src port 49153 and ip[1] &amp; 3 = 3&#x27;; cap tray1 rail0 &#x27;dst port 49153&#x27;; python3 nic.py 10 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 dcqcn:nvidia &gt; /dev/null; sleep 3</b>
+IP (tos 0x6a,ECT(0), ttl 64, id 1472, offset 0, flags [DF], proto UDP (17), length 4028)
+    172.16.0.0.49153 &gt; 172.16.64.2.4791: UDP, length 4000
+IP (tos 0x6b,CE, ttl 61, id 1504, offset 0, flags [DF], proto UDP (17), length 4028)
+    172.16.0.0.49153 &gt; 172.16.64.2.4791: UDP, length 4000
+IP (tos 0xc0, ttl 61, id 49923, offset 0, flags [DF], proto UDP (17), length 47)
+    172.16.64.2.4791 &gt; 172.16.0.0.49153: UDP, length 19</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 226" role="img" aria-label="0x6a 는 DSCP 26 과 ECT(0), 0x6b 는 DSCP 26 과 CE, 0xc0 은 DSCP 48" style="min-width:820px"><text x="398.0" y="22.0" class="t tb keep" text-anchor="middle">DSCP</text><text x="604.0" y="22.0" class="t tb keep" text-anchor="middle">ECN</text><text x="14.0" y="52.0" class="t sm tb keep" text-anchor="start">송신 NIC 에서 나갈 때</text><text x="14.0" y="69.0" class="t sm tn" text-anchor="start">tray1 rail0 → tray2 rail1</text><rect x="256" y="34" width="44" height="40" rx="4" class="cell c"/><text x="278.0" y="58.0" class="t tb tn" text-anchor="middle">0</text><rect x="304" y="34" width="44" height="40" rx="4" class="cell c"/><text x="326.0" y="58.0" class="t tb tn" text-anchor="middle">1</text><rect x="352" y="34" width="44" height="40" rx="4" class="cell c"/><text x="374.0" y="58.0" class="t tb tn" text-anchor="middle">1</text><rect x="400" y="34" width="44" height="40" rx="4" class="cell c"/><text x="422.0" y="58.0" class="t tb tn" text-anchor="middle">0</text><rect x="448" y="34" width="44" height="40" rx="4" class="cell c"/><text x="470.0" y="58.0" class="t tb tn" text-anchor="middle">1</text><rect x="496" y="34" width="44" height="40" rx="4" class="cell c"/><text x="518.0" y="58.0" class="t tb tn" text-anchor="middle">0</text><rect x="554" y="34" width="44" height="40" rx="4" class="cell a"/><text x="576.0" y="58.0" class="t tb tn" text-anchor="middle">1</text><rect x="602" y="34" width="44" height="40" rx="4" class="cell a"/><text x="624.0" y="58.0" class="t tb tn" text-anchor="middle">0</text><text x="666.0" y="52.0" class="t sm tb tn" text-anchor="start">0x6a: DSCP 26</text><text x="666.0" y="69.0" class="t sm" text-anchor="start">ECT(0): ECN 을 지원한다</text><text x="14.0" y="118.0" class="t sm tb keep" text-anchor="start">수신 NIC 에 도착했을 때</text><text x="14.0" y="135.0" class="t sm tn" text-anchor="start">tray1 rail0 → tray2 rail1</text><rect x="256" y="100" width="44" height="40" rx="4" class="cell c"/><text x="278.0" y="124.0" class="t tb tn" text-anchor="middle">0</text><rect x="304" y="100" width="44" height="40" rx="4" class="cell c"/><text x="326.0" y="124.0" class="t tb tn" text-anchor="middle">1</text><rect x="352" y="100" width="44" height="40" rx="4" class="cell c"/><text x="374.0" y="124.0" class="t tb tn" text-anchor="middle">1</text><rect x="400" y="100" width="44" height="40" rx="4" class="cell c"/><text x="422.0" y="124.0" class="t tb tn" text-anchor="middle">0</text><rect x="448" y="100" width="44" height="40" rx="4" class="cell c"/><text x="470.0" y="124.0" class="t tb tn" text-anchor="middle">1</text><rect x="496" y="100" width="44" height="40" rx="4" class="cell c"/><text x="518.0" y="124.0" class="t tb tn" text-anchor="middle">0</text><rect x="554" y="100" width="44" height="40" rx="4" class="cell b"/><text x="576.0" y="124.0" class="t tb tn" text-anchor="middle">1</text><rect x="602" y="100" width="44" height="40" rx="4" class="cell b"/><text x="624.0" y="124.0" class="t tb tn" text-anchor="middle">1</text><text x="666.0" y="118.0" class="t sm tb tn" text-anchor="start">0x6b: DSCP 26</text><text x="666.0" y="135.0" class="t sm" text-anchor="start">CE: 경로에 혼잡 발생</text><text x="14.0" y="184.0" class="t sm tb keep" text-anchor="start">수신 NIC 가 돌려보낸 CNP</text><text x="14.0" y="201.0" class="t sm tn" text-anchor="start">tray2 rail1 → tray1 rail0</text><rect x="256" y="166" width="44" height="40" rx="4" class="cell c"/><text x="278.0" y="190.0" class="t tb tn" text-anchor="middle">1</text><rect x="304" y="166" width="44" height="40" rx="4" class="cell c"/><text x="326.0" y="190.0" class="t tb tn" text-anchor="middle">1</text><rect x="352" y="166" width="44" height="40" rx="4" class="cell c"/><text x="374.0" y="190.0" class="t tb tn" text-anchor="middle">0</text><rect x="400" y="166" width="44" height="40" rx="4" class="cell c"/><text x="422.0" y="190.0" class="t tb tn" text-anchor="middle">0</text><rect x="448" y="166" width="44" height="40" rx="4" class="cell c"/><text x="470.0" y="190.0" class="t tb tn" text-anchor="middle">0</text><rect x="496" y="166" width="44" height="40" rx="4" class="cell c"/><text x="518.0" y="190.0" class="t tb tn" text-anchor="middle">0</text><rect x="554" y="166" width="44" height="40" rx="4" class="cell a"/><text x="576.0" y="190.0" class="t tb tn" text-anchor="middle">0</text><rect x="602" y="166" width="44" height="40" rx="4" class="cell a"/><text x="624.0" y="190.0" class="t tb tn" text-anchor="middle">0</text><text x="666.0" y="184.0" class="t sm tb tn" text-anchor="start">0xc0: DSCP 48</text><text x="666.0" y="201.0" class="t sm" text-anchor="start">Not-ECT</text></svg></div><figcaption>그림 4. 캡처한 세 packet 의 IP 헤더에서 두 번째 byte. 스위치가 변경한 것은 마지막 bit 하나다. DSCP 는 queue 를 결정하고, 하위 2 bit 가 혼잡을 나타낸다.</figcaption></figure>
+<p>TTL 이 64에서 61로 줄었다. 스위치 세 대(leaf1, spine, leaf2)를 거쳤다는 뜻이다. CNP 의 TTL 도 61이다. <b>CNP 는 스위치가 아니라 수신 NIC 가 생성하고, 데이터와 같은 hop 수를 역방향으로 지난다.</b> packet 에는 어느 스위치가 마킹했는지 기록되지 않는다. 그래서 송신 NIC 가 수신한 CNP 만으로는 혼잡 지점을 알 수 없고, 스위치별 마킹 카운터를 비교해야 한다.</p>
+<h3>SONiC 내부</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 282" role="img" aria-label="CONFIG_DB 의 table 을 QosOrch 가 ASIC_DB 의 WRED object 로 변환하고, ASIC 의 카운터는 COUNTERS_DB 로 돌아온다" style="min-width:820px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="117.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="402.0" y="20.0" class="t tb keep" text-anchor="middle">swss container</text><text x="628.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC_DB</text><text x="836.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC</text><rect x="14" y="34" width="206" height="48" rx="4" class="cell e"/><text x="117.0" y="54.0" class="t tb sm keep" text-anchor="middle">WRED_PROFILE</text><text x="117.0" y="70.0" class="t sm" text-anchor="middle">임계값, 확률, ECN</text><line x1="220.0" y1="58.0" x2="317.0" y2="95.7" class="ar" marker-end="url(#ah-v)"/><rect x="14" y="92" width="206" height="48" rx="4" class="cell e"/><text x="117.0" y="112.0" class="t tb sm keep" text-anchor="middle">QUEUE</text><text x="117.0" y="128.0" class="t sm" text-anchor="middle">적용 대상 queue</text><line x1="220.0" y1="116.0" x2="317.0" y2="116.0" class="ar" marker-end="url(#ah-v)"/><rect x="14" y="150" width="206" height="48" rx="4" class="cell e"/><text x="117.0" y="170.0" class="t tb sm keep" text-anchor="middle">DSCP_TO_TC_MAP</text><text x="117.0" y="186.0" class="t sm" text-anchor="middle">RoCE 는 3, CNP 는 6</text><line x1="220.0" y1="174.0" x2="317.0" y2="136.3" class="ar" marker-end="url(#ah-v)"/><rect x="320" y="78" width="164" height="76" rx="4" class="cell c"/><text x="402.0" y="104.0" class="t tb sm keep" text-anchor="middle">QosOrch</text><text x="402.0" y="120.0" class="t sm" text-anchor="middle">table 을 SAI object 로</text><text x="402.0" y="136.0" class="t sm" text-anchor="middle">변환</text><rect x="540" y="78" width="176" height="76" rx="4" class="cell c"/><text x="628.0" y="104.0" class="t tb sm keep" text-anchor="middle">WRED object</text><text x="628.0" y="120.0" class="t sm tn" text-anchor="middle">ECN_MARK_MODE</text><text x="628.0" y="136.0" class="t sm tn" text-anchor="middle">GREEN_MIN, MAX</text><rect x="762" y="78" width="164" height="76" rx="4" class="cell b"/><text x="844.0" y="112.0" class="t sm" text-anchor="middle">dequeue 시</text><text x="844.0" y="128.0" class="t sm" text-anchor="middle">CE 로 마킹한다</text><line x1="484.0" y1="116.0" x2="537.0" y2="116.0" class="ar" marker-end="url(#ah-v)"/><line x1="716.0" y1="116.0" x2="759.0" y2="116.0" class="ar" marker-end="url(#ah-v)"/><rect x="540" y="212" width="176" height="48" rx="4" class="cell e"/><text x="628.0" y="232.0" class="t tb sm keep" text-anchor="middle">COUNTERS_DB</text><text x="628.0" y="248.0" class="t sm" text-anchor="middle">마킹한 packet 의 수</text><path d="M844,154 L844,236 L719,236" class="ar" marker-end="url(#ah-v)"/><line x1="540.0" y1="236.0" x2="487.0" y2="236.0" class="ar" marker-end="url(#ah-v)"/><rect x="320" y="212" width="164" height="48" rx="4" class="cell c"/><text x="402.0" y="232.0" class="t tb sm keep" text-anchor="middle">show queue</text><text x="402.0" y="248.0" class="t tb sm keep" text-anchor="middle">wredcounters</text><text x="926.0" y="254.0" class="t sm tn" text-anchor="end">counterpoll wredqueue</text><text x="926.0" y="270.0" class="t sm" text-anchor="end">기본값은 비활성화</text></svg></div><figcaption>그림 5. ECN 설정이 ASIC 까지 전달되는 경로와 카운터가 돌아오는 경로. WRED_PROFILE 만 수정하면 이를 참조하는 모든 queue 에 적용된다. QUEUE 에 profile 이 연결되지 않은 포트는 마킹하지 않는다. 시험 환경에서는 ASIC 의 동작을 asic.py 가 대신하고, 나머지는 실제 SONiC 이다.</figcaption></figure>
+<p>설정이 ASIC 까지 전달됐는지 ASIC_DB 에서 확인한다. queue 3에 연결된 WRED object 의 내용이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;a() { sonic-db-cli ASIC_DB HGET &quot;ASIC_STATE:SAI_OBJECT_TYPE_$1&quot; $2; }; q=$(sonic-db-cli COUNTERS_DB HGET COUNTERS_QUEUE_NAME_MAP Ethernet20:3); w=$(a QUEUE:$q SAI_QUEUE_ATTR_WRED_PROFILE_ID); sonic-db-cli ASIC_DB HGETALL ASIC_STATE:SAI_OBJECT_TYPE_WRED:$w | tr , &quot;\n&quot; | grep -E &quot;ECN|GREEN&quot;&#x27;</b>
+ &#x27;SAI_WRED_ATTR_ECN_MARK_MODE&#x27;: &#x27;SAI_ECN_MARK_MODE_ALL&#x27;
+ &#x27;SAI_WRED_ATTR_GREEN_DROP_PROBABILITY&#x27;: &#x27;100&#x27;
+ &#x27;SAI_WRED_ATTR_GREEN_MAX_THRESHOLD&#x27;: &#x27;1500000&#x27;
+ &#x27;SAI_WRED_ATTR_GREEN_ENABLE&#x27;: &#x27;true&#x27;
+ &#x27;SAI_WRED_ATTR_GREEN_MIN_THRESHOLD&#x27;: &#x27;150000&#x27;</pre></div>
+<h3>DCQCN 의 속도 결정 알고리즘</h3>
+<ol class="steps">
+<li><b>감소(rate decrease).</b> CNP 를 받으면 현재 속도 <code class="nb" translate="no">RC</code> 를 target rate <code class="nb" translate="no">RT</code> 로 저장하고, <code class="nb" translate="no">RC × (1 − α/2)</code> 로 줄인다. α 는 혼잡의 정도를 추정하는 값으로, CNP 가 계속 오면 1에, 오지 않으면 0에 가까워진다. 변하는 속도는 계수 <code class="nb" translate="no">g</code> 와 갱신 주기로 정한다. 초기값이 α = 1 이므로 첫 CNP 에서 속도가 절반이 된다.</li>
+<li><b>회복(fast recovery).</b> timer(300 µs)가 만료되거나 byte counter(2 MB)가 찰 때마다 <code class="nb" translate="no">RC</code> 를 <code class="nb" translate="no">(RT + RC) ÷ 2</code> 로 올린다. target rate 와의 차이가 매번 절반으로 줄어든다.</li>
+<li><b>증가(additive increase, hyper increase).</b> 회복이 끝난 뒤에도 CNP 가 없으면 <code class="nb" translate="no">RT</code> 자체를 5 Mbit/s 씩, 이후에는 50 Mbit/s 씩 올린다.</li>
+</ol>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 564" role="img" aria-label="송신 NIC 의 packet 을 스위치가 CE 로 마킹하고, 수신 NIC 가 CNP 를 보내고, 송신 NIC 가 속도를 줄였다가 회복한다" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="120.0" y="20.0" class="t tb keep" text-anchor="middle">송신 NIC</text><text x="120.0" y="38.0" class="tm keep" text-anchor="middle">tray1 rail0</text><line x1="120" y1="46" x2="120" y2="556" class="life"/><text x="480.0" y="20.0" class="t tb keep" text-anchor="middle">혼잡한 스위치</text><text x="480.0" y="38.0" class="tm keep" text-anchor="middle">leaf2</text><line x1="480" y1="46" x2="480" y2="556" class="life"/><text x="836.0" y="20.0" class="t tb keep" text-anchor="middle">수신 NIC</text><text x="836.0" y="38.0" class="tm keep" text-anchor="middle">tray2 rail1</text><line x1="836" y1="46" x2="836" y2="556" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 준비</text><text x="14.0" y="115.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="91.0" width="172.0" height="40.0" rx="6" class="bx "/><text x="480.0" y="107.0" class="t" text-anchor="middle">WRED_PROFILE, QUEUE</text><text x="480.0" y="123.0" class="tm sm" text-anchor="middle">임계값, queue 3</text><text x="14.0" y="161.0" class="t tn" text-anchor="start"></text><rect x="34.0" y="137.0" width="172.0" height="40.0" rx="6" class="bx "/><text x="120.0" y="153.0" class="t" text-anchor="middle">DCQCN 활성화</text><text x="120.0" y="169.0" class="tm sm" text-anchor="middle">priority 3</text><text x="14.0" y="207.0" class="t tn" text-anchor="start"></text><rect x="750.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx "/><text x="836.0" y="199.0" class="t" text-anchor="middle">CNP 활성화</text><text x="836.0" y="215.0" class="tm sm" text-anchor="middle">DSCP 48</text><rect x="8" y="226" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="240.0" class="t tb sm keep" text-anchor="start">2. 혼잡 발생 시</text><text x="14.0" y="279.0" class="t tn" text-anchor="start"></text><line x1="124.0" y1="275.0" x2="476.0" y2="275.0" class="ar" marker-end="url(#ah-q)"/><rect x="235.8" y="257.0" width="128.4" height="14" class="bg"/><text x="300.0" y="268.0" class="t" text-anchor="middle">RoCE packet, ECT(0)</text><rect x="269.0" y="279.0" width="61.9" height="14" class="bg"/><text x="300.0" y="290.0" class="tm sm" text-anchor="middle">링크 속도로</text><text x="14.0" y="325.0" class="t tn" text-anchor="start"></text><rect x="394.0" y="301.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="480.0" y="317.0" class="t" text-anchor="middle">queue 가 임계값을 넘었다</text><text x="480.0" y="333.0" class="tm sm" text-anchor="middle">나가는 packet 을 마킹</text><text x="14.0" y="371.0" class="t tn" text-anchor="start"></text><line x1="484.0" y1="367.0" x2="832.0" y2="367.0" class="ar" marker-end="url(#ah-q)"/><rect x="610.4" y="349.0" width="95.2" height="14" class="bg"/><text x="658.0" y="360.0" class="t" text-anchor="middle">같은 packet, CE</text><text x="14.0" y="417.0" class="t tn" text-anchor="start"></text><line x1="832.0" y1="413.0" x2="124.0" y2="413.0" class="ar" marker-end="url(#ah-q)"/><rect x="462.2" y="395.0" width="31.6" height="14" class="bg"/><text x="478.0" y="406.0" class="t" text-anchor="middle">CNP</text><rect x="424.5" y="417.0" width="107.0" height="14" class="bg"/><text x="478.0" y="428.0" class="tm sm" text-anchor="middle">QP 마다, 간격을 두고</text><text x="14.0" y="463.0" class="t tn" text-anchor="start"></text><rect x="34.0" y="439.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="120.0" y="455.0" class="t" text-anchor="middle">해당 QP 의 속도를 줄인다</text><text x="120.0" y="471.0" class="tm sm" text-anchor="middle">RC = RC × (1 − α/2)</text><rect x="8" y="482" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="496.0" class="t tb sm keep" text-anchor="start">3. CNP 가 오지 않으면</text><text x="14.0" y="535.0" class="t tn" text-anchor="start"></text><rect x="34.0" y="511.0" width="172.0" height="40.0" rx="6" class="bx "/><text x="120.0" y="527.0" class="t" text-anchor="middle">원래 속도로 절반씩 회복</text><text x="120.0" y="543.0" class="tm sm" text-anchor="middle">그다음 조금씩 더 올린다</text></svg></div><figcaption>그림 6. 준비부터 회복까지의 순서. 혼잡이 발생한 뒤 속도가 줄기까지는 마킹된 packet 이 수신 NIC 에 도착하고 CNP 가 돌아오는 시간이 필요하다. 그동안 queue 는 계속 길어지며, 이 구간의 손실을 방지하는 것이 buffer 와 PFC 다.</figcaption></figure>
+<p>감소는 CNP 하나로 즉시 일어나지만, 회복은 300 µs 단위로 진행된다. 5절에서 링크 대역폭이 남았던 이유다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>ECN field 의 2 bit 는 <a href="https://www.rfc-editor.org/rfc/rfc3168" target="_blank" rel="noopener">RFC 3168</a> 에 정의되어 있다. 00은 Not-ECT, 10은 ECT(0), 01은 ECT(1), 11은 CE 다. RFC 3168 은 순간 queue 길이를 기준으로 마킹하지 않도록 권고하지만, 데이터센터에서는 <a href="https://www.rfc-editor.org/rfc/rfc8257" target="_blank" rel="noopener">DCTCP(RFC 8257)</a> 이후로 순간 queue 길이를 쓴다. <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격 1.1</a> 3.6.4.1절은 순간 queue 길이 기준의 마킹을 지원하도록 요구하고(MUST), dequeue 시점의 마킹을 권고한다(SHOULD). 더 최신의 혼잡 정보를 전달할 수 있기 때문이다.</li><li>수신 NIC 는 CE 마다 CNP 를 보내지 않고 QP 별로 간격을 둔다. <a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf" target="_blank" rel="noopener">논문</a>의 값은 50 µs, DOCA 의 기본값은 4 µs 다. 논문의 나머지 parameter 는 회복 주기 55 µs, 증가량 40 Mbit/s 다. 40G 망에 맞춘 값이다.</li><li>마킹 카운터의 구조는 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/qos/ECN_and_WRED_statistics_HLD.md" target="_blank" rel="noopener">SONiC 의 설계 문서</a>에 있다. SAI 가 지원하는 ASIC 에서만 동작하고, 지원 여부는 STATE_DB 에 기록된다.</li></ul></details>
+</section>
+<section id="trade" aria-labelledby="h-trade"><h2 id="h-trade">7. ECN 임계값의 trade-off</h2>
+<p>임계값을 낮추면 PFC 가 줄지만 처리량도 준다. 적정 수준을 확인하기 위해 같은 트래픽을 세 가지 설정으로 추가 시험했다. 표에는 처리량(Mbit/s)과 P99 지연을 함께 적었다. 처리량의 최대는 두 flow 합계 20, victim flow 10 이다. PAUSE 는 tray1 rail1 의 송신 중지 시간의 비율이고, queue 는 watermark 다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.6em"><colgroup><col style="--w:8.7em"><col style="--w:8.9em"><col style="--w:9.5em"><col style="--w:4.5em"><col style="--w:5.9em"></colgroup><thead><tr><th scope="col">설정</th><th scope="col" class="r">두 flow</th><th scope="col" class="r">victim</th><th scope="col" class="r">PAUSE</th><th scope="col" class="r">queue</th></tr></thead><tbody><tr><th scope="row">PFC 만</th><td data-l="두 flow" class="r"><span>20.0 / 78 µs</span></td><td data-l="victim" class="r"><span>9.8 / 53 µs</span></td><td data-l="PAUSE" class="r"><span>96 %</span></td><td data-l="queue" class="r"><span>1.34 MB</span></td></tr><tr><th scope="row">1 MB ~ 2 MB (기본값)</th><td data-l="두 flow" class="r"><span>20.0 / 94 µs</span></td><td data-l="victim" class="r"><span>9.9 / 70 µs</span></td><td data-l="PAUSE" class="r"><span>95 %</span></td><td data-l="queue" class="r"><span>1.35 MB</span></td></tr><tr><th scope="row">150 KB ~ 1.5 MB</th><td data-l="두 flow" class="r"><span>14.6 / 44 µs</span></td><td data-l="victim" class="r"><span>9.8 / 12 µs</span></td><td data-l="PAUSE" class="r"><span>6 %</span></td><td data-l="queue" class="r"><span>1.34 MB</span></td></tr><tr><th scope="row">5 KB ~ 10 KB</th><td data-l="두 flow" class="r"><span>8.9 / 15 µs</span></td><td data-l="victim" class="r"><span>10.0 / 0.6 µs</span></td><td data-l="PAUSE" class="r"><span>0 %</span></td><td data-l="queue" class="r"><span>0.73 MB</span></td></tr><tr><th scope="row">기본값, buffer pool 전체 사용</th><td data-l="두 flow" class="r"><span>15.1 / 96 µs</span></td><td data-l="victim" class="r"><span>10.0 / 0.6 µs</span></td><td data-l="PAUSE" class="r"><span>0 %</span></td><td data-l="queue" class="r"><span>4.82 MB</span></td></tr><tr><th scope="row">150 KB ~ 1.5 MB, 논문의 parameter</th><td data-l="두 flow" class="r"><span>10.9 / 64 µs</span></td><td data-l="victim" class="r"><span>10.0 / 35 µs</span></td><td data-l="PAUSE" class="r"><span>5 %</span></td><td data-l="queue" class="r"><span>1.33 MB</span></td></tr></tbody></table></div>
+<details class="exact fold"><summary>세 시험의 전체 출력</summary><div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:nvidia; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1      7.3  96.0us    4.4  7.7  2.8  9.9  3.1  9.9  8.6  8.6  9.5  9.0
+tray1 rail1 -&gt; tray2 rail1      7.8  95.5us    4.3  8.0  2.6  9.8  3.1 10.1  9.5  9.7 10.5 10.2
+tray2 rail0 -&gt; tray1 rail1     10.0   0.6us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   13602      0       0     0   0 % of the time
+tray1 rail1                   14430      0       0     0   0 % of the time
+tray2 rail0                   18555      0       0     0   0 % of the time
+tray2 rail1                       0      0    6358  1085   0 % of the time
+no PAUSE frame on any cable
+leaf2   Ethernet20  queue UC3: 6358 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 8084 B
+leaf2   Ethernet20  queue 3: at most 4818064 B
+<span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:nvidia; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1      3.4  14.8us    1.7  2.3  5.8  6.6  5.5  4.1  2.2  1.9  1.8  1.8
+tray1 rail1 -&gt; tray2 rail1      5.5  14.1us    1.7  6.8  4.6  7.5  6.3  6.3  5.0  4.5  5.9  6.9
+tray2 rail0 -&gt; tray1 rail1     10.0   0.6us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                    6240      0       0     0   0 % of the time
+tray1 rail1                   10284      0     106    97   0 % of the time
+tray2 rail0                   18556      0       0     0   0 % of the time
+tray2 rail1                       0      0    3938   837   0 % of the time
+no PAUSE frame on any cable
+leaf1   Ethernet0   queue UC3: 68 marked, 0 dropped
+leaf1   Ethernet4   queue UC3: 91 marked, 0 dropped
+leaf2   Ethernet16  queue UC3: 9 marked, 0 dropped
+leaf2   Ethernet20  queue UC3: 3753 marked, 0 dropped
+spine1  Ethernet4   queue UC3: 133 marked, 0 dropped
+spine2  Ethernet4   queue UC3: 140 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 8084 B
+leaf2   Ethernet20  queue 3: at most 727560 B
+<span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:paper; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1      5.7  63.9us   10.7  4.7  5.0  5.1  5.1  5.2  5.2  5.2  5.3  5.3
+tray1 rail1 -&gt; tray2 rail1      5.2  26.1us    6.3  4.7  5.0  5.1  5.1  5.2  5.2  5.2  5.3  5.3
+tray2 rail0 -&gt; tray1 rail1     10.0  35.0us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   10565      0       0     0   0 % of the time
+tray1 rail1                    9739      0     330    13   3 % of the time
+tray2 rail0                   18556      0       0     0   0 % of the time
+tray2 rail1                       0      0    2163    40   0 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           446 ms    125     41   5 % of the time
+leaf2 to spine1                657 ms    154     84   4 % of the time
+leaf2 to spine2                661 ms    155     85   4 % of the time
+spine1 to leaf1               1908 ms     42     13   2 % of the time
+spine2 to leaf1               1925 ms     44     15   2 % of the time
+leaf1   Ethernet0   queue UC3: 7 marked, 0 dropped
+leaf1   Ethernet4   queue UC3: 1 marked, 0 dropped
+leaf2   Ethernet20  queue UC3: 2055 marked, 0 dropped
+spine1  Ethernet4   queue UC3: 428 marked, 0 dropped
+spine2  Ethernet4   queue UC3: 412 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 149554 B
+leaf2   Ethernet20  queue 3: at most 1333860 B</pre></div></details>
+<ol class="steps">
+<li><b>기본값이 항상 부적합한 것은 아니다.</b> 혼잡한 queue 가 하나뿐이어서 buffer pool 전체를 쓸 수 있다면, 같은 기본값으로도 PAUSE 가 전혀 발생하지 않는다. 대신 queue 가 4.8 MB 까지 길어져 P99 지연이 96 µs 가 됐다.</li>
+<li><b>임계값이 너무 낮으면 처리량이 떨어진다.</b> 5 KB 는 packet 한두 개 분량이다. queue 가 조금만 쌓여도 마킹하므로 PAUSE 는 전혀 없고 P99 도 15 µs 로 줄었지만, 두 flow 는 링크 대역폭의 44 % 만 썼다.</li>
+<li><b>NIC 의 DCQCN parameter 도 결과를 바꾼다.</b> 스위치의 임계값이 같아도 <a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf" target="_blank" rel="noopener">2015년 논문의 parameter</a> 로는 10.9 Mbit/s 에 그쳤다. 이 설정에서는 CNP 를 받을 때마다 target rate 가 현재 속도로 낮아지고, 그 뒤로는 55 µs 마다 40 Mbit/s 씩만 올라간다. 40G 망에 맞춘 증가량이어서 400G 에서는 회복이 매우 느리다. NVIDIA 의 기본값에서는 연속된 CNP 에 target rate 를 다시 낮추지 않는다. 임계값과 DCQCN parameter 는 함께 정해야 한다.</li>
+</ol>
+<h3>운영 망의 설정 사례</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:29.4em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:11.0em"></colgroup><thead><tr><th scope="col">망</th><th scope="col">ECN 임계값</th><th scope="col">우선 항목</th></tr></thead><tbody><tr><th scope="row">Meta 200G 학습망</th><td data-l="ECN 임계값"><span>300 KB / 600 KB 를 시험했다가 5 MB 로 되돌림</span></td><td data-l="우선 항목"><span>처리량. 엄격한 값에서 collective 가 약 5 % 느려졌다</span></td></tr><tr><th scope="row">SAKURAONE 800G (SONiC)</th><td data-l="ECN 임계값"><span>2 MB / 10 MB, 1 %</span></td><td data-l="우선 항목"><span>처리량. PFC 에 더 의존하는 설정으로 보일 수 있다고 논문에 명시했다</span></td></tr><tr><th scope="row">Microsoft 의 예시 (100G)</th><td data-l="ECN 임계값"><span>150 KB / 3 MB</span></td><td data-l="우선 항목"><span>순서. PFC 는 3.1 MB 에서 시작한다</span></td></tr><tr><th scope="row">Cumulus Linux 기본값</th><td data-l="ECN 임계값"><span>150 KB / 1.5 MB, 100 %</span></td><td data-l="우선 항목"><span>순서. 이 글에서 쓴 값이다</span></td></tr></tbody></table></div>
+<p>모든 망에 맞는 값은 없지만 정하는 절차는 있다. <b>먼저 동시에 혼잡해질 queue 의 수를 가정해 PFC 가 시작되는 길이를 계산하고(그림 2), ECN 의 max threshold 를 그보다 낮게 둔다. 그다음 실제 작업으로 처리량을 측정하면서 min threshold 를 올린다.</b> 처리량을 우선해 임계값을 높게 두었다면, 혼잡할 때 PFC 가 먼저 동작한다는 점을 감안해야 한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>Meta 의 값은 <a href="https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf" target="_blank" rel="noopener">논문</a> 5.2.1절과 그림 12, SAKURAONE 은 <a href="https://arxiv.org/abs/2604.13600" target="_blank" rel="noopener">논문</a> 표 15다. SAKURAONE 논문에 따르면 그 값은 검증 시험에서 처리량이 가장 높았고, 운영 기간의 CE 와 PAUSE 수는 수집하지 않았다. Microsoft 의 예는 <a href="https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/striking-the-right-balance-ecn-and-pfc-thresholds-for-ai-clusters/4468629" target="_blank" rel="noopener">2026년의 글</a>, Cumulus 는 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/" target="_blank" rel="noopener">문서</a>의 기본값이다.</li><li><a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a>(2026)에는 DCQCN 설정 세 가지를 비교한 결과가 있다. 기본 설정에서는 flow 가 10개를 넘으면 PFC 가 동작했고, 더 적극적인 두 설정에서는 처리량이 10 % 와 20 % 줄었다. 저자들은 트래픽 pattern 마다 적정값이 달라 DCQCN 을 올바르게 설정하기가 매우 어렵다고 밝혔다.</li><li>“buffer pool 전체 사용” 은 <code class="nb" translate="no">pfc.sh memory 52161690</code> 으로 스위치의 buffer pool 을 SN5600 전체 크기로 바꾼 결과다. 나머지 포트에 트래픽이 없는 상황에 해당한다.</li><li>DCQCN 은 어느 packet 에 CE 가 마킹되는지에 따라 결과가 달라진다. 같은 설정으로 다시 실행하면 속도가 1 Mbit/s 안팎으로 달라질 수 있다.</li></ul></details>
+</section>
+<section id="wrong" aria-labelledby="h-wrong"><h2 id="h-wrong">8. ECN 설정이 누락된 경우: 스위치, packet, NIC</h2>
+<p>ECN 은 스위치, packet, 양쪽 NIC 의 설정이 모두 맞아야 동작한다. 4절의 설정에서 하나씩 제거해 시험한다. 어느 경우에도 오류 메시지는 출력되지 않는다.</p>
+<h3>스위치 한 대에서 ECN 이 누락된 경우</h3>
+<p>leaf2 의 lossless queue 에서만 profile 연결을 삭제한다. PFC 와 나머지 스위치의 설정은 그대로다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;show ecn | head -4&#x27;; python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:nvidia; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+Profile: AZURE_LOSSLESS
+-----------------------  -------
+ecn                      ecn_all
+green_drop_probability   100
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1      8.6  80.0us    6.9  6.0  7.2  8.5  7.7  8.2 12.6  5.5 12.1 11.5
+tray1 rail1 -&gt; tray2 rail1     11.4  26.3us   13.1 14.0 12.8 11.4 12.3 11.8  7.4 14.5  7.9  8.5
+tray2 rail0 -&gt; tray1 rail1      7.2  54.3us    3.3  5.2  6.4  6.8  7.2  8.7  8.5  6.9  9.7  9.4
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   16057      0       0     0   1 % of the time
+tray1 rail1                   21298      0    1936   578   48 % of the time
+tray2 rail0                   13377      0       0     0   0 % of the time
+tray2 rail1                       0      0    2761   635   0 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to tray1 rail1           448 ms   3293   1781   93 % of the time
+leaf2 to spine1                651 ms   1039    554   28 % of the time
+leaf2 to spine2                658 ms   1017    533   27 % of the time
+spine2 to leaf1               1914 ms    223     78   9 % of the time
+spine1 to leaf1              10377 ms    189     65   7 % of the time
+leaf1 to tray1 rail0         11465 ms    101     60   3 % of the time
+leaf1 to tray2 rail0         12026 ms     33     24   1 % of the time
+leaf1   Ethernet0   queue UC3: 321 marked, 0 dropped
+leaf1   Ethernet4   queue UC3: 450 marked, 0 dropped
+spine1  Ethernet4   queue UC3: 2078 marked, 0 dropped
+spine2  Ethernet4   queue UC3: 2242 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 12126 B
+leaf2   Ethernet20  queue 3: at most 1341944 B</pre></div>
+<p>PFC 만 쓸 때보다 결과가 나쁘다. tray1 rail1 은 다시 전체 시간의 93 % 동안 송신하지 못했고, victim flow 는 9.8 이 아니라 7.2 Mbit/s 로 떨어졌다. 원인은 마킹 카운터에서 확인된다. 실제로 혼잡한 leaf2 의 포트에서는 마킹하지 않고, leaf2 의 PAUSE 로 packet 이 쌓인 <b>spine 에서 4,320개를 마킹했다.</b> 그 queue 에는 victim flow 의 packet 도 있어서, victim flow 가 CNP 578개를 받고 속도를 줄였다.</p>
+<p>그런데 leaf2 의 <code class="nb" translate="no">show ecn</code> 출력에는 여전히 <code class="nb" translate="no">ecn_all</code> 이 있다. <b>이 명령으로는 profile 의 내용만 확인할 수 있고, queue 에 연결됐는지는 확인할 수 없다.</b> queue 별로 <code class="nb" translate="no">wred_profile</code> 이 있는지 확인해야 한다.</p>
+<h3>packet 이 Not-ECT 인 경우</h3>
+<p>NIC 에서 ECN 이 비활성화되어 있으면 packet 의 ECN field 가 00(Not-ECT)으로 송신된다. 스위치는 Not-ECT packet 을 CE 로 마킹할 수 없다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 10 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:nvidia noect; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every second
+tray1 rail0 -&gt; tray2 rail1      0.6  18.4us    2.8  0.8  0.6  0.3  0.2  0.3  0.2  0.5  0.2  0.3
+tray1 rail1 -&gt; tray2 rail1      0.7  17.9us    3.4  0.4  0.4  0.3  0.3  0.1  0.5  0.4  0.4  0.5
+tray2 rail0 -&gt; tray1 rail1     10.0   0.6us    9.9 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                    6185   5838       0     0   0 % of the time
+tray1 rail1                    6185   5856       0     0   0 % of the time
+tray2 rail0                    3093      0       0     0   0 % of the time
+tray2 rail1                       0      0       0     0   0 % of the time
+no PAUSE frame on any cable
+leaf2   Ethernet20  queue UC3: 0 marked, 5979 dropped
+leaf2   Ethernet16  queue 3: at most 8084 B
+leaf2   Ethernet20  queue 3: at most 913492 B</pre></div>
+<p>이번에는 packet 손실이 발생했다. <b>마킹 대상이 된 packet 이 Not-ECT 이면 스위치는 그 packet 을 drop 한다.</b> leaf2 의 한 queue 에서 5,979개가 drop 됐고, 두 flow 는 1.3 Mbit/s 로 거의 중단되었다. PFC 가 활성화되어 있고 PAUSE 가 전혀 없는데도 손실이 발생한다. lossless queue 에서 <code class="nb" translate="no">WredDrp</code> 가 증가하면 NIC 의 ECN 설정부터 확인한다.</p>
+<h3>NIC 하나가 속도를 줄이지 않는 경우</h3>
+<p>tray1 rail0 에서만 DCQCN 을 비활성화한다. packet 은 ECT 로 송신하고 CNP 도 수신하지만, 이 NIC 는 CNP 에 반응하지 않는다. 교체한 NIC 에 설정이 누락된 경우에 해당한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 dcqcn:nvidia without:tray1/rail0; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1     18.3 102.6us   18.3 17.7 16.5 16.3 19.7 19.8 15.6 19.6 19.8 19.8
+tray1 rail1 -&gt; tray2 rail1      1.7  27.3us    1.7  2.2  3.5  3.7  0.3  0.2  4.4  0.3  0.2  0.2
+tray2 rail0 -&gt; tray1 rail1      2.5  58.3us    9.9  4.5  0.1  0.1  0.1  0.2  8.5  0.8  0.3  0.2
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   34898      0       0     0   9 % of the time
+tray1 rail1                    3116      0    1266   324   6 % of the time
+tray2 rail0                    4565      0       0     0   1 % of the time
+tray2 rail1                       0      0   32074  2758   0 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+leaf2 to spine1                709 ms   1975    721   69 % of the time
+leaf2 to spine2                711 ms   2001    731   69 % of the time
+leaf2 to tray1 rail1          7944 ms    303    128   10 % of the time
+spine2 to leaf1               9738 ms   1426    366   58 % of the time
+spine1 to leaf1               9905 ms   1358    358   58 % of the time
+leaf1 to tray1 rail0         15203 ms   3253   2979   38 % of the time
+leaf1 to tray2 rail0         35285 ms     54     28   2 % of the time
+leaf1   Ethernet0   queue UC3: 2584 marked, 0 dropped
+leaf1   Ethernet4   queue UC3: 3046 marked, 0 dropped
+leaf2   Ethernet20  queue UC3: 28692 marked, 0 dropped
+spine1  Ethernet4   queue UC3: 7963 marked, 0 dropped
+spine2  Ethernet4   queue UC3: 7875 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 32336 B
+leaf2   Ethernet20  queue 3: at most 1386406 B</pre></div>
+<p>공정성이 가장 나쁜 결과다. 속도를 줄이지 않은 NIC 가 18.3 Mbit/s 를 점유했다. DCQCN 을 적용한 NIC 는 1.7 로 떨어졌고, <b>victim flow 도 2.5 까지 떨어졌다.</b> victim flow 의 packet 도 혼잡 구간을 함께 지나면서 CE 로 마킹되어 그때마다 속도를 줄였기 때문이다. 증상은 정상 NIC 에서 나타나고, 원인인 NIC 는 처리량이 가장 높다.</p>
+<h3>수신 NIC 가 느린 경우</h3>
+<p>PFC 글에서 알람 없이 망 전체를 느리게 만든 경우다. tray2 rail1 이 링크 속도의 40 % 로만 수신한다. 이번에는 DCQCN 이 활성화되어 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray2/rail0:tray1/rail1:50 slow:tray2/rail1:40 dcqcn:nvidia; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1      5.8 189.2us    3.5  5.3  7.9  3.9  6.3  8.0  4.1  6.4  6.7  6.0
+tray2 rail0 -&gt; tray1 rail1      7.2  88.7us   10.0  6.9  0.3  2.7  7.0  9.9  4.8 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   10772      0       0     0   6 % of the time
+tray1 rail1                       0      0    1491   325   0 % of the time
+tray2 rail0                   13287      0       0     0   5 % of the time
+tray2 rail1                       0      0    5513   658   0 % of the time
+PAUSE frames                    first   stop  go on   priority 3 paused
+tray2 rail1 to leaf2            96 ms    357    179   42 % of the time
+leaf2 to spine1                949 ms    653    239   27 % of the time
+leaf2 to spine2                949 ms    648    243   27 % of the time
+spine1 to leaf1               9779 ms    421     78   20 % of the time
+spine2 to leaf1               9781 ms    418     81   20 % of the time
+leaf1 to tray1 rail0         10283 ms    254    121   8 % of the time
+leaf1 to tray2 rail0         28174 ms    216    108   7 % of the time
+leaf1   Ethernet0   queue UC3: 579 marked, 0 dropped
+leaf1   Ethernet4   queue UC3: 654 marked, 0 dropped
+leaf2   Ethernet20  queue UC3: 4815 marked, 0 dropped
+spine1  Ethernet4   queue UC3: 1642 marked, 0 dropped
+spine2  Ethernet4   queue UC3: 1676 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 88924 B
+leaf2   Ethernet20  queue 3: at most 1257062 B</pre></div>
+<p>NIC 의 buffer 가 차면 PAUSE 가 나가고, 그 결과 스위치의 queue 가 길어진 뒤에야 CE 가 마킹된다. 순서는 반대지만 결국 송신 측이 느린 NIC 에 맞춰 5.8 Mbit/s 로 줄였다. victim flow 는 일시적으로 0.3 까지 떨어졌다가 마지막 6초에는 10.0 으로 회복했고, 평균은 7.2 이었다. <b>DCQCN 으로 느린 NIC 자체는 해결되지 않는다. 영향의 확산은 방지하지만 시간이 걸린다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>Not-ECT packet 을 drop 하는 것은 <a href="https://www.rfc-editor.org/rfc/rfc3168" target="_blank" rel="noopener">RFC 3168</a> 5절에 정의된 동작이다. 라우터가 packet 을 drop 해야 할 때 그 packet 이 ECT 이면 drop 대신 CE 로 마킹할 수 있다는 규정이다. 실제 ASIC 이 lossless queue 의 Not-ECT packet 도 이렇게 처리하는지는 확인하지 못했다. <code class="nb" translate="no">asic.py</code> 는 SONiC 의 <code translate="no">wred_green_enable = true</code> 를 그대로 따른다.</li><li>NVIDIA NIC 에는 CE 로 마킹된 수신 packet(<code translate="no">np_ecn_marked_roce_packets</code>), 송신한 CNP(<code translate="no">np_cnp_sent</code>), 수신해 처리한 CNP(<code translate="no">rp_cnp_handled</code>)의 카운터가 각각 있다. <a href="https://github.com/torvalds/linux/blob/master/drivers/infiniband/hw/mlx5/counters.c" target="_blank" rel="noopener">Linux 드라이버의 소스</a>와 실제 ConnectX-7 에서 이름을 확인했다. 값이 증가하는지는 시험하지 않았다.</li></ul></details>
+</section>
+<section id="newer" aria-labelledby="h-newer"><h2 id="h-newer">9. DCQCN 이후의 혼잡 제어: 지연 기반과 수신 측 credit</h2>
+<p>CNP 는 혼잡 여부만 전달하고 <b>혼잡의 정도는 전달하지 않는다.</b> 그래서 DCQCN 의 송신 측은 α 로 혼잡의 정도를 추정해 속도를 크게 줄이고, 여유 대역폭도 알 수 없어 천천히 올린다. 최근의 방식은 이 한계를 두 방향으로 개선했다. 같은 스위치와 같은 트래픽으로 비교한다.</p>
+<h3>ECN 과 지연 기반 window</h3>
+<p>MRC 와 Ultra Ethernet 의 NSCC 가 쓰는 방식이다. 송신 측은 속도가 아니라 <b>congestion window(cwnd), 즉 ACK 를 받지 않고 송신할 수 있는 양</b>을 제한한다. ACK 마다 CE 와 RTT sample 을 함께 얻는다. 스위치는 packet 을 dequeue 할 때 마킹하므로 CE 는 queue 가 길어지기 시작했음을 먼저 알리는 1 bit 신호이고, RTT 에서 계산한 queueing delay 는 늦지만 혼잡의 정도를 나타낸다. ECN 임계값은 Ultra Ethernet 의 권장값에 맞춰 11 KB 와 44 KB 로 낮췄다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 window; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1      8.2   1.6us    8.7  8.1  8.2  8.1  8.2  8.1  8.1  8.1  8.1  8.1
+tray1 rail1 -&gt; tray2 rail1     11.8   1.1us   11.3 11.9 11.8 11.9 11.8 11.9 11.9 11.9 11.9 11.9
+tray2 rail0 -&gt; tray1 rail1     10.0   0.6us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   15200      0       0     0   0 % of the time
+tray1 rail1                   21922      0       0     0   0 % of the time
+tray2 rail0                   18555      0       0     0   0 % of the time
+tray2 rail1                       0      0   37074     0   0 % of the time
+no PAUSE frame on any cable
+leaf1   Ethernet0   queue UC3: 1 marked, 0 dropped
+leaf1   Ethernet4   queue UC3: 1 marked, 0 dropped
+leaf2   Ethernet20  queue UC3: 37083 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 8084 B
+leaf2   Ethernet20  queue 3: at most 311234 B</pre></div>
+<h3>수신 측 credit</h3>
+<p>Meta 의 400G 망과 Ultra Ethernet 의 RCCC 가 쓰는 방식이다. incast 의 혼잡 지점은 수신 NIC 앞의 마지막 링크이고, 송신 측이 몇 개이며 각각 얼마나 보내려 하는지는 수신 NIC 만 안다. 그래서 <b>수신 측이 링크 속도에 맞춰 credit 을 송신 측에 차례로 부여한다.</b> 이 시험의 credit 하나는 packet 하나의 송신을 허용한다. 송신 측은 받은 credit 만큼만 송신하므로, 부여한 credit 의 합이 링크 속도를 넘지 않는다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 nic.py 60 tray1/rail0:tray2/rail1 tray1/rail1:tray2/rail1 tray2/rail0:tray1/rail1:50 credit; ./ecn.sh marked; ./ecn.sh longest leaf2</b>
+flow                         Mbit/s     P99   in every 6 seconds
+tray1 rail0 -&gt; tray2 rail1     10.0   1.3us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+tray1 rail1 -&gt; tray2 rail1     10.0   0.8us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+tray2 rail0 -&gt; tray1 rail1     10.0   0.6us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+NIC                            sent  again  got CE  CNPs   stopped by PAUSE
+tray1 rail0                   18552      0       0     0   0 % of the time
+tray1 rail1                   18555      0       0     0   0 % of the time
+tray2 rail0                   18556      0       0     0   0 % of the time
+tray2 rail1                       0      0    9236     0   0 % of the time
+no PAUSE frame on any cable
+leaf2   Ethernet20  queue UC3: 9245 marked, 0 dropped
+leaf2   Ethernet16  queue 3: at most 8084 B
+leaf2   Ethernet20  queue 3: at most 44462 B</pre></div>
+<p>PFC, DCQCN 과 함께 비교한다. 표의 형식은 7절과 같다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:38.2em"><colgroup><col style="--w:8.7em"><col style="--w:9.5em"><col style="--w:9.5em"><col style="--w:4.5em"><col style="--w:5.9em"></colgroup><thead><tr><th scope="col">설정</th><th scope="col" class="r">두 flow</th><th scope="col" class="r">victim</th><th scope="col" class="r">PAUSE</th><th scope="col" class="r">queue</th></tr></thead><tbody><tr><th scope="row">PFC</th><td data-l="두 flow" class="r"><span>20.0 / 78 µs</span></td><td data-l="victim" class="r"><span>9.8 / 53 µs</span></td><td data-l="PAUSE" class="r"><span>96 %</span></td><td data-l="queue" class="r"><span>1.34 MB</span></td></tr><tr><th scope="row">DCQCN (낮춘 임계값)</th><td data-l="두 flow" class="r"><span>14.6 / 44 µs</span></td><td data-l="victim" class="r"><span>9.8 / 12 µs</span></td><td data-l="PAUSE" class="r"><span>6 %</span></td><td data-l="queue" class="r"><span>1.34 MB</span></td></tr><tr><th scope="row">window (ECN + 지연)</th><td data-l="두 flow" class="r"><span>20.0 / 1.6 µs</span></td><td data-l="victim" class="r"><span>10.0 / 0.6 µs</span></td><td data-l="PAUSE" class="r"><span>0 %</span></td><td data-l="queue" class="r"><span>0.31 MB</span></td></tr><tr><th scope="row">credit (수신 측)</th><td data-l="두 flow" class="r"><span>20.0 / 1.3 µs</span></td><td data-l="victim" class="r"><span>10.0 / 0.6 µs</span></td><td data-l="PAUSE" class="r"><span>0 %</span></td><td data-l="queue" class="r"><span>44 KB</span></td></tr></tbody></table></div>
+<p>두 방식 모두 링크 대역폭을 모두 사용하면서 PAUSE 가 전혀 없다. P99 지연은 DCQCN 의 44 µs 에서 1.6 µs 와 1.3 µs 로 줄었다. queue 가 311 KB 와 44 KB 를 넘지 않았기 때문이다. 두 flow 의 속도는 window 에서는 8.2 와 11.8 로 조금 달랐고, credit 에서는 둘 다 10.0 이었다. 수신 측이 credit 을 차례로 배분하기 때문이다. 2:1 incast 에서는 PFC 가 개입할 일이 없었다. MRC 와 Ultra Ethernet 은 PFC 가 없는 망에서도 동작하도록 설계됐고, 이때 생기는 손실은 선택적 재전송으로 복구한다.</p>
+<p>느린 수신 NIC 도 다시 시험했다. 두 방식 모두 victim flow 에 영향이 없다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for c in window credit; do echo &quot;== $c&quot;; python3 nic.py 20 tray1/rail0:tray2/rail1 tray2/rail0:tray1/rail1:50 slow:tray2/rail1:40 $c | head -3; done</b>
+== window
+flow                         Mbit/s     P99   in every 2 seconds
+tray1 rail0 -&gt; tray2 rail1      8.0   6.8us    8.5  8.1  7.7  7.8  8.4  7.7  8.3  8.0  7.9  7.7
+tray2 rail0 -&gt; tray1 rail1     10.0   0.6us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0
+== credit
+flow                         Mbit/s     P99   in every 2 seconds
+tray1 rail0 -&gt; tray2 rail1      8.0   0.6us    8.2  8.0  8.0  8.0  8.0  8.0  8.0  8.0  8.0  8.0
+tray2 rail0 -&gt; tray1 rail1     10.0   0.6us   10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0 10.0</pre></div>
+<p>이 방식으로 전환하려면 <b>스위치가 아니라 NIC 를 바꿔야 한다.</b> window 방식에는 packet 마다 ACK 를 받는 새 transport 가 필요하고, 수신 측 credit 방식에서는 송신 측이 보낼 양을 미리 통지해야 한다. RoCE NIC 를 그대로 쓴다면 <a href="https://networking-docs.nvidia.com/doca/sdk/ztr-rtt-cc-parameter-and-counter-configuration" target="_blank" rel="noopener">NIC 펌웨어의 RTT 방식</a>을 활성화하거나, Meta 처럼 collective 라이브러리에서 제어하는 방법이 있다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>두 방식은 <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet 규격 1.1</a> 3.6.13(NSCC)과 3.6.14절(RCCC)의 알고리즘을 단순화한 것이다. NSCC 의 네 가지 경우(CE 의 유무 × queueing delay 가 목표보다 큰지)는 그대로 두고, 연결별 보정은 제외했다. Queueing delay 는 측정한 RTT 에서 queue 가 비어 있을 때의 RTT(base RTT)를 뺀 값이다. 목표값은 trimming 을 쓰지 않을 때의 규격 기본값대로 base RTT 와 같은 1.1 µs 로 두었다. 규격의 수치나 제품의 성능을 재현한 것이 아니라, 같은 조건에서 방식의 차이를 비교한 것이다.</li><li>window 방식의 출력에서는 수신한 packet 거의 전부(37,074개)가 CE 로 마킹되어 있다. 그래도 속도를 줄이지 않는다. queueing delay 가 목표보다 짧으면 CE 가 있어도 window 를 유지하기 때문이다. DCQCN 에서는 CE 가 곧 속도 감소를 뜻하지만, 이 방식에서는 CE 와 지연을 함께 평가해 동작을 정한다.</li><li>ECN 임계값의 권장값은 BDP(링크 속도 × RTT)의 20 % 와 80 % 다. 400 Gbit/s 와 1.1 µs 로 계산하면 BDP 는 55 KB, 임계값은 11 KB 와 44 KB 가 된다. RCCC 만 쓸 때는 마지막 hop 의 ECN 을 비활성화하도록 되어 있다. 그 hop 의 혼잡은 credit 으로 이미 처리하고, 나머지 CE 를 경로 선택에 쓰기 위해서다.</li><li>Meta 의 방식은 collective 라이브러리의 CTS(clear to send)다. 16:1 incast 시험에서 PFC 가 발생하지 않았다(<a href="https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf" target="_blank" rel="noopener">논문</a> 표 3). credit 하나가 packet 하나가 아니라 buffer 하나에 해당한다는 점이 이 글의 시험과 다르다. Meta 는 CTS 를 우선순위가 높은 queue 로 보낸다. NVIDIA NIC 의 RTT 방식은 <a href="https://networking-docs.nvidia.com/doca/sdk/ztr-rtt-cc-parameter-and-counter-configuration" target="_blank" rel="noopener">ZTR-RTT CC</a> 다.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. 실제 규모</h2>
+<h3>CNP 가 돌아오기 전에 PFC 가 시작되는 경우</h3>
+<p>임계값은 동작 순서만 정하고, 반응에 쓸 수 있는 시간을 늘리지는 않는다. 400G NIC 여러 대가 NIC 하나로 동시에 송신을 시작할 때, queue 가 ECN 의 min threshold(150 KB)와 PFC 가 시작되는 길이에 도달하는 시간을 계산했다. PFC 는 혼잡한 queue 가 1개일 때와 42개일 때로 구분했다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">incast</th><th scope="col" class="r">ECN 시작</th><th scope="col" class="r">PFC (1개)</th><th scope="col" class="r">PFC (42개)</th></tr></thead><tbody><tr><th scope="row">2대 → 1대</th><td data-l="ECN 시작" class="r"><span>3.0 µs</span></td><td data-l="PFC (1개)" class="r"><span>695 µs</span></td><td data-l="PFC (42개)" class="r"><span>24 µs</span></td></tr><tr><th scope="row">8대 → 1대</th><td data-l="ECN 시작" class="r"><span>0.4 µs</span></td><td data-l="PFC (1개)" class="r"><span>132 µs</span></td><td data-l="PFC (42개)" class="r"><span>3.5 µs</span></td></tr><tr><th scope="row">32대 → 1대</th><td data-l="ECN 시작" class="r"><span>0.1 µs</span></td><td data-l="PFC (1개)" class="r"><span>33 µs</span></td><td data-l="PFC (42개)" class="r"><span>0.8 µs</span></td></tr></tbody></table></div>
+<p>시험망의 모델에서는 queue 가 비어 있어도 CE 가 수신 NIC 에 도착하고 CNP 가 돌아오는 데 1.1 µs 가 걸리고, 같은 QP 의 다음 CNP 는 최소 4 µs 뒤에 나온다. 2:1 incast 라면 어느 경우에도 여유가 있다. <b>하지만 32:1 incast 에 다른 queue 까지 함께 혼잡하면, 첫 CNP 가 도착하기 전에 PFC 가 시작된다.</b> 이런 incast 에서는 어떤 임계값으로도 PFC 를 방지할 수 없다. 그래서 collective 를 rail 안에서 끝내는 설계가 우선이고, 부족하면 송신 전에 수신 측이 credit 을 부여하는 방식이 필요하다.</p>
+<h3>회복 소요 시간</h3>
+<p>QP 하나가 400G 링크를 모두 쓰다가 CNP 하나를 받으면 속도가 200 Gbit/s 가 된다. NVIDIA 의 기본값으로 95 % 까지 회복하는 데 약 230 µs 가 걸린다. QP 네 개가 100 Gbit/s 씩 쓰다가 동시에 줄이면 600 µs 다. 그 시간 동안 링크 하나로 보낼 수 있는 양은 각각 12 MB 와 30 MB 다. <b>collective 의 한 단계가 그보다 짧으면 속도를 회복하기 전에 끝난다.</b> <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X 논문</a>에서 DCQCN 이 짧은 collective 에 맞지 않는 이유로 든 것도 이 점이다.</p>
+<h3>설정을 맞춰야 하는 지점의 수</h3>
+<p>GB300 참조 설계의 plane 하나에는 leaf 16대, spine 6대, NIC 포트 576개가 있다. 모든 스위치의 모든 lossless queue 에 같은 profile 이 연결되어야 하고, NIC 포트 576개에 같은 DCQCN parameter 가 설정되어야 한다. 8절의 결과처럼 하나만 누락돼도 오류 없이 다른 flow 의 처리량이 떨어진다. <b>설정 파일이 아니라 카운터로 검증하는 것이 안전하다.</b> 부하를 준 뒤, CE 를 받았는데 CNP 를 보내지 않은 NIC 와 CNP 를 받고도 속도가 줄지 않은 NIC 를 찾는다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>queue 가 길어지는 속도는 (송신 NIC 의 수 − 1) × 50 KB/µs 로 계산했다. 모든 NIC 가 동시에 링크 속도로 송신을 시작하고, 서로 다른 ingress 포트로 들어온다고 가정했다. PFC 의 시작은 4절의 식에 포트 수를 대입한 값이다. 1.1 µs 에는 packet 의 직렬화 지연과 케이블의 전파 지연만 들어 있다. 실제로는 스위치와 NIC 의 처리 지연이 더해지므로 CNP 가 더 늦게 도착하고, PFC 가 먼저 시작되는 경우도 더 많아진다.</li><li>회복 시간은 <code class="nb" translate="no">plan.txt</code> 의 nvidia 값(300 µs 마다 또는 2 MB 를 보낼 때마다 절반씩 회복)을 400 Gbit/s 에서 계산한 것이다. 그 사이에 CNP 가 더 오지 않는다고 가정했다.</li><li>스위치와 포트의 수는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a> 에서 랙 8대, plane 하나를 기준으로 계산했다.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. 권장 설정</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:30.5em"><colgroup><col style="--w:7.5em"><col style="--w:12.4em"><col style="--w:10.6em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">DSCP</th><td data-l="값"><span>RoCE 와 CNP 에 서로 다른 값. 예: 26 → queue 3, 48 → queue 6</span></td><td data-l="이유"><span>CNP 가 혼잡한 queue 에서 지연되지 않게 한다 (2절)</span></td></tr><tr><th scope="row">CNP 의 queue</th><td data-l="값"><span>strict priority 를 권장. SONiC template 의 기본값은 DWRR</span></td><td data-l="이유"><span>CNP 가 지연되면 그만큼 queue 가 더 길어진다</span></td></tr><tr><th scope="row">ECN 임계값</th><td data-l="값"><span>max threshold 를 PFC 시작 길이보다 낮게</span></td><td data-l="이유"><span>PFC 임계값은 혼잡한 queue 가 늘수록 낮아진다 (4절)</span></td></tr><tr><th scope="row">profile 연결</th><td data-l="값"><span>모든 스위치, 모든 lossless queue</span></td><td data-l="이유"><span>한 대만 빠져도 PFC 가 먼저 동작한다 (8절)</span></td></tr><tr><th scope="row">NIC</th><td data-l="값"><span>ECN, CNP, DCQCN 을 모든 NIC 에 같은 값으로</span></td><td data-l="이유"><span>속도를 줄이지 않는 NIC 하나가 나머지의 대역폭을 점유한다 (8절)</span></td></tr><tr><th scope="row">PFC</th><td data-l="값"><span>활성화 유지. 임계값은 그대로</span></td><td data-l="이유"><span>DCQCN 은 손실을 방지하지 못한다 (1, 5절)</span></td></tr><tr><th scope="row">모니터링</th><td data-l="값"><span>CE, PAUSE, WRED drop 은 0, queue watermark 는 packet 몇 개 수준이 정상</span></td><td data-l="이유"><span>CE 가 지속되면 배치나 경로를 먼저 확인한다 (1, 5절)</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. 장애 증상과 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">확인과 조치</th></tr></thead><tbody><tr><th scope="row">PAUSE 는 늘어나는데 CE 는 거의 없다</th><td data-l="원인"><span>PFC 의 임계값에 먼저 도달한다</span></td><td data-l="확인과 조치"><span><code translate="no">show queue watermark unicast</code> 의 watermark 를 <code translate="no">show ecn</code> 의 임계값과 비교하고 ECN 임계값을 낮춘다 (4절)</span></td></tr><tr><th scope="row">한 스위치에서만 PAUSE 가 많고 CE 는 0이다</th><td data-l="원인"><span>queue 에 profile 이 연결되지 않았다</span></td><td data-l="확인과 조치"><span>해당 포트의 <code translate="no">QUEUE|…|3</code> 에 <code translate="no">wred_profile</code> 이 있는지 확인한다. <code translate="no">show ecn</code> 만으로는 확인할 수 없다 (8절)</span></td></tr><tr><th scope="row">CE 는 많은데 CNP 가 0이다</th><td data-l="원인"><span>수신 NIC 에서 CNP 나 DCQCN 이 비활성화되어 있다</span></td><td data-l="확인과 조치"><span>NIC 의 priority 별 설정을 활성화한다. DSCP 가 해당 priority 로 분류되는지도 확인한다 (3절)</span></td></tr><tr><th scope="row">lossless queue 에서 WRED drop 이 늘어난다</th><td data-l="원인"><span>Not-ECT packet 이 유입된다</span></td><td data-l="확인과 조치"><span>NIC 의 ECN 을 활성화한다. RoCE 가 아닌 트래픽이 같은 DSCP 를 쓰는지 확인한다 (8절)</span></td></tr><tr><th scope="row">한 NIC 만 빠르고 나머지는 느리다</th><td data-l="원인"><span>그 NIC 가 속도를 줄이지 않는다</span></td><td data-l="확인과 조치"><span>느린 쪽이 아니라 빠른 쪽의 DCQCN 설정을 확인한다 (8절)</span></td></tr><tr><th scope="row">PAUSE 는 없는데 처리량이 낮다</th><td data-l="원인"><span>임계값이 너무 낮거나 NIC 의 회복이 느리다</span></td><td data-l="확인과 조치"><span>queue watermark 가 임계값 근처에 머무는지 확인한다. min threshold 를 올리거나 회복 parameter 를 바꾼다 (7절)</span></td></tr><tr><th scope="row">rail 안에서만 보내는데 CE 가 나온다</th><td data-l="원인"><span>작업 배치나 NCCL 설정이 설계와 다르다</span></td><td data-l="확인과 조치"><span>마킹한 포트에 연결된 NIC 로 송신하는 NIC 를 찾는다. 임계값으로 해결할 문제가 아니다 (5절)</span></td></tr></tbody></table></div>
+<p><b>먼저 CE, CNP, PAUSE 카운터를 함께 비교한다.</b> CE 가 없으면 스위치, CE 는 있는데 CNP 가 없으면 수신 NIC, CNP 는 있는데 속도가 그대로면 송신 NIC 를 확인한다.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. 주요 명령어</h2>
+<p>9개 모두 leaf2 에서 실행해 확인했다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">기능</th></tr></thead><tbody><tr><td translate="no">show ecn</td><td>WRED profile 의 임계값과 확률, ECN mode</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGET &quot;QUEUE|<wbr>Ethernet20|<wbr>3&quot; wred_profile</td><td>이 포트의 queue 3에 연결된 profile. 비어 있으면 CE 로 마킹하지 않는다</td></tr><tr><td translate="no">sudo ecnconfig -p AZURE_LOSSLESS -gmin 150000 -gmax 1500000 -gdrop 100</td><td>임계값과 확률을 변경한다</td></tr><tr><td translate="no">sudo counterpoll wredqueue enable</td><td>CE 마킹 카운터 수집을 활성화한다. 기본값은 비활성화다</td></tr><tr><td translate="no">show queue wredcounters Ethernet20</td><td>queue 별 CE 마킹 packet 수와 WRED drop packet 수</td></tr><tr><td translate="no">show queue watermark unicast</td><td>queue watermark(byte). 임계값과 비교한다</td></tr><tr><td translate="no">sudo sonic-clear queue watermark unicast</td><td>watermark 를 초기화하고 다시 측정한다</td></tr><tr><td translate="no">show pfc counters</td><td>PAUSE frame 수. CE 보다 먼저 증가하면 임계값 순서가 잘못된 것이다</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGET &quot;DSCP_TO_TC_MAP|<wbr>AZURE&quot; 48</td><td>CNP(DSCP 48)가 들어가는 traffic class</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. 확인하지 못한 것</h2>
+<ul><li>실제 ASIC. CE 마킹과 buffer 는 스위치 안의 Python 프로그램이 처리했다. 마킹하는 시점과 확률의 정밀도는 ASIC 마다 다르다.</li><li>실제 NIC 의 DCQCN. 펌웨어의 세부 동작, NIC 세대의 차이, NIC 카운터는 확인하지 못했다.</li><li>NIC 수십 대의 incast. 시험에서는 2:1 incast 만 확인했다. 10절의 대규모 incast 는 계산값이다.</li><li>CNP 가 지연되거나 손실되는 경우. CNP 를 데이터와 같은 queue 로 보내는 시험은 하지 않았다.</li><li>dynamic ECN(임계값을 남은 buffer 의 비율로 정하는 기능)과 Spectrum-X 의 RTT 방식. 문서와 논문으로만 확인했다.</li><li>payload 를 제거하고 헤더만 전달하는 packet trimming. 다음 글에서 다룬다.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>규격과 알고리즘: <a href="https://www.rfc-editor.org/rfc/rfc3168" target="_blank" rel="noopener">RFC 3168: ECN</a> · <a href="https://www.rfc-editor.org/rfc/rfc8257" target="_blank" rel="noopener">RFC 8257: DCTCP</a> · <a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf" target="_blank" rel="noopener">Zhu et al.: DCQCN (SIGCOMM 2015)</a> · <a href="https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf" target="_blank" rel="noopener">Ultra Ethernet specification 1.1</a></span><span>AI 데이터센터의 혼잡 제어: <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X paper (2026)</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC and SRv6 paper (2026)</a> · <a href="https://arxiv.org/abs/2606.18170" target="_blank" rel="noopener">MRC transport paper (2026)</a> · <a href="https://techcommunity.microsoft.com/blog/azurehighperformancecomputingblog/building-resilient-networks-for-ai-supercomputers/4516919" target="_blank" rel="noopener">Microsoft: Fairwater network (2026)</a> · <a href="https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf" target="_blank" rel="noopener">Meta: RDMA over Ethernet for AI training (SIGCOMM 2024)</a> · <a href="https://arxiv.org/abs/2604.13600" target="_blank" rel="noopener">SAKURAONE (2026)</a> · <a href="https://techcommunity.microsoft.com/blog/azurenetworkingblog/-/4468417" target="_blank" rel="noopener">Azure: DCQCN for RDMA storage (2026)</a> · <a href="https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/striking-the-right-balance-ecn-and-pfc-thresholds-for-ai-clusters/4468629" target="_blank" rel="noopener">Microsoft: ECN and PFC thresholds (2026)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA: logical architecture</a></span><span>제품 문서: <a href="https://networking-docs.nvidia.com/doca/sdk/dcqcn-cc-parameters" target="_blank" rel="noopener">DOCA: DCQCN parameters</a> · <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Quality-of-Service/" target="_blank" rel="noopener">Cumulus Linux 5.19: Quality of Service</a> · <a href="https://www.juniper.net/documentation/us/en/software/junos/traffic-mgmt-qfx/topics/topic-map/cos-qfx-series-DCQCN.html" target="_blank" rel="noopener">Junos: DCQCN</a> · <a href="https://instinct.docs.amd.com/projects/gpu-cluster-networking/en/latest/how-to/roce-network-config.html" target="_blank" rel="noopener">AMD: RoCE network configuration</a></span><span>SONiC: <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/build_templates/qos_config.j2" target="_blank" rel="noopener">QoS template</a> · <a href="https://github.com/sonic-net/sonic-buildimage/tree/202611/device/mellanox/x86_64-nvidia_sn5600-r0/ACS-SN5600" target="_blank" rel="noopener">SN5600 settings</a> · <a href="https://github.com/sonic-net/sonic-utilities/blob/202611/scripts/ecnconfig" target="_blank" rel="noopener">ecnconfig</a> · <a href="https://github.com/sonic-net/SONiC/blob/master/doc/qos/ECN_and_WRED_statistics_HLD.md" target="_blank" rel="noopener">ECN and WRED statistics design</a></span><span>관련 글: <a href="/ko/net/pfc/">PFC 와 watchdog</a> · <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> · <a href="/ko/net/adaptive-routing/">Adaptive routing</a> · <a href="/ko/net/ip-plan/">기준망과 IP 설계</a></span><span>시험 환경: 2026-12-26, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 스위치를 새로 만든 뒤 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다.</span><span>문서와 소스는 2026년 12월 26일에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="ecn-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 16 / 25</a> <a class="site-order-pn" href="/ko/net/pfc/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">PFC 와 PFC watchdog: lossless 전송과 PAUSE 전파</span></a> <a class="site-order-pn" href="/ko/net/trimming/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">Packet trimming: payload 를 제거하고 헤더를 전달하는 손실 통지</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

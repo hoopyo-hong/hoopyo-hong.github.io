@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Adaptive routing: queue 길이에 따른 packet 단위 부하 분산</title>
+<meta name="description" content="ECMP 의 hash 는 링크의 혼잡을 반영하지 않는다. Adaptive routing 에서는 스위치가 egress queue 의 길이에 따라 packet 마다 링크를 선택한다. 기준망에서 두 방식의 지연을 같은 트래픽으로 비교하고, 측정 간격과 quality band, flowlet, out-of-order packet 을 지원하는 NIC 와 지원하지 않는 NIC 를 시험한다. 우회할 수 없는 장애 세 가지를 재현하고 BGP weight 로 보완한다."><meta property="og:title" content="Adaptive routing: queue 길이에 따른 packet 단위 부하 분산"><meta property="og:description" content="ECMP 의 hash 는 링크의 혼잡을 반영하지 않는다. Adaptive routing 에서는 스위치가 egress queue 의 길이에 따라 packet 마다 링크를 선택한다. 기준망에서 두 방식의 지연을 같은 트래픽으로 비교하고, 측정 간격과 quality band, flowlet, out-of-order packet 을 지원하는 NIC 와 지원하지 않는 NIC 를 시험한다. 우회할 수 없는 장애 세 가지를 재현하고 BGP weight 로 보완한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/adaptive-routing/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/adaptive-routing/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/adaptive-routing/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="사이트"><a href="/ko/">← Hoopyo Hong · 공부 노트</a><a href="/ko/net/">네트워크</a><span class="sp"></span><a href="/en/net/adaptive-routing/" hreflang="en" lang="en">English</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("adaptive-routing-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">외우기</button>
+<div class="wrap">
+<header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 14 · 경로 선택</span>
+<h1>Adaptive routing: queue 길이에 따른 packet 단위 부하 분산</h1><p class="lede">ECMP 에서는 hash 가 flow 마다 링크 하나를 정하고, 그 링크가 혼잡해져도 변경하지 않는다. GPU 망에는 대용량 flow 가 소수뿐이어서 같은 링크에서 충돌하는 경우가 잦다. Adaptive routing 을 활성화하면 스위치가 포트별 queue 길이를 기준으로 packet 마다 링크를 선택한다. NVIDIA 의 GB300 NVL72 참조 설계에서 쓰는 방식이다. 이 글에서는 기준망에서 같은 트래픽으로 ECMP 와 adaptive routing 을 비교한다. 스위치의 포트 선택 방식과 NIC 의 out-of-order packet 처리 방식을 살펴보고, adaptive routing 으로도 우회하지 못하는 장애를 재현한다. SONiC 에는 이 기능이 아직 merge 되지 않았으므로, 시험에서는 ASIC 의 동작을 스위치 안의 프로그램으로 대신한다.</p>
+<div class="keep"><p><b>핵심 세 가지</b></p><ol class="keep3">
+<li><b>BGP 가 후보를 정하고, ASIC 이 그 안에서 선택한다.</b> routing table 은 ECMP 와 같다. 달라지는 것은 next hop group 안에서 포트를 선택하는 방식뿐이다. uplink 사용률 60 % 에서 P99 지연이 2,204 ms 에서 7.4 ms 로 줄었다.</li>
+<li><b>스위치에서만 활성화하면 더 느려질 수 있다.</b> out-of-order packet 을 수신하는 NIC 에서는 RDMA write 소요 시간이 4.05초에서 2.58초로 줄었다. in-order 수신만 지원하는 NIC 에서는 4.33초로 오히려 늘었다.</li>
+<li><b>스위치는 local queue 만 참조한다.</b> 한 hop 떨어진 링크의 장애는 BGP 의 weight 로 전달해야 한다. packet 일부가 손실되는 링크는 우회하지 못하고, 그 영향이 모든 QP 에 미친다.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">83 ns</b><span>400 Gbit/s 링크에서 4 KB packet 하나의 전송 시간. 스위치는 이 간격마다 포트를 선택해야 한다</span></div><div><b class="k">6,874 → 16 ms</b><span>P99 지연 (packet 의 99 % 가 이 시간 안에 도착). ECMP 와 adaptive routing, uplink 사용률 90 %, 시험망의 값</span></div><div><b class="k">1 µs</b><span>Cumulus Linux 의 포트 재선택 주기. 변경할 수 없다</span></div><div><b class="k">64 ms</b><span>queue 를 참조하지 않고 무작위로 선택할 때의 P99 지연, 사용률 90 %</span></div><div><b class="k">50 → 40 %</b><span>링크 하나가 down 된 spine 으로 가는 트래픽. weighted ECMP 활성화 전과 후</span></div><div><b class="k">36</b><span>GB300 NVL72 랙 8대의 망에서 leaf 하나의 uplink 수 (400G, plane 하나)</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#why">사용 이유</a></li><li><a href="#plan">시험망과 IP plan</a></li><li><a href="#before">ECMP 의 한계</a></li><li><a href="#set">설정</a></li><li><a href="#state">설정 후 상태</a></li><li><a href="#choose">포트 선택 알고리즘</a></li><li><a href="#flowlet">flowlet</a></li><li><a href="#order">순서와 NIC</a></li><li><a href="#fail">우회할 수 없는 장애</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">증상과 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 adaptive routing 을 쓰는 이유</h2>
+<p>ECMP 의 hash 는 링크 부하를 반영하지 않는다. flow 두 개가 같은 링크에 배정되면 다른 링크에 여유가 있어도 flow 가 끝날 때까지 그 링크를 함께 쓴다. Adaptive routing 에서는 <b>스위치가 egress queue 의 길이를 비교해 packet 마다 부하가 낮은 포트를 선택한다.</b> 링크는 균등하게 쓰이지만 packet 이 순서대로 도착하지 않는다. 그래서 out-of-order packet 도 올바른 메모리 위치에 쓸 수 있는 NIC 가 수신 측에 필요하다.</p>
+<p>GPU 망의 트래픽은 hash 로 분산하기 어렵다. QP 수가 적고, QP 하나가 링크 대역폭을 모두 쓸 만큼 크며, 모든 GPU 가 동시에 전송을 시작한다. 그리고 가장 늦은 flow 가 끝나야 다음 계산으로 넘어간다. <a href="/ko/net/ecmp/">ECMP 글</a>에서 hash 입력 필드를 늘리는 방법과 QP 를 여러 개로 분할하는 방법을 다뤘지만, 둘 다 충돌 확률을 줄일 뿐이다.</p>
+<h3>분류 기준 세 가지</h3>
+<p>링크 선택 방식은 여러 가지이고 이름도 제조사마다 다르다. 다음 세 가지 기준으로 분류할 수 있다.</p>
+<ol class="steps">
+<li><b>선택 주체.</b> 스위치 또는 송신 측 NIC. 스위치는 local queue 를 직접 읽을 수 있지만 다음 hop 의 상태는 모른다. NIC 는 응답의 지연과 ECN 마킹으로 경로별 end-to-end 상태를 추정하지만, 어느 hop 에서 생긴 혼잡인지는 알 수 없고 응답을 받을 때까지 기다려야 한다.</li>
+<li><b>선택 단위.</b> flow 마다 한 번(ECMP), flow 에 gap 이 생길 때마다(flowlet), 또는 packet 마다.</li>
+<li><b>선택 기준.</b> 상태를 참조하지 않거나(hash, 무작위), local 포트의 queue 를 참조하거나, 다른 스위치가 통지한 상태까지 참조한다.</li>
+</ol>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:39.4em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:11.2em"></colgroup><thead><tr><th scope="col">설계</th><th scope="col">주체</th><th scope="col">선택 단위</th><th scope="col">선택 기준</th></tr></thead><tbody><tr><th scope="row">NVIDIA GB300 NVL72 참조 설계 (Spectrum-X)</th><td data-l="주체">스위치. plane 은 NIC 가 선택한다</td><td data-l="선택 단위">packet 마다</td><td data-l="선택 기준">local 포트의 queue. 한 hop 떨어진 장애는 BGP 의 weight</td></tr><tr><th scope="row">Meta Prometheus (2026)</th><td data-l="주체">스위치</td><td data-l="선택 단위">자료에 나오지 않는다</td><td data-l="선택 기준">Minipack3 는 DLB, Minipack3N 은 NVIDIA 의 adaptive routing</td></tr><tr><th scope="row">Juniper Validated Design, QFX 와 ConnectX (2026)</th><td data-l="주체">스위치</td><td data-l="선택 단위">flowlet 마다</td><td data-l="선택 기준">local 포트의 사용률과 queue</td></tr><tr><th scope="row">Google Virgo (2026)</th><td data-l="주체">스위치. 베어메탈 고객은 송신 측</td><td data-l="선택 단위">packet 마다</td><td data-l="선택 기준">자료에 나오지 않는다</td></tr><tr><th scope="row">OpenAI, Microsoft: MRC (2026)</th><td data-l="주체">NIC</td><td data-l="선택 단위">packet 마다</td><td data-l="선택 기준">응답과 ECN. 스위치에는 static route 만 있다</td></tr></tbody></table></div>
+<p>대규모 GPU 망에서는 이처럼 <b>스위치가 선택하는 방식과 NIC 가 선택하는 방식</b>이 모두 쓰인다. MRC 논문의 망에서는 스위치의 dynamic routing 까지 비활성화했다. “adaptive routing mechanism 두 개가 서로 영향을 주는 것을 원하지 않았다” 는 것이 이유 가운데 하나다. NIC 가 선택하는 방식은 <a href="/ko/net/srv6/">SRv6 uSID</a> 글에서 다뤘고, 이 글에서는 스위치가 선택하는 방식을 다룬다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>같은 기능을 NVIDIA 는 adaptive routing(AR), Broadcom 과 Juniper, Arista 는 dynamic load balancing(DLB), SONiC 과 SAI 는 adaptive routing and switching(ARS)이라고 한다. <a href="https://www.juniper.net/documentation/us/en/software/junos/ai-ml-evo/topics/topic-map/dlb-selective.html" target="_blank" rel="noopener">Juniper</a> 와 <a href="https://documentation.ipinfusion.com/ocnos-dc-sys-mgmt-6-6/Content/DC/DLB/DLB-Oveview.htm" target="_blank" rel="noopener">IP Infusion</a> 의 문서에 있는 방식(packet, flowlet, 고정)과 quality band(0–7)가 거의 같다.</li><li>표의 근거는 <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X 논문</a> 4절, <a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta 의 Prometheus 글</a>, <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-apstra-nvidia-weka/jvd-ai-dc-apstra-nvidia-weka.pdf" target="_blank" rel="noopener">Juniper 의 설계 문서</a>, <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-google-virgo/" target="_blank" rel="noopener">Virgo 발표의 소개 글</a>, <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC 논문</a> 2.2절이다.</li><li><a href="https://arxiv.org/abs/2507.21372" target="_blank" rel="noopener">McClure 등의 시뮬레이션 논문</a>(2025)에서는 packet 단위로 선택하는 방식이 모두 flow 단위보다 나았다. 장애 발생 후 routing 이 수렴하기 전에는 NIC 가 선택하는 방식이 나았고, weight 가 반영된 뒤에는 비슷했다. 9절의 시험에서도 weight 의 중요성을 확인한다.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. 시험망과 IP plan: 추가 주소 없음</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="tray1 에서 leaf1, spine 두 대, leaf2 를 거쳐 tray2 로 가는 망. leaf1 은 링크 네 개, spine 은 두 개 가운데서 선택한다" style="min-width:780px"><line x1="286" y1="62" x2="286" y2="170" class="wire r0"/><line x1="316" y1="62" x2="316" y2="170" class="wire r0"/><line x1="344" y1="62" x2="646" y2="170" class="wire r0"/><line x1="374" y1="62" x2="676" y2="170" class="wire r0"/><line x1="646" y1="62" x2="344" y2="170" class="wire r0"/><line x1="676" y1="62" x2="374" y2="170" class="wire r0"/><line x1="704" y1="62" x2="704" y2="170" class="wire r0"/><line x1="734" y1="62" x2="734" y2="170" class="wire r0"/><rect x="250.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="330.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="610.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="690.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="250.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="330.0" y="201.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="610.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="690.0" y="201.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="330" y1="222" x2="330" y2="276" class="wire"/><rect x="250.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="330.0" y="298.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="330.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><line x1="690" y1="222" x2="690" y2="276" class="wire"/><rect x="610.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="690.0" y="298.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="690.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><text x="14.0" y="30.0" class="t tb sm keep" text-anchor="start">spine</text><text x="14.0" y="48.0" class="t sm" text-anchor="start">링크 2개 중 하나를 선택</text><text x="14.0" y="190.0" class="t tb sm keep" text-anchor="start">leaf1</text><text x="14.0" y="208.0" class="t sm" text-anchor="start">링크 4개 중 하나를 선택</text><text x="926.0" y="190.0" class="t tb sm keep" text-anchor="end">leaf2</text><text x="926.0" y="208.0" class="t sm" text-anchor="end">포트가 하나뿐이다</text><text x="926.0" y="96.0" class="t tb sm keep" text-anchor="end">링크 하나 20 Mbit/s</text><text x="926.0" y="114.0" class="t sm" text-anchor="end">참조 설계의 400 Gbit/s 를</text><text x="926.0" y="132.0" class="t sm" text-anchor="end">2만분의 1로 줄인 것</text></svg></div><figcaption>그림 1. 이 글에서 쓰는 E-W 망과 스위치의 선택 범위. 색으로 표시한 링크 여덟 개가 adaptive routing 의 대상이다. 마지막 스위치인 leaf2 에서 서버로 가는 포트는 하나뿐이다.</figcaption></figure>
+<p><a href="/ko/net/ip-plan/">기준망</a>의 E-W 망을 그대로 쓴다. <a href="/ko/net/ecmp/">ECMP 글</a>처럼 leaf 와 spine 사이의 링크는 두 개씩(a, b)이다. <b>adaptive routing 에는 새 주소도, 새 경로도 필요 없다.</b> 목적지의 /31 prefix 로 가는 ECMP 경로가 이미 있고, 스위치가 그 next hop 가운데서 선택한다. 이 글에서 쓰는 주소와 포트는 다음과 같다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:38.4em"><colgroup><col style="--w:8.7em"><col style="--w:10.9em"><col style="--w:9.1em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">장비</th><th scope="col">주소</th><th scope="col">ingress 포트</th><th scope="col">egress 후보 포트</th></tr></thead><tbody><tr><th scope="row">tray1 rail0</th><td data-l="주소">172.16.0.0/31</td><td data-l="ingress 포트">—</td><td data-l="egress 후보 포트">송신 측</td></tr><tr><th scope="row">leaf1</th><td data-l="주소">172.16.0.1/31 (Ethernet16), 스위치 사이는 IPv6 link-local</td><td data-l="ingress 포트">Ethernet16</td><td data-l="egress 후보 포트">Ethernet0, 4, 8, 12</td></tr><tr><th scope="row">spine1, spine2</th><td data-l="주소">IPv6 link-local</td><td data-l="ingress 포트">Ethernet0, 8</td><td data-l="egress 후보 포트">Ethernet4, 12</td></tr><tr><th scope="row">leaf2</th><td data-l="주소">172.16.64.3/31 (Ethernet20)</td><td data-l="ingress 포트">spine 쪽 포트 4개</td><td data-l="egress 후보 포트">Ethernet20 하나뿐이다</td></tr><tr><th scope="row">tray2 rail1</th><td data-l="주소">172.16.64.2/31</td><td data-l="ingress 포트">—</td><td data-l="egress 후보 포트">수신 측</td></tr></tbody></table></div>
+<p>시험을 위해 두 가지를 준비했다. 첫째, <b>스위치 사이 링크의 속도를 20 Mbit/s 로 제한했다.</b> 참조 설계의 leaf–spine 링크는 400 Gbit/s 이므로 시험망은 2만 배 느리다. 헤더를 포함해 4,166 byte 인 packet 하나의 전송 시간은 실제 망에서 83 ns, 시험망에서 1.7 ms 다. 이 글의 시간을 2만으로 나누면 실제 망의 시간과 비교할 수 있다. 둘째, <b>ASIC 을 대신하는 프로그램 <code class="nb" translate="no">ars.py</code> 를 leaf1 과 spine 두 대에서 실행한다.</b> SONiC HLD 의 이름 그대로 CONFIG_DB 의 설정을 읽고, BGP 가 생성한 next hop group 을 APPL_DB 에서 읽은 뒤, RoCEv2 packet(UDP 4791)마다 포트를 선택한다.</p>
+<p>파일은 다섯 개다. 기준망 글과 ECMP 글의 파일이 있는 디렉터리에 저장하고, <code class="nb" translate="no">./refnet.sh ew</code> 로 E-W 망의 스위치 네 대를 기동한 다음 이 글의 순서대로 실행한다.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: 기준망의 주소표에 adaptive routing 의 포트를 추가한 것</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: adaptive routing
+# switch  ports whose queues count    where packets for the other tray come in
+ars     leaf1   Ethernet0 Ethernet4 Ethernet8 Ethernet12   Ethernet16
+ars     spine1  Ethernet4 Ethernet12                       Ethernet0 Ethernet8
+ars     spine2  Ethernet4 Ethernet12                       Ethernet0 Ethernet8
+# the flows of this page: tray1 rail0 -&gt; tray2 rail1
+flows   172.16.0.0  172.16.64.2/31
+# the cables of the lab carry 20 Mbit/s, those between leaf and spine in a GB300 NVL72 network 400 Gbit/s: times in the settings are stretched by this factor
+stretch 20000
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">ars.sh</code>: 스위치 설정과 장애 주입</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-arssh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-arssh" translate="no"><code>#!/bin/bash
+# ars.sh: adaptive routing on the switches named in plan.txt.   (run as root, after ecmp.sh cables)
+#   speed                      every cable between two switches gets 20 Mbit/s and one queue that never overflows
+#   on                         writes the settings of the SONiC design document into CONFIG_DB and starts ars.py on every switch
+#   off                        back to ECMP
+#   mode per_packet_quality|per_packet_random|per_flowlet_quality
+#   sample US [KB]             how often the queues are measured, in microseconds of a real network, and the length at which the last of 8 bands begins
+#   idle US                    how long a flow must pause before it may move
+#   port SWITCH PORT on|off    puts one port into ARS_INTERFACES or takes it out
+#   lossy SWITCH:PORT N|off    the cable at this port loses one in N of the packets that leave the switch
+#   state                      what every switch has done since the last setting
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+L() { ./lab.sh sh &quot;$@&quot;; }
+switches=$(awk &#x27;$1 == &quot;ars&quot; { print $2 }&#x27; plan.txt); to=$(awk &#x27;$1 == &quot;flows&quot; { print $3 }&#x27; plan.txt); stretch=$(awk &#x27;$1 == &quot;stretch&quot; { print $2 }&#x27; plan.txt)
+ports() { awk -v s=&quot;$1&quot; -v into=&quot;$2&quot; &#x27;$1 == &quot;ars&quot; &amp;&amp; $2 == s { n = s ~ /leaf/ ? 6 : 4; for (i = into ? n + 1 : 3; i &lt;= (into ? NF : n); i++) printf &quot;%s &quot;, $i }&#x27; plan.txt; }
+db() { echo &quot;sonic-db-cli CONFIG_DB HSET &#x27;$1&#x27; $2 &gt; /dev/null; &quot;; }
+each() { for s in $switches; do L &quot;$s&quot; &quot;$1&quot; &amp; done; wait; }
+again() { each &#x27;sudo systemctl restart ars&#x27;; sleep 4; }                     # empty counters
+case ${1:-} in
+speed)                                                                         # as ecmp.sh speed, but the queue begins with the second packet
+  for d in /sys/class/net/leaf[12]-p[1-4] /sys/class/net/spine[12]-p[1-4]; do d=${d##*/}
+    tc qdisc del dev &quot;$d&quot; root 2&gt; /dev/null || true
+    tc qdisc add dev &quot;$d&quot; root handle 1: tbf rate 20mbit burst 4200 limit 40mb
+    tc qdisc add dev &quot;$d&quot; parent 1:1 handle 2: prio                            # BGP and the rest go first, as on a real switch
+    tc qdisc add dev &quot;$d&quot; parent 2:3 bfifo limit 40mb
+    tc filter add dev &quot;$d&quot; parent 2: protocol ip u32 match ip dport 4791 0xffff flowid 2:3; done ;;
+on)
+  for s in $switches; do c=$(db &quot;ARS_PROFILE|gpu&quot; &quot;algorithm ewma sampling_interval 0.1 future_load_min_value 0 future_load_max_value 32 ars_nhg_path_selector_mode interface default_ars_object roce&quot;)
+    c+=$(db &quot;ARS_OBJECT|roce&quot; &quot;assign_mode per_packet_quality flowlet_idle_time 256&quot;)
+    for p in $(ports &quot;$s&quot; &quot;&quot;); do c+=$(db &quot;ARS_INTERFACES|$p&quot; &quot;ars_obj_name roce&quot;); done
+    L &quot;$s&quot; &quot;echo $(base64 -w0 ars.py) | base64 -d | sudo tee /usr/local/bin/ars.py &gt; /dev/null; $c sudo systemctl stop ars 2&gt; /dev/null; sudo systemctl reset-failed ars 2&gt; /dev/null
+      printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/ars.py $to $stretch $(ports &quot;$s&quot; 1)\nRestart=on-failure\n&#x27; | sudo tee /etc/systemd/system/ars.service &gt; /dev/null; sudo systemctl daemon-reload; sudo systemctl start ars&quot; &amp; done; wait; sleep 4 ;;
+off) each &#x27;sudo systemctl stop ars&#x27;; sleep 1 ;;
+mode) each &quot;$(db &quot;ARS_OBJECT|roce&quot; &quot;assign_mode $2&quot;)&quot;; again ;;
+sample) each &quot;$(db &quot;ARS_PROFILE|gpu&quot; &quot;sampling_interval $2 future_load_max_value ${3:-32}&quot;)&quot;; again ;;
+idle) each &quot;$(db &quot;ARS_OBJECT|roce&quot; &quot;flowlet_idle_time $2&quot;)&quot;; again ;;
+port) if [ &quot;$4&quot; = on ]; then L &quot;$2&quot; &quot;$(db &quot;ARS_INTERFACES|$3&quot; &quot;ars_obj_name roce&quot;)&quot;; else L &quot;$2&quot; &quot;sonic-db-cli CONFIG_DB DEL &#x27;ARS_INTERFACES|$3&#x27; &gt; /dev/null&quot;; fi; sleep 2 ;;
+lossy) d=${2/:/-p}; it=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;); drop=; [ &quot;$3&quot; = off ] || drop=&quot;action gact pipe random netrand drop $3&quot;
+  tc filter del dev &quot;$d&quot; ingress; tc filter add dev &quot;$d&quot; ingress matchall $drop action mirred egress redirect dev &quot;${it/:/-p}&quot; ;;
+state) for s in $switches; do printf &#x27;%-7s &#x27; &quot;$s&quot;; L &quot;$s&quot; &#x27;cat /run/ars.json&#x27;; echo; done ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">ars.py</code>: ASIC 을 대신해 packet 마다 포트를 선택하는 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-arspy" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-arspy" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;ars.py: adaptive routing for RoCE packets, the part of the switch ASIC, in software.   (ars.sh runs it on the switches, as root)
+It reads the settings of the SONiC design document from CONFIG_DB and the next hop group from APPL_DB, takes the packets that come in on
+the given ports, and chooses the way out for each one by the length of the queues.
+  ars.py PREFIX STRETCH PORT...&quot;&quot;&quot;
+import collections
+import json
+import random
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+from swsscommon.swsscommon import SonicV2Connector
+
+prefix, stretch, ports_in = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
+SPEED = 20e6 / 8                                                             # bytes a second of every link
+dst = struct.unpack(&quot;!I&quot;, socket.inet_aton(prefix.split(&quot;/&quot;)[0]))[0] &gt;&gt; 1
+db = SonicV2Connector()
+for name in (&quot;CONFIG_DB&quot;, &quot;APPL_DB&quot;, &quot;STATE_DB&quot;):
+    db.connect(name)
+raw = {}
+
+
+def out(port):
+    if port not in raw:
+        raw[port] = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+        raw[port].bind((port, 0))
+        raw[port].setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 &lt;&lt; 22)
+    return raw[port]
+
+
+class Group:                                                                 # what orchagent would tell the ASIC
+    def __init__(self):
+        table = lambda t: {k.split(&quot;|&quot;, 1)[1]: db.get_all(&quot;CONFIG_DB&quot;, k) for k in db.keys(&quot;CONFIG_DB&quot;, t + &quot;|*&quot;) or []}
+        profile, objects, enabled = next(iter(table(&quot;ARS_PROFILE&quot;).values()), {}), table(&quot;ARS_OBJECT&quot;), table(&quot;ARS_INTERFACES&quot;)
+        route = db.get_all(&quot;APPL_DB&quot;, &quot;ROUTE_TABLE:&quot; + prefix) or {}
+        self.port = [p for p in route.get(&quot;ifname&quot;, &quot;&quot;).split(&quot;,&quot;) if p]
+        hops, weights = route.get(&quot;nexthop&quot;, &quot;&quot;).split(&quot;,&quot;), route.get(&quot;weight&quot;, &quot;&quot;)
+        self.weight = [int(w) for w in weights.split(&quot;,&quot;)] if weights else [1] * len(self.port)
+        mac = lambda p, h: (db.get_all(&quot;APPL_DB&quot;, f&quot;NEIGH_TABLE:{p}:{h}&quot;) or {}).get(&quot;neigh&quot;, &quot;&quot;)
+        own = lambda p: open(f&quot;/sys/class/net/{p}/address&quot;).read().strip()
+        self.head = [bytes.fromhex((mac(p, h) + own(p)).replace(&quot;:&quot;, &quot;&quot;)) + b&quot;\x08\x00&quot; for p, h in zip(self.port, hops)]
+        one = objects.get(profile.get(&quot;default_ars_object&quot;), {})
+        self.mode = one.get(&quot;assign_mode&quot;, &quot;per_flowlet_quality&quot;)
+        self.idle = float(one.get(&quot;flowlet_idle_time&quot;, 256)) * 1e-6 * stretch
+        self.every = float(profile.get(&quot;sampling_interval&quot;, 16)) * 1e-6 * stretch
+        self.top = float(profile.get(&quot;future_load_max_value&quot;, 32)) * 1000    # the queue length at which the last of 8 bands begins
+        self.ready = bool(self.port) and all(p in enabled for p in self.port) and all(len(h) == 14 for h in self.head)     # else plain ECMP
+
+    def key(self):
+        return self.port, self.weight, self.head, self.mode, self.idle, self.every, self.top, self.ready
+
+
+def take(on):                                                                # while ars.py chooses the way, the kernel must not forward the same packets
+    tc = lambda *a: subprocess.run([&quot;docker&quot;, &quot;exec&quot;, &quot;swss&quot;, &quot;tc&quot;, *a], stderr=subprocess.DEVNULL)
+    for port in ports_in:
+        tc(&quot;qdisc&quot;, &quot;replace&quot;, &quot;dev&quot;, port, &quot;clsact&quot;)
+        tc(&quot;filter&quot;, &quot;del&quot;, &quot;dev&quot;, port, &quot;ingress&quot;)
+        if on:
+            tc(&quot;filter&quot;, &quot;add&quot;, &quot;dev&quot;, port, &quot;ingress&quot;, &quot;protocol&quot;, &quot;ip&quot;, &quot;flower&quot;, &quot;ip_proto&quot;, &quot;udp&quot;, &quot;dst_port&quot;, &quot;4791&quot;, &quot;dst_ip&quot;, prefix, &quot;action&quot;, &quot;drop&quot;)
+
+
+def leave(*_):
+    take(False)
+    sys.exit(0)
+
+
+group = Group()
+take(group.ready)
+signal.signal(signal.SIGTERM, leave)
+
+
+def watch():                                                                 # follows every change of the settings and of the route
+    global group
+    while True:
+        time.sleep(0.2)
+        new = Group()
+        if new.key() != group.key():
+            if new.ready != group.ready:
+                take(new.ready)
+            group = new
+
+
+threading.Thread(target=watch, daemon=True).start()
+rx = []
+for port in ports_in:
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))         # ETH_P_ALL: sees a packet before the tc filter drops it
+    s.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 25)                             # SO_RCVBUFFORCE
+    s.bind((port, 0))
+    rx.append(s)
+empty = collections.defaultdict(float)                                       # port -&gt; the time when its queue will be empty
+seen, seen_at = {}, 0.0                                                      # the queue lengths as last measured, in seconds of sending
+flowlet = {}                                                                 # flow -&gt; (port, time of its last packet)
+sent, longest, moved, told = collections.Counter(), collections.defaultdict(float), 0, 0.0
+
+
+def best(g):                                                                 # one of the ports in the lowest band that is not empty, by weight
+    band = [min(7, int(seen.get(p, 0) * SPEED * 7 / g.top)) for p in g.port]
+    least = [i for i, b in enumerate(band) if b == min(band)]
+    return random.choices(least, [g.weight[i] for i in least])[0]
+
+
+while True:
+    for s in select.select(rx, [], [], 0.5)[0]:
+        packet, where = s.recvfrom(10000)
+        if where[2] == socket.PACKET_OUTGOING or packet[12:14] != b&quot;\x08\x00&quot; or packet[23] != 17 or packet[36:38] != b&quot;\x12\xb7&quot; or struct.unpack(&quot;!I&quot;, packet[30:34])[0] &gt;&gt; 1 != dst:
+            continue                                                         # only UDP to port 4791 of the other tray
+        now, g = time.monotonic(), group
+        if not g.ready:
+            continue
+        if now - seen_at &gt;= g.every:                                         # measure the queues, not more often than the profile says
+            seen, seen_at = {p: max(0.0, empty[p] - now) for p in g.port}, now
+        if g.mode == &quot;per_packet_quality&quot;:
+            i = best(g)
+        elif g.mode == &quot;per_packet_random&quot;:
+            i = random.choices(range(len(g.port)), g.weight)[0]
+        else:                                                                # a flow may move only after a pause
+            flow = packet[26:38]
+            i, last = flowlet.get(flow, (None, 0))
+            if i is None or i &gt;= len(g.port) or now - last &gt; g.idle:
+                j = best(g)
+                moved, i = moved + (i is not None and i != j), j
+            flowlet[flow] = i, now
+        p = g.port[i]
+        ttl = packet[22] - 1                                                 # one hop less, and the checksum that goes with it
+        x = struct.unpack(&quot;!H&quot;, packet[24:26])[0] + 0x100
+        out(p).send(g.head[i] + packet[14:22] + bytes([ttl, 17]) + struct.pack(&quot;!H&quot;, (x &amp; 0xFFFF) + (x &gt;&gt; 16)) + packet[26:])
+        empty[p] = max(empty[p], now) + len(packet) / SPEED
+        sent[p] += 1
+        longest[p] = max(longest[p], empty[p] - now)
+    if time.monotonic() - told &gt; 0.5:
+        told = time.monotonic()
+        g = group
+        json.dump({&quot;mode&quot;: g.mode if g.ready else &quot;ECMP: a next hop is not in ARS_INTERFACES&quot;, &quot;weight&quot;: dict(zip(g.port, g.weight)), &quot;sent&quot;: dict(sent),
+                   &quot;longest_ms&quot;: {p: round(v * 1000, 1) for p, v in longest.items()}, &quot;moved&quot;: moved}, open(&quot;/run/ars.json&quot;, &quot;w&quot;))
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">load.py</code>: tray1 에서 tray2 로 RoCEv2 트래픽을 보내고 측정하는 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-load" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-load" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;load.py: four GPUs&#x27; worth of RDMA from tray1 rail0 to tray2 rail1: four queue pairs, each about as fast as one cable.   (run as root)
+  send PERCENT SECONDS [QPS]     the queue pairs send all the time and fill PERCENT of the four cables: how long do the packets wait?
+  message PERCENT SECONDS N      each queue pair sends N packets at the speed of a cable, then pauses, so that it is busy PERCENT of the time
+  write any|ordered MBYTE        one RDMA write on every queue pair.  ordered: the NIC accepts the packets of a queue pair only in order&quot;&quot;&quot;
+import collections
+import multiprocessing
+import os
+import random
+import socket
+import statistics
+import struct
+import sys
+import time
+
+A, B, SIZE, LINE = &quot;172.16.0.0&quot;, &quot;172.16.64.2&quot;, 4000, 4 * 20e6               # 4042 bytes on the cable, 1.6 ms at 20 Mbit/s
+WIRE = (SIZE + 42) * 8
+CABLES = {&quot;leaf1-spine1 a&quot;: &quot;leaf1-p1&quot;, &quot;leaf1-spine2 a&quot;: &quot;leaf1-p2&quot;, &quot;leaf1-spine1 b&quot;: &quot;leaf1-p3&quot;, &quot;leaf1-spine2 b&quot;: &quot;leaf1-p4&quot;,
+          &quot;spine1-leaf2 a&quot;: &quot;spine1-p2&quot;, &quot;spine2-leaf2 a&quot;: &quot;spine2-p2&quot;, &quot;spine1-leaf2 b&quot;: &quot;spine1-p4&quot;, &quot;spine2-leaf2 b&quot;: &quot;spine2-p4&quot;}
+
+
+def port(i):                                                                 # as qp.py: what Linux gives to queue pair i
+    v = (0x0128 + i) * (0x0331 + i)
+    v ^= v &gt;&gt; 20
+    v ^= v &gt;&gt; 40
+    return 0xC000 | (v &amp; 0x3FFF) ^ ((v &amp; 0xFFFFF) &gt;&gt; 14)
+
+
+def opened(space, addr, p):
+    os.setns(os.open(f&quot;/run/netns/{space}&quot;, os.O_RDONLY))
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 26)                             # SO_RCVBUFFORCE
+    s.bind((addr, p))
+    os.setns(os.open(&quot;/proc/1/ns/net&quot;, os.O_RDONLY))
+    return s
+
+
+def cables():
+    return [int(open(f&quot;/sys/class/net/{p}/statistics/rx_packets&quot;).read()) for p in CABLES.values()]
+
+
+def shares(before):
+    n = [b - a for a, b in zip(before, cables())]
+    print(&quot;  by cable  &quot; + &quot;  &quot;.join(f&quot;{name} {x}&quot; for name, x in zip(CABLES, n)))
+
+
+def receiver(rx, pipe):                                                      # notes when each packet came
+    rx.settimeout(1.5)
+    log = []
+    pipe.send(0)
+    try:
+        while True:
+            data = rx.recv(9000)
+            log.append((time.monotonic(),) + struct.unpack(&quot;!HId&quot;, data[:14]))
+    except TimeoutError:
+        pipe.send(log)
+
+
+def times(percent, secs, qps, row):                                          # when does which queue pair send?
+    dice, one = random.Random(1), WIRE / LINE * 4                            # one packet on one cable: 1.6 ms
+    if not row:                                                              # many independent senders: random gaps, the same ones in every run
+        t = 0.0
+        while (t := t + dice.expovariate(LINE * percent / 100 / WIRE)) &lt; secs:
+            yield t, dice.randrange(qps)
+        return
+    pause = row * one * (100 / percent - 1)
+    plan = []
+    for q in range(qps):
+        t = dice.random() * (row * one + pause)
+        while t &lt; secs:
+            plan += [(t + i * one, q) for i in range(row)]
+            t += row * one + pause * dice.uniform(0.75, 1.25)
+    yield from sorted(plan)
+
+
+def load(percent, secs, qps, row=0):
+    tx, rx = [opened(&quot;tray1&quot;, A, port(i)) for i in range(qps)], opened(&quot;tray2&quot;, B, 4791)
+    here, there = multiprocessing.Pipe()
+    p = multiprocessing.Process(target=receiver, args=(rx, there))
+    p.start()
+    here.recv()
+    seq, start, before = [0] * qps, time.monotonic(), cables()
+    for t, q in times(percent, secs, qps, row):
+        time.sleep(max(0, start + t - time.monotonic()))
+        tx[q].sendto(struct.pack(&quot;!HId&quot;, q, seq[q], time.monotonic()) + bytes(SIZE - 14), (B, 4791))
+        seq[q] += 1
+    log, n = here.recv(), sum(seq)
+    p.join()
+    if not log:
+        sys.exit(f&quot;{n} packets sent, none arrived&quot;)
+    delay = sorted(1000 * (t - t0) for t, _, _, t0 in log)
+    high, late, far = collections.defaultdict(lambda: -1), 0, 0
+    for _, q, k, _ in log:
+        late, far, high[q] = late + (k &lt; high[q]), max(far, high[q] - k), max(high[q], k)
+    lost = [seq[q] - sum(1 for x in log if x[1] == q) for q in range(qps)]
+    print(f&quot;{qps} queue pairs, {percent:g} % of four cables: {n} packets in {secs:g} s, {sum(lost)} lost&quot; + (f&quot; ({sum(x &gt; 0 for x in lost)} queue pairs)&quot; if sum(lost) else &quot;&quot;)
+          + (f&quot;, pauses of about {row * WIRE / LINE * 4 * (100 / percent - 1) * 1000:.0f} ms&quot; if row else &quot;&quot;))
+    print(f&quot;  delay     half of them under {statistics.median(delay):.1f} ms, 99 % under {delay[int(len(delay) * 0.99)]:.1f} ms, the slowest {delay[-1]:.1f} ms&quot;)
+    print(f&quot;  order     {late} packets came after a later one ({100 * late / len(log):.1f} %)&quot; + (f&quot;, up to {far} behind&quot; if late else &quot;&quot;))
+    shares(before)
+
+
+def nic(rx, ordered, need, pipe):                                            # answers with the next packet it waits for
+    want, have, done = collections.Counter(), collections.defaultdict(set), {}
+    asked = {}
+    pipe.send(0)
+    while len(done) &lt; len(need):
+        data, peer = rx.recvfrom(9000)
+        q, k = struct.unpack(&quot;!HI&quot;, data[:6])
+        if q in done:
+            continue
+        if ordered and k != want[q]:
+            if k &gt; want[q] and asked.get(q) != want[q]:                      # a gap: throw this packet away and ask once for all from there
+                asked[q] = want[q]
+                rx.sendto(struct.pack(&quot;!BI&quot;, 1, want[q]), peer)
+            continue
+        have[q].add(k)
+        want[q] += 1
+        if len(have[q]) == need[q]:
+            done[q] = time.monotonic()
+            rx.sendto(struct.pack(&quot;!BI&quot;, 2, 0), peer)
+    pipe.send(max(done.values()))
+
+
+def write(kind, mbyte):
+    qps, each, dice = 4, int(mbyte * 1e6 / 4 / SIZE), random.Random(1)
+    tx, rx = [opened(&quot;tray1&quot;, A, port(i)) for i in range(qps)], opened(&quot;tray2&quot;, B, 4791)
+    here, there = multiprocessing.Pipe()
+    p = multiprocessing.Process(target=nic, args=(rx, kind == &quot;ordered&quot;, {q: each for q in range(qps)}, there))
+    p.start()
+    here.recv()
+    gap, before = WIRE / (LINE * 0.8), cables()
+    at, over, heard, sent, again = [0] * qps, set(), [0.0] * qps, 0, 0
+    start = turn = time.monotonic()
+    while len(over) &lt; qps and turn - start &lt; 60:
+        for q in dice.sample(range(qps), qps):
+            if q in over:
+                continue
+            try:
+                while True:
+                    what, k = struct.unpack(&quot;!BI&quot;, tx[q].recv(16, socket.MSG_DONTWAIT))
+                    if what == 2:
+                        over.add(q)
+                    else:
+                        again += at[q] - k
+                        at[q] = k
+                    heard[q] = time.monotonic()
+            except BlockingIOError:
+                pass
+            if at[q] &gt;= each:                                                # all sent: after 200 ms without an answer the last one goes out again
+                if time.monotonic() - heard[q] &gt; 0.2 and q not in over:
+                    at[q], heard[q] = each - 1, time.monotonic()
+                continue
+            tx[q].sendto(struct.pack(&quot;!HI&quot;, q, at[q]) + bytes(SIZE - 6), (B, 4791))
+            at[q] += 1
+            sent += 1
+            heard[q] = time.monotonic()
+            turn += dice.expovariate(1 / gap)
+            time.sleep(max(0, turn - time.monotonic()))
+        turn = max(turn, time.monotonic())
+    took = here.recv() - start
+    p.join()
+    print(f&quot;{qps} writes, {qps * each * SIZE / 1e6:.1f} MB in all, NIC {&#x27;takes packets only in order&#x27; if kind == &#x27;ordered&#x27; else &#x27;takes packets in any order&#x27;}: done after {took:.2f} s&quot;)
+    print(f&quot;  {qps * each} packets needed, {sent} sent&quot;)
+    shares(before)
+
+
+what = sys.argv[1:]
+if what[:1] == [&quot;send&quot;]:
+    load(float(what[1]), float(what[2]), int(what[3]) if len(what) &gt; 3 else 4)
+elif what[:1] == [&quot;message&quot;]:
+    load(float(what[1]), float(what[2]), 4, int(what[3]))
+elif what[:1] == [&quot;write&quot;]:
+    write(what[1], float(what[2]))
+else:
+    sys.exit(__doc__)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">jsq.py</code>: uplink 가 많은 leaf 를 계산하는 프로그램 (6절)</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-jsq" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-jsq" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;jsq.py: how good is &quot;the shortest queue&quot; when the switch looks at the queues only now and then?   (no lab needed)
+One leaf with PORTS uplinks of 400 Gbit/s.  Packets of 4,096 bytes arrive at random times and keep the uplinks LOAD percent busy.
+The switch sorts the queues into 8 bands and sends each packet to one of the ports in the lowest band that is not empty.
+  jsq.py PORTS LOAD [KB...]        the queue length at which the last band begins; default 32 256 2048&quot;&quot;&quot;
+import random
+import sys
+
+if len(sys.argv) &lt; 3:
+    sys.exit(__doc__)
+ports, load = int(sys.argv[1]), float(sys.argv[2]) / 100
+tops = [int(x) for x in sys.argv[3:]] or [32, 256, 2048]
+SIZE, RATE = 4166, 400e3 / 8                                                 # bytes on the cable, bytes a microsecond
+ONE = SIZE / RATE                                                            # one packet on one cable: 0.083 us
+N = max(400_000, 4000 * ports)
+
+
+def run(every, top):
+    dice, empty, now, looked, least = random.Random(1), [0.0] * ports, 0.0, -1e9, range(ports)
+    wait = []
+    for _ in range(N):
+        now += dice.expovariate(ports * load / ONE)
+        if top and now - looked &gt;= every:                                    # a new look at all queues
+            looked = now
+            band = [min(7, int(max(0.0, e - now) * RATE * 7 / (top * 1000))) for e in empty]
+            least = [i for i, b in enumerate(band) if b == min(band)]
+        p = least[dice.randrange(len(least))]
+        wait.append(max(0.0, empty[p] - now))
+        empty[p] = max(empty[p], now) + ONE
+    wait = sorted(wait[N // 10:])
+    return wait[int(len(wait) * 0.99)]
+
+
+print(f&quot;{ports} uplinks, {load:.0%} busy: 99 % of the packets wait less than ... us&quot;)
+print(&quot;a look every  &quot; + &quot;&quot;.join(f&quot;{f&#x27;last band {t} KB&#x27;:&gt;20s}&quot; for t in tops))
+for s in (0.1, 0.25, 0.5, 1, 4, 16):
+    print(f&quot;  {s:5g} us    &quot; + &quot;&quot;.join(f&quot;{run(s, t):20.2f}&quot; for t in tops))
+print(f&quot;  at random   {run(0, 0):20.2f}&quot;)
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x ars.sh
+</code></pre></div>
+<details class="exact fold"><summary>재현 방법: 실행 순서와 절 사이에 필요한 명령</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-order" translate="no"><code># before section 3
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./ecmp.sh cables
+./ecmp.sh hash l4
+./ars.sh speed
+
+# section 6, at the end: measure often again
+./ars.sh sample 0.1
+
+# section 9, after the cable: no weights, and the cable back
+./ecmp.sh weights off
+./lab.sh join spine1:4; sleep 15
+
+# section 9, after the port: the port back
+./ars.sh port leaf1 Ethernet12 on
+
+# section 9, at the end: the cable is good again
+./ars.sh lossy spine1:4 off
+./ars.sh on
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">참조 설계</a>에서는 ConnectX-8 의 800G 포트를 400G 두 개로 breakout 해 plane 두 개에 연결하고, leaf 와 spine 사이도 400G 로 연결한다. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux 문서</a>에 따르면 Spectrum-4 는 800G 링크에서 adaptive routing 을 지원하지 않는다.</li><li>링크의 queue 에는 상한을 두지 않았다. 그래서 이 글에서는 혼잡이 손실이 아니라 지연으로 나타난다. 실제 스위치에서는 buffer 가 차기 전에 ECN 과 PFC 가 송신 측을 억제한다. 이 내용은 다음 부분에서 다룬다.</li><li><code class="nb" translate="no">ars.py</code> 는 queue 길이를 직접 계산한다. 송신한 byte 수를 누적하고 20 Mbit/s 로 dequeue 된다고 가정한다. tray 의 RoCEv2 packet 만 처리하고, BGP 와 나머지 packet 은 kernel 이 forwarding 한다.</li></ul></details>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. ECMP 만 쓸 때의 queue 와 지연</h2>
+<p>먼저 기존 구성에서 측정한다. leaf1 에는 목적지로 가는 next hop 이 네 개 있다. tray1 은 QP 네 개로 동시에 송신하고, 전체 전송량을 링크 네 개 용량의 30 %, 60 %, 90 % 로 바꿔 가며 8초씩 측정한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9; ./bgp.sh advertise; ./ecmp.sh cables; ./ecmp.sh hash l4; ./ars.sh speed</b>
+leaf1-p3 &lt;-&gt; spine1-p3
+leaf1-p4 &lt;-&gt; spine2-p3
+leaf2-p3 &lt;-&gt; spine1-p4
+leaf2-p4 &lt;-&gt; spine2-p4
+<span class="pr">pc# </span><b>./ecmp.sh paths</b>
+172.16.64.2/31 nhid 145 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::2060:53ff:fe0c:64cd dev Ethernet4 weight 1
+	nexthop via inet6 fe80::2091:a6ff:fec3:70c0 dev Ethernet0 weight 1
+	nexthop via inet6 fe80::2091:a6ff:fec3:70c0 dev Ethernet8 weight 1
+	nexthop via inet6 fe80::2060:53ff:fe0c:64cd dev Ethernet12 weight 1
+<span class="pr">pc# </span><b>python3 load.py send 30 8; python3 load.py send 60 8; python3 load.py send 90 8</b>
+4 queue pairs, 30 % of four cables: 6082 packets in 8 s, 0 lost
+  delay     half of them under 1.6 ms, 99 % under 9.8 ms, the slowest 15.3 ms
+  order     0 packets came after a later one (0.0 %)
+  by cable  leaf1-spine1 a 1486  leaf1-spine2 a 9  leaf1-spine1 b 3049  leaf1-spine2 b 1562  spine1-leaf2 a 1526  spine2-leaf2 a 1565  spine1-leaf2 b 3016  spine2-leaf2 b 7
+4 queue pairs, 60 % of four cables: 12032 packets in 8 s, 0 lost
+  delay     half of them under 483.1 ms, 99 % under 2203.6 ms, the slowest 2277.7 ms
+  order     0 packets came after a later one (0.0 %)
+  by cable  leaf1-spine1 a 2989  leaf1-spine2 a 8  leaf1-spine1 b 6032  leaf1-spine2 b 3033  spine1-leaf2 a 2985  spine2-leaf2 a 3033  spine1-leaf2 b 6040  spine2-leaf2 b 10
+4 queue pairs, 90 % of four cables: 17958 packets in 8 s, 0 lost
+  delay     half of them under 1883.2 ms, 99 % under 6874.3 ms, the slowest 6905.0 ms
+  order     0 packets came after a later one (0.0 %)
+  by cable  leaf1-spine1 a 4497  leaf1-spine2 a 12  leaf1-spine1 b 9007  leaf1-spine2 b 4481  spine1-leaf2 a 4526  spine2-leaf2 a 4486  spine1-leaf2 b 8984  spine2-leaf2 b 12</pre></div>
+<p><code class="nb" translate="no">by cable</code> 에서 원인을 확인할 수 있다. 사용률 60 % 에서 leaf1 의 링크 네 개가 전달한 packet 은 차례로 2,989 / 8 / 6,032 / 3,033개다. <b>hash 가 QP 두 개를 같은 링크에 배정했고, 링크 하나는 거의 쓰이지 않았다.</b> 두 QP 가 충돌한 링크의 부하는 사용률 30 % 에서는 링크 용량의 60 %, 60 % 에서는 120 % 다. 100 % 를 넘으면 전송이 이어지는 동안 queue 가 계속 길어진다. 그래서 전체 용량의 40 % 가 남는데도 packet 의 99 % 가 도착하는 데 2.2초가 걸렸다. 이 글에서는 이 값(P99 지연)으로 비교한다.</p>
+<p>시간이 지나도 해소되지 않는다. hash 는 queue 를 반영하지 않고, QP 의 주소와 port 가 그대로이므로 결과도 같다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>충돌 정도는 QP 의 UDP port 에 따라 달라진다. 이 시험에서는 세 번 모두 같은 port 를 썼다. 이 결과는 네 QP 중 둘이 충돌한 경우이고, port 가 다르면 균등하게 분산될 수도, 셋이 충돌할 수도 있다.</li><li>거의 쓰이지 않은 링크의 packet 몇 개는 BGP packet 이다. packet 간격은 무작위이고, 이후 시험에서도 같은 순서를 쓴다.</li></ul></details>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. adaptive routing 설정</h2>
+<p><code class="nb" translate="no">ars.sh on</code> 을 실행하면 leaf1 과 spine 두 대에 설정이 추가되고 <code class="nb" translate="no">ars.py</code> 가 시작된다. leaf2 는 서버 쪽 포트가 하나뿐이어서 제외했다. leaf1 의 CONFIG_DB 에 저장된 결과는 다음과 같다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh on</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;for k in $(sonic-db-cli CONFIG_DB KEYS &quot;ARS*&quot; | sort); do echo &quot;$k&quot;; echo &quot;    $(sonic-db-cli CONFIG_DB HGETALL &quot;$k&quot;)&quot;; done&#x27;</b>
+ARS_INTERFACES|Ethernet0
+    {&#x27;ars_obj_name&#x27;: &#x27;roce&#x27;}
+ARS_INTERFACES|Ethernet12
+    {&#x27;ars_obj_name&#x27;: &#x27;roce&#x27;}
+ARS_INTERFACES|Ethernet4
+    {&#x27;ars_obj_name&#x27;: &#x27;roce&#x27;}
+ARS_INTERFACES|Ethernet8
+    {&#x27;ars_obj_name&#x27;: &#x27;roce&#x27;}
+ARS_OBJECT|roce
+    {&#x27;assign_mode&#x27;: &#x27;per_packet_quality&#x27;, &#x27;flowlet_idle_time&#x27;: &#x27;256&#x27;}
+ARS_PROFILE|gpu
+    {&#x27;algorithm&#x27;: &#x27;ewma&#x27;, &#x27;sampling_interval&#x27;: &#x27;0.1&#x27;, &#x27;future_load_min_value&#x27;: &#x27;0&#x27;, &#x27;future_load_max_value&#x27;: &#x27;32&#x27;, &#x27;ars_nhg_path_selector_mode&#x27;: &#x27;interface&#x27;, &#x27;default_ars_object&#x27;: &#x27;roce&#x27;}</pre></div>
+<ol class="steps">
+<li><b>ARS_PROFILE</b>: queue 측정 방법. <code class="nb" translate="no">sampling_interval</code> 은 측정 간격(µs), <code class="nb" translate="no">future_load_*</code> 는 quality band 로 나눌 queue 길이의 범위다. 스위치에 하나만 둔다.</li>
+<li><b>ARS_OBJECT</b>: 선택 단위. packet 마다(<code class="nb" translate="no">per_packet_quality</code>) 또는 flowlet 마다(<code class="nb" translate="no">per_flowlet_quality</code>)다. <code class="nb" translate="no">flowlet_idle_time</code> 은 flowlet 에서만 쓴다.</li>
+<li><b>ARS_INTERFACES</b>: 대상 포트. next hop group 의 <b>모든</b> 포트가 여기에 있어야 그 group 에 적용된다. 하나라도 누락된 경우는 9절에서 시험한다.</li>
+</ol>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="CONFIG_DB 의 ARS table 세 개는 ArsOrch 를 거쳐 ASIC 으로, 경로는 RouteOrch 를 거쳐 ASIC 으로 전달된다" style="min-width:820px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="110.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="842.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC</text><rect x="14" y="34" width="192" height="48" rx="4" class="cell e"/><text x="110.0" y="54.0" class="t tb sm keep" text-anchor="middle">ARS_PROFILE</text><text x="110.0" y="70.0" class="t sm" text-anchor="middle">측정 방법: 간격, 범위</text><rect x="14" y="92" width="192" height="48" rx="4" class="cell e"/><text x="110.0" y="112.0" class="t tb sm keep" text-anchor="middle">ARS_OBJECT</text><text x="110.0" y="128.0" class="t sm" text-anchor="middle">선택 단위: packet, flowlet</text><rect x="14" y="150" width="192" height="48" rx="4" class="cell e"/><text x="110.0" y="170.0" class="t tb sm keep" text-anchor="middle">ARS_INTERFACES</text><text x="110.0" y="186.0" class="t sm" text-anchor="middle">대상 포트</text><text x="110.0" y="236.0" class="t tb keep" text-anchor="middle">APPL_DB</text><rect x="14" y="248" width="192" height="48" rx="4" class="cell e"/><text x="110.0" y="268.0" class="t tb sm keep" text-anchor="middle">ROUTE_TABLE</text><text x="110.0" y="284.0" class="t sm" text-anchor="middle">BGP 가 정한 next hop, weight</text><rect x="300" y="34" width="290" height="262" rx="8" class="bx opt none2"/><text x="445.0" y="54.0" class="t tb sm keep" text-anchor="middle">orchagent (swss container)</text><rect x="330" y="84" width="230" height="62" rx="4" class="cell c"/><text x="445.0" y="111.0" class="t tb sm keep" text-anchor="middle">ArsOrch</text><text x="445.0" y="127.0" class="t sm" text-anchor="middle">202611 이미지에는 아직 없다</text><rect x="330" y="206" width="230" height="62" rx="4" class="cell c"/><text x="445.0" y="233.0" class="t tb sm keep" text-anchor="middle">RouteOrch, NhgOrch</text><text x="445.0" y="249.0" class="t sm" text-anchor="middle">next hop group 생성</text><line x1="206.0" y1="58.0" x2="327.0" y2="103.4" class="ar dash" marker-end="url(#ah-v)"/><line x1="206.0" y1="116.0" x2="327.0" y2="115.0" class="ar dash" marker-end="url(#ah-v)"/><line x1="206.0" y1="174.0" x2="327.0" y2="126.6" class="ar dash" marker-end="url(#ah-v)"/><line x1="206.0" y1="272.0" x2="327.0" y2="240.0" class="ar" marker-end="url(#ah-v)"/><line x1="445.0" y1="206.0" x2="445.0" y2="149.0" class="ar dash" marker-end="url(#ah-v)"/><text x="455.0" y="182.0" class="t sm" text-anchor="start">group 이 바뀔 때마다</text><rect x="758" y="34" width="168" height="262" rx="4" class="cell b"/><text x="842.0" y="129.0" class="t sm" text-anchor="middle">포트마다 queue 를 측정</text><text x="842.0" y="145.0" class="t sm" text-anchor="middle"></text><text x="842.0" y="161.0" class="t sm" text-anchor="middle">packet 마다 포트를</text><text x="842.0" y="177.0" class="t sm" text-anchor="middle">선택</text><text x="842.0" y="193.0" class="t sm" text-anchor="middle"></text><text x="842.0" y="209.0" class="t sm" text-anchor="middle">CPU 는 관여하지 않는다</text><line x1="560.0" y1="115.0" x2="755.0" y2="115.0" class="ar dash" marker-end="url(#ah-v)"/><line x1="560.0" y1="237.0" x2="755.0" y2="237.0" class="ar" marker-end="url(#ah-v)"/><text x="674.0" y="104.0" class="t sm" text-anchor="middle">SAI: ARS_PROFILE, ARS</text><text x="674.0" y="226.0" class="t sm" text-anchor="middle">SAI: NEXT_HOP_GROUP</text><path d="M110,296 L110,326 L842,326 L842,299" class="ar" marker-end="url(#ah-v)"/><text x="476.0" y="318.0" class="t sm hl" text-anchor="middle">시험에서는 ars.py 가 CONFIG_DB 와 APPL_DB 를 읽고 ASIC 의 동작을 대신한다</text></svg></div><figcaption>그림 2. SONiC HLD 의 설정 전달 경로. 점선은 아직 merge 되지 않은 부분이다. BGP 가 정한 next hop group 은 지금과 같고, 그 안에서 선택하는 방식만 달라진다.</figcaption></figure>
+<p>SONiC 에서는 이 설정의 <b>설계만 확정됐고 코드는 아직 merge 되지 않았다.</b> 202611 이미지는 CONFIG_DB 에 설정한 값을 저장할 뿐 ASIC 에 전달하지 않는다. 그래서 이 글에서는 <code class="nb" translate="no">ars.py</code> 가 필요하다. 현재 사용할 수 있는 제품의 설정은 다음과 같다. 이름은 달라도 설정 항목은 같다. 대상 포트와 선택 단위(packet 또는 flowlet)다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">제품</th><th scope="col">설정</th><th scope="col">비고</th></tr></thead><tbody><tr><th scope="row">Cumulus Linux 5.19 (NVIDIA Spectrum-4)</th><td data-l="설정">nv set router adaptive-routing state enabled · nv set interface swp51 router adaptive-routing state enabled</td><td data-l="비고">global 과 포트 모두 활성화한다. 설정⁠·해제할 때마다 switchd 를 reload 한다. packet 단위로 선택한다</td></tr><tr><th scope="row">Junos (QFX)</th><td data-l="설정">set forwarding-options enhanced-hash-key ecmp-dlb per-packet · set forwarding-options enhanced-hash-key ecmp-dlb flowlet inactivity-interval 256</td><td data-l="비고">스위치 전체에 적용된다. packet 과 flowlet 중 하나를 선택한다</td></tr><tr><th scope="row">Dell Enterprise SONiC</th><td data-l="설정">ars profile · ars port-profile · ars object · ars bind</td><td data-l="비고">SONiC 커뮤니티의 설계와 구조가 비슷하다. 측정 간격은 1–255 µs</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>SONiC 의 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/ARS/Local_ARS_HLD.md" target="_blank" rel="noopener">Local ARS HLD</a>는 2026년 2월에 merge 되었고, 구현인 <a href="https://github.com/sonic-net/sonic-swss/pull/3597" target="_blank" rel="noopener">sonic-swss #3597</a> 과 관련 PR 은 2026년 12월 26일 현재 open 상태다. HLD 의 기본값은 측정 간격 16 µs, flowlet idle time 256 µs, 방식은 flowlet 이다.</li><li>HLD 에서 <code class="nb" translate="no">sampling_interval</code> 은 1 µs 단위의 정수다. 시험에서는 더 짧은 간격의 효과를 확인하려고 0.1 로 설정했다. <code class="nb" translate="no">future_load_max_value</code> 의 단위는 HLD 에 없어 KB 로 정했다. 0.1 µs 는 시험망의 2 ms 에 해당한다.</li><li>다른 제품의 설정은 <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux</a>, <a href="https://www.juniper.net/documentation/us/en/software/junos/ai-ml-evo/topics/topic-map/dlb-selective.html" target="_blank" rel="noopener">Junos</a>, <a href="https://docs.ansible.com/projects/ansible/latest/collections/dellemc/enterprise_sonic/sonic_ars_module.html" target="_blank" rel="noopener">Dell Enterprise SONiC 의 Ansible 모듈</a> 문서에서 확인했다. 실행해 보지는 않았다. Junos 의 256 은 단위가 µs 인 예시 값이다.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. 설정 후 상태: 경로는 같고 queue 는 짧다</h2>
+<p>3절과 같은 트래픽을 다시 송신한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 load.py send 30 8; python3 load.py send 60 8; python3 load.py send 90 8</b>
+4 queue pairs, 30 % of four cables: 6082 packets in 8 s, 0 lost
+  delay     half of them under 1.7 ms, 99 % under 4.9 ms, the slowest 8.7 ms
+  order     343 packets came after a later one (5.6 %), up to 3 behind
+  by cable  leaf1-spine1 a 1503  leaf1-spine2 a 1514  leaf1-spine1 b 1547  leaf1-spine2 b 1539  spine1-leaf2 a 1536  spine2-leaf2 a 1543  spine1-leaf2 b 1515  spine2-leaf2 b 1516
+4 queue pairs, 60 % of four cables: 12032 packets in 8 s, 0 lost
+  delay     half of them under 2.5 ms, 99 % under 7.4 ms, the slowest 13.6 ms
+  order     2044 packets came after a later one (17.0 %), up to 7 behind
+  by cable  leaf1-spine1 a 2994  leaf1-spine2 a 3034  leaf1-spine1 b 2968  leaf1-spine2 b 3055  spine1-leaf2 a 2961  spine2-leaf2 a 2999  spine1-leaf2 b 3002  spine2-leaf2 b 3096
+4 queue pairs, 90 % of four cables: 17958 packets in 8 s, 0 lost
+  delay     half of them under 4.8 ms, 99 % under 16.1 ms, the slowest 29.4 ms
+  order     6318 packets came after a later one (35.2 %), up to 13 behind
+  by cable  leaf1-spine1 a 4490  leaf1-spine2 a 4500  leaf1-spine1 b 4481  leaf1-spine2 b 4506  spine1-leaf2 a 4481  spine2-leaf2 a 4506  spine1-leaf2 b 4490  spine2-leaf2 b 4508</pre></div>
+<figure class="plate"><div class="legend"><span><i class="node"></i>adaptive routing</span><span><i class="ctl"></i>ECMP</span></div><div class="fig-scroll"><svg viewBox="0 0 940 250" role="img" aria-label="ECMP 는 사용률 30, 60, 90 % 에서 지연이 크게 늘고, adaptive routing 은 조금만 늘어난다" style="min-width:780px"><line x1="250.0" y1="30" x2="250.0" y2="204" class="grid"/><text x="250.0" y="222.0" class="t sm tn" text-anchor="middle">1 ms</text><text x="250.0" y="240.0" class="t sm tn" text-anchor="middle">0.05 µs</text><line x1="412.5" y1="30" x2="412.5" y2="204" class="grid"/><text x="412.5" y="222.0" class="t sm tn" text-anchor="middle">10 ms</text><text x="412.5" y="240.0" class="t sm tn" text-anchor="middle">0.5 µs</text><line x1="575.0" y1="30" x2="575.0" y2="204" class="grid"/><text x="575.0" y="222.0" class="t sm tn" text-anchor="middle">100 ms</text><text x="575.0" y="240.0" class="t sm tn" text-anchor="middle">5 µs</text><line x1="737.5" y1="30" x2="737.5" y2="204" class="grid"/><text x="737.5" y="222.0" class="t sm tn" text-anchor="middle">1,000 ms</text><text x="737.5" y="240.0" class="t sm tn" text-anchor="middle">50 µs</text><line x1="900.0" y1="30" x2="900.0" y2="204" class="grid"/><text x="900.0" y="222.0" class="t sm tn" text-anchor="middle">10,000 ms</text><text x="900.0" y="240.0" class="t sm tn" text-anchor="middle">500 µs</text><text x="14.0" y="222.0" class="t sm" text-anchor="start">시험망에서 측정한 값</text><text x="14.0" y="240.0" class="t sm" text-anchor="start">400 Gbit/s 로 환산한 값</text><text x="14.0" y="57.0" class="t tb sm keep" text-anchor="start">uplink 사용률 30 %</text><line x1="362.2" y1="52" x2="411.1" y2="52" class="grid"/><circle cx="362.2" cy="52" r="7" class="dot node"/><circle cx="411.1" cy="52" r="7" class="dot ctl"/><text x="362.2" y="38.0" class="t sm tn hl" text-anchor="middle">4.9 ms</text><text x="411.1" y="38.0" class="t sm tn hl" text-anchor="middle">9.8 ms</text><text x="14.0" y="115.0" class="t tb sm keep" text-anchor="start">uplink 사용률 60 %</text><line x1="391.3" y1="110" x2="793.3" y2="110" class="grid"/><circle cx="391.3" cy="110" r="7" class="dot node"/><circle cx="793.3" cy="110" r="7" class="dot ctl"/><text x="391.3" y="96.0" class="t sm tn hl" text-anchor="middle">7.4 ms</text><text x="793.3" y="96.0" class="t sm tn hl" text-anchor="middle">2,204 ms</text><text x="14.0" y="173.0" class="t tb sm keep" text-anchor="start">uplink 사용률 90 %</text><line x1="446.1" y1="168" x2="873.5" y2="168" class="grid"/><circle cx="446.1" cy="168" r="7" class="dot node"/><circle cx="873.5" cy="168" r="7" class="dot ctl"/><text x="446.1" y="154.0" class="t sm tn hl" text-anchor="middle">16.1 ms</text><text x="873.5" y="154.0" class="t sm tn hl" text-anchor="middle">6,874 ms</text></svg></div><figcaption>그림 3. P99 지연. packet 의 99 % 가 이 시간 안에 도착했다. 가로축은 log scale 이다. ECMP 에서는 사용률 60 % 에서도 QP 두 개가 충돌한 링크의 queue 가 계속 길어진다. 측정 시간이 8초보다 길었다면 값도 더 커진다.</figcaption></figure>
+<p>링크 여덟 개가 모두 균등하게 쓰였다. 사용률 90 % 에서도 packet 의 99 % 가 16 ms 안에 도착했다. packet 하나의 전송 시간의 10배이고, 400 Gbit/s 로 환산하면 0.8 µs 정도다. 대신 <code class="nb" translate="no">order</code> 줄에 0이 아닌 값이 나온다. 사용률 90 % 에서는 packet 의 35 % 가 나중에 송신한 packet 보다 늦게 도착했다. 이 문제는 8절에서 다룬다.</p>
+<p>스위치의 상태도 확인한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh state; ./ecmp.sh paths</b>
+leaf1   {&quot;mode&quot;: &quot;per_packet_quality&quot;, &quot;weight&quot;: {&quot;Ethernet4&quot;: 1, &quot;Ethernet12&quot;: 1, &quot;Ethernet0&quot;: 1, &quot;Ethernet8&quot;: 1}, &quot;sent&quot;: {&quot;Ethernet8&quot;: 8973, &quot;Ethernet12&quot;: 9088, &quot;Ethernet4&quot;: 9036, &quot;Ethernet0&quot;: 8975}, &quot;longest_ms&quot;: {&quot;Ethernet8&quot;: 22.0, &quot;Ethernet12&quot;: 24.5, &quot;Ethernet4&quot;: 19.7, &quot;Ethernet0&quot;: 28.7}, &quot;moved&quot;: 0}
+spine1  {&quot;mode&quot;: &quot;per_packet_quality&quot;, &quot;weight&quot;: {&quot;Ethernet4&quot;: 1, &quot;Ethernet12&quot;: 1}, &quot;sent&quot;: {&quot;Ethernet4&quot;: 8957, &quot;Ethernet12&quot;: 8991}, &quot;longest_ms&quot;: {&quot;Ethernet4&quot;: 6.5, &quot;Ethernet12&quot;: 6.6}, &quot;moved&quot;: 0}
+spine2  {&quot;mode&quot;: &quot;per_packet_quality&quot;, &quot;weight&quot;: {&quot;Ethernet4&quot;: 1, &quot;Ethernet12&quot;: 1}, &quot;sent&quot;: {&quot;Ethernet12&quot;: 9098, &quot;Ethernet4&quot;: 9026}, &quot;longest_ms&quot;: {&quot;Ethernet12&quot;: 6.5, &quot;Ethernet4&quot;: 6.2}, &quot;moved&quot;: 0}
+172.16.64.2/31 nhid 145 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::2060:53ff:fe0c:64cd dev Ethernet4 weight 1
+	nexthop via inet6 fe80::2091:a6ff:fec3:70c0 dev Ethernet0 weight 1
+	nexthop via inet6 fe80::2091:a6ff:fec3:70c0 dev Ethernet8 weight 1
+	nexthop via inet6 fe80::2060:53ff:fe0c:64cd dev Ethernet12 weight 1</pre></div>
+<p>아래쪽의 routing table 은 3절과 같다. next hop 네 개, weight 1 도 그대로다. <b>BGP 와 kernel 의 상태로는 adaptive routing 의 활성화 여부를 알 수 없다.</b> 달라진 것은 <code class="nb" translate="no">sent</code> 와 <code class="nb" translate="no">longest_ms</code> 다. leaf1 의 네 포트가 8,973–9,088개씩 송신했고, queue 의 최대 길이도 29 ms 분량이다. 실제 스위치에서는 포트별 트래픽 counter 와 queue watermark 로 같은 내용을 확인한다.</p>
+</section>
+<section id="choose" aria-labelledby="h-choose"><h2 id="h-choose">6. 포트 선택 알고리즘: 측정 간격과 quality band</h2>
+<p>모든 packet 에서 전체 포트의 queue 길이를 정확히 비교하는 방식(join the shortest queue)은 초당 packet 수억 개를 처리하는 ASIC 에서 그대로 구현하기 어렵다. 그래서 ASIC 은 <b>일정한 간격으로 queue 길이를 측정하고(sampling), 몇 개의 quality band 로 양자화한 다음(quantization), 가장 낮은 band 의 포트 가운데 하나를 무작위로 선택한다.</b> 측정 간격과 band 의 폭이 결과를 결정한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 246" role="img" aria-label="포트 네 개의 queue 길이와 band 여덟 개. band 0 에 있는 포트 2와 4가 후보다" style="min-width:780px"><line x1="250" y1="200" x2="850" y2="200" class="grid"/><text x="238.0" y="194.0" class="t sm tn" text-anchor="end">band 0</text><line x1="250" y1="180" x2="850" y2="180" class="grid"/><text x="238.0" y="174.0" class="t sm tn" text-anchor="end">band 1</text><line x1="250" y1="160" x2="850" y2="160" class="grid"/><text x="238.0" y="154.0" class="t sm tn" text-anchor="end">band 2</text><line x1="250" y1="140" x2="850" y2="140" class="grid"/><text x="238.0" y="134.0" class="t sm tn" text-anchor="end">band 3</text><line x1="250" y1="120" x2="850" y2="120" class="grid"/><text x="238.0" y="114.0" class="t sm tn" text-anchor="end">band 4</text><line x1="250" y1="100" x2="850" y2="100" class="grid"/><text x="238.0" y="94.0" class="t sm tn" text-anchor="end">band 5</text><line x1="250" y1="80" x2="850" y2="80" class="grid"/><text x="238.0" y="74.0" class="t sm tn" text-anchor="end">band 6</text><line x1="250" y1="60" x2="850" y2="60" class="grid"/><text x="238.0" y="54.0" class="t sm tn" text-anchor="end">band 7</text><line x1="250" y1="40" x2="850" y2="40" class="grid"/><text x="14.0" y="54.0" class="t sm" text-anchor="start">queue 가 길다</text><text x="14.0" y="194.0" class="t sm" text-anchor="start">queue 가 짧다</text><rect x="280" y="132.0" width="90" height="68.0" class="bar task2"/><text x="325.0" y="220.0" class="t tb sm keep" text-anchor="middle">포트 1</text><text x="325.0" y="238.0" class="t sm" text-anchor="middle">—</text><rect x="430" y="194.0" width="90" height="6.0" class="bar solid"/><text x="475.0" y="220.0" class="t tb sm keep" text-anchor="middle">포트 2</text><text x="475.0" y="238.0" class="t tb sm keep" text-anchor="middle">후보</text><rect x="580" y="76.0" width="90" height="124.0" class="bar task2"/><text x="625.0" y="220.0" class="t tb sm keep" text-anchor="middle">포트 3</text><text x="625.0" y="238.0" class="t sm" text-anchor="middle">—</text><rect x="730" y="184.0" width="90" height="16.0" class="bar solid"/><text x="775.0" y="220.0" class="t tb sm keep" text-anchor="middle">포트 4</text><text x="775.0" y="238.0" class="t tb sm keep" text-anchor="middle">후보</text></svg></div><figcaption>그림 4. 포트 선택 방법. queue 길이를 몇 개의 band 로 나누고, 가장 낮은 band 에 있는 포트 가운데 하나를 무작위로 선택한다. 이 그림에서는 포트 2와 4가 후보다. 두 queue 의 길이가 조금 다르지만 같은 band 이므로 동일하게 취급한다.</figcaption></figure>
+<p>queue 를 참조하는 효과를 확인하려고, queue 를 참조하지 않고 무작위로 선택하게 한다(<code class="nb" translate="no">per_packet_random</code>). 사용률은 90 % 다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh mode per_packet_random; python3 load.py send 90 8</b>
+4 queue pairs, 90 % of four cables: 17958 packets in 8 s, 0 lost
+  delay     half of them under 12.2 ms, 99 % under 63.9 ms, the slowest 83.5 ms
+  order     10808 packets came after a later one (60.2 %), up to 51 behind
+  by cable  leaf1-spine1 a 4491  leaf1-spine2 a 4407  leaf1-spine1 b 4532  leaf1-spine2 b 4547  spine1-leaf2 a 4527  spine2-leaf2 a 4457  spine1-leaf2 b 4496  spine2-leaf2 b 4503</pre></div>
+<p>P99 지연이 16 ms 에서 64 ms 로 늘었다. 그래도 ECMP 의 6,874 ms 보다는 훨씬 짧다. <b>효과의 대부분은 packet 단위로 분산하는 데서 나오고, queue 까지 참조하면 다시 4분의 1로 줄어든다.</b></p>
+<h3>측정 간격이 길면 무작위 선택보다 나쁘다</h3>
+<p>이제 측정 간격을 1 µs 와 16 µs 로 늘린다. 16 µs 는 SONiC HLD 의 기본값이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh mode per_packet_quality; ./ars.sh sample 1; python3 load.py send 90 8; ./ars.sh sample 16; python3 load.py send 90 8</b>
+4 queue pairs, 90 % of four cables: 17958 packets in 8 s, 0 lost
+  delay     half of them under 31.4 ms, 99 % under 80.6 ms, the slowest 104.8 ms
+  order     12529 packets came after a later one (69.8 %), up to 57 behind
+  by cable  leaf1-spine1 a 4580  leaf1-spine2 a 4513  leaf1-spine1 b 4491  leaf1-spine2 b 4397  spine1-leaf2 a 4506  spine2-leaf2 a 4425  spine1-leaf2 b 4566  spine2-leaf2 b 4491
+4 queue pairs, 90 % of four cables: 17958 packets in 8 s, 0 lost
+  delay     half of them under 284.9 ms, 99 % under 990.0 ms, the slowest 1215.1 ms
+  order     13801 packets came after a later one (76.9 %), up to 584 behind
+  by cable  leaf1-spine1 a 4767  leaf1-spine2 a 4451  leaf1-spine1 b 4419  leaf1-spine2 b 4340  spine1-leaf2 a 4638  spine2-leaf2 a 4290  spine1-leaf2 b 4548  spine2-leaf2 b 4505</pre></div>
+<p>16 µs 에서는 P99 지연이 990 ms 로, 무작위로 선택할 때의 15배다. 측정한 뒤 다음 측정까지는 같은 값을 쓰므로, 그동안 도착한 packet 이 직전 측정에서 가장 짧았던 queue 로 집중된다. 다음 측정에서는 그 queue 가 가장 길어지고 트래픽 전체가 다른 포트로 이동한다. <b>측정값이 오래될수록 가장 짧은 queue 를 선택하는 방식이 오히려 불균형을 키운다.</b></p>
+<p>간격은 그대로 두고 band 의 폭만 넓힌다. 마지막 band 의 시작을 32 KB 에서 2,048 KB 로 바꾸면, 보통의 queue 는 모두 band 0 이 된다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh sample 16 2048; python3 load.py send 90 8</b>
+4 queue pairs, 90 % of four cables: 17958 packets in 8 s, 0 lost
+  delay     half of them under 11.3 ms, 99 % under 45.7 ms, the slowest 58.6 ms
+  order     10624 packets came after a later one (59.2 %), up to 40 behind
+  by cable  leaf1-spine1 a 4530  leaf1-spine2 a 4462  leaf1-spine1 b 4569  leaf1-spine2 b 4425  spine1-leaf2 a 4653  spine2-leaf2 a 4468  spine1-leaf2 b 4447  spine2-leaf2 b 4418</pre></div>
+<p>46 ms 로 다시 줄었다. 무작위로 선택할 때와 비슷하다. 모든 포트가 같은 band 여서 사실상 무작위로 선택하기 때문이다. 대신 queue 를 참조하는 이점도 없어졌다.</p>
+<p>시험망의 uplink 는 네 개뿐이다. 참조 설계의 leaf 처럼 36개일 때의 결과를 <code class="nb" translate="no">jsq.py</code> 로 계산했다. 망 전체가 아니라 leaf 하나만 계산하며, 결과는 시험망과 달리 400 Gbit/s 기준의 실제 시간이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 jsq.py 36 90</b>
+36 uplinks, 90% busy: 99 % of the packets wait less than ... us
+a look every       last band 32 KB    last band 256 KB   last band 2048 KB
+    0.1 us                    0.41                0.74                1.77
+   0.25 us                    1.11                0.77                1.77
+    0.5 us                    4.08                0.82                1.77
+      1 us                   22.30                0.96                1.77
+      4 us                  118.01              116.31                1.77
+     16 us                  484.34              476.72                1.77
+  at random                   1.77</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 300" role="img" aria-label="측정 간격이 길어지면 짧은 queue 를 선택하는 방식의 대기 시간이 무작위 선택보다 수백 배 길어진다" style="min-width:780px"><line x1="110" y1="250.0" x2="700" y2="250.0" class="grid"/><text x="100.0" y="254.0" class="t sm tn" text-anchor="end">0.1 µs</text><line x1="110" y1="196.5" x2="700" y2="196.5" class="grid"/><text x="100.0" y="200.5" class="t sm tn" text-anchor="end">1 µs</text><line x1="110" y1="143.0" x2="700" y2="143.0" class="grid"/><text x="100.0" y="147.0" class="t sm tn" text-anchor="end">10 µs</text><line x1="110" y1="89.5" x2="700" y2="89.5" class="grid"/><text x="100.0" y="93.5" class="t sm tn" text-anchor="end">100 µs</text><line x1="110" y1="36.0" x2="700" y2="36.0" class="grid"/><text x="100.0" y="40.0" class="t sm tn" text-anchor="end">1000 µs</text><text x="110.0" y="270.0" class="t sm tn" text-anchor="middle">0.1</text><text x="216.5" y="270.0" class="t sm tn" text-anchor="middle">0.25</text><text x="297.1" y="270.0" class="t sm tn" text-anchor="middle">0.5</text><text x="377.7" y="270.0" class="t sm tn" text-anchor="middle">1</text><text x="538.8" y="270.0" class="t sm tn" text-anchor="middle">4</text><text x="700.0" y="270.0" class="t sm tn" text-anchor="middle">16</text><text x="405.0" y="292.0" class="t sm" text-anchor="middle">queue 측정 간격 (µs)</text><text x="14.0" y="13.0" class="t tb sm keep" text-anchor="start">P99 대기 시간</text><polyline points="110.0,217.2 216.5,194.1 297.1,163.8 377.7,124.4 538.8,85.7 700.0,52.8" class="ln a"/><circle cx="110.0" cy="217.2" r="4.5" class="dot node"/><circle cx="216.5" cy="194.1" r="4.5" class="dot node"/><circle cx="297.1" cy="163.8" r="4.5" class="dot node"/><circle cx="377.7" cy="124.4" r="4.5" class="dot node"/><circle cx="538.8" cy="85.7" r="4.5" class="dot node"/><circle cx="700.0" cy="52.8" r="4.5" class="dot node"/><polyline points="110.0,203.5 216.5,202.6 297.1,201.1 377.7,197.4 538.8,86.0 700.0,53.2" class="ln c"/><circle cx="110.0" cy="203.5" r="4.5" class="dot ctl"/><circle cx="216.5" cy="202.6" r="4.5" class="dot ctl"/><circle cx="297.1" cy="201.1" r="4.5" class="dot ctl"/><circle cx="377.7" cy="197.4" r="4.5" class="dot ctl"/><circle cx="538.8" cy="86.0" r="4.5" class="dot ctl"/><circle cx="700.0" cy="53.2" r="4.5" class="dot ctl"/><line x1="110" y1="183.2" x2="700" y2="183.2" class="gone"/><text x="712.0" y="46.8" class="t tb sm keep" text-anchor="start">좁은 band (32 KB 까지)</text><text x="712.0" y="69.2" class="t tb sm keep" text-anchor="start">중간 band (256 KB 까지)</text><text x="712.0" y="179.2" class="t tb sm keep" text-anchor="start">무작위 선택</text><text x="712.0" y="196.2" class="t sm" text-anchor="start">넓은 band (2 MB)도 같다</text></svg></div><figcaption>그림 5. 계산 결과. 400 Gbit/s uplink 36개의 사용률이 90 % 일 때 leaf 에서의 queue 대기 시간이다. 두 축 모두 log scale 이다. 측정 간격이 길면 가장 짧은 queue 를 선택하는 방식이 무작위 선택보다 나빠진다.</figcaption></figure>
+<p>uplink 가 많을수록 집중도 심하다. 같은 1 µs 동안 더 많은 packet 이 도착해 같은 포트로 집중되기 때문이다. 표에서 세 가지를 확인할 수 있다. <b>(1)</b> queue 를 0.1 µs 마다 측정하면 좁은 band 가 가장 좋다(0.41 µs). <b>(2)</b> 1 µs 마다 측정하면 중간 band 가 좋고(0.96 µs), 좁은 band 는 무작위보다 나쁘다(22 µs). <b>(3)</b> 측정 간격이 4 µs 이상이면 band 를 넓혀 무작위에 가깝게 선택하는 편이 낫다. <b>측정 간격과 band 의 폭은 함께 정해야 하는 값이다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X 논문</a> 4.1절에 따르면 Spectrum 스위치는 queue 길이를 1 µs 보다 짧은 간격으로 측정하고 양자화(quantized)해 비교한다. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux 문서</a>에는 포트 선택의 갱신 주기가 1 µs 이고 변경할 수 없다고 되어 있다. Spectrum-X 논문의 그림 1b 에서는 포트 256개일 때 지연 100 ns 에서는 queue 가 짧고, 1 µs 에서는 거의 5배가 되며, 2.5 µs 에서는 더 늘지 않는다. 논문은 그 이유를 이때의 선택이 사실상 무작위이기 때문이라고 설명한다. 이 글의 계산에서는 무작위보다 더 나빠지므로 논문과 다르다. ASIC 이 측정 사이에 직접 송신한 packet 을 더해 보정하거나, 집중을 방지하는 다른 방법을 쓸 수도 있다. 제조사의 세부 방식은 공개되어 있지 않다.</li><li><code class="nb" translate="no">jsq.py</code> 에서는 packet 이 서로 독립적으로, 무작위로 도착한다고 가정했다. 실제 GPU 트래픽은 동시에 시작하므로 queue 가 더 길어질 수 있다. 절대값보다 측정 간격과 band 폭의 관계를 보기 위한 계산이다.</li><li>스위치에 따라 queue 길이뿐 아니라 최근의 링크 사용률도 함께 반영한다. Junos 에서는 <a href="https://www.juniper.net/documentation/us/en/software/junos/ai-ml-evo/topics/topic-map/dlb-selective.html" target="_blank" rel="noopener">둘의 비율을 설정할 수 있고</a>, SONiC HLD 에서는 링크 사용률이 <code class="nb" translate="no">past_load</code>, queue 길이가 <code class="nb" translate="no">future_load</code> 에 해당한다. 시험의 <code class="nb" translate="no">ars.py</code> 는 queue 만 참조한다.</li></ul></details>
+</section>
+<section id="flowlet" aria-labelledby="h-flowlet"><h2 id="h-flowlet">7. Flowlet: 순서를 유지하는 경로 변경</h2>
+<p>packet 마다 선택하면 reordering 이 생긴다. flowlet 방식은 <b>idle time 보다 긴 gap 뒤에 오는 packet 에서만 경로를 다시 선택한다.</b> gap 으로 구분되는 연속된 packet 묶음이 flowlet 이다. 순서가 유지되려면 idle time 이 경로 간 지연 차이보다 길어야 한다. 그보다 짧으면 새 링크로 보낸 packet 이 먼저 보낸 packet 을 추월할 수 있다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 280" role="img" aria-label="idle time 이 길면 flow 의 경로가 바뀌지 않고, 적당하면 긴 gap 뒤에 바뀌며, 짧으면 reordering 이 생길 수 있다" style="min-width:780px"><text x="14.0" y="40.0" class="t tb sm keep" text-anchor="start">한 flow 의 packet</text><rect x="250" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="267" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="284" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="301" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="318" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="335" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="352" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="369" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="510" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="527" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="544" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="561" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="578" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="595" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="612" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="629" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="690" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="707" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="724" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="741" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="758" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="775" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="792" y="24" width="14" height="22" rx="2" class="cell a"/><rect x="809" y="24" width="14" height="22" rx="2" class="cell a"/><line x1="388" y1="35" x2="508" y2="35" class="ar"/><line x1="648" y1="35" x2="688" y2="35" class="ar"/><text x="448.0" y="14.0" class="t sm" text-anchor="middle">긴 gap</text><text x="668.0" y="14.0" class="t sm" text-anchor="middle">짧은 gap</text><text x="14.0" y="100.0" class="t tb sm keep" text-anchor="start">idle time 이 길면</text><text x="14.0" y="117.0" class="t sm" text-anchor="start">경로 변경 기회가 없다. ECMP 와 같다</text><rect x="250" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="267" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="284" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="301" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="318" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="335" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="352" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="369" y="88" width="14" height="22" rx="2" class="cell b"/><text x="318.0" y="128.0" class="t sm" text-anchor="middle">링크 1</text><rect x="510" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="527" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="544" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="561" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="578" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="595" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="612" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="629" y="88" width="14" height="22" rx="2" class="cell b"/><text x="578.0" y="128.0" class="t sm" text-anchor="middle">링크 1</text><rect x="690" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="707" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="724" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="741" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="758" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="775" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="792" y="88" width="14" height="22" rx="2" class="cell b"/><rect x="809" y="88" width="14" height="22" rx="2" class="cell b"/><text x="758.0" y="128.0" class="t sm" text-anchor="middle">링크 1</text><text x="14.0" y="172.0" class="t tb sm keep" text-anchor="start">idle time 이 적당하면</text><text x="14.0" y="189.0" class="t sm" text-anchor="start">긴 gap 뒤에만 변경한다</text><rect x="250" y="160" width="14" height="22" rx="2" class="cell b"/><rect x="267" y="160" width="14" height="22" rx="2" class="cell b"/><rect x="284" y="160" width="14" height="22" rx="2" class="cell b"/><rect x="301" y="160" width="14" height="22" rx="2" class="cell b"/><rect x="318" y="160" width="14" height="22" rx="2" class="cell b"/><rect x="335" y="160" width="14" height="22" rx="2" class="cell b"/><rect x="352" y="160" width="14" height="22" rx="2" class="cell b"/><rect x="369" y="160" width="14" height="22" rx="2" class="cell b"/><text x="318.0" y="200.0" class="t sm" text-anchor="middle">링크 1</text><rect x="510" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="527" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="544" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="561" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="578" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="595" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="612" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="629" y="160" width="14" height="22" rx="2" class="cell c"/><text x="578.0" y="200.0" class="t sm" text-anchor="middle">링크 3</text><rect x="690" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="707" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="724" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="741" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="758" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="775" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="792" y="160" width="14" height="22" rx="2" class="cell c"/><rect x="809" y="160" width="14" height="22" rx="2" class="cell c"/><text x="758.0" y="200.0" class="t sm" text-anchor="middle">링크 3</text><text x="14.0" y="244.0" class="t tb sm keep" text-anchor="start">idle time 이 짧으면</text><text x="14.0" y="261.0" class="t sm" text-anchor="start">앞의 packet 을 추월할 수 있다</text><rect x="250" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="267" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="284" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="301" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="318" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="335" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="352" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="369" y="232" width="14" height="22" rx="2" class="cell b"/><text x="318.0" y="272.0" class="t sm" text-anchor="middle">링크 1</text><rect x="510" y="232" width="14" height="22" rx="2" class="cell c"/><rect x="527" y="232" width="14" height="22" rx="2" class="cell c"/><rect x="544" y="232" width="14" height="22" rx="2" class="cell c"/><rect x="561" y="232" width="14" height="22" rx="2" class="cell c"/><rect x="578" y="232" width="14" height="22" rx="2" class="cell c"/><rect x="595" y="232" width="14" height="22" rx="2" class="cell c"/><rect x="612" y="232" width="14" height="22" rx="2" class="cell c"/><rect x="629" y="232" width="14" height="22" rx="2" class="cell c"/><text x="578.0" y="272.0" class="t sm" text-anchor="middle">링크 3</text><rect x="690" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="707" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="724" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="741" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="758" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="775" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="792" y="232" width="14" height="22" rx="2" class="cell b"/><rect x="809" y="232" width="14" height="22" rx="2" class="cell b"/><text x="758.0" y="272.0" class="t sm" text-anchor="middle">링크 1</text></svg></div><figcaption>그림 6. flowlet 방식. flow 의 gap 이 idle time 보다 길 때만 다른 링크로 변경한다. idle time 은 경로 간 지연 차이보다 길고, 실제 gap 보다 짧아야 한다.</figcaption></figure>
+<p>이번에는 QP 마다 packet 50개를 링크 하나의 속도로 연속 송신한 뒤 약 54 ms 동안 송신을 멈춘다. 200 KB 메시지를 보내고 실제 시간으로 2.7 µs 의 gap 을 두는 것과 같다. 먼저 idle time 을 SONiC HLD 의 기본값인 256 µs 로 두고, 그다음 0.5 µs 로 줄이고, 마지막으로 packet 단위로 선택하게 한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh mode per_flowlet_quality; python3 load.py message 60 8 50</b>
+4 queue pairs, 60 % of four cables: 11900 packets in 8 s, 0 lost, pauses of about 54 ms
+  delay     half of them under 5.0 ms, 99 % under 1648.5 ms, the slowest 1705.3 ms
+  order     0 packets came after a later one (0.0 %)
+  by cable  leaf1-spine1 a 6005  leaf1-spine2 a 2959  leaf1-spine1 b 2959  leaf1-spine2 b 5  spine1-leaf2 a 6009  spine2-leaf2 a 2959  spine1-leaf2 b 2956  spine2-leaf2 b 7
+<span class="pr">pc# </span><b>./ars.sh idle 0.5; python3 load.py message 60 8 50</b>
+4 queue pairs, 60 % of four cables: 11900 packets in 8 s, 0 lost, pauses of about 54 ms
+  delay     half of them under 23.3 ms, 99 % under 123.6 ms, the slowest 177.1 ms
+  order     921 packets came after a later one (7.7 %), up to 56 behind
+  by cable  leaf1-spine1 a 3154  leaf1-spine2 a 3207  leaf1-spine1 b 2757  leaf1-spine2 b 2804  spine1-leaf2 a 2907  spine2-leaf2 a 2958  spine1-leaf2 b 3004  spine2-leaf2 b 3058
+<span class="pr">pc# </span><b>./ars.sh mode per_packet_quality; python3 load.py message 60 8 50</b>
+4 queue pairs, 60 % of four cables: 11900 packets in 8 s, 0 lost, pauses of about 54 ms
+  delay     half of them under 2.8 ms, 99 % under 9.5 ms, the slowest 14.3 ms
+  order     2233 packets came after a later one (18.8 %), up to 6 behind
+  by cable  leaf1-spine1 a 2983  leaf1-spine2 a 3041  leaf1-spine1 b 2933  leaf1-spine2 b 2967  spine1-leaf2 a 2938  spine2-leaf2 a 3021  spine1-leaf2 b 2978  spine2-leaf2 b 2990</pre></div>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">방식</th><th scope="col">P99 지연</th><th scope="col">out-of-order</th></tr></thead><tbody><tr><th scope="row">flowlet, idle time 256 µs</th><td data-l="P99 지연">1,648 ms</td><td data-l="out-of-order">0 %</td></tr><tr><th scope="row">flowlet, idle time 0.5 µs</th><td data-l="P99 지연">124 ms</td><td data-l="out-of-order">7.7 %</td></tr><tr><th scope="row">packet 마다</th><td data-l="P99 지연">9.5 ms</td><td data-l="out-of-order">18.8 %</td></tr></tbody></table></div>
+<p>256 µs 에서는 경로가 한 번도 바뀌지 않았다. 이 시험의 QP 에는 그만큼 긴 gap 이 없기 때문이다. 이때 <b>flowlet 방식은 ECMP 와 같다.</b> 0.5 µs 로 줄이면 지연은 크게 줄지만, 경로 간 지연 차이가 0.5 µs 보다 클 때가 있어서 packet 의 7.7 % 가 out-of-order 로 도착했다. 순서를 유지한다는 장점이 없어진 것이다.</p>
+<p>flowlet 의 장점은 <b>NIC 를 변경하지 않아도 된다</b>는 것이다. Juniper 가 ConnectX NIC 를 쓰는 AI 망으로 검증한 설계(JVD)에서는 QFX leaf 와 spine 에 모두 이 방식을 쓰고, idle time 은 128 µs 다. 다만 효과는 flow 에 gap 이 얼마나 자주 생기는가에 달려 있다. RDMA NIC 는 하드웨어의 rate shaping 으로 packet 을 연속으로 송신하므로, <a href="https://www.comp.nus.edu.sg/~lijl/papers/conweave-sigcomm23.pdf" target="_blank" rel="noopener">ConWeave 논문</a>(SIGCOMM 2023)의 측정에서 RDMA 트래픽에는 TCP 보다 flowlet 이 훨씬 적었다. NIC 가 out-of-order packet 을 수신할 수 있다면 packet 단위로 선택하는 편이 낫다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>Junos 문서에서는 inactivity interval 을 <a href="https://www.juniper.net/documentation/us/en/software/junos/ai-ml-evo/topics/topic-map/dlb-selective.html" target="_blank" rel="noopener">망의 최대 지연 차이보다 크게 설정하도록</a> 권장한다. gap 이 없는 flow 도 더 나은 링크가 있으면 경로를 변경하는 기능(reactive path rebalancing)이 따로 있고, 이때 reordering 이 생길 수 있다는 설명도 있다.</li><li>Juniper 의 설계는 <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-apstra-nvidia-weka/jvd-ai-dc-apstra-nvidia-weka.pdf" target="_blank" rel="noopener">AI Data Center Network with Juniper Apstra, NVIDIA GPUs, ConnectX NIC, and Weka Storage</a>(2026년 3월)이다. RoCE 에는 gap 이 적어 flowlet 의 효과가 작다는 설명은 <a href="https://hpcrl.github.io/ICS2025-webpage/program/Proceedings_ICS25/ics25-33.pdf" target="_blank" rel="noopener">China Telecom 의 논문</a>(ICS 2025)에도 있다. GPU 는 계산하는 동안에는 송신하지 않으므로 송신을 재개할 때마다 포트를 새로 선택할 수 있다. 하지만 모든 GPU 가 동시에 시작하면 그 순간의 queue 는 모두 비어 있어, queue 길이를 기준으로 선택하기 어렵다. 마지막 두 문장은 측정 결과가 아니라 내 해석이다.</li><li>flowlet 방식에서는 스위치가 flow 마다 마지막 packet 의 시각과 포트를 table 에 저장해야 한다. Junos 문서에 따르면 이 table 의 entry 는 32,768개이고 모든 ECMP group 이 공유한다. packet 단위에서는 이 table 이 필요 없다.</li></ul></details>
+</section>
+<section id="order" aria-labelledby="h-order"><h2 id="h-order">8. packet 순서와 NIC: 수신 측이 지원하지 않을 때</h2>
+<p>지금까지는 도착한 packet 을 집계하기만 했다. 실제 RDMA 에서는 수신 측 NIC 가 packet 을 GPU 메모리에 쓴다. 이때 <b>out-of-order packet 의 처리 방식에 따라 adaptive routing 의 효과가 달라진다.</b> QP 네 개로 5 MB 씩 RDMA write 를 하고, 모두 끝날 때까지의 소요 시간을 측정한다. <code class="nb" translate="no">any</code> 는 out-of-order 수신을 지원하는 NIC 이고, <code class="nb" translate="no">ordered</code> 는 in-order 수신만 지원하는 NIC 다. 먼저 ECMP 로, 그다음 adaptive routing 으로 송신한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh off; python3 load.py write any 20; python3 load.py write ordered 20</b>
+4 writes, 20.0 MB in all, NIC takes packets in any order: done after 4.05 s
+  5000 packets needed, 5017 sent
+  by cable  leaf1-spine1 a 1255  leaf1-spine2 a 4  leaf1-spine1 b 2517  leaf1-spine2 b 1251  spine1-leaf2 a 1256  spine2-leaf2 a 1254  spine1-leaf2 b 2506  spine2-leaf2 b 4
+4 writes, 20.0 MB in all, NIC takes packets only in order: done after 4.05 s
+  5000 packets needed, 5017 sent
+  by cable  leaf1-spine1 a 1254  leaf1-spine2 a 2  leaf1-spine1 b 2518  leaf1-spine2 b 1253  spine1-leaf2 a 1254  spine2-leaf2 a 1252  spine1-leaf2 b 2508  spine2-leaf2 b 3
+<span class="pr">pc# </span><b>./ars.sh on; python3 load.py write any 20; python3 load.py write ordered 20</b>
+4 writes, 20.0 MB in all, NIC takes packets in any order: done after 2.58 s
+  5000 packets needed, 5000 sent
+  by cable  leaf1-spine1 a 1274  leaf1-spine2 a 1257  leaf1-spine1 b 1249  leaf1-spine2 b 1224  spine1-leaf2 a 1258  spine2-leaf2 a 1244  spine1-leaf2 b 1268  spine2-leaf2 b 1239
+4 writes, 20.0 MB in all, NIC takes packets only in order: done after 4.33 s
+  5000 packets needed, 8354 sent
+  by cable  leaf1-spine1 a 2058  leaf1-spine2 a 2128  leaf1-spine1 b 2110  leaf1-spine2 b 2069  spine1-leaf2 a 2080  spine2-leaf2 a 2097  spine1-leaf2 b 2087  spine2-leaf2 b 2100</pre></div>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">NIC</th><th scope="col">ECMP</th><th scope="col">adaptive routing</th><th scope="col">adaptive routing 에서 송신한 packet</th></tr></thead><tbody><tr><th scope="row">out-of-order 수신</th><td data-l="ECMP">4.05초</td><td data-l="adaptive routing">2.58초</td><td data-l="adaptive routing 에서 송신한 packet">5,000</td></tr><tr><th scope="row">in-order 수신만</th><td data-l="ECMP">4.05초</td><td data-l="adaptive routing">4.33초</td><td data-l="adaptive routing 에서 송신한 packet">8,354</td></tr></tbody></table></div>
+<p>ECMP 에서는 reordering 이 없으므로 두 NIC 의 결과가 같다. Adaptive routing 을 활성화하면 차이가 난다. in-order 수신만 지원하는 NIC 는 PSN 하나가 빠지면 그 뒤에 도착한 packet 을 모두 drop 하고, 빠진 PSN 부터 재전송을 요청한다(go-back-N). 그래서 packet 5,000개로 끝날 전송에 8,354개를 송신했다. <b>링크 네 개를 모두 균등하게 썼지만, 그중 40 % 는 재전송이었다.</b></p>
+<h3>out-of-order 전송을 위한 NIC 의 기능 두 가지</h3>
+<ol class="steps">
+<li><b>수신: out-of-order placement.</b> packet 마다 메모리 주소가 들어 있으면, 수신 측 NIC 는 앞의 packet 을 기다리거나 reorder buffer 에 모으지 않고 payload 를 지정된 메모리 위치에 직접 쓴다. 애플리케이션에는 메시지의 packet 이 모두 도착한 뒤에 completion 을 통지한다.</li>
+<li><b>송신: adaptive routing 대상 표시.</b> RoCEv2 BTH 의 reserved bit 하나를 쓴다. 스위치는 표시가 있는 packet 에서만 queue 를 기준으로 포트를 선택하고, 나머지는 ECMP 로 전달한다. 그래서 TCP, BGP, 순서를 유지해야 하는 RDMA operation 에는 reordering 이 생기지 않는다.</li>
+</ol>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 564" role="img" aria-label="NIC 설정, BGP, adaptive routing 설정 순으로 준비하고, 스위치가 packet 마다 포트를 선택한다" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="110.0" y="20.0" class="t tb keep" text-anchor="middle">설정 도구</text><line x1="110" y1="46" x2="110" y2="556" class="life"/><text x="330.0" y="20.0" class="t tb keep" text-anchor="middle">송신 측 NIC</text><line x1="330" y1="46" x2="330" y2="556" class="life"/><text x="590.0" y="20.0" class="t tb keep" text-anchor="middle">스위치</text><text x="590.0" y="38.0" class="tm keep" text-anchor="middle">control plane 과 ASIC</text><line x1="590" y1="46" x2="590" y2="556" class="life"/><text x="840.0" y="20.0" class="t tb keep" text-anchor="middle">수신 측 NIC</text><line x1="840" y1="46" x2="840" y2="556" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 준비 (이 순서대로)</text><text x="14.0" y="115.0" class="t tn" text-anchor="start"></text><line x1="114.0" y1="111.0" x2="836.0" y2="111.0" class="ar" marker-end="url(#ah-q)"/><rect x="408.9" y="93.0" width="132.2" height="14" class="bg"/><text x="475.0" y="104.0" class="t" text-anchor="middle">out-of-order 수신 설정</text><rect x="448.5" y="115.0" width="53.0" height="14" class="bg"/><text x="475.0" y="126.0" class="tm sm" text-anchor="middle">모든 NIC</text><text x="14.0" y="161.0" class="t tn" text-anchor="start"></text><rect x="504.0" y="137.0" width="172.0" height="40.0" rx="6" class="bx "/><text x="590.0" y="153.0" class="t" text-anchor="middle">next hop group 생성</text><text x="590.0" y="169.0" class="tm sm" text-anchor="middle">BGP, weight 포함</text><text x="14.0" y="207.0" class="t tn" text-anchor="start"></text><line x1="114.0" y1="203.0" x2="586.0" y2="203.0" class="ar" marker-end="url(#ah-q)"/><rect x="284.1" y="185.0" width="131.9" height="14" class="bg"/><text x="350.0" y="196.0" class="t" text-anchor="middle">adaptive routing 설정</text><rect x="301.6" y="207.0" width="96.8" height="14" class="bg"/><text x="350.0" y="218.0" class="tm sm" text-anchor="middle">group 의 모든 포트</text><rect x="8" y="226" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="240.0" class="t tb sm keep" text-anchor="start">2. 전송 중</text><text x="14.0" y="279.0" class="t tn" text-anchor="start"></text><line x1="334.0" y1="275.0" x2="586.0" y2="275.0" class="ar" marker-end="url(#ah-q)"/><rect x="395.2" y="257.0" width="129.6" height="14" class="bg"/><text x="460.0" y="268.0" class="t" text-anchor="middle">AR 대상 packet 에 표시</text><rect x="416.8" y="279.0" width="86.3" height="14" class="bg"/><text x="460.0" y="290.0" class="tm sm" text-anchor="middle">BTH 의 bit 하나</text><text x="14.0" y="325.0" class="t tn" text-anchor="start"></text><rect x="504.0" y="301.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="590.0" y="317.0" class="t" text-anchor="middle">짧은 queue 를 선택</text><text x="590.0" y="333.0" class="tm sm" text-anchor="middle">packet 마다</text><text x="14.0" y="371.0" class="t tn" text-anchor="start"></text><line x1="594.0" y1="367.0" x2="836.0" y2="367.0" class="ar" marker-end="url(#ah-q)"/><rect x="661.5" y="349.0" width="107.0" height="14" class="bg"/><text x="715.0" y="360.0" class="t" text-anchor="middle">out-of-order 도착</text><text x="14.0" y="417.0" class="t tn" text-anchor="start"></text><rect x="754.0" y="393.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="840.0" y="409.0" class="t" text-anchor="middle">즉시 메모리에 쓴다</text><text x="840.0" y="425.0" class="tm sm" text-anchor="middle">주소는 packet 에</text><rect x="8" y="436" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="450.0" class="t tb sm keep" text-anchor="start">3. 링크 장애 시</text><text x="14.0" y="489.0" class="t tn" text-anchor="start"></text><rect x="504.0" y="465.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="590.0" y="489.0" class="t" text-anchor="middle">local 포트면 즉시 제외</text><text x="14.0" y="535.0" class="t tn" text-anchor="start"></text><rect x="504.0" y="511.0" width="172.0" height="40.0" rx="6" class="bx "/><text x="590.0" y="527.0" class="t" text-anchor="middle">한 hop 떨어지면 weight</text><text x="590.0" y="543.0" class="tm sm" text-anchor="middle">BGP 가 광고한다</text></svg></div><figcaption>그림 7. 준비부터 장애까지의 순서. NIC 를 먼저 설정하고 스위치에서 나중에 활성화한다. 순서가 반대면 그 사이에 NIC 가 out-of-order packet 을 손실로 처리한다.</figcaption></figure>
+<p>그래서 활성화 순서가 정해져 있다. <b>NIC 에서 먼저, 스위치에서 나중에 활성화한다.</b> <a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta 의 Prometheus 글</a>에도 NIC 의 발전으로 endpoint 에서 packet re-ordering 이 가능해진 뒤, 스위치가 packet 단위로 분산하는 Non-Scheduled Fabric 으로 전환했다고 되어 있다. 활성화한 뒤 RDMA 가 느려졌다면 스위치부터 ECMP 로 되돌리고 NIC 를 확인한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>시험에서 in-order NIC 의 완료 시간은 ECMP 의 1.1배에 그쳤지만, 실제 NIC 에서는 차이가 훨씬 클 수 있다. Juniper 의 <a href="https://community.juniper.net/blogs/dmitry-shokarev1/2023/11/21/to-spray-or-not-to-spray" target="_blank" rel="noopener">2023년 시험</a>에서는 ConnectX-6 Dx 두 대 사이의 라우터가 packet 단위로 분산했다. NIC 의 adaptive routing 을 활성화했을 때는 97.66 Gbit/s, 비활성화했을 때는 0.19 Gbit/s 였다. 실제 NIC 는 재전송할 뿐 아니라, reordering 을 손실로 판단해 전송 속도도 낮추기 때문이다. 시험의 NIC 에는 혼잡 제어가 없다.</li><li>빠진 PSN 의 packet 만 재전송을 요청하는 NIC 도 있다(selective repeat). <a href="https://cse.hkust.edu.hk/~kaichen/papers/themis-eurosys26.pdf" target="_blank" rel="noopener">Themis 논문</a>(EuroSys 2026)에 따르면 이 방식에서도 reordering 을 손실로 판단해 NACK 을 보내며, 그때마다 송신 속도가 줄어든다. 같은 논문에 따르면 ConnectX-6, ConnectX-7, BlueField-3 는 특정 스위치와 함께 쓸 때 RDMA Write 와 Read 에서 adaptive routing 을 지원한다.</li><li>reserved bit 의 사용은 <a href="https://patents.google.com/patent/US12328251B2/en" target="_blank" rel="noopener">NVIDIA 의 특허</a>와 Themis 논문 2.2절에 나온다. <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux 문서</a>에서도 adaptive routing 의 대상을 “adaptive routing eligible” 인 RoCEv2 unicast 로 한정한다. 시험의 <code class="nb" translate="no">ars.py</code> 는 이 표시를 확인하지 않고 UDP 4791 packet 을 모두 처리한다.</li><li>reordering 이 있으면 손실 감지도 어려워진다. 지연된 packet 인지 손실된 packet 인지 즉시 구분할 수 없기 때문이다. <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X 논문</a>에서는 이 점을 GPU 망을 lossless 로 운영하는 이유로 든다. ECMP 의 두 결과에서 17개를 더 송신한 것은 queue 가 길어서 마지막 응답이 200 ms 넘게 지연됐기 때문이다.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. adaptive routing 으로 우회할 수 없는 장애</h2>
+<p>스위치에 직접 연결된 링크가 down 되는 경우는 단순하다. 그 포트는 즉시 후보에서 제외되고, 다음 packet 부터 다른 포트로 전달된다. 문제는 <b>local queue 에 나타나지 않는 장애</b>다. 세 가지를 차례로 재현한다.</p>
+<h3>한 hop 떨어진 링크의 장애</h3>
+<p>spine1 과 leaf2 사이의 두 링크 가운데 b 를 down 시킨다. 사용률은 60 % 다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh cut spine1:4; sleep 3; python3 load.py send 60 8; ./ars.sh state</b>
+leaf2:3 off
+spine1:4 off
+4 queue pairs, 60 % of four cables: 12032 packets in 8 s, 0 lost
+  delay     half of them under 8.2 ms, 99 % under 1700.2 ms, the slowest 1732.2 ms
+  order     6381 packets came after a later one (53.0 %), up to 579 behind
+  by cable  leaf1-spine1 a 3031  leaf1-spine2 a 2988  leaf1-spine1 b 2994  leaf1-spine2 b 3046  spine1-leaf2 a 6020  spine2-leaf2 a 3000  spine1-leaf2 b 0  spine2-leaf2 b 3039
+leaf1   {&quot;mode&quot;: &quot;per_packet_quality&quot;, &quot;weight&quot;: {&quot;Ethernet4&quot;: 1, &quot;Ethernet12&quot;: 1, &quot;Ethernet0&quot;: 1, &quot;Ethernet8&quot;: 1}, &quot;sent&quot;: {&quot;Ethernet4&quot;: 6360, &quot;Ethernet8&quot;: 6340, &quot;Ethernet12&quot;: 6331, &quot;Ethernet0&quot;: 6355}, &quot;longest_ms&quot;: {&quot;Ethernet4&quot;: 13.7, &quot;Ethernet8&quot;: 13.9, &quot;Ethernet12&quot;: 12.8, &quot;Ethernet0&quot;: 15.4}, &quot;moved&quot;: 0}
+spine1  {&quot;mode&quot;: &quot;per_packet_quality&quot;, &quot;weight&quot;: {&quot;Ethernet4&quot;: 1}, &quot;sent&quot;: {&quot;Ethernet12&quot;: 3351, &quot;Ethernet4&quot;: 9344}, &quot;longest_ms&quot;: {&quot;Ethernet12&quot;: 6.5, &quot;Ethernet4&quot;: 1728.3}, &quot;moved&quot;: 0}
+spine2  {&quot;mode&quot;: &quot;per_packet_quality&quot;, &quot;weight&quot;: {&quot;Ethernet4&quot;: 1, &quot;Ethernet12&quot;: 1}, &quot;sent&quot;: {&quot;Ethernet12&quot;: 6364, &quot;Ethernet4&quot;: 6327}, &quot;longest_ms&quot;: {&quot;Ethernet12&quot;: 6.5, &quot;Ethernet4&quot;: 6.5}, &quot;moved&quot;: 0}</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="spine1 에서 leaf2 로 가는 링크 하나가 down 됐다. weight 가 없으면 leaf1 은 계속 절반을 spine1 로 보낸다" style="min-width:780px"><line x1="286" y1="62" x2="286" y2="170" class="wire r0"/><line x1="316" y1="62" x2="316" y2="170" class="wire r0"/><line x1="344" y1="62" x2="646" y2="170" class="wire r0"/><line x1="374" y1="62" x2="676" y2="170" class="wire cutx"/><line x1="646" y1="62" x2="344" y2="170" class="wire r0"/><line x1="676" y1="62" x2="374" y2="170" class="wire r0"/><line x1="704" y1="62" x2="704" y2="170" class="wire r0"/><line x1="734" y1="62" x2="734" y2="170" class="wire r0"/><rect x="250.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="330.0" y="41.0" class="t tb keep" text-anchor="middle">spine1</text><rect x="610.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="690.0" y="41.0" class="t tb keep" text-anchor="middle">spine2</text><rect x="250.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="330.0" y="201.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="610.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="690.0" y="201.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="330" y1="222" x2="330" y2="276" class="wire"/><rect x="250.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="330.0" y="298.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="330.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><line x1="690" y1="222" x2="690" y2="276" class="wire"/><rect x="610.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="690.0" y="298.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="690.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><text x="14.0" y="30.0" class="t tb sm keep" text-anchor="start">leaf1 이 spine1 로 보낸 packet</text><text x="14.0" y="52.0" class="t sm tn" text-anchor="start">weight 없음: 50 %</text><text x="14.0" y="70.0" class="t sm tn" text-anchor="start">weight 있음: 40 %</text><text x="926.0" y="30.0" class="t tb sm keep" text-anchor="end">P99 지연</text><text x="926.0" y="52.0" class="t sm tn" text-anchor="end">weight 없음: 1,700 ms</text><text x="926.0" y="70.0" class="t sm tn" text-anchor="end">weight 있음: 69 ms</text><text x="510.0" y="40.0" class="t tb sm keep hl" text-anchor="middle">링크 b down</text></svg></div><figcaption>그림 8. spine1 과 leaf2 사이의 링크 하나가 down 된 상태. spine1 에는 leaf2 로 가는 링크가 하나만 남았다. leaf1 의 queue 는 모두 짧으므로 leaf1 은 이 장애를 감지할 수 없다. BGP 의 weight 를 받아야 반영할 수 있다.</figcaption></figure>
+<p>P99 지연이 7.4 ms 에서 1,700 ms 로 늘었다. ECMP 만 쓸 때와 비슷한 수준이다. leaf1 은 네 포트에 균등하게 분산했고, 그 절반이 spine1 로 갔다. 하지만 spine1 에는 leaf2 로 가는 링크가 하나만 남아 부하가 링크 용량의 122 % 가 된다. <code class="nb" translate="no">longest_ms</code> 를 보면 spine1 의 queue 는 1,728 ms 까지 길어졌는데 leaf1 의 queue 는 15 ms 를 넘지 않았다. <b>leaf1 의 local 상태는 모두 정상이다.</b></p>
+<p>이 사실은 BGP 로 전달할 수 있다. <a href="/ko/net/ecmp/">ECMP 글</a>에서 설정한 weighted ECMP 를 활성화하면, spine 은 목적지까지 남은 링크의 수를 경로와 함께 광고하고 leaf 는 이 값을 weight 로 쓴다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ecmp.sh weights on; ./ecmp.sh paths; python3 load.py send 60 8</b>
+172.16.64.2/31 nhid 153 proto bgp src 10.0.0.11 metric 20
+	nexthop via inet6 fe80::2060:53ff:fe0c:64cd dev Ethernet4 weight 255
+	nexthop via inet6 fe80::2091:a6ff:fec3:70c0 dev Ethernet0 weight 127
+	nexthop via inet6 fe80::2091:a6ff:fec3:70c0 dev Ethernet8 weight 127
+	nexthop via inet6 fe80::2060:53ff:fe0c:64cd dev Ethernet12 weight 255
+4 queue pairs, 60 % of four cables: 12032 packets in 8 s, 0 lost
+  delay     half of them under 4.1 ms, 99 % under 69.2 ms, the slowest 77.4 ms
+  order     4670 packets came after a later one (38.8 %), up to 38 behind
+  by cable  leaf1-spine1 a 2388  leaf1-spine2 a 3653  leaf1-spine1 b 2387  leaf1-spine2 b 3626  spine1-leaf2 a 4771  spine2-leaf2 a 3612  spine1-leaf2 b 0  spine2-leaf2 b 3670</pre></div>
+<p>지연이 69 ms 로 줄었다. 그러나 완전히 해결된 것은 아니다. weight 는 127:255, 약 1:2 이므로 spine1 로 가는 비율은 33 % 여야 하는데, 실제로는 40 % 였다. 그래서 spine1 에 남은 링크의 사용률이 96 % 까지 올라갔다. <code class="nb" translate="no">ars.py</code> 는 먼저 가장 낮은 band 의 포트를 후보로 고르고, 후보 안에서만 weight 의 비율로 선택한다. <b>weight 가 작은 포트는 queue 가 짧아 후보에 더 자주 포함되므로, 전체 비율은 weight 보다 균등한 쪽으로 이동한다.</b></p>
+<h3>설정에서 포트 하나가 누락된 경우</h3>
+<p>링크를 복구하고, 이번에는 leaf1 의 ARS_INTERFACES 에서 Ethernet12 하나만 삭제한다. uplink 를 증설하면서 이 설정을 누락했을 때와 같은 상태다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh port leaf1 Ethernet12 off; python3 load.py send 60 8; ./ars.sh state | head -1</b>
+4 queue pairs, 60 % of four cables: 12032 packets in 8 s, 0 lost
+  delay     half of them under 11.9 ms, 99 % under 1721.4 ms, the slowest 1745.9 ms
+  order     442 packets came after a later one (3.7 %), up to 2 behind
+  by cable  leaf1-spine1 a 2990  leaf1-spine2 a 10  leaf1-spine1 b 6033  leaf1-spine2 b 3031  spine1-leaf2 a 4514  spine2-leaf2 a 1523  spine1-leaf2 b 4509  spine2-leaf2 b 1523
+leaf1   {&quot;mode&quot;: &quot;ECMP: a next hop is not in ARS_INTERFACES&quot;, &quot;weight&quot;: {&quot;Ethernet4&quot;: 1, &quot;Ethernet12&quot;: 1, &quot;Ethernet0&quot;: 1, &quot;Ethernet8&quot;: 1}, &quot;sent&quot;: {&quot;Ethernet4&quot;: 10006, &quot;Ethernet8&quot;: 8720, &quot;Ethernet12&quot;: 9953, &quot;Ethernet0&quot;: 8739}, &quot;longest_ms&quot;: {&quot;Ethernet4&quot;: 13.7, &quot;Ethernet8&quot;: 13.9, &quot;Ethernet12&quot;: 12.8, &quot;Ethernet0&quot;: 15.4}, &quot;moved&quot;: 0}</pre></div>
+<p><code class="nb" translate="no">mode</code> 가 ECMP 로 바뀌었다. <b>포트 하나가 누락되자 group 전체가 ECMP 로 fallback 했고</b>, 지연도 1,721 ms 로 늘었다. 링크도 BGP 도 정상이고 알람도 없다. 작업이 느려지는 것 외에는 증상이 없어 원인을 찾기 어렵다. 이 동작은 SONiC HLD 에 있는 규칙이고, <code class="nb" translate="no">ars.py</code> 는 이 규칙을 그대로 따른다. next hop group 의 포트와 ARS_INTERFACES 를 주기적으로 비교하면 감지할 수 있다.</p>
+<h3>packet 일부가 손실되는 링크</h3>
+<p>설정을 복구하고, spine1 과 leaf2 사이의 링크 b 에서 packet 20개 가운데 하나가 손실되게 한다. 먼저 adaptive routing 으로, 그다음 ECMP 로 송신한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./ars.sh lossy spine1:4 20; python3 load.py send 60 8; ./ars.sh off; python3 load.py send 60 8</b>
+4 queue pairs, 60 % of four cables: 12032 packets in 8 s, 159 lost (4 queue pairs)
+  delay     half of them under 2.4 ms, 99 % under 7.5 ms, the slowest 17.4 ms
+  order     2053 packets came after a later one (17.3 %), up to 11 behind
+  by cable  leaf1-spine1 a 3041  leaf1-spine2 a 3010  leaf1-spine1 b 3071  leaf1-spine2 b 2932  spine1-leaf2 a 3016  spine2-leaf2 a 2965  spine1-leaf2 b 3096  spine2-leaf2 b 2980
+4 queue pairs, 60 % of four cables: 12032 packets in 8 s, 304 lost (2 queue pairs)
+  delay     half of them under 307.8 ms, 99 % under 1752.2 ms, the slowest 1829.2 ms
+  order     0 packets came after a later one (0.0 %)
+  by cable  leaf1-spine1 a 2990  leaf1-spine2 a 10  leaf1-spine1 b 6031  leaf1-spine2 b 3031  spine1-leaf2 a 2987  spine2-leaf2 a 3035  spine1-leaf2 b 6035  spine2-leaf2 b 10</pre></div>
+<p>지연은 정상이다. 하지만 packet 159개가 손실됐고, <b>네 QP 가 모두 영향을 받았다.</b> 스위치에서는 이 포트의 packet 이 정상적으로 송신됐고 queue 도 짧다. 이 포트를 제외할 근거가 없다. ECMP 에서는 이 링크를 지나는 QP 2개에서만 packet 이 손실됐다. 트래픽을 균등하게 분산할수록 장애 링크 하나의 영향도 모든 flow 에 균등하게 미친다. 가장 늦은 flow 가 끝나야 다음 계산으로 넘어가므로 작업 전체가 느려진다. 이런 링크는 <b>스위치의 FEC 와 CRC 오류 counter 로 찾아서 포트를 shutdown 해야 한다.</b> 포트를 shutdown 한 뒤에는 앞에서 확인한 weight 가 나머지를 처리한다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">장애</th><th scope="col">스위치의 감지 여부</th><th scope="col">대응 수단</th></tr></thead><tbody><tr><th scope="row">local 포트의 링크 down</th><td data-l="스위치의 감지 여부">즉시 감지</td><td data-l="대응 수단">adaptive routing</td></tr><tr><th scope="row">한 hop 떨어진 링크 down</th><td data-l="스위치의 감지 여부">queue 로는 불가</td><td data-l="대응 수단">BGP 의 weight</td></tr><tr><th scope="row">group 의 포트 하나가 설정에 없다</th><td data-l="스위치의 감지 여부">불가. group 전체가 ECMP 로 fallback</td><td data-l="대응 수단">설정 비교, uplink 별 트래픽 비교</td></tr><tr><th scope="row">링크에서 packet 일부가 손실된다</th><td data-l="스위치의 감지 여부">불가</td><td data-l="대응 수단">오류 counter 로 찾아 포트를 shutdown</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X 논문</a> 4.4절에 따르면 local 링크의 장애는 하드웨어가 100 ns 정도에 처리하고, 원격 장애는 BGP 가 계산한 weight 와 queue 길이를 함께 써서 처리한다. 둘을 결합하는 방법은 논문에 없다. 시험의 <code class="nb" translate="no">ars.py</code> 는 가장 낮은 band 의 포트 가운데서 weight 의 비율로 선택한다. 40 % 는 이 방법의 결과이고, 실제 ASIC 에서는 다를 수 있다.</li><li>포트 하나를 누락시킨 시험에서도 spine 두 대의 adaptive routing 은 계속 동작했다. 그래서 spine 마다 leaf2 로 가는 두 링크는 균등하게 쓰였고, 일부 packet 은 out-of-order 로 도착했다.</li><li>packet 손실이 있는 링크 하나의 영향은 <a href="https://arxiv.org/abs/2605.03702" target="_blank" rel="noopener">SpraySense 논문</a>에 나온다. 링크 하나에서 packet 의 3 % 가 손실될 때 collective 의 P99 완료 시간이 14.7 % 늘었다. ECMP 에서 손실이 304개로 더 많은 것은 QP 두 개가 우연히 그 링크에서 충돌했기 때문이다.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. 실제 규모</h2>
+<p>NVIDIA 의 참조 설계에 있는 GB300 NVL72 랙 8대(GPU 576개)의 망을 대상으로 같은 항목을 계산했다. NIC 의 포트가 plane 두 개로 분리되므로 plane 하나만 계산한다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:28.1em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">시험망</th><th scope="col">GB300 망</th></tr></thead><tbody><tr><th scope="row">스위치</th><td data-l="시험망">leaf 2대, spine 2대</td><td data-l="GB300 망">leaf 16대, spine 6대</td></tr><tr><th scope="row">leaf–spine 링크</th><td data-l="시험망">2</td><td data-l="GB300 망">6</td></tr><tr><th scope="row">leaf 의 선택 가능 포트</th><td data-l="시험망">4</td><td data-l="GB300 망">6 × 6 = 36</td></tr><tr><th scope="row">spine 의 선택 가능 포트</th><td data-l="시험망">2</td><td data-l="GB300 망">6</td></tr><tr><th scope="row">packet 하나의 전송 시간</th><td data-l="시험망">1.7 ms</td><td data-l="GB300 망">83 ns</td></tr><tr><th scope="row">spine–leaf 링크 하나가 down 됐을 때 사용 가능한 용량: weight 없음</th><td data-l="시험망">50 %</td><td data-l="GB300 망">83 %</td></tr><tr><th scope="row">같은 경우: weight 있음</th><td data-l="시험망">75 %</td><td data-l="GB300 망">97 %</td></tr></tbody></table></div>
+<p>마지막 두 행에서 weight 가 필요한 이유를 확인할 수 있다. 링크 36개 가운데 하나가 down 되면 실제로 줄어드는 용량은 3 % 다. 하지만 weight 가 없으면 leaf 는 그 spine 에도 같은 비율로 송신하고, 링크가 5개만 남은 그 spine 에서 먼저 혼잡이 발생한다. 그래서 목적지 leaf 로 가는 트래픽이 용량의 83 % 를 넘으면 queue 가 길어진다. <b>링크 하나의 장애로 17 % 를 잃는 셈이다.</b></p>
+<p>leaf 와 spine 사이의 링크가 하나씩인 대규모 망에서는 상황이 다르다. 이때는 spine 에 선택할 포트가 없으므로 adaptive routing 은 leaf 에서만 동작한다. 링크가 down 되면 그 spine 은 목적지로 가는 경로를 잃고, BGP 로 경로를 withdraw 한다. weight 는 필요 없지만 BGP 수렴 시간이 그대로 영향을 준다.</p>
+<p>그리고 규모와 관계없이 <b>마지막 hop 에는 선택할 포트가 없다.</b> 여러 GPU 가 한 GPU 로 동시에 송신하면(incast) 트래픽이 마지막 leaf 의 포트 하나에 집중되고, 어떤 방식으로 분산해도 이 포트의 queue 는 길어진다. incast 는 경로가 아니라 송신 속도의 문제이고, 다음 부분에서 다룰 혼잡 제어로 해결한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>스위치와 링크의 수는 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a> 의 값이다. 용량의 비율은 직접 계산했다. 모든 트래픽이 다른 leaf 하나로 가고 leaf 가 uplink 에 균등하게(또는 weight 의 비율대로) 분산한다고 가정했다. 시험망의 50 % 와 75 % 는 9절의 시험(사용률 60 %)과 일치한다. weight 없이는 부하가 용량을 초과했고, weighted ECMP 를 활성화하면 초과하지 않았다.</li><li>spine 에서 목적지 leaf 로 가는 링크가 하나뿐이면 DLB 로 해결할 수 없다는 점은 <a href="https://www.arista.com/assets/data/pdf/Whitepapers/AI-Network-WP.pdf" target="_blank" rel="noopener">Arista 의 자료</a>에도 나온다.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. 권장 설정</h2>
+<p>위에서 아래로, 활성화 순서대로 정리했다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.5em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:10.3em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">NIC</th><td data-l="값">out-of-order 수신과 adaptive routing 대상 packet 표시. 모든 NIC 에서 먼저 활성화한다</td><td data-l="이유">한쪽이라도 빠지면 재전송이 늘어 ECMP 보다 느려진다 (8절)</td></tr><tr><th scope="row">BGP 의 weight</th><td data-l="값">모든 leaf 와 spine 에서 활성화</td><td data-l="이유">한 hop 떨어진 장애는 queue 로 감지할 수 없다 (9절)</td></tr><tr><th scope="row">대상 포트</th><td data-l="값">next hop group 의 모든 포트. leaf 의 uplink 전체와 spine 의 leaf 쪽 포트 전체</td><td data-l="이유">하나라도 누락되면 group 전체가 ECMP 로 fallback 한다 (9절)</td></tr><tr><th scope="row">선택 단위</th><td data-l="값">packet. out-of-order 수신을 지원하지 않는 NIC 가 있으면 flowlet 이나 ECMP</td><td data-l="이유">RDMA 에는 flowlet 경계가 될 gap 이 드물다 (7절)</td></tr><tr><th scope="row">측정 간격과 band</th><td data-l="값">제조사의 기본값. 바꾼다면 둘을 함께</td><td data-l="이유">간격이 긴데 band 가 좁으면 무작위 선택보다 나쁘다 (6절)</td></tr><tr><th scope="row">나머지 트래픽</th><td data-l="값">ECMP 그대로</td><td data-l="이유">표시가 없는 packet 은 순서를 유지해야 한다 (8절)</td></tr><tr><th scope="row">모니터링</th><td data-l="값">uplink 별 트래픽의 차이, 포트별 오류 counter, NIC 의 재전송 counter</td><td data-l="이유">알람이 발생하지 않는 장애가 두 가지 있다 (9절)</td></tr></tbody></table></div>
+<p>모니터링에서는 adaptive routing 이 ECMP 보다 유리하다. weight 가 같으면 모든 uplink 의 트래픽이 거의 같아야 하므로, <b>하나만 달라도 이상 징후</b>다. weight 가 서로 다르면 원격 링크에 장애가 있다는 뜻이므로 weight 도 함께 확인한다. ECMP 에서는 정상 상태에서도 균등하지 않아서 이런 비교를 할 수 없다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>uplink 의 균형으로 이상을 감지하는 방법은 <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X 논문</a> 5.1절에 나온다. NIC 나 스위치, collective 라이브러리의 설정이 잘못되면 균형이 깨져 즉시 드러난다는 설명이다. 같은 논문에 따르면 운영 중인 망에서 reordering 을 허용하는 트래픽이 97 % 를 넘었다.</li><li><a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux</a> 에서는 subinterface, SVI, bond 에서 adaptive routing 을 쓸 수 없다. 활성화한 포트와 비활성화한 포트를 섞으면 예상하지 못한 hash 결과가 나올 수 있다는 경고도 문서에 있다. weighted ECMP 와는 함께 쓸 수 있다.</li></ul></details>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. 장애 증상과 조치</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.9em"><colgroup><col style="--w:8.7em"><col style="--w:11.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">확인과 조치</th></tr></thead><tbody><tr><th scope="row">활성화했는데도 uplink 트래픽이 균등하지 않다</th><td data-l="원인">group 의 포트가 설정에서 누락됐거나, NIC 가 packet 에 표시하지 않는다</td><td data-l="확인과 조치">routing table 의 next hop 과 ARS_INTERFACES 를 비교한다. 같으면 NIC 의 adaptive routing 설정을 확인한다</td></tr><tr><th scope="row">활성화한 뒤 RDMA 가 더 느려졌다</th><td data-l="원인">수신 측 NIC 가 out-of-order packet 을 손실로 처리한다</td><td data-l="확인과 조치">스위치를 먼저 ECMP 로 되돌린다. NIC 의 out-of-order 와 NACK counter 를 확인하고, NIC 부터 다시 활성화한다 (8절)</td></tr><tr><th scope="row">uplink 는 균등한데 특정 leaf 로 가는 지연만 길다</th><td data-l="원인">spine 과 그 leaf 사이의 링크가 down 됐는데 weight 가 전달되지 않는다</td><td data-l="확인과 조치">송신 측 leaf 에서 next hop 의 weight 를, spine 에서 그 leaf 쪽 포트의 상태를 확인한다 (9절)</td></tr><tr><th scope="row">모든 작업에서 재전송이 조금씩 늘었다</th><td data-l="원인">링크 하나에서 packet 이 손실된다</td><td data-l="확인과 조치">모든 스위치에서 포트별 FEC, CRC 오류 counter 를 비교하고, 해당 포트를 shutdown 한다 (9절)</td></tr><tr><th scope="row">queue 가 uplink 마다 번갈아 길어진다</th><td data-l="원인">측정 간격에 비해 band 가 좁다</td><td data-l="확인과 조치">간격과 band 를 기본값으로 되돌린다 (6절)</td></tr><tr><th scope="row">모든 uplink 에 여유가 있는데 지연이 길다</th><td data-l="원인">여러 GPU 가 한 GPU 로 동시에 송신한다</td><td data-l="확인과 조치">목적지 leaf 에서 서버 쪽 포트의 queue 를 확인한다. 경로가 아니라 혼잡 제어의 문제다 (10절)</td></tr></tbody></table></div>
+<p>먼저 <b>uplink 간 트래픽을 비교하고, 그다음 spine 의 포트, 마지막으로 NIC 의 counter 를 확인한다.</b> 스위치 한 대에서는 정상으로 보이는 장애가 많으므로, 경로상의 스위치를 모두 확인해야 한다.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. 주요 명령어</h2>
+<p>10개 모두 leaf1 에서 실행해 확인했다. ARS 로 시작하는 이름은 SONiC HLD 를 따른 것이므로, 코드가 merge 된 뒤에는 달라질 수 있다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">용도</th></tr></thead><tbody><tr><td translate="no">vtysh -c &quot;show ip route 172.<wbr>16.<wbr>64.<wbr>2&quot;</td><td>이 목적지로 가는 next hop 과 weight. adaptive routing 은 이 가운데서만 선택한다</td></tr><tr><td translate="no">sonic-db-cli APPL_DB HGETALL &quot;ROUTE_TABLE:<wbr>172.<wbr>16.<wbr>64.<wbr>2/<wbr>31&quot;</td><td>orchagent 에 전달된 group. weight 까지 전달됐는지 확인한다</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB KEYS &quot;ARS*&quot;</td><td>설정된 ARS 항목. uplink 가 모두 ARS_INTERFACES 에 있어야 한다</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGETALL &quot;ARS_PROFILE|<wbr>gpu&quot;</td><td>측정 간격과 queue 길이의 범위</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGETALL &quot;ARS_OBJECT|<wbr>roce&quot;</td><td>선택 단위 (packet 또는 flowlet)와 idle time</td></tr><tr><td translate="no">sonic-db-cli CONFIG_DB HGETALL &quot;ARS_INTERFACES|<wbr>Ethernet0&quot;</td><td>포트에 연결된 ARS object</td></tr><tr><td translate="no">redis-cli -n 1 --scan --pattern &#x27;*ARS*&#x27; | wc -l</td><td>ASIC_DB 에 있는 ARS 설정의 수. 이 이미지에서는 0이다 (4절)</td></tr><tr><td translate="no">show interfaces counters -i Ethernet0,<wbr>Ethernet4,<wbr>Ethernet8,<wbr>Ethernet12</td><td>uplink 별 트래픽. 균등하게 분산되는지 확인한다</td></tr><tr><td translate="no">show queue watermark unicast</td><td>포트와 queue 별 최대 길이</td></tr><tr><td translate="no">show interfaces status Ethernet0,<wbr>Ethernet4,<wbr>Ethernet8,<wbr>Ethernet12</td><td>uplink 의 상태와 속도</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. 확인하지 못한 것</h2>
+<ul><li>실제 ASIC. 포트 선택은 스위치 안의 Python 프로그램으로 대신했다. 제조사가 queue 와 링크 사용률을 결합하는 방법과 집중을 방지하는 방법은 공개되어 있지 않다.</li><li>SONiC 의 구현. 코드가 merge 되기 전이므로 HLD 의 설정 이름과 규칙만 따랐다.</li><li>실제 NIC. packet 표시, out-of-order packet 의 메모리 쓰기, NACK 에 따른 속도 감소를 시험하지 못했다.</li><li>여러 서버가 동시에 송신하는 경우. 송신 측은 tray1 하나였다. 여러 leaf 의 트래픽이 같은 spine 으로 집중되는 현상과 incast 는 재현되지 않는다.</li><li>ECN, PFC 와의 상호작용. queue 에 상한이 없으므로 혼잡 제어가 동작할 조건이 없었다.</li><li>다른 스위치의 queue 상태까지 받아서 선택하는 방식(global load balancing). 이름과 구현이 제조사마다 달라 이 글에서는 다루지 않았다.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>AI 데이터센터의 설계: <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X paper (2026)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA: logical architecture</a> · <a href="https://engineering.fb.com/2026/10/19/data-center-engineering/inside-prometheus-meta-gigawatt-scale-supercluster/" target="_blank" rel="noopener">Meta: Prometheus (2026)</a> · <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-google-virgo/" target="_blank" rel="noopener">Google: Virgo (OCP 2026)</a> · <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC and SRv6 paper (2026)</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-apstra-nvidia-weka/jvd-ai-dc-apstra-nvidia-weka.pdf" target="_blank" rel="noopener">Juniper validated design with NVIDIA GPUs (2026)</a> · <a href="https://www.arista.com/assets/data/pdf/Whitepapers/AI-Network-WP.pdf" target="_blank" rel="noopener">Arista: AI networking</a></span><span>순서와 손실: <a href="https://cse.hkust.edu.hk/~kaichen/papers/themis-eurosys26.pdf" target="_blank" rel="noopener">Themis (EuroSys 2026)</a> · <a href="https://community.juniper.net/blogs/dmitry-shokarev1/2023/11/21/to-spray-or-not-to-spray" target="_blank" rel="noopener">Juniper: To spray or not to spray (2023)</a> · <a href="https://patents.google.com/patent/US12328251B2/en" target="_blank" rel="noopener">US 12,328,251 B2 (marking RoCE traffic)</a> · <a href="https://arxiv.org/abs/2507.21372" target="_blank" rel="noopener">McClure et al. (2025)</a> · <a href="https://arxiv.org/abs/2605.03702" target="_blank" rel="noopener">SpraySense (2026)</a> · <a href="https://hpcrl.github.io/ICS2025-webpage/program/Proceedings_ICS25/ics25-33.pdf" target="_blank" rel="noopener">CTCCL (ICS 2025)</a></span><span>제품 문서: <a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux 5.19: ECMP and adaptive routing</a> · <a href="https://www.juniper.net/documentation/us/en/software/junos/ai-ml-evo/topics/topic-map/dlb-selective.html" target="_blank" rel="noopener">Junos: dynamic load balancing</a> · <a href="https://documentation.ipinfusion.com/ocnos-dc-sys-mgmt-6-6/Content/DC/DLB/DLB-Oveview.htm" target="_blank" rel="noopener">OcNOS: dynamic load balancing</a> · <a href="https://docs.ansible.com/projects/ansible/latest/collections/dellemc/enterprise_sonic/sonic_ars_module.html" target="_blank" rel="noopener">Dell Enterprise SONiC: ARS module for Ansible</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/ARS/Local_ARS_HLD.md" target="_blank" rel="noopener">Design of Local ARS</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/3597" target="_blank" rel="noopener">sonic-swss #3597</a></span><span>관련 글: <a href="/ko/net/ecmp/">ECMP</a> · <a href="/ko/net/srv6/">SRv6 uSID</a> · <a href="/ko/net/bgp/">BGP</a> · <a href="/ko/net/bfd/">BFD</a> · <a href="/ko/net/ip-plan/">기준망과 IP 설계</a></span><span>시험 환경: 2026-12-26, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 스위치를 새로 만든 뒤 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다.</span><span>문서와 소스는 2026년 12월 26일에 원문을 내려받아 확인했다.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "외우기", "maskHint": "가려짐. Enter 로 모두 보기", "maskShown": "모두 보임. Enter 로 다시 가리기", "hint": "오른쪽 아래 <b>외우기</b>를 켜면 그림·표·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.", "keynums": "핵심 숫자", "sections": "이 글의 절", "all": "모두 보기 / 모두 가리기", "show": "답 보기", "sources": "출처"}, KEY="adaptive-routing-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="읽는 순서"><a class="site-order-up" href="/ko/#o-ko-dc-switch"><span class="site-order-u">읽는 순서</span> · AI 데이터센터의 스위치 · 14 / 25</a> <a class="site-order-pn" href="/ko/net/srv6/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>앞 글</span> <span class="site-order-t">SRv6 uSID: 송신 측 NIC 의 source routing</span></a> <a class="site-order-pn" href="/ko/net/pfc/" rel="next"><span class="site-order-lb">다음 글<span aria-hidden="true"> →</span></span> <span class="site-order-t">PFC 와 PFC watchdog: lossless 전송과 PAUSE 전파</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

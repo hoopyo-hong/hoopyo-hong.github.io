@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SRv6 uSID: source routing by the sending NIC</title>
+<meta name="description" content="In the GPU networks that OpenAI and Microsoft described in 2026, dynamic routing is disabled on the switches, and the sending NIC specifies the path in every packet. uSIDs are configured on four SONiC switches, and tests cover the destination address at every hop, path failover in the NIC, locating a faulty link with probes, and the new failures of operation without BGP."><meta property="og:title" content="SRv6 uSID: source routing by the sending NIC"><meta property="og:description" content="In the GPU networks that OpenAI and Microsoft described in 2026, dynamic routing is disabled on the switches, and the sending NIC specifies the path in every packet. uSIDs are configured on four SONiC switches, and tests cover the destination address at every hop, path failover in the NIC, locating a faulty link with probes, and the new failures of operation without BGP."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/srv6/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/srv6/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/srv6/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/srv6/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("srv6-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 13 · path selection</span>
+<h1>SRv6 uSID: source routing by the sending NIC</h1>
+<p class="lede">On the previous pages, the switches determined the path: they learned routes with BGP and selected a link with the ECMP hash. The GPU networks that OpenAI and Microsoft disclosed in 2026 do the opposite. Dynamic routing is disabled on the switches, and the sending NIC specifies in every packet the switches to traverse, in order. The format used is SRv6 uSID. This page configures uSIDs on the four switches of the reference network and measures how the destination address changes at every hop and how a NIC avoids a failed spine. The test is repeated with BGP disabled on all switches, and the failures that are new with this method are reproduced.</p>
+<div class="keep"><b>Key points</b>
+<ol class="keep3">
+<li><b>The destination address is the path.</b> One IPv6 address lists the uSIDs of the switches to traverse, in order. A switch removes its own uSID and shifts the rest forward. All it needs is its own uSID and static routes to the uSIDs of its neighbors.</li>
+<li><b>The NIC, not SRv6, avoids failures.</b> When one spine stopped forwarding packets, 9 of 16 queue pairs (QPs) did not recover until the end of the measurement with BGP and ECMP. A NIC that selects paths excluded all paths via that spine and retransmitted the lost packets. Static routes for SRv6 have no function to avoid a failed path, so a network without such NICs must keep dynamic routing.</li>
+<li><b>The faulty link can be identified immediately.</b> The sender determines the path, so the path on which probes are lost identifies the faulty link. One link that dropped 5 % of its packets was found with 500 probes per link.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">16 bits</b><span>the uSID of one switch; one IPv6 address holds up to six</span></div><div><b class="k">40 bytes</b><span>added length per packet: one IPv6 header</span></div><div><b class="k">9 → 0</b><span>connections not recovered after a spine stopped forwarding: 16 QPs with ECMP, and the path-selecting NIC</span></div><div><b class="k">3 ms</b><span>time from excluding the first path to excluding all four paths via the same spine</span></div><div><b class="k">0</b><span>BGP sessions that the GPU network needs</span></div><div><b class="k">216</b><span>paths between two NICs on different leaves in a network of eight GB300 NVL72 racks, in one plane, when links are specified</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Why it is used</a></li><li><a href="#plan">IP plan and uSIDs</a></li><li><a href="#before">Limits of BGP and ECMP</a></li><li><a href="#set">Configuration</a></li><li><a href="#state">Packet walk</a></li><li><a href="#ua">Link SID (uA)</a></li><li><a href="#nic">NIC path selection</a></li><li><a href="#probe">Finding the faulty link</a></li><li><a href="#fail">Without BGP</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres use SRv6</h2>
+<p>With SRv6 uSID the sender lists *<b>the identifiers of the switches to traverse, in order, in the destination address.</b> A switch that finds its own identifier at the front removes it and forwards the packet to the switch named by the next one (NEXT-CSID in <a href="https://www.rfc-editor.org/rfc/rfc9800" target="_blank" rel="noopener">RFC 9800</a>). One such identifier is a <b>uSID</b>, a micro segment identifier. The switches keep no state per path, so their routing tables stay the same when a sender changes the path. With BGP and ECMP, the switch at every hop selects the next link from its routing table and a hash, and the sender cannot specify the path.</p>
+<p>Path selection by the sender is source routing. GPU networks use it because NIC capabilities have changed. A NIC that supports MRC distributes the packets of one QP over hundreds of paths, excludes paths that return no response, and retransmits only the lost packets. <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">The MRC paper</a> lists four problems of running such NICs over BGP and ECMP.</p>
+<ol class="steps">
+<li><b>The path is not visible to the NIC.</b> With ECMP, changing the UDP port changes the path, but the hash determines which switches the path traverses, and the sender cannot determine this. The NIC can avoid a failed path, but <b>which link is faulty</b> cannot be determined.</li>
+<li><b>Every failure is handled twice.</b> First the NIC avoids the failed path. When BGP changes the routes afterwards, the hash gives other results, and the load balance the NIC had reached is lost.</li>
+<li><b>Switches with many ports need too many ECMP groups.</b> On a 512-port leaf, 256 uplinks form one group. Even if most spines have only one link down, the set of usable spines differs for each destination leaf, and the switch needs nearly as many large groups as there are leaves.</li>
+<li><b>BGP being up does not guarantee that packets are forwarded.</b> There have been real failures in which links and BGP sessions stayed up while the switch forwarded no packets. BGP does not detect this failure. Section 3 reproduces it.</li>
+</ol>
+<p>The networks of this paper therefore <b>disable dynamic routing on the switches and leave failure handling to the NICs.</b> The switches hold only the static routes defined at installation. A spine reboot is not coordinated with the training jobs. The NICs exclude the paths via that spine and use them again once the spine has recovered.</p>
+<h3>Deployments</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:40.1em"><colgroup><col style="--w:8.7em"><col style="--w:12.6em"><col style="--w:8.6em"><col style="--w:10.2em"></colgroup><thead><tr><th scope="col">Design</th><th scope="col">Path selected by</th><th scope="col">Routing in the switches</th><th scope="col">SRv6</th></tr></thead><tbody><tr><th scope="row">OpenAI, Microsoft: MRC (GPU network, 2026)</th><td data-l="Path selected by">the NIC, for every packet</td><td data-l="Routing in the switches">static; no BGP</td><td data-l="SRv6">uN: specifies switches</td></tr><tr><th scope="row">Google Virgo (GPU network, 2026)</th><td data-l="Path selected by">adaptive routing in the switches; the sender for bare-metal customers</td><td data-l="Routing in the switches">—</td><td data-l="SRv6">for bare-metal customers with a host stack of their own</td></tr><tr><th scope="row">NVIDIA GB300 NVL72 reference design (Spectrum-X)</th><td data-l="Path selected by">the switch, for every packet (adaptive routing)</td><td data-l="Routing in the switches">BGP</td><td data-l="SRv6">not used</td></tr><tr><th scope="row">Meta&#x27;s regional backbone (2026)</th><td data-l="Path selected by">traffic engineering</td><td data-l="Routing in the switches">—</td><td data-l="SRv6">connects AI clusters across regions</td></tr><tr><th scope="row">Alibaba eCore (between data centres)</th><td data-l="Path selected by">traffic engineering</td><td data-l="Routing in the switches">—</td><td data-l="SRv6">uSIDs on SONiC switches</td></tr></tbody></table></div>
+<p>The table shows two points. First, <b>SRv6 is not the only method for a GPU network.</b> In NVIDIA&#x27;s reference design, which the reference network follows, the switches select a link for every packet. The next page covers that method. Second, in both GPU networks that use SRv6, the sender selects the path: the NIC with MRC, the customer&#x27;s host stack with Virgo. This page therefore tests the behavior of the sender as well as the switch configuration.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The four reasons and the operating practice are from sections 2.2 to 2.4 and 5 of the <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC paper</a> and from <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">the article by OpenAI</a>. In the networks of the paper, NVIDIA ConnectX-8, AMD Pollara and Vulcano and Broadcom Thor Ultra support MRC; NVIDIA Spectrum-4 and 5 (Cumulus Linux and SONiC) and Arista EOS (Broadcom Tomahawk 5) support SRv6. <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">Microsoft at OCP 2025</a> shows how the SONiC switches are configured.</li><li>Virgo: <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-google-virgo/" target="_blank" rel="noopener">the summary of the talk at OCP 2026</a>; Meta: <a href="https://engineering.fb.com/2026/10/12/open-source/ocp-summit-2026-powering-ai-with-open-innovations-in-scale-up-scale-out-and-scale-across-networks/" target="_blank" rel="noopener">its article on OCP 2026</a>; Alibaba: <a href="https://datatracker.ietf.org/meeting/126/materials/slides-126-srv6ops-23-srv6-sonic-01" target="_blank" rel="noopener">the slides on SONiC at IETF 126</a>; the reference design of NVIDIA: <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a> and <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">the Spectrum-X paper</a>. A dash means that the item does not appear in the sources I read.</li><li>The base specification of SRv6 is <a href="https://www.rfc-editor.org/rfc/rfc8986" target="_blank" rel="noopener">RFC 8986</a>; the format that lists several SIDs in one address is <a href="https://www.rfc-editor.org/rfc/rfc9800" target="_blank" rel="noopener">RFC 9800</a> from 2025. RFC 9800 uses the term CSID for a uSID and NEXT-CSID for the method used on this page. uN is End with NEXT-CSID, uA is End.X with NEXT-CSID. The use in AI networks is being documented in <a href="https://www.ietf.org/archive/id/draft-filsfils-srv6ops-srv6-ai-backend-05.txt" target="_blank" rel="noopener">an IETF draft</a> by Cisco, OpenAI, Microsoft, NVIDIA and others.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. IP plan: the existing addresses and the new uSIDs</h2>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="Two leaves and two spines with their uSIDs; a path from tray1 via leaf1, spine1 and leaf2 to tray2" style="min-width:780px"><line x1="286" y1="62" x2="286" y2="170" class="wire r0"/><line x1="316" y1="62" x2="316" y2="170" class="wire"/><line x1="344" y1="62" x2="646" y2="170" class="wire"/><line x1="374" y1="62" x2="676" y2="170" class="wire r0"/><line x1="646" y1="62" x2="344" y2="170" class="wire"/><line x1="676" y1="62" x2="374" y2="170" class="wire"/><line x1="704" y1="62" x2="704" y2="170" class="wire"/><line x1="734" y1="62" x2="734" y2="170" class="wire"/><rect x="250.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="330.0" y="32.0" class="t tb keep" text-anchor="middle">spine1</text><text x="330.0" y="52.0" class="t tb tn keep" text-anchor="middle">d001</text><rect x="610.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="690.0" y="32.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="52.0" class="t tb tn keep" text-anchor="middle">d002</text><rect x="250.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="330.0" y="192.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="330.0" y="212.0" class="t tb tn keep" text-anchor="middle">d101</text><rect x="610.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="690.0" y="192.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="690.0" y="212.0" class="t tb tn keep" text-anchor="middle">d102</text><line x1="330" y1="222" x2="330" y2="276" class="wire r0"/><text x="340.0" y="254.0" class="t tb tn keep" text-anchor="start">a5</text><rect x="250.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="330.0" y="298.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="330.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><line x1="690" y1="222" x2="690" y2="276" class="wire r0"/><text x="700.0" y="254.0" class="t tb tn keep" text-anchor="start">a6</text><rect x="610.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="690.0" y="298.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="690.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><text x="14.0" y="30.0" class="t tb sm keep" text-anchor="start">uSID d001, d002</text><text x="14.0" y="47.0" class="t sm" text-anchor="start">spine uSIDs</text><text x="14.0" y="190.0" class="t tb sm keep" text-anchor="start">uSID d101, d102</text><text x="14.0" y="207.0" class="t sm" text-anchor="start">leaf uSIDs</text><text x="14.0" y="250.0" class="t tb sm keep" text-anchor="start">uSID a5, a6</text><text x="14.0" y="267.0" class="t sm" text-anchor="start">leaf downlink port uSIDs</text><text x="14.0" y="296.0" class="t tb sm keep" text-anchor="start">IPv4</text><text x="14.0" y="313.0" class="t sm" text-anchor="start">used by RoCEv2, unchanged</text><text x="926.0" y="100.0" class="t sm" text-anchor="end">the colored path</text><text x="926.0" y="120.0" class="t tb sm tn keep" text-anchor="end">d101 → d001 → d102 → a6</text><text x="926.0" y="140.0" class="t sm" text-anchor="end">two links per pair of switches</text></svg></div><figcaption>Figure 1. The E-W network of this page. Every switch and every downlink port of a leaf is assigned one 16-bit uSID. The colored line is one path; listing the uSIDs of the points it traverses, in order, specifies that path.</figcaption></figure>
+<p><a href="/en/net/ip-plan/">The reference network</a> keeps its E-W part as it is. <a href="/en/net/ecmp/">As on the page on ECMP</a>, there are two links between every leaf and every spine, designated a and b. The table lists the devices that have addresses and their subnets. <b>The IPv4 addresses that RoCEv2 uses do not change.</b> The communication library of the GPUs is not aware of SRv6.</p>
+<div class="tbl-scroll"><table class="stk" style="--tw:35.6em"><colgroup><col style="--w:15.6em"><col style="--w:9.7em"><col style="--w:10.3em"></colgroup><thead><tr><th scope="col">Address</th><th scope="col">Location</th><th scope="col">Purpose</th></tr></thead><tbody><tr><th scope="row">172.16.0.0/31, 172.16.64.2/31</th><td data-l="Location">tray1 rail0, tray2 rail1</td><td data-l="Purpose">the addresses of RoCEv2, now in the inner header</td></tr><tr><th scope="row">2001:db8:d101:a5::/127</th><td data-l="Location">tray1 rail0 (::0) and port 5 of leaf1 (::1)</td><td data-l="Purpose">source address of the outer header</td></tr><tr><th scope="row">2001:db8:d001:d101:1::/127</th><td data-l="Location">spine1 (::0) and leaf1 (::1), link a</td><td data-l="Purpose">next hop of the static routes; one per link, eight in all</td></tr></tbody></table></div>
+<p>The newly assigned uSIDs follow <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">the scheme that Microsoft has published</a>. Every uSID is preceded by the same 32 bits, <code class="nb" translate="no">fcbb:bbbb</code>. This part is the <b>block</b>; it indicates that the address is a path specified with uSIDs.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">uSID</th><th scope="col">Meaning</th><th scope="col">Installed on</th></tr></thead><tbody><tr><th scope="row">d101, d102</th><td data-l="Meaning">leaf1, leaf2</td><td data-l="Installed on">the leaf itself, and every spine</td></tr><tr><th scope="row">d001, d002</th><td data-l="Meaning">spine1, spine2</td><td data-l="Installed on">the spine itself, and every leaf</td></tr><tr><th scope="row">a5, a6</th><td data-l="Meaning">downlink ports 5 and 6 of a leaf</td><td data-l="Installed on">only that leaf; other leaves reuse the same uSIDs</td></tr><tr><th scope="row">fe01–fe04</th><td data-l="Meaning">ports 1 to 4 of a switch (added in section 6)</td><td data-l="Installed on">only that switch</td></tr></tbody></table></div>
+<p><b>A uSID is not an address configured on an interface.</b> It is a /48 prefix in the routing table of the switch. The configuration on leaf1 defines how packets received for <code class="nb" translate="no">fcbb:bbbb:d101::/48</code> are processed; <code class="nb" translate="no">ip addr</code> does not show it. The only uSIDs installed on a switch are its own and those of directly connected switches. leaf1 has no uSID of leaf2.</p>
+<p>There are three files. Save them in the directory with the files of the reference network and of the page on ECMP, start the four switches of the E-W network with <code class="nb" translate="no">./refnet.sh ew</code>, and run the commands in the order of this page.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: the address plan of the reference network with uSIDs added</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: the uSID of every switch in the block fcbb:bbbb::/32, and the switch at the other end of ports 1 to 4
+usid   leaf1   d101   spine1 spine2 spine1 spine2
+usid   leaf2   d102   spine1 spine2 spine1 spine2
+usid   spine1  d001   leaf1 leaf2 leaf1 leaf2
+usid   spine2  d002   leaf1 leaf2 leaf1 leaf2
+# server  NIC   its port of the leaf, as the last uSID
+last   tray1   rail0  leaf1:5  a5
+last   tray2   rail1  leaf2:6  a6
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">srv6.sh</code>: SRv6 configuration of the switches and the trays</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-srv6" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-srv6" translate="no"><code>#!/bin/bash
+# srv6.sh: static SRv6 uSID on the reference network, from the usid and last lines of plan.txt.   (run as root, after ecmp.sh cables)
+#   links                     an IPv6 /127 on every cable between two switches and on the cables of the two rail NICs
+#   un                        every switch: its locator, its uN SID, a static route to the uSID of every neighbor and server port,
+#                             and a blackhole route for all other uSIDs
+#   ua                        every switch: a uA SID for each port to another switch, fe01 for port 1
+#   nic                       the two trays: decapsulation, and a source address for the outer header
+#   path tray1 USID...        everything from tray1 to the other tray takes this path, for example  path tray1 d101 d001 d102 a6
+#   path tray1 off            back to plain IPv4
+#   addresses                 the destination address of the packets from tray1 on every cable
+#   quiet SWITCH on|off       the switch forwards nothing, but its links, its CPU and BGP go on
+#   lossy A:P N|off           one in N packets that port P of switch A sends is lost
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;; mkdir -p run
+B=fcbb:bbbb; D=2001:db8
+L() { ./lab.sh sh &quot;$@&quot;; }
+usid() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;usid&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
+far() { awk -v s=&quot;$1&quot; -v p=&quot;$2&quot; &#x27;$1 == &quot;usid&quot; &amp;&amp; $2 == s { print $(3 + p) }&#x27; plan.txt; }
+last() { awk -v s=&quot;$1:&quot; &#x27;$1 == &quot;last&quot; &amp;&amp; index($4, s) == 1 { print substr($4, length(s) + 1), $5, $2, $3 }&#x27; plan.txt; }          # port, uSID, server, NIC
+eth() { echo &quot;Ethernet$((($1 - 1) * 4))&quot;; }
+net() { local a=$1 b=$2 c=$(((($3 - 1) / 2) + 1)); case $a in spine*) echo &quot;$D:$(usid &quot;$a&quot;):$(usid &quot;$b&quot;):$c::0 $D:$(usid &quot;$a&quot;):$(usid &quot;$b&quot;):$c::1&quot; ;; *) echo &quot;$D:$(usid &quot;$b&quot;):$(usid &quot;$a&quot;):$c::1 $D:$(usid &quot;$b&quot;):$(usid &quot;$a&quot;):$c::0&quot; ;; esac; }  # my address, the neighbor&#x27;s
+switches=$(awk &#x27;$1 == &quot;usid&quot; { print $2 }&#x27; plan.txt)
+db() { echo &quot;sonic-db-cli CONFIG_DB HSET &#x27;$1&#x27; $2 &gt; /dev/null; &quot;; }
+case ${1:-} in
+links)
+  for s in $switches; do c=
+    for p in 1 2 3 4; do read -r me _ &lt;&lt;&lt; &quot;$(net &quot;$s&quot; &quot;$(far &quot;$s&quot; $p)&quot; $p)&quot;; c+=&quot;sudo config interface ip add $(eth $p) $me/127; &quot;; done
+    while read -r p u _; do [ -n &quot;$p&quot; ] &amp;&amp; c+=&quot;sudo config interface ip add $(eth &quot;$p&quot;) $D:$(usid &quot;$s&quot;):$u::1/127; &quot;; done &lt;&lt;&lt; &quot;$(last &quot;$s&quot;)&quot;
+    L &quot;$s&quot; &quot;$c&quot; &amp; done; wait ;;
+un)
+  for s in $switches; do u=$(usid &quot;$s&quot;); c=$(db &quot;SRV6_MY_LOCATORS|main&quot; &quot;prefix $B:$u::&quot;)$(db &quot;SRV6_MY_SIDS|main|$B:$u::/48&quot; &quot;action uN&quot;)$(db &quot;STATIC_ROUTE|default|$B::/32&quot; &quot;blackhole true nexthop :: advertise false&quot;)
+    for n in $(for p in 1 2 3 4; do far &quot;$s&quot; $p; done | sort -u); do hop= ; port=
+      for p in 1 2 3 4; do [ &quot;$(far &quot;$s&quot; $p)&quot; = &quot;$n&quot; ] || continue; read -r _ it &lt;&lt;&lt; &quot;$(net &quot;$s&quot; &quot;$n&quot; $p)&quot;; hop+=&quot;,$it&quot;; port+=&quot;,$(eth $p)&quot;; done
+      c+=$(db &quot;STATIC_ROUTE|default|$B:$(usid &quot;$n&quot;)::/48&quot; &quot;nexthop ${hop#,} ifname ${port#,} advertise false&quot;); done
+    while read -r p a _; do [ -n &quot;$p&quot; ] &amp;&amp; c+=$(db &quot;STATIC_ROUTE|default|$B:$a::/48&quot; &quot;nexthop $D:$u:$a::0 ifname $(eth &quot;$p&quot;) advertise false&quot;); done &lt;&lt;&lt; &quot;$(last &quot;$s&quot;)&quot;
+    L &quot;$s&quot; &quot;$c&quot; &amp; done; wait; sleep 3 ;;
+ua)
+  for s in $switches; do c=
+    for p in 1 2 3 4; do read -r _ it &lt;&lt;&lt; &quot;$(net &quot;$s&quot; &quot;$(far &quot;$s&quot; $p)&quot; $p)&quot;; c+=$(db &quot;SRV6_MY_SIDS|main|$B:fe0$p::/48&quot; &quot;action uA interface $(eth $p) adj $it&quot;); done
+    L &quot;$s&quot; &quot;$c&quot; &amp; done; wait; sleep 3 ;;
+nic)
+  awk &#x27;$1 == &quot;last&quot; { print $2, $3, $4, $5 }&#x27; plan.txt | while read -r h d w a; do u=$(usid &quot;${w%:*}&quot;); t=$(ip -n &quot;$h&quot; rule | awk -v x=&quot;$(ip -n &quot;$h&quot; -4 -br addr show &quot;$d&quot; | awk &#x27;{ print $3 }&#x27; | cut -d/ -f1)&quot; &#x27;$3 == x { print $5 }&#x27;)
+    ip netns exec &quot;$h&quot; sysctl -qw net.vrf.strict_mode=1 net.ipv4.udp_l3mdev_accept=1 net.ipv4.tcp_l3mdev_accept=1 net.ipv6.conf.all.forwarding=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 &quot;net.ipv4.conf.$d.rp_filter=0&quot;
+    ip -n &quot;$h&quot; addr replace &quot;$D:$u:$a::0/127&quot; dev &quot;$d&quot; nodad
+    ip -n &quot;$h&quot; link show decap &gt; /dev/null 2&gt;&amp;1 || ip -n &quot;$h&quot; link add decap type vrf table main; ip -n &quot;$h&quot; link set decap up
+    ip -n &quot;$h&quot; -6 route replace &quot;$B::/32&quot; via &quot;$D:$u:$a::1&quot; dev &quot;$d&quot;                              # where the outer packets go
+    ip netns exec &quot;$h&quot; sysctl -qw net.ipv4.conf.decap.rp_filter=0; ip -n &quot;$h&quot; -6 route replace &quot;$B:$a::/48&quot; encap seg6local action End.DT46 vrftable main dev decap   # and what is addressed to this port is unpacked
+    ip netns exec &quot;$h&quot; ip sr tunsrc set &quot;$D:$u:$a::0&quot;; echo &quot;$h $d table $t&quot;; done ;;
+path)
+  h=$2; shift 2; read -r d to &lt;&lt;&lt; &quot;$(awk -v h=&quot;$h&quot; &#x27;$1 == &quot;last&quot; { if ($2 == h) d = $3; else { o = $2; e = $3 } } END { print d, o &quot; &quot; e }&#x27; plan.txt)&quot;
+  read -r o e &lt;&lt;&lt; &quot;$to&quot;; me=$(ip -n &quot;$h&quot; -4 -br addr show &quot;$d&quot; | awk &#x27;{ print $3 }&#x27; | cut -d/ -f1); it=$(ip -n &quot;$o&quot; -4 -br addr show &quot;$e&quot; | awk &#x27;{ print $3 }&#x27; | cut -d/ -f1)
+  t=$(ip -n &quot;$h&quot; rule | awk -v x=&quot;$me&quot; &#x27;$3 == x { print $5 }&#x27;)
+  if [ &quot;$1&quot; = off ]; then ip -n &quot;$h&quot; route del &quot;$it/32&quot; table &quot;$t&quot; 2&gt; /dev/null || true
+  else a=$B; for u in &quot;$@&quot;; do a+=&quot;:$u&quot;; done; [ $# -lt 6 ] &amp;&amp; a+=&quot;::&quot;; ip -n &quot;$h&quot; route replace &quot;$it/32&quot; encap seg6 mode encap.red segs &quot;$a&quot; dev &quot;$d&quot; src &quot;$me&quot; table &quot;$t&quot;; fi ;;
+addresses)
+  ports=&quot;leaf1-p5&quot;; for p in 1 2 3 4; do ports+=&quot; leaf1-p$p&quot;; done; for p in 1 2 3 4; do ports+=&quot; leaf2-p$p&quot;; done; ports+=&quot; leaf2-p6&quot;
+  for p in $ports; do timeout 4 tcpdump -tnli &quot;$p&quot; &#x27;ip6 proto 4&#x27; &gt; &quot;run/$p.cap&quot; 2&gt; /dev/null &amp; done; sleep 1
+  ip netns exec tray1 ping -c 2 -i 0.5 -W 1 -I 172.16.0.0 172.16.64.2 | grep -o &#x27;[0-9]* received&#x27; | sed &#x27;s/^/2 packets, /&#x27; || true; wait
+  for p in $ports; do s=${p%-p*} n=${p#*-p}; [ $((n % 4)) -gt 2 ] || [ &quot;$n&quot; = 4 ] &amp;&amp; c=b || c=a
+    case $p in leaf1-p5) w=&quot;tray1 -&gt; leaf1&quot; ;; leaf2-p6) w=&quot;leaf2 -&gt; tray2&quot; ;; leaf1*) w=&quot;leaf1 -&gt; $(far leaf1 $n) $c&quot; ;; *) w=&quot;$(far leaf2 $n) -&gt; leaf2 $c&quot; ;; esac
+    a=$(grep -h &quot;172.16.0.0 &gt;&quot; &quot;run/$p.cap&quot; | head -1 | sed -E &#x27;s/^IP6 [^ ]+ &gt; ([^ ]+): .*/\1/&#x27;); [ -z &quot;$a&quot; ] || printf &#x27;%-18s %s\n&#x27; &quot;$w&quot; &quot;$a&quot;; done ;;
+quiet) o=-I; [ &quot;$3&quot; = off ] &amp;&amp; o=-D; L &quot;$2&quot; &quot;sudo iptables $o FORWARD -j DROP; sudo ip6tables $o FORWARD -j DROP&quot; ;;
+lossy) d=${2/:/-p}; it=$(grep -w &quot;$2&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$2&quot;); drop=; [ &quot;$3&quot; = off ] || drop=&quot;action gact pipe random netrand drop $3&quot;
+  tc filter del dev &quot;$d&quot; ingress; tc filter add dev &quot;$d&quot; ingress matchall $drop action mirred egress redirect dev &quot;${it/:/-p}&quot; ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">spray.py</code>: a program that emulates a path-selecting NIC</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-spray" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-spray" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;spray.py: what a multipath NIC does, in software: tray1 rail0 -&gt; tray2 rail1 over static SRv6.   (run as root, after srv6.sh nic)
+  paths                              every path between the two NICs and its address
+  send SECONDS uN|uA|ecmp &#x27;COMMAND&#x27;  2000 packets a second; COMMAND runs after 3 s
+        uN, uA    one queue pair that chooses a path for every packet (uN: by spine, uA: by cable)
+        ecmp      16 queue pairs in plain IPv4, every one with its own UDP source port
+  probe [N]                          tray1 sends N packets to itself around every cable (default 100) and counts what comes back&quot;&quot;&quot;
+import collections
+import os
+import select
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+A, B, RATE, WAIT = &quot;172.16.0.0&quot;, &quot;172.16.64.2&quot;, 2000, 0.05                   # a packet without an answer for 50 ms is lost
+BLOCK = &quot;fcbb:bbbb:&quot;
+
+
+def table(kind):                                                             # entropy value -&gt; (path there, the same cables back)
+    if kind == &quot;uN&quot;:
+        return {i: (f&quot;d101:{s}:d102:a6::&quot;, f&quot;d102:{s}:d101:a5::&quot;) for i, s in enumerate((&quot;d001&quot;, &quot;d002&quot;))}
+    out = {}
+    for i in range(8):                                                       # 2 bits: the port of leaf1.  1 bit: the cable from the spine to leaf2
+        up, cable = i &amp; 3, i &gt;&gt; 2
+        out[i] = (f&quot;fe0{up + 1}:fe0{2 + 2 * cable}:d102:a6::&quot;, f&quot;fe0{(up &amp; 1) + 1 + 2 * cable}:fe0{1 + (up &amp; 2)}:d101:a5::&quot;)
+    return out
+
+
+def enter(space):
+    os.setns(os.open(f&quot;/run/netns/{space}&quot; if space else &quot;/proc/1/ns/net&quot;, os.O_RDONLY))
+
+
+CABLES = {&quot;leaf1-spine1 a&quot;: &quot;leaf1-p1&quot;, &quot;leaf1-spine2 a&quot;: &quot;leaf1-p2&quot;, &quot;leaf1-spine1 b&quot;: &quot;leaf1-p3&quot;, &quot;leaf1-spine2 b&quot;: &quot;leaf1-p4&quot;,
+          &quot;spine1-leaf2 a&quot;: &quot;spine1-p2&quot;, &quot;spine2-leaf2 a&quot;: &quot;spine2-p2&quot;, &quot;spine1-leaf2 b&quot;: &quot;spine1-p4&quot;, &quot;spine2-leaf2 b&quot;: &quot;spine2-p4&quot;}
+
+
+def cables():                                                                # packets the switches have sent on every cable, in the direction of tray2
+    return [int(open(f&quot;/sys/class/net/{p}/statistics/rx_packets&quot;).read()) for p in CABLES.values()]
+
+
+def opened(space, *args, bind=None):
+    enter(space)
+    s = socket.socket(*args)
+    if bind:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(bind)
+    enter(&quot;&quot;)
+    return s
+
+
+def inner(src, dst, sport, dport, data):                                     # the IPv4 packet that goes inside
+    head = struct.pack(&quot;!BBHHHBBH4s4s&quot;, 0x45, 0, 28 + len(data), 0, 0, 64, 17, 0, socket.inet_aton(src), socket.inet_aton(dst))
+    x = sum(struct.unpack(&quot;!10H&quot;, head))
+    x = (x &amp; 0xFFFF) + (x &gt;&gt; 16)
+    head = head[:10] + struct.pack(&quot;!H&quot;, ~(x + (x &gt;&gt; 16)) &amp; 0xFFFF) + head[12:]
+    return head + struct.pack(&quot;!HHHH&quot;, sport, dport, 8 + len(data), 0) + data
+
+
+def port(i):                                                                 # as qp.py: what Linux gives to queue pair i
+    v = (0x0128 + i) * (0x0331 + i)
+    v ^= v &gt;&gt; 20
+    v ^= v &gt;&gt; 40
+    return 0xC000 | (v &amp; 0x3FFF) ^ ((v &amp; 0xFFFFF) &gt;&gt; 14)
+
+
+def send(secs, kind, command):
+    paths = table(kind) if kind != &quot;ecmp&quot; else {i: None for i in range(16)}
+    rx = opened(&quot;tray2&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(B, 4791))
+    if kind == &quot;ecmp&quot;:
+        tx = {i: opened(&quot;tray1&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(A, port(i))) for i in paths}
+        answers = list(tx.values())
+    else:
+        raw, back = (opened(h, socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_IPIP) for h in (&quot;tray1&quot;, &quot;tray2&quot;))
+        answers = [opened(&quot;tray1&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(A, 4792))]
+    seen, run, late = set(), True, [0, -1]                                    # late: packets that a later one has overtaken
+
+    def receiver():                                                          # answers every packet over the cables it came by
+        rx.settimeout(0.2)
+        while run:
+            try:
+                data, peer = rx.recvfrom(9000)
+            except TimeoutError:
+                continue
+            seq, ev = struct.unpack(&quot;!IB&quot;, data[:5])
+            if seq not in seen:
+                late[0] += seq &lt; late[1]
+                late[1] = max(late[1], seq)
+            seen.add(seq)
+            if kind == &quot;ecmp&quot;:
+                rx.sendto(data[:5], peer)
+            else:
+                back.sendto(inner(B, A, 4791, 4792, data[:5]), (BLOCK + paths[ev][1], 0))
+    threading.Thread(target=receiver, daemon=True).start()
+    before = cables()
+    waiting, good, again, probe = collections.OrderedDict(), list(paths), collections.deque(), {}
+    count, lost, last, events = collections.Counter(), collections.Counter(), {}, []
+    resent = 0
+    start, seq, turn, fired = time.time(), 0, 0, None                          # seq: new packets, turn: all packets
+
+    def out(number, ev):
+        data = struct.pack(&quot;!IB&quot;, number, ev) + bytes(995)
+        try:
+            tx[ev].sendto(data, (B, 4791)) if kind == &quot;ecmp&quot; else raw.sendto(inner(A, B, 0xC000 | ev, 4791, data), (BLOCK + paths[ev][0], 0))
+        except OSError:
+            pass
+        waiting[number, ev] = time.time()
+        waiting.move_to_end((number, ev))
+        count[ev] += 1
+    while True:
+        now = time.time() - start
+        if now &gt; secs:
+            break
+        if command and not fired and now &gt; 3:
+            fired = time.time()
+            subprocess.Popen(command, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while turn &lt; now * RATE:
+            ev = good[turn % len(good)] if good else 0
+            turn += 1
+            number = again.popleft() if again and kind != &quot;ecmp&quot; else None
+            if number is None:
+                number, seq = seq, seq + 1
+            else:
+                resent += 1
+            out(number, ev)
+        for s in select.select(answers, [], [], 0.0003)[0]:
+            for _ in range(64):
+                try:
+                    number, ev = struct.unpack(&quot;!IB&quot;, s.recv(64, socket.MSG_DONTWAIT)[:5])
+                except BlockingIOError:
+                    break
+                waiting.pop((number, ev), None)
+                if kind != &quot;ecmp&quot; and ev not in good:                        # an answer to a probe: the path works again
+                    good.append(ev)
+                    probe.pop(ev, None)
+                    events.append((time.time(), ev, &quot;back&quot;))
+        t = time.time()
+        while waiting:
+            (number, ev), when = next(iter(waiting.items()))
+            if t - when &lt; WAIT:
+                break
+            waiting.popitem(last=False)
+            lost[ev] += 1
+            last[ev] = when
+            if kind == &quot;ecmp&quot;:
+                continue
+            if number not in seen:
+                again.append(number)
+            if ev in good and len(good) &gt; 1:                                 # one loss is enough to leave the path
+                good.remove(ev)
+                probe[ev] = t + 0.5
+                events.append((t, ev, &quot;left&quot;))
+        for ev, when in list(probe.items()):                                 # and one packet every half second asks whether it works again
+            if t &gt; when:
+                probe[ev] = t + 0.5
+                out(again.popleft() if again else max(seq - 1, 0), ev)
+    time.sleep(0.3)
+    run = False
+    missing = seq - len(seen)
+    first = min((w for w in last.values()), default=0)
+    print(f&quot;{kind}: {seq} packets, {sum(lost.values())} without an answer on {len(lost)} of {len(paths)} {&#x27;queue pairs&#x27; if kind == &#x27;ecmp&#x27; else &#x27;paths&#x27;}, {resent} sent again, {missing} never arrived, {late[0]} overtaken&quot;)
+    if fired:
+        for t, ev, what in events[:20]:
+            print(f&quot;  {(t - fired) * 1000:8.1f} ms  path {ev} {what}   {paths[ev][0]}&quot;)
+        if kind == &quot;ecmp&quot; and lost:
+            dead = [ev for ev in last if last[ev] &gt; time.time() - 1.5]
+            print(f&quot;  still losing at the end: {len(dead)} queue pairs&quot;)
+    print(&quot;  by path   &quot; + &quot;  &quot;.join(f&quot;{ev}:{count[ev]}&quot; for ev in paths))
+    print(&quot;  by cable  &quot; + &quot;  &quot;.join(f&quot;{name} {b - a}&quot; for name, a, b in zip(CABLES, before, cables())))
+
+
+def probe(n):                                                                # out of tray1 and back to it, never through a server or a CPU
+    trips = {f&quot;leaf1-spine{s} {&#x27;ab&#x27;[c]}&quot;: f&quot;fe0{s + 2 * c}:fe0{1 + 2 * c}:a5::&quot; for c in (0, 1) for s in (1, 2)}
+    trips |= {f&quot;spine{s}-leaf2 {&#x27;ab&#x27;[c]}&quot;: f&quot;fe0{s}:fe0{2 + 2 * c}:fe0{s + 2 * c}:fe01:a5::&quot; for c in (0, 1) for s in (1, 2)}
+    raw, rx = opened(&quot;tray1&quot;, socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_IPIP), opened(&quot;tray1&quot;, socket.AF_INET, socket.SOCK_DGRAM, bind=(A, 4793))
+    trips = {&quot;tray1-leaf1&quot;: &quot;d101:a5::&quot;} | trips
+    names, got = list(trips), collections.Counter()
+    rx.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 24)                                       # SO_RCVBUFFORCE
+    for k in range(n):
+        for i, name in enumerate(names):
+            raw.sendto(inner(B, A, 4793, 4793, bytes([i])), (BLOCK + trips[name], 0))
+            time.sleep(0.0005)
+    rx.settimeout(0.5)
+    try:
+        while True:
+            got[rx.recv(64)[0]] += 1
+    except TimeoutError:
+        pass
+    for i, name in enumerate(names):
+        print(f&quot;{name:22} {BLOCK + trips[name]:36} sent {n}, back {got[i]}&quot;)
+
+
+what = sys.argv[1] if len(sys.argv) &gt; 1 else &quot;&quot;
+if what == &quot;paths&quot;:
+    for kind in (&quot;uN&quot;, &quot;uA&quot;):
+        for ev, (there, back) in table(kind).items():
+            print(f&quot;{kind} {ev}  {BLOCK + there:32}  back {BLOCK + back}&quot;)
+elif what == &quot;send&quot;:
+    send(float(sys.argv[2]), sys.argv[3], sys.argv[4] if len(sys.argv) &gt; 4 else &quot;&quot;)
+elif what == &quot;probe&quot;:
+    probe(int(sys.argv[2]) if len(sys.argv) &gt; 2 else 100)
+else:
+    sys.exit(__doc__)
+</code></pre></div></details>
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x srv6.sh
+</code></pre></div>
+<details class="exact fold"><summary>How to reproduce: the order of execution and the commands needed between sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># before section 3
+./bgp.sh sessions 3 9
+./bgp.sh advertise
+./ecmp.sh cables
+./ecmp.sh hash l4
+
+# section 3, at the end: spine1 forwards again
+./srv6.sh quiet spine1 off
+
+# section 6, at the end: the trays back to plain IPv4
+./srv6.sh path tray1 off
+./srv6.sh path tray2 off
+
+# section 8, at the end: the cable is good again
+./srv6.sh lossy spine1:4 off
+
+# section 9, after the first test: BGP back
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh sh $s &#x27;sudo config bgp startup all &gt; /dev/null&#x27;; done
+./bgp.sh ready
+
+# section 9, after the cut: the cable back
+./lab.sh join leaf1:1; sleep 5
+
+# section 9, after the missing number: the SID back
+./srv6.sh un
+
+# the end
+for s in leaf1 leaf2 spine1 spine2; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<details class="exact"><summary>To be exact</summary><ul><li>The uSID format follows <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">Microsoft at OCP 2025</a>. A figure in the slides shows a network of 224 leaves (T0) and 180 spines (T1), with uSIDs <code class="nb" translate="no">d100</code> to <code class="nb" translate="no">d1e0</code> for the leaves, <code class="nb" translate="no">d001</code> to <code class="nb" translate="no">d0b3</code> for the spines, and <code class="nb" translate="no">00a0</code> as the last uSID.</li><li>The links between the switches already have IPv6 link-local addresses, from unnumbered BGP. A /127 is still added to each link, because the next-hop address of a static route must be fixed in advance. A link-local address is derived from the MAC address of the switch and changes when the device is replaced.</li></ul></details>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. A failure that BGP and ECMP do not detect</h2>
+<p>The first measurement uses the existing configuration, with two links between every leaf and every spine and with the UDP ports included in the hash. 16 QPs, each with its own UDP port, send 2,000 packets per second in total, and the receiver responds to every packet. A packet with no response within 50 ms is counted as lost.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./bgp.sh sessions 3 9; ./bgp.sh advertise; ./ecmp.sh cables; ./ecmp.sh hash l4</b>
+leaf1-p3 &lt;-&gt; spine1-p3
+leaf1-p4 &lt;-&gt; spine2-p3
+leaf2-p3 &lt;-&gt; spine1-p4
+leaf2-p4 &lt;-&gt; spine2-p4
+<span class="pr">pc# </span><b>python3 spray.py send 5 ecmp</b>
+ecmp: 10000 packets, 0 without an answer on 0 of 16 queue pairs, 0 sent again, 0 never arrived, 178 overtaken
+  by path   0:625  1:625  2:625  3:625  4:625  5:625  6:625  7:625  8:625  9:625  10:625  11:625  12:625  13:625  14:625  15:625
+  by cable  leaf1-spine1 a 1879  leaf1-spine2 a 2502  leaf1-spine1 b 1253  leaf1-spine2 b 4377  spine1-leaf2 a 1254  spine2-leaf2 a 3754  spine1-leaf2 b 1877  spine2-leaf2 b 3129</pre></div>
+<p>No packets are lost, but the distribution is uneven: the four uplinks of leaf1 carried 1,879, 2,502, 1,253, 4,377 packets. This is the result of the hash distributing 16 flows over four links. <a href="/en/net/ecmp/">The page on ECMP</a> explains it in detail.</p>
+<p>Next, spine1 is made to stop forwarding packets. Power, links, CPU and BGP remain in their normal state. This corresponds to a failure caused by an incorrect ASIC table or a forwarding bug.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 10 ecmp &#x27;./srv6.sh quiet spine1 on&#x27;; ./lab.sh sh leaf1 &#x27;vtysh -c &quot;show bgp ipv4 unicast summary&quot; | grep &quot;^Ethernet&quot;&#x27;</b>
+ecmp: 20000 packets, 7361 without an answer on 9 of 16 queue pairs, 0 sent again, 4120 never arrived, 360 overtaken
+  still losing at the end: 9 queue pairs
+  by path   0:1250  1:1250  2:1250  3:1250  4:1250  5:1250  6:1250  7:1250  8:1250  9:1250  10:1250  11:1250  12:1250  13:1250  14:1250  15:1250
+  by cable  leaf1-spine1 a 3760  leaf1-spine2 a 5006  leaf1-spine1 b 2505  leaf1-spine2 b 8755  spine1-leaf2 a 862  spine2-leaf2 a 7510  spine1-leaf2 b 1288  spine2-leaf2 b 6258
+Ethernet0       4      65020        37        39       19    0    0 00:01:19            4        8 spine1
+Ethernet4       4      65020        35        37       19    0    0 00:01:19            4        8 spine2
+Ethernet8       4      65020        23        27       19    0    0 00:00:45            4        8 spine1
+Ethernet12      4      65020        21        24       19    0    0 00:00:39            4        8 spine2</pre></div>
+<p><b>9 of the 16 QPs kept losing packets until the end of the measurement.</b> The hash of leaf1 still sends 5 QPs to spine1, and 4,120 packets of these QPs did not arrive. For the other 4, the packets arrived, but the responses were dropped at spine1. Nevertheless, all four BGP sessions of leaf1 are up, and the routes received from spine1 are still present. Enabling BFD may give the same result, because BFD packets do not transit spine1; they terminate at spine1.</p>
+<details class="exact"><summary>To be exact</summary><ul><li><code class="nb" translate="no">spray.py</code> is a program that emulates a NIC. With <code class="nb" translate="no">ecmp</code> it sends plain IPv4 packets with a different UDP source port for every QP. It does not retransmit; it only counts losses. A real RoCE NIC retransmits after a timeout, but a QP keeps the same port and therefore the same path.</li><li>The failure of spine1 was reproduced with Linux iptables: forwarded packets are dropped, and the BGP packets that spine1 itself sends and receives are passed. The MRC paper calls this kind of failure “particularly pernicious” and describes a case in which one spine stopped forwarding during a training job on 75,000 GPUs.</li></ul></details>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. SRv6 configuration</h2>
+<p>The script <code class="nb" translate="no">srv6.sh</code> reads the uSIDs from <code class="nb" translate="no">plan.txt</code> and configures the four switches. CONFIG_DB of leaf1 then holds the following, and <b>there is no other configuration.</b></p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh links; ./srv6.sh un</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;for k in $(sonic-db-cli CONFIG_DB KEYS &quot;SRV6*&quot; | sort) $(sonic-db-cli CONFIG_DB KEYS &quot;STATIC_ROUTE*&quot; | sort); do echo &quot;$k&quot;; echo &quot;    $(sonic-db-cli CONFIG_DB HGETALL &quot;$k&quot;)&quot;; done&#x27;</b>
+SRV6_MY_LOCATORS|main
+    {&#x27;prefix&#x27;: &#x27;fcbb:bbbb:d101::&#x27;}
+SRV6_MY_SIDS|main|fcbb:bbbb:d101::/48
+    {&#x27;action&#x27;: &#x27;uN&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb::/32
+    {&#x27;blackhole&#x27;: &#x27;true&#x27;, &#x27;nexthop&#x27;: &#x27;::&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb:a5::/48
+    {&#x27;nexthop&#x27;: &#x27;2001:db8:d101:a5::0&#x27;, &#x27;ifname&#x27;: &#x27;Ethernet16&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb:d001::/48
+    {&#x27;nexthop&#x27;: &#x27;2001:db8:d001:d101:1::0,2001:db8:d001:d101:2::0&#x27;, &#x27;ifname&#x27;: &#x27;Ethernet0,Ethernet8&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}
+STATIC_ROUTE|default|fcbb:bbbb:d002::/48
+    {&#x27;nexthop&#x27;: &#x27;2001:db8:d002:d101:1::0,2001:db8:d002:d101:2::0&#x27;, &#x27;ifname&#x27;: &#x27;Ethernet4,Ethernet12&#x27;, &#x27;advertise&#x27;: &#x27;false&#x27;}</pre></div>
+<ol class="steps">
+<li><b>The locator</b> (first entry): the /48 prefix that contains the uSID of this switch.</li>
+<li><b>uN</b> (second entry): for packets received for this prefix, the first uSID is removed and the rest are shifted forward. N stands for node.</li>
+<li><b>The static routes</b> (the rest): routes to the uSIDs of spine1 and spine2 and to the uSID of the downlink port. There are two links to each spine, so each route has two next hops. <code class="nb" translate="no">advertise</code> is <code class="nb" translate="no">false</code> so that these routes are not advertised in BGP.</li>
+<li><b>A blackhole route for the whole block</b>: packets received for a uSID that is not configured on the switch are dropped here instead of being forwarded along another route. Section 9 gives a second reason for this route.</li>
+</ol>
+<p>On the servers, the sending NIC adds an IPv6 header that carries the path, and the receiving NIC removes it. The test implements this function with Linux. tray1 is configured with <code class="nb" translate="no">d101 → d001 → d102 → a6</code>, and tray2 with the path in the reverse direction.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh nic; ./srv6.sh path tray1 d101 d001 d102 a6; ./srv6.sh path tray2 d102 d001 d101 a5; ip -n tray1 route show table 101; ip -n tray2 -6 route show | grep seg6local</b>
+tray1 rail0 table 101
+tray2 rail1 table 102
+default via 172.16.0.1 dev rail0
+172.16.64.2  encap seg6 mode encap.red segs 1 [ fcbb:bbbb:d101:d001:d102:a6:: ] dev rail0 scope link src 172.16.0.0
+fcbb:bbbb:a6::/48  encap seg6local action End.DT46 vrftable main dev decap metric 1024 pref medium</pre></div>
+<p>Packets to 172.16.64.2 get an outer header with <code class="nb" translate="no">encap.red</code>; the address in <code class="nb" translate="no">segs</code> becomes the destination address. On tray2, the outer header of packets received for <code class="nb" translate="no">fcbb:bbbb:a6::/48</code> is removed (<code class="nb" translate="no">End.DT46</code>), and the inner IPv4 packet is delivered to the original rail address.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 128" role="img" aria-label="An IPv6 header of 40 bytes in front of the original IPv4 packet" style="min-width:780px"><text x="14.0" y="22.0" class="t tb sm keep" text-anchor="start">The packet that the NIC sends</text><rect x="14" y="34" width="92" height="52" rx="4" class="cell "/><text x="60.0" y="64.0" class="t sm" text-anchor="middle">Ethernet</text><rect x="110" y="34" width="326" height="52" rx="4" class="cell b"/><text x="273.0" y="56.0" class="t tb sm keep" text-anchor="middle">outer IPv6 header, 40 bytes</text><text x="273.0" y="72.0" class="t sm" text-anchor="middle">DA = the path, SA = IPv6 address of the NIC</text><rect x="440" y="34" width="176" height="52" rx="4" class="cell c"/><text x="528.0" y="56.0" class="t tb sm keep" text-anchor="middle">inner IPv4</text><text x="528.0" y="72.0" class="t sm tn" text-anchor="middle">172.16.0.0 → 172.16.64.2</text><rect x="620" y="34" width="106" height="52" rx="4" class="cell c"/><text x="673.0" y="64.0" class="t sm tn" text-anchor="middle">UDP 4791</text><rect x="730" y="34" width="186" height="52" rx="4" class="cell c"/><text x="823.0" y="64.0" class="t sm" text-anchor="middle">RoCEv2 headers and data</text><rect x="440" y="94" width="476" height="4" class="bar solidctl"/><text x="678.0" y="116.0" class="t sm" text-anchor="middle">inner packet; not examined by the switches</text><rect x="110" y="94" width="326" height="4" class="bar solid"/><text x="273.0" y="116.0" class="t sm" text-anchor="middle">added by the sending NIC, removed by the receiving one</text></svg></div><figcaption>Figure 2. A packet sent with SRv6. All uSIDs of the path fit into one destination address, so no header other than the IPv6 header is needed.</figcaption></figure>
+<details class="exact"><summary>To be exact</summary><ul><li>With a 32-bit block and 16-bit uSIDs, one address holds (128 − 32) ÷ 16 = 6 uSIDs. Two tiers of leaf and spine need four, three tiers need six. Longer paths need a segment routing header (<a href="https://www.rfc-editor.org/rfc/rfc8754" target="_blank" rel="noopener">RFC 8754</a>) in addition. RFC 9800 makes support for the combination of 32 bits and 16 bits mandatory.</li><li>40 bytes are about 1 % of an RDMA packet of 4,096 bytes. The MTU of the switch ports must provide this headroom; in the test network it is 9100 on the switches and 9000 on the servers.</li><li>Linux on the trays needs additional configuration (<code class="nb" translate="no">srv6.sh nic</code>). Decapsulated packets arrive through a VRF interface, which requires <code class="nb" translate="no">udp_l3mdev_accept=1</code>. Without this setting ping works, but port unreachable is returned for UDP.</li></ul></details>
+</section>
+<section id="state" aria-labelledby="h-state"><h2 id="h-state">5. Packet walk: one uSID removed at every hop</h2>
+<p>tray1 sends pings, and the destination address is captured on every link they traverse.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh addresses</b>
+2 packets, 2 received
+tray1 -&gt; leaf1     fcbb:bbbb:d101:d001:d102:a6::
+leaf1 -&gt; spine1 a  fcbb:bbbb:d001:d102:a6::
+spine1 -&gt; leaf2 b  fcbb:bbbb:d102:a6::
+leaf2 -&gt; tray2     fcbb:bbbb:a6::</pre></div>
+<p>Every switch removes one uSID from the front. At the end only <code class="nb" translate="no">a6</code> remains, and leaf2 forwards the packet to port 6 according to its static route. The destination address that arrives at the destination no longer contains the path taken. The NIC therefore also includes a path identifier in the packet, the EV (entropy value), and the receiver returns that value unchanged in its response.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 222" role="img" aria-label="leaf1, spine1 and leaf2 each remove one uSID from the destination address; only a6 is left at the end" style="min-width:780px"><text x="264.0" y="18.0" class="t sm" text-anchor="middle">block (fixed)</text><text x="375.0" y="18.0" class="t tb sm keep" text-anchor="middle">current uSID</text><text x="560.0" y="18.0" class="t sm" text-anchor="middle">next uSIDs</text><text x="14.0" y="51.0" class="t tb sm keep" text-anchor="start">tray1 → leaf1</text><rect x="190" y="28" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="51.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="28" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="51.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="28" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="51.0" class="t tn tb keep" text-anchor="middle">d101</text><rect x="412" y="28" width="71" height="36" rx="4" class="cell c"/><text x="447.5" y="51.0" class="t tn tb keep" text-anchor="middle">d001</text><rect x="486" y="28" width="71" height="36" rx="4" class="cell c"/><text x="521.5" y="51.0" class="t tn tb keep" text-anchor="middle">d102</text><rect x="560" y="28" width="71" height="36" rx="4" class="cell c"/><text x="595.5" y="51.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="634" y="28" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="51.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="28" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="51.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="51.0" class="t sm" text-anchor="start">tray1 specifies the path</text><text x="14.0" y="99.0" class="t tb sm keep" text-anchor="start">leaf1 → spine1</text><rect x="190" y="76" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="99.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="76" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="99.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="76" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="99.0" class="t tn tb keep" text-anchor="middle">d001</text><rect x="412" y="76" width="71" height="36" rx="4" class="cell c"/><text x="447.5" y="99.0" class="t tn tb keep" text-anchor="middle">d102</text><rect x="486" y="76" width="71" height="36" rx="4" class="cell c"/><text x="521.5" y="99.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="560" y="76" width="71" height="36" rx="4" class="cell "/><text x="595.5" y="99.0" class="t tn sm" text-anchor="middle">0</text><rect x="634" y="76" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="99.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="76" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="99.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="99.0" class="t sm" text-anchor="start">leaf1 has removed d101</text><text x="14.0" y="147.0" class="t tb sm keep" text-anchor="start">spine1 → leaf2</text><rect x="190" y="124" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="147.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="124" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="147.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="124" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="147.0" class="t tn tb keep" text-anchor="middle">d102</text><rect x="412" y="124" width="71" height="36" rx="4" class="cell c"/><text x="447.5" y="147.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="486" y="124" width="71" height="36" rx="4" class="cell "/><text x="521.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><rect x="560" y="124" width="71" height="36" rx="4" class="cell "/><text x="595.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><rect x="634" y="124" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="124" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="147.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="147.0" class="t sm" text-anchor="start">spine1 has removed d001</text><text x="14.0" y="195.0" class="t tb sm keep" text-anchor="start">leaf2 → tray2</text><rect x="190" y="172" width="71" height="36" rx="4" class="cell e"/><text x="225.5" y="195.0" class="t tn tb keep" text-anchor="middle">fcbb</text><rect x="264" y="172" width="71" height="36" rx="4" class="cell e"/><text x="299.5" y="195.0" class="t tn tb keep" text-anchor="middle">bbbb</text><rect x="338" y="172" width="71" height="36" rx="4" class="cell b"/><text x="373.5" y="195.0" class="t tn tb keep" text-anchor="middle">a6</text><rect x="412" y="172" width="71" height="36" rx="4" class="cell "/><text x="447.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="486" y="172" width="71" height="36" rx="4" class="cell "/><text x="521.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="560" y="172" width="71" height="36" rx="4" class="cell "/><text x="595.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="634" y="172" width="71" height="36" rx="4" class="cell "/><text x="669.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><rect x="708" y="172" width="71" height="36" rx="4" class="cell "/><text x="743.5" y="195.0" class="t tn sm" text-anchor="middle">0</text><text x="794.0" y="195.0" class="t sm" text-anchor="start">leaf2 has removed d102</text></svg></div><figcaption>Figure 3. How the destination address of the outer IPv6 header changes at every hop. A switch compares only the first 48 bits. If they contain its own uSID, it removes that uSID, shifts the following uSIDs 16 bits forward, and looks up the new address in its routing table.</figcaption></figure>
+<p>To go via spine2, only one uSID changes. <b>The switch configuration stays the same.</b></p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh path tray1 d101 d002 d102 a6; ./srv6.sh addresses</b>
+2 packets, 2 received
+tray1 -&gt; leaf1     fcbb:bbbb:d101:d002:d102:a6::
+leaf1 -&gt; spine2 b  fcbb:bbbb:d002:d102:a6::
+spine2 -&gt; leaf2 b  fcbb:bbbb:d102:a6::
+leaf2 -&gt; tray2     fcbb:bbbb:a6::</pre></div>
+<h3>Inside SONiC</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 290" role="img" aria-label="Three tables of CONFIG_DB go through bgpcfgd, staticd and zebra to APPL_DB, ASIC_DB and the kernel" style="min-width:820px"><defs><marker id="ah-v" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="104.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="622.0" y="20.0" class="t tb keep" text-anchor="middle">APPL_DB</text><text x="842.0" y="20.0" class="t tb keep" text-anchor="middle">ASIC_DB</text><rect x="14" y="40" width="180" height="50" rx="4" class="cell e"/><text x="104.0" y="61.0" class="t tb sm keep" text-anchor="middle">SRV6_MY_LOCATORS</text><text x="104.0" y="77.0" class="t sm" text-anchor="middle">uSID of this switch</text><rect x="14" y="102" width="180" height="50" rx="4" class="cell e"/><text x="104.0" y="123.0" class="t tb sm keep" text-anchor="middle">SRV6_MY_SIDS</text><text x="104.0" y="139.0" class="t sm" text-anchor="middle">uN, uA</text><rect x="14" y="164" width="180" height="50" rx="4" class="cell e"/><text x="104.0" y="185.0" class="t tb sm keep" text-anchor="middle">STATIC_ROUTE</text><text x="104.0" y="201.0" class="t sm" text-anchor="middle">neighbor uSIDs, downlink ports</text><rect x="232" y="34" width="270" height="186" rx="8" class="bx opt none2"/><text x="367.0" y="54.0" class="t tb sm keep" text-anchor="middle">bgp container</text><rect x="246" y="100" width="72" height="54" rx="4" class="cell c"/><text x="282.0" y="131.0" class="t tb sm keep" text-anchor="middle">bgpcfgd</text><rect x="340" y="100" width="64" height="54" rx="4" class="cell c"/><text x="372.0" y="131.0" class="t tb sm keep" text-anchor="middle">staticd</text><rect x="426" y="100" width="64" height="54" rx="4" class="cell c"/><text x="458.0" y="131.0" class="t tb sm keep" text-anchor="middle">zebra</text><line x1="194.0" y1="65.0" x2="243.0" y2="114.6" class="ar" marker-end="url(#ah-v)"/><line x1="194.0" y1="127.0" x2="243.0" y2="127.0" class="ar" marker-end="url(#ah-v)"/><line x1="194.0" y1="189.0" x2="243.0" y2="139.4" class="ar" marker-end="url(#ah-v)"/><line x1="318.0" y1="127.0" x2="337.0" y2="127.0" class="ar" marker-end="url(#ah-v)"/><line x1="404.0" y1="127.0" x2="423.0" y2="127.0" class="ar" marker-end="url(#ah-v)"/><rect x="538" y="40" width="168" height="50" rx="4" class="cell e"/><text x="622.0" y="69.0" class="t tb sm keep" text-anchor="middle">SRV6_MY_SID_TABLE</text><line x1="490.0" y1="116.7" x2="535.0" y2="65.0" class="ar" marker-end="url(#ah-v)"/><rect x="538" y="164" width="168" height="50" rx="4" class="cell e"/><text x="622.0" y="193.0" class="t tb sm keep" text-anchor="middle">ROUTE_TABLE</text><line x1="490.0" y1="137.3" x2="535.0" y2="189.0" class="ar" marker-end="url(#ah-v)"/><rect x="762" y="40" width="164" height="50" rx="4" class="cell b"/><text x="844.0" y="69.0" class="t tb sm keep" text-anchor="middle">MY_SID_ENTRY</text><line x1="706.0" y1="65.0" x2="759.0" y2="65.0" class="ar" marker-end="url(#ah-v)"/><text x="733.0" y="108.0" class="t sm" text-anchor="middle">srv6orch</text><rect x="762" y="164" width="164" height="50" rx="4" class="cell b"/><text x="844.0" y="193.0" class="t tb sm keep" text-anchor="middle">ROUTE_ENTRY</text><line x1="706.0" y1="189.0" x2="759.0" y2="189.0" class="ar" marker-end="url(#ah-v)"/><text x="733.0" y="232.0" class="t sm" text-anchor="middle">routeorch</text><text x="560.0" y="131.0" class="t sm" text-anchor="middle">fpmsyncd</text><line x1="458.0" y1="154.0" x2="458.0" y2="244.0" class="ar" marker-end="url(#ah-v)"/><rect x="340" y="248" width="236" height="34" rx="4" class="cell "/><text x="458.0" y="269.0" class="t sm" text-anchor="middle">kernel (forwarding in a virtual switch)</text><line x1="844.0" y1="218.0" x2="844.0" y2="244.0" class="ar" marker-end="url(#ah-v)"/><rect x="762" y="248" width="164" height="34" rx="4" class="cell "/><text x="844.0" y="269.0" class="t sm" text-anchor="middle">ASIC (a real switch)</text></svg></div><figcaption>Figure 4. How the configuration propagates inside SONiC. No BGP session is needed, but static routes also pass through FRR in the bgp container. Section 9 tests stopping this container.</figcaption></figure>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show srv6 static-sids; ip -6 route show | grep fcbb&#x27;</b>
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:a5::/48 nhid 194 via 2001:db8:d101:a5:: dev Ethernet16 proto 196 metric 20 pref medium
+fcbb:bbbb:d001::/48 nhid 186 proto 196 metric 20 pref medium
+fcbb:bbbb:d002::/48 nhid 195 proto 196 metric 20 pref medium
+fcbb:bbbb:d101::/48 nhid 189  encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto 196 metric 20 pref medium
+blackhole fcbb:bbbb::/32 dev lo proto 196 metric 20 pref medium
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sonic-db-cli APPL_DB KEYS &quot;SRV6_MY_SID*&quot;; sonic-db-cli ASIC_DB KEYS &quot;*MY_SID*&quot; | cut -c1-200; k=$(sonic-db-cli ASIC_DB KEYS &quot;*MY_SID*&quot; | head -1); sonic-db-cli ASIC_DB HGETALL &quot;$k&quot;&#x27;</b>
+SRV6_MY_SID_TABLE:32:16:0:0:fcbb:bbbb:d101::
+ASIC_STATE:SAI_OBJECT_TYPE_MY_SID_ENTRY:{&quot;args_len&quot;:&quot;0&quot;,&quot;function_len&quot;:&quot;0&quot;,&quot;locator_block_len&quot;:&quot;32&quot;,&quot;locator_node_len&quot;:&quot;16&quot;,&quot;sid&quot;:&quot;fcbb:bbbb:d101::&quot;,&quot;switch_id&quot;:&quot;oid:0x21000000000000&quot;,&quot;vr_id&quot;:&quot;oid:0x3
+{&#x27;SAI_MY_SID_ENTRY_ATTR_ENDPOINT_BEHAVIOR&#x27;: &#x27;SAI_MY_SID_ENTRY_ENDPOINT_BEHAVIOR_UN&#x27;}</pre></div>
+<p>In <code class="nb" translate="no">show srv6 static-sids</code>, check the last column first. <code class="nb" translate="no">True</code> under <code class="nb" translate="no">Offloaded</code> means that the SID has been propagated through FRR and APPL_DB to ASIC_DB. In the routing table of the kernel, uN appears as <code translate="no">seg6local action End flavors next-csid</code>: keep the first 32 bits (<code class="nb" translate="no">lblen 32</code>) and remove 16 bits (<code class="nb" translate="no">nflen 16</code>). ASIC_DB stores the same entry as <code class="nb" translate="no">MY_SID_ENTRY</code>, with the behavior <code class="nb" translate="no">BEHAVIOR_UN</code>.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The two SRv6 tables of CONFIG_DB (<code class="nb" translate="no">SRV6_MY_LOCATORS</code> and <code class="nb" translate="no">SRV6_MY_SIDS</code>) are defined in <a href="https://github.com/sonic-net/SONiC/blob/master/doc/srv6/srv6_static_config_hld.md" target="_blank" rel="noopener">the SONiC design document for static SRv6</a>. bgpcfgd translates them into the <code class="nb" translate="no">segment-routing</code> configuration of FRR. <code class="nb" translate="no">32:16:0:0</code> in the key of APPL_DB gives the lengths of block, node, function and argument.</li><li><code class="nb" translate="no">Offloaded</code> reflects only whether the SID is in ASIC_DB. Whether the ASIC or the kernel actually forwards can be verified only by sending a packet. Section 9 has a case in which the value is <code class="nb" translate="no">True</code> but packets are not forwarded.</li></ul></details>
+</section>
+<section id="ua" aria-labelledby="h-ua"><h2 id="h-ua">6. uA: a SID that specifies a link instead of a switch</h2>
+<p>In the output of section 5, tray1 specified the path only as far as the spine. Which of the two links between leaf1 and spine1 to use was still determined by the hash of leaf1. To specify the link as well, <b>uA</b> is used. A stands for adjacency, that is, a single link. Each port of a switch is assigned one uSID.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh ua; ./lab.sh sh leaf1 &#x27;show srv6 static-sids&#x27;</b>
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:fe01::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe02::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe03::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe04::/48  main       uA        N/A                N/A          True
+<span class="pr">pc# </span><b>./srv6.sh path tray1 fe03 fe02 d102 a6; ./srv6.sh addresses</b>
+2 packets, 2 received
+tray1 -&gt; leaf1     fcbb:bbbb:fe03:fe02:d102:a6::
+leaf1 -&gt; spine1 b  fcbb:bbbb:fe02:d102:a6::
+spine1 -&gt; leaf2 a  fcbb:bbbb:d102:a6::
+leaf2 -&gt; tray2     fcbb:bbbb:a6::</pre></div>
+<p>The path is now <code class="nb" translate="no">fe03 → fe02 → d102 → a6</code>: leaf1 forwards on port 3, spine1 on port 2. The first hop used link b, the second link a. The meaning of fe01 to fe04 differs on every switch. A value is valid only on its own switch, so different switches can use the same values.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:29.8em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:11.4em"></colgroup><thead><tr><th scope="col"></th><th scope="col">uN</th><th scope="col">uA</th></tr></thead><tbody><tr><th scope="row">Target</th><td data-l="uN">a switch</td><td data-l="uA">one port of a switch</td></tr><tr><th scope="row">Needs</th><td data-l="uN">its own uSID, and a static route per neighbor</td><td data-l="uA">one uSID per port; no static routes</td></tr><tr><th scope="row">Several links between the same two switches</th><td data-l="uN">the hash selects one</td><td data-l="uA">the sender selects one</td></tr><tr><th scope="row">When one link goes down</th><td data-l="uN">traffic uses the remaining links</td><td data-l="uA">that path is unusable; the NIC must use another</td></tr><tr><th scope="row">Used by</th><td data-l="uN">production networks of Microsoft and OpenAI</td><td data-l="uA">supported in SONiC; no production use found in the references</td></tr></tbody></table></div>
+<p>For the networks of the MRC paper uN is sufficient. The 256 uplinks of a leaf with 512 ports connect to 256 different spines, so specifying the spine also determines the link. <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">NVIDIA&#x27;s reference design for GB300 NVL72</a> is different: there are 6 links between every leaf and every spine. Selecting the link in such a network requires uA. In October 2026 OpenAI also <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-openai-clustermapper/" target="_blank" rel="noopener">asked switch vendors for official support</a> of a function that specifies such links individually.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>A uA needs <code class="nb" translate="no">adj</code>, the address of the neighbor, in addition to <code class="nb" translate="no">interface</code>. With <code class="nb" translate="no">interface</code> alone, as in an example of the design document, <code class="nb" translate="no">Offloaded</code> was still <code class="nb" translate="no">False</code> after 40 s in this image, although the link has its /127 and ping works. The CLI showed no error. Once <code class="nb" translate="no">adj</code> was added, it changed to <code class="nb" translate="no">True</code>.</li><li>In its <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">talk of 2025</a> Microsoft said that it used only uN because it is easy to support and to understand, and named uA as the next step. The request of OpenAI is in <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-openai-clustermapper/" target="_blank" rel="noopener">the summary of the Clustermapper talk</a>.</li></ul></details>
+</section>
+<section id="nic" aria-labelledby="h-nic"><h2 id="h-nic">7. Path selection per packet in the NIC</h2>
+<p>Up to this point, only one path was configured in the routing table of tray1. A real NIC changes the path for every packet. The test network has no such NIC, so <code class="nb" translate="no">spray.py</code> takes its place. There is one QP, and it uses all paths between the two NICs in rotation. Each path has one identifier, its EV.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py paths</b>
+uN 0  fcbb:bbbb:d101:d001:d102:a6::     back fcbb:bbbb:d102:d001:d101:a5::
+uN 1  fcbb:bbbb:d101:d002:d102:a6::     back fcbb:bbbb:d102:d002:d101:a5::
+uA 0  fcbb:bbbb:fe01:fe02:d102:a6::     back fcbb:bbbb:fe01:fe01:d101:a5::
+uA 1  fcbb:bbbb:fe02:fe02:d102:a6::     back fcbb:bbbb:fe02:fe01:d101:a5::
+uA 2  fcbb:bbbb:fe03:fe02:d102:a6::     back fcbb:bbbb:fe01:fe03:d101:a5::
+uA 3  fcbb:bbbb:fe04:fe02:d102:a6::     back fcbb:bbbb:fe02:fe03:d101:a5::
+uA 4  fcbb:bbbb:fe01:fe04:d102:a6::     back fcbb:bbbb:fe03:fe01:d101:a5::
+uA 5  fcbb:bbbb:fe02:fe04:d102:a6::     back fcbb:bbbb:fe04:fe01:d101:a5::
+uA 6  fcbb:bbbb:fe03:fe04:d102:a6::     back fcbb:bbbb:fe03:fe03:d101:a5::
+uA 7  fcbb:bbbb:fe04:fe04:d102:a6::     back fcbb:bbbb:fe04:fe03:d101:a5::</pre></div>
+<p>There is no need to store a path table. EV 0 to 7 of uA are three bits: the first two bits select the port of leaf1, the last bit the link between the spine and leaf2. In an MRC NIC, too, the bits of the EV encode the path selection at each hop (<a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">the MRC paper</a>). The receiver sends its response over the same links as the received packet.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 5 uN; python3 spray.py send 5 uA</b>
+uN: 10000 packets, 0 without an answer on 0 of 2 paths, 0 sent again, 0 never arrived, 197 overtaken
+  by path   0:5000  1:5000
+  by cable  leaf1-spine1 a 5006  leaf1-spine2 a 4  leaf1-spine1 b 3  leaf1-spine2 b 5003  spine1-leaf2 a 5005  spine2-leaf2 a 5005  spine1-leaf2 b 4  spine2-leaf2 b 3
+uA: 10000 packets, 0 without an answer on 0 of 8 paths, 0 sent again, 0 never arrived, 200 overtaken
+  by path   0:1250  1:1250  2:1250  3:1250  4:1250  5:1250  6:1250  7:1250
+  by cable  leaf1-spine1 a 2504  leaf1-spine2 a 2502  leaf1-spine1 b 2505  leaf1-spine2 b 2502  spine1-leaf2 a 2504  spine2-leaf2 a 2504  spine1-leaf2 b 2502  spine2-leaf2 b 2504</pre></div>
+<p>The result differs from ECMP in section 3. With uA, each of the four uplinks of leaf1 carried 2,502 to 2,505 packets. With uN, traffic was split evenly between the two spines, but only one of the two links to the same spine was used. To a switch, one QP is one flow, and the hash does not distribute one flow over several links. This result shows the difference between uN and uA described in section 6.</p>
+<p>The cost is packet reordering. With uA, 200 packets arrived later than packets that were sent after them. Such a NIC therefore writes out-of-order packets immediately to their designated location in memory. If this method is used with a RoCE NIC without this function, the NIC treats every reordering event as a loss.</p>
+<h3>When a spine stops forwarding</h3>
+<p>The failure of section 3 is reproduced; this time spine1 is restored after 4 s.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 10 uA &#x27;./srv6.sh quiet spine1 on; sleep 4; ./srv6.sh quiet spine1 off&#x27;</b>
+uA: 19950 packets, 83 without an answer on 4 of 8 paths, 50 sent again, 0 never arrived, 204 overtaken
+     649.1 ms  path 6 left   fe03:fe04:d102:a6::
+     650.1 ms  path 0 left   fe01:fe02:d102:a6::
+     651.3 ms  path 2 left   fe03:fe02:d102:a6::
+     652.3 ms  path 4 left   fe01:fe04:d102:a6::
+    5152.6 ms  path 6 back   fe03:fe04:d102:a6::
+    5152.9 ms  path 0 back   fe01:fe02:d102:a6::
+    5154.3 ms  path 2 back   fe03:fe02:d102:a6::
+    5155.2 ms  path 4 back   fe01:fe04:d102:a6::
+  by path   0:1384  1:3627  2:1383  3:3624  4:1384  5:3625  6:1383  7:3626
+  by cable  leaf1-spine1 a 2775  leaf1-spine2 a 7256  leaf1-spine1 b 2775  leaf1-spine2 b 7255  spine1-leaf2 a 2733  spine2-leaf2 a 7258  spine1-leaf2 b 2730  spine2-leaf2 b 7260</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 290" role="img" aria-label="The four paths via spine1 are empty during the failure; the four via spine2 stay in use" style="min-width:780px"><line x1="250.0" y1="22" x2="250.0" y2="262" class="grid"/><text x="250.0" y="280.0" class="t sm tn" text-anchor="middle">0 s</text><line x1="382.0" y1="22" x2="382.0" y2="262" class="grid"/><text x="382.0" y="280.0" class="t sm tn" text-anchor="middle">2 s</text><line x1="514.0" y1="22" x2="514.0" y2="262" class="grid"/><text x="514.0" y="280.0" class="t sm tn" text-anchor="middle">4 s</text><line x1="646.0" y1="22" x2="646.0" y2="262" class="grid"/><text x="646.0" y="280.0" class="t sm tn" text-anchor="middle">6 s</text><line x1="778.0" y1="22" x2="778.0" y2="262" class="grid"/><text x="778.0" y="280.0" class="t sm tn" text-anchor="middle">8 s</text><line x1="910.0" y1="22" x2="910.0" y2="262" class="grid"/><text x="910.0" y="280.0" class="t sm tn" text-anchor="middle">10 s</text><text x="14.0" y="42.0" class="t sm tn" text-anchor="start">fe01:fe02</text><text x="110.0" y="42.0" class="t sm" text-anchor="start">via spine1</text><rect x="250.0" y="28" width="240.9" height="20" rx="3" class="bar solidctl"/><rect x="788.1" y="28" width="121.9" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="70.0" class="t sm tn" text-anchor="start">fe03:fe02</text><text x="110.0" y="70.0" class="t sm" text-anchor="start">via spine1</text><rect x="250.0" y="56" width="241.0" height="20" rx="3" class="bar solidctl"/><rect x="788.2" y="56" width="121.8" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="98.0" class="t sm tn" text-anchor="start">fe01:fe04</text><text x="110.0" y="98.0" class="t sm" text-anchor="start">via spine1</text><rect x="250.0" y="84" width="241.1" height="20" rx="3" class="bar solidctl"/><rect x="788.2" y="84" width="121.8" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="126.0" class="t sm tn" text-anchor="start">fe03:fe04</text><text x="110.0" y="126.0" class="t sm" text-anchor="start">via spine1</text><rect x="250.0" y="112" width="240.8" height="20" rx="3" class="bar solidctl"/><rect x="788.1" y="112" width="121.9" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="164.0" class="t sm tn" text-anchor="start">fe02:fe02</text><text x="110.0" y="164.0" class="t sm" text-anchor="start">via spine2</text><rect x="250.0" y="150" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="192.0" class="t sm tn" text-anchor="start">fe04:fe02</text><text x="110.0" y="192.0" class="t sm" text-anchor="start">via spine2</text><rect x="250.0" y="178" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="220.0" class="t sm tn" text-anchor="start">fe02:fe04</text><text x="110.0" y="220.0" class="t sm" text-anchor="start">via spine2</text><rect x="250.0" y="206" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="14.0" y="248.0" class="t sm tn" text-anchor="start">fe04:fe04</text><text x="110.0" y="248.0" class="t sm" text-anchor="start">via spine2</text><rect x="250.0" y="234" width="660.0" height="20" rx="3" class="bar solidctl"/><text x="639.5" y="14.0" class="t tb sm keep" text-anchor="middle">while spine1 does not forward</text></svg></div><figcaption>Figure 5. The paths the NIC used during the 10 s of the measurement; a bar marks an interval in which packets were sent on that path. When spine1 stopped forwarding, the four paths via spine1 were all excluded within 3 ms, and they were used again after spine1 recovered.</figcaption></figure>
+<p><b>All 19,950 packets arrived in the end.</b> 83 had no answer; the 50 that were really lost went out again on other paths. The four paths over spine1 were all given up within 3 ms. BGP did nothing, and neither the settings nor the routing tables of the switches changed. Every 0.5 s the NIC tries one packet on each path it has left, and uses the path again once an answer comes back.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 498" role="img" aria-label="The switches are configured once; the NIC selects a path for every packet and excludes failed paths" style="min-width:780px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="150.0" y="20.0" class="t tb keep" text-anchor="middle">Provisioning</text><text x="150.0" y="38.0" class="tm keep" text-anchor="middle">uSID assignment table</text><line x1="150" y1="46" x2="150" y2="490" class="life"/><text x="410.0" y="20.0" class="t tb keep" text-anchor="middle">tray1 NIC</text><text x="410.0" y="38.0" class="tm keep" text-anchor="middle">selects the path</text><line x1="410" y1="46" x2="410" y2="490" class="life"/><text x="640.0" y="20.0" class="t tb keep" text-anchor="middle">Switches</text><text x="640.0" y="38.0" class="tm keep" text-anchor="middle">forward by uSID</text><line x1="640" y1="46" x2="640" y2="490" class="life"/><text x="850.0" y="20.0" class="t tb keep" text-anchor="middle">tray2 NIC</text><text x="850.0" y="38.0" class="tm keep" text-anchor="middle">responds</text><line x1="850" y1="46" x2="850" y2="490" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. Once, when a switch is installed; never changed afterwards</text><text x="14.0" y="115.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="111.0" x2="636.0" y2="111.0" class="ar" marker-end="url(#ah-q)"/><rect x="309.1" y="93.0" width="171.7" height="14" class="bg"/><text x="395.0" y="104.0" class="t" text-anchor="middle">locator, SID, static routes</text><rect x="359.7" y="115.0" width="70.6" height="14" class="bg"/><text x="395.0" y="126.0" class="tm sm" text-anchor="middle">CONFIG_DB</text><rect x="8" y="134" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="148.0" class="t tb sm keep" text-anchor="start">2. When a connection starts</text><text x="14.0" y="187.0" class="t tn" text-anchor="start"></text><line x1="154.0" y1="183.0" x2="406.0" y2="183.0" class="ar" marker-end="url(#ah-q)"/><rect x="206.1" y="165.0" width="147.9" height="14" class="bg"/><text x="280.0" y="176.0" class="t" text-anchor="middle">address derivation rule</text><rect x="217.7" y="187.0" width="124.6" height="14" class="bg"/><text x="280.0" y="198.0" class="tm sm" text-anchor="middle">a file or a controller</text><text x="14.0" y="233.0" class="t tn" text-anchor="start"></text><rect x="324.0" y="209.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="410.0" y="225.0" class="t" text-anchor="middle">selects a set of paths</text><text x="410.0" y="241.0" class="tm sm" text-anchor="middle">one EV per path</text><rect x="8" y="252" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="266.0" class="t tb sm keep" text-anchor="start">3. While sending</text><text x="14.0" y="305.0" class="t tn" text-anchor="start"></text><line x1="414.0" y1="301.0" x2="846.0" y2="301.0" class="ar" marker-end="url(#ah-q)"/><rect x="529.2" y="283.0" width="201.5" height="14" class="bg"/><text x="630.0" y="294.0" class="t" text-anchor="middle">a different path for every packet</text><text x="14.0" y="351.0" class="t tn" text-anchor="start"></text><line x1="846.0" y1="347.0" x2="414.0" y2="347.0" class="ar" marker-end="url(#ah-q)"/><rect x="559.4" y="329.0" width="141.1" height="14" class="bg"/><text x="630.0" y="340.0" class="t" text-anchor="middle">received packet and EV</text><rect x="8" y="370" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="384.0" class="t tb sm keep" text-anchor="start">4. A spine stops forwarding</text><text x="14.0" y="423.0" class="t tn" text-anchor="start"></text><rect x="324.0" y="399.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="410.0" y="415.0" class="t" text-anchor="middle">excludes silent paths</text><text x="410.0" y="431.0" class="tm sm" text-anchor="middle">retransmits lost packets</text><text x="14.0" y="469.0" class="t tn" text-anchor="start"></text><line x1="414.0" y1="465.0" x2="636.0" y2="465.0" class="ar" marker-end="url(#ah-q)"/><rect x="457.4" y="447.0" width="135.1" height="14" class="bg"/><text x="525.0" y="458.0" class="t" text-anchor="middle">probes excluded paths</text><rect x="458.2" y="469.0" width="133.6" height="14" class="bg"/><text x="525.0" y="480.0" class="tm sm" text-anchor="middle">reused after a response</text></svg></div><figcaption>Figure 6. The sequence of operation. The switches are configured once at the start; only the NIC, in step 4, responds to failures. An EV (entropy value) is the identifier that a NIC assigns to a path.</figcaption></figure>
+<details class="exact"><summary>To be exact</summary><ul><li>The 50 ms loss threshold and the 0.5 s recheck interval are values set in <code class="nb" translate="no">spray.py</code>. The time at which the first path was excluded (649 ms) includes the time to log in to spine1 and run the command that injects the failure. It must not be read as the speed of a real NIC. According to <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">the MRC paper</a>, the NIC detects a failed path and avoids it within tens of microseconds, and with ECN it also temporarily avoids congested paths.</li><li>A real MRC NIC uses 128 to 256 EVs per QP. This network has only 8 paths, so all of them were used.</li></ul></details>
+</section>
+<section id="probe" aria-labelledby="h-probe"><h2 id="h-probe">8. Locating the faulty link with probes</h2>
+<p>When the NIC avoids a failure, the job continues, but the faulty link remains. The link must be located separately and its cable replaced. With SRv6, a NIC can send <b>packets that return to the sending NIC</b>: the path lists the uSIDs of the switches and ports in order and ends with the uSID of the sender&#x27;s own port. In this test, link b between spine1 and leaf2 was set to lose one packet in twenty, and 500 probes were sent over every link.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./srv6.sh lossy spine1:4 20; python3 spray.py probe 500</b>
+tray1-leaf1            fcbb:bbbb:d101:a5::                  sent 500, back 500
+leaf1-spine1 a         fcbb:bbbb:fe01:fe01:a5::             sent 500, back 500
+leaf1-spine2 a         fcbb:bbbb:fe02:fe01:a5::             sent 500, back 500
+leaf1-spine1 b         fcbb:bbbb:fe03:fe03:a5::             sent 500, back 500
+leaf1-spine2 b         fcbb:bbbb:fe04:fe03:a5::             sent 500, back 500
+spine1-leaf2 a         fcbb:bbbb:fe01:fe02:fe01:fe01:a5::   sent 500, back 500
+spine2-leaf2 a         fcbb:bbbb:fe02:fe02:fe02:fe01:a5::   sent 500, back 500
+spine1-leaf2 b         fcbb:bbbb:fe01:fe04:fe03:fe01:a5::   sent 500, back 476
+spine2-leaf2 b         fcbb:bbbb:fe02:fe04:fe04:fe01:a5::   sent 500, back 500</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 336" role="img" aria-label="Probes were lost only on link b between spine1 and leaf2" style="min-width:780px"><line x1="286" y1="62" x2="286" y2="170" class="wire"/><line x1="316" y1="62" x2="316" y2="170" class="wire"/><line x1="344" y1="62" x2="646" y2="170" class="wire"/><line x1="374" y1="62" x2="676" y2="170" class="wire r0"/><line x1="646" y1="62" x2="344" y2="170" class="wire"/><line x1="676" y1="62" x2="374" y2="170" class="wire"/><line x1="704" y1="62" x2="704" y2="170" class="wire"/><line x1="734" y1="62" x2="734" y2="170" class="wire"/><rect x="250.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="330.0" y="32.0" class="t tb keep" text-anchor="middle">spine1</text><text x="330.0" y="52.0" class="t tb tn keep" text-anchor="middle">d001</text><rect x="610.0" y="10.0" width="160.0" height="52.0" rx="6" class="bx task"/><text x="690.0" y="32.0" class="t tb keep" text-anchor="middle">spine2</text><text x="690.0" y="52.0" class="t tb tn keep" text-anchor="middle">d002</text><rect x="250.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="330.0" y="192.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="330.0" y="212.0" class="t tb tn keep" text-anchor="middle">d101</text><rect x="610.0" y="170.0" width="160.0" height="52.0" rx="6" class="bx ctl"/><text x="690.0" y="192.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="690.0" y="212.0" class="t tb tn keep" text-anchor="middle">d102</text><line x1="330" y1="222" x2="330" y2="276" class="wire"/><text x="340.0" y="254.0" class="t tb tn keep" text-anchor="start">a5</text><rect x="250.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="330.0" y="298.0" class="t tb keep" text-anchor="middle">tray1 rail0</text><text x="330.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.0.0</text><line x1="690" y1="222" x2="690" y2="276" class="wire"/><text x="700.0" y="254.0" class="t tb tn keep" text-anchor="start">a6</text><rect x="610.0" y="276.0" width="160.0" height="52.0" rx="6" class="bx node"/><text x="690.0" y="298.0" class="t tb keep" text-anchor="middle">tray2 rail1</text><text x="690.0" y="318.0" class="t sm tn" text-anchor="middle">172.16.64.2</text><text x="14.0" y="30.0" class="t tb sm keep" text-anchor="start">500 probes per link</text><text x="14.0" y="50.0" class="t sm" text-anchor="start">sent and received by tray1</text><text x="14.0" y="68.0" class="t sm" text-anchor="start">no switch CPU and no tray2</text><text x="14.0" y="86.0" class="t sm" text-anchor="start">is involved</text><text x="926.0" y="96.0" class="t tb sm keep" text-anchor="end">spine1–leaf2 b: 24 lost</text><text x="926.0" y="114.0" class="t sm" text-anchor="end">the other seven links: 0</text></svg></div><figcaption>Figure 7. The faulty link found with probes. The sender specified the path of every probe, so the link traversed by the lost probes is identified immediately.</figcaption></figure>
+<p>Only probes that traverse spine1–leaf2 b failed to return, 24 in total. All probes over the links nearer to the sender returned, so this is the only faulty link. Neither the switch CPUs nor the destination server were involved. A switch processes a probe like any other packet, so the rate limits of the switch CPU do not apply. With OpenAI&#x27;s <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">Clustermapper</a>, the agents on all nodes together probe every link of the network once per millisecond; the paper states that the cost of continuous probes is low.</p>
+<p>This method is not available with ECMP. Even when the UDP port is varied, the hash determines which path a probe takes. Covering all 256 paths takes 1,568 probes on average, and the paths taken by the lost probes must still be traced separately. With SRv6, 256 probes are enough, and the path of each probe is fixed before it is sent.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Clustermapper is described in section 3 of the <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC paper</a>. It combines probes that return from the leaf with probes that return from the spine to distinguish a fault on a server–leaf link from a fault on a leaf–spine link.</li><li>1,568 is the average calculated on the assumption that every port selects each path with equal probability, 256 × (1 + 1/2 + … + 1/256). <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2026/01/2025_SRv6.pdf" target="_blank" rel="noopener">A paper by Microsoft Research</a> makes the same comparison.</li><li>In this test a probe traverses one link in both directions, so the direction of the loss cannot be determined. A second round of probes that return over a different link determines it.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. Operation without BGP, and the new failures</h2>
+<p>All BGP sessions on the four switches are disabled, and the test of section 7 is repeated.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for s in leaf1 leaf2 spine1 spine2; do ./lab.sh sh $s &#x27;sudo config bgp shutdown all &gt; /dev/null&#x27;; done; sleep 3; ip netns exec tray1 ping -c 1 -W 1 -I 172.16.0.0 172.16.64.2 | grep -i -E &#x27;unreach|received&#x27;; python3 spray.py send 10 uA &#x27;./srv6.sh quiet spine1 on; sleep 4; ./srv6.sh quiet spine1 off&#x27;</b>
+From 172.16.0.1 icmp_seq=1 Destination Net Unreachable
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+uA: 19947 packets, 85 without an answer on 4 of 8 paths, 53 sent again, 0 never arrived, 273 overtaken
+     401.5 ms  path 6 left   fe03:fe04:d102:a6::
+     402.2 ms  path 0 left   fe01:fe02:d102:a6::
+     403.4 ms  path 2 left   fe03:fe02:d102:a6::
+     404.2 ms  path 4 left   fe01:fe04:d102:a6::
+    4905.3 ms  path 6 back   fe03:fe04:d102:a6::
+    4906.0 ms  path 0 back   fe01:fe02:d102:a6::
+    4907.0 ms  path 2 back   fe03:fe02:d102:a6::
+    4907.8 ms  path 4 back   fe01:fe04:d102:a6::
+  by path   0:1383  1:3626  2:1384  3:3626  4:1383  5:3626  6:1383  7:3625
+  by cable  leaf1-spine1 a 2767  leaf1-spine2 a 7253  leaf1-spine1 b 2768  leaf1-spine2 b 7252  spine1-leaf2 a 2725  spine2-leaf2 a 7253  spine1-leaf2 b 2725  spine2-leaf2 b 7252</pre></div>
+<p>For plain IPv4 packets, leaf1 returns “Destination Net Unreachable”: leaf1 no longer has a route to 172.16.64.2. <b>Packets sent with SRv6 still arrived</b>, and even when spine1 stopped forwarding during the test, no packet was missing at the end. The switches do not need a route to the original destination.</p>
+<p>Other kinds of failures remain without BGP. The BGP sessions are enabled again, and the next four tests reproduce them one after the other.</p>
+<h3>When one link goes down</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 8 uA &#x27;./lab.sh cut leaf1:1&#x27;; ./lab.sh sh leaf1 &#x27;show srv6 static-sids; ip -6 route show fcbb:bbbb:d001::/48&#x27;</b>
+uA: 15974 packets, 44 without an answer on 2 of 8 paths, 26 sent again, 0 never arrived, 411 overtaken
+      82.2 ms  path 0 left   fe01:fe02:d102:a6::
+      84.2 ms  path 4 left   fe01:fe04:d102:a6::
+  by path   0:780  1:2410  2:2411  3:2410  4:780  5:2409  6:2409  7:2409
+  by cable  leaf1-spine1 a 1517  leaf1-spine2 a 4825  leaf1-spine1 b 4825  leaf1-spine2 b 4825  spine1-leaf2 a 3176  spine2-leaf2 a 4828  spine1-leaf2 b 3174  spine2-leaf2 b 4826
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:fe01::/48  main       uA        N/A                N/A          False
+fcbb:bbbb:fe02::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe03::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe04::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:d001::/48 nhid 186 proto 196 metric 20 pref medium
+	nexthop via 2001:db8:d001:d101:2:: dev Ethernet8 weight 1</pre></div>
+<p>uA specifies one link, so there is no alternative link. fe01 has changed to <code class="nb" translate="no">Offloaded</code> <code class="nb" translate="no">False</code>, and the NIC excluded the two paths that use fe01. No packet was missing at the end. The route to d001, which uN uses, is down to one next hop. <b>Even without BGP, a switch reacts immediately to a link down on its own ports.</b> What it cannot react to is a failure one hop away: when a link between spine1 and leaf2 goes down, leaf1 does not detect it. Only the NIC can avoid that failure.</p>
+<h3>When a SID is missing on a switch</h3>
+<p>The uN of spine1 is deleted. An error in a provisioning tool or an incomplete restart can cause this.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh spine1 &#x27;sonic-db-cli CONFIG_DB DEL &quot;SRV6_MY_SIDS|main|fcbb:bbbb:d001::/48&quot; &gt; /dev/null&#x27;; sleep 2; python3 spray.py send 5 uN</b>
+uN: 9950 packets, 59 without an answer on 1 of 2 paths, 50 sent again, 0 never arrived, 50 overtaken
+  by path   0:59  1:9950
+  by cable  leaf1-spine1 a 62  leaf1-spine2 a 2  leaf1-spine1 b 3  leaf1-spine2 b 9952  spine1-leaf2 a 1  spine2-leaf2 a 9954  spine1-leaf2 b 1  spine2-leaf2 b 4</pre></div>
+<p>All packets sent to spine1 were dropped at spine1. The NIC avoided the path immediately, and no packet was missing at the end. Links and BGP are up, and the job does not slow down. <b>When the NIC avoids a failure, no job performance metric shows it; only the capacity of the network decreases.</b> If more spines are excluded in this state, the remaining paths run short of bandwidth. This is why the probes of section 8 are needed, together with a check that compares the SIDs on the switches with a uSID assignment table such as <code class="nb" translate="no">plan.txt</code>.</p>
+<h3>Deleting the last static route removes the SIDs as well</h3>
+<p>Three static routes are deleted on leaf1, and the state of the SIDs is checked. Then the last remaining one, the blackhole route, is deleted.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;del() { for a in $*; do sonic-db-cli CONFIG_DB DEL &quot;STATIC_ROUTE|default|fcbb:bbbb:$a&quot; &gt; /dev/null; done; sleep 4; show srv6 static-sids | tail -n +3 | tr -s &quot; &quot; | cut -d&quot; &quot; -f1,3,6; }
+  del a5::/48 d001::/48 d002::/48; echo; del :/32&#x27;</b>
+fcbb:bbbb:d101::/48 uN True
+fcbb:bbbb:fe01::/48 uA True
+fcbb:bbbb:fe02::/48 uA True
+fcbb:bbbb:fe03::/48 uA True
+fcbb:bbbb:fe04::/48 uA True
+
+fcbb:bbbb:d101::/48 uN False
+fcbb:bbbb:fe01::/48 uA False
+fcbb:bbbb:fe02::/48 uA False
+fcbb:bbbb:fe03::/48 uA False
+fcbb:bbbb:fe04::/48 uA False
+<span class="pr">pc# </span><b>./srv6.sh un; ./lab.sh sh leaf1 &#x27;for p in 1 2 3 4; do sonic-db-cli CONFIG_DB DEL &quot;SRV6_MY_SIDS|main|fcbb:bbbb:fe0$p::/48&quot; &gt; /dev/null; done; sleep 1&#x27;; ./srv6.sh ua; ./lab.sh sh leaf1 &#x27;show srv6 static-sids&#x27;</b>
+SID                  Locator    Action    Decap DSCP Mode    Decap VRF    Offloaded
+-------------------  ---------  --------  -----------------  -----------  -----------
+fcbb:bbbb:d101::/48  main       uN        N/A                N/A          True
+fcbb:bbbb:fe01::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe02::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe03::/48  main       uA        N/A                N/A          True
+fcbb:bbbb:fe04::/48  main       uA        N/A                N/A          True</pre></div>
+<p>After the first three are deleted, all SIDs are still present. When the last one is deleted, <b>all five SIDs, which are unrelated to it, turn <code class="nb" translate="no">False</code>.</b> CONFIG_DB still holds them, but the switch no longer processes uSIDs. This is a bug in FRR: when no static route is left, it cleans up the whole configuration of that VRF and deletes the SIDs with it. Switches that use only uA need no static routes, so they are likely to hit this bug. <b>If the blackhole route for the whole block from section 4 is always present, the problem does not occur.</b> Once it has occurred, the SIDs have to be deleted and created again (second command).</p>
+<h3>The bgp container is needed even without BGP</h3>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 spray.py send 20 uA &#x27;./lab.sh sh leaf1 sudo systemctl stop bgp&#x27;; ./lab.sh sh leaf1 &#x27;ip -6 route show | grep fcbb | wc -l; sonic-db-cli ASIC_DB KEYS &quot;*MY_SID*&quot; | wc -l&#x27;</b>
+uA: 13788 packets, 26403 without an answer on 8 of 8 paths, 26212 sent again, 108 never arrived, 290 overtaken
+    3889.0 ms  path 6 left   fe03:fe04:d102:a6::
+    3889.4 ms  path 7 left   fe04:fe04:d102:a6::
+    3890.2 ms  path 0 left   fe01:fe02:d102:a6::
+    3890.6 ms  path 1 left   fe02:fe02:d102:a6::
+    3890.9 ms  path 2 left   fe03:fe02:d102:a6::
+    3891.7 ms  path 3 left   fe04:fe02:d102:a6::
+    3892.0 ms  path 4 left   fe01:fe04:d102:a6::
+<span class="cut">… (2 more lines)</span>
+0
+5
+<span class="pr">pc# </span><b>python3 spray.py send 20 uA &#x27;./lab.sh sh leaf1 sudo systemctl start bgp&#x27;; ./lab.sh sh leaf1 &#x27;ip -6 route show | grep fcbb | wc -l&#x27;</b>
+uA: 21141 packets, 18984 without an answer on 8 of 8 paths, 18859 sent again, 0 never arrived, 383 overtaken
+   -2950.2 ms  path 0 left   fe01:fe02:d102:a6::
+   -2949.4 ms  path 1 left   fe02:fe02:d102:a6::
+   -2949.0 ms  path 2 left   fe03:fe02:d102:a6::
+   -2948.6 ms  path 3 left   fe04:fe02:d102:a6::
+   -2948.2 ms  path 4 left   fe01:fe04:d102:a6::
+   -2947.5 ms  path 5 left   fe02:fe04:d102:a6::
+   -2947.1 ms  path 6 left   fe03:fe04:d102:a6::
+    6555.7 ms  path 0 back   fe01:fe02:d102:a6::
+    6555.7 ms  path 1 back   fe02:fe02:d102:a6::
+    6557.3 ms  path 2 back   fe03:fe02:d102:a6::
+    6558.4 ms  path 4 back   fe01:fe04:d102:a6::
+    6558.6 ms  path 3 back   fe04:fe02:d102:a6::
+    6559.3 ms  path 5 back   fe02:fe04:d102:a6::
+    6559.6 ms  path 6 back   fe03:fe04:d102:a6::
+<span class="cut">… (2 more lines)</span>
+9</pre></div>
+<p>3.9 s after the bgp container of leaf1 was stopped, traffic was interrupted on all paths. 108 packets did not arrive, and no alternative path was available. As figure 4 shows, the static routes and the SIDs are also installed by FRR in this container, and FRR removes the routes it installed when it exits. After the container is restarted, forwarding recovers in 6.6 s. <b>“Disabling dynamic routing” means that no BGP configuration is present. It does not mean that the container is stopped.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>The bug of static routes and SIDs is <a href="https://github.com/FRRouting/frr/issues/24818" target="_blank" rel="noopener">FRR #24818</a>, reported on December 11, 2026 and still open as of December 26. That the blackhole route works around it was confirmed in this test.</li><li>After the bgp container was stopped, ASIC_DB still held 5 SIDs, and <code class="nb" translate="no">show srv6 static-sids</code> still shows them as <code class="nb" translate="no">True</code>. On a virtual switch the kernel forwards the packets, so traffic was interrupted; the ASIC of a real switch might continue to forward. This was not verified.</li><li>The per-path and per-link counts are omitted from the output of the last two tests. They include TCP packets sent by the neighbors while the BGP sessions of leaf1 went down and were re-established, so they are not meaningful.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. At real scale</h2>
+<p>The scale of two networks was calculated. The left column assumes SRv6 on the network of eight GB300 NVL72 racks (576 GPUs) from NVIDIA&#x27;s reference design. The right column is the network for 131,072 GPUs from the MRC paper.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Item</th><th scope="col">Eight GB300 NVL72 racks</th><th scope="col">Two-tier network of the MRC paper</th></tr></thead><tbody><tr><th scope="row">switches in one plane</th><td data-l="Eight GB300 NVL72 racks">16 leaves, 6 spines, 6 links between each pair</td><td data-l="Two-tier network of the MRC paper">512 leaves, 256 spines, one link between each pair</td></tr><tr><th scope="row">paths with uN, per plane</th><td data-l="Eight GB300 NVL72 racks">6</td><td data-l="Two-tier network of the MRC paper">256</td></tr><tr><th scope="row">paths with uA, per plane</th><td data-l="Eight GB300 NVL72 racks">6 × 6 × 6 = 216</td><td data-l="Two-tier network of the MRC paper">256; the same as with uN, as there is one link per pair</td></tr><tr><th scope="row">configuration of one leaf (uN)</th><td data-l="Eight GB300 NVL72 racks">1 SID, 6 + 36 = 42 static routes</td><td data-l="Two-tier network of the MRC paper">1 SID, 256 + 256 = 512 static routes</td></tr><tr><th scope="row">configuration of one spine (uN)</th><td data-l="Eight GB300 NVL72 racks">1 SID, 16 static routes</td><td data-l="Two-tier network of the MRC paper">1 SID, 512 static routes</td></tr><tr><th scope="row">uSIDs in the address</th><td data-l="Eight GB300 NVL72 racks">4</td><td data-l="Two-tier network of the MRC paper">4</td></tr></tbody></table></div>
+<p>First, <b>the configuration grows only with the number of switch ports.</b> A switch needs only the uSIDs of its directly connected neighbors, so adding leaves or servers elsewhere does not change the configuration of the existing leaves. Large per-destination ECMP groups are not needed either. Second, <b>in a network with several links between a pair of switches, uN and uA differ greatly.</b> In the network of eight racks, uN can select among only 6 paths; the hash determines the rest. One QP is also limited to 6 of the 36 uplinks. For a network of this size, adaptive routing in the switches may be the simpler method. NVIDIA&#x27;s reference design also uses it.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The numbers of switches and links in the left column are from the <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA</a>, which does not mention SRv6. The numbers of paths and configuration entries are my calculation. The 36 downlink ports per leaf assume that 576 GPUs use one port per plane each, divided by 16 leaves.</li><li>The right column is the two-tier network with 512-port switches in section 2.1 of the <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC paper</a>. It has eight planes, each a network like the one in this table.</li><li>The blackhole route for the block and the routes for management are not in the table.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead><tbody><tr><th scope="row">block</th><td data-l="Value">one /32 for the whole network, used for nothing else</td><td data-l="Why">SRv6 packets can be identified and filtered with one prefix</td></tr><tr><th scope="row">uSIDs of the switches</th><td data-l="Value">derived from role and position: leaves from d100, spines from d000</td><td data-l="Why">the NIC can calculate the address from the EV without a table (section 7)</td></tr><tr><th scope="row">static routes</th><td data-l="Value">one per neighbor, one per downlink port; advertise false</td><td data-l="Why">without it, no path via that neighbor is usable; kept local, because advertised in BGP it would mix with the same prefix of other switches</td></tr><tr><th scope="row">blackhole route for the block</th><td data-l="Value">one on every switch</td><td data-l="Why">drops packets to unknown uSIDs; avoids an FRR bug (section 9)</td></tr><tr><th scope="row">uA</th><td data-l="Value">with both interface and adj</td><td data-l="Why">without adj the SID is not installed (section 6)</td></tr><tr><th scope="row">MTU</th><td data-l="Value">at least 40 bytes of headroom on the switch ports</td><td data-l="Why">the outer IPv6 header (section 4)</td></tr><tr><th scope="row">the NIC</th><td data-l="Value">per-packet path selection, loss recovery, out-of-order reception</td><td data-l="Why">without this, static routes cannot avoid a failure (sections 3 and 7)</td></tr><tr><th scope="row">monitoring</th><td data-l="Value">probes on every link, Offloaded of every SID, check against the uSID assignment table</td><td data-l="Why">failures avoided by the NIC are not visible anywhere else (section 9)</td></tr><tr><th scope="row">security</th><td data-l="Value">permit packets destined to the block only from NIC ports of the GPU network</td><td data-l="Why">a server that can specify paths can send packets anywhere in the network</td></tr></tbody></table></div>
+<p>The last row is about who may write the destination address. With source routing the address sent by a server is the path, so the server has the authority to decide the path through the network. A GPU network with SRv6 is therefore <b>limited to one trust domain under a single administration</b>, and ports to outside networks or to servers of other tenants block packets for the uSID block. Where bare-metal servers are rented out, I recommend limiting the paths a customer may use in a switch or a DPU.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Section 11 of <a href="https://www.ietf.org/archive/id/draft-filsfils-srv6ops-srv6-ai-backend-05.txt" target="_blank" rel="noopener">the IETF draft</a> recommends limiting which workloads may send SRv6 packets and separating the GPU network from untrusted networks. Limiting the paths of customers in a switch or a DPU is my own view based on this recommendation and was not tested.</li></ul></details>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Check and action</th></tr></thead><tbody><tr><th scope="row">all paths via one switch fail</th><td data-l="Cause">the switch has no SID, or the previous-hop switch has no static route</td><td data-l="Check and action">show srv6 static-sids on that switch; on the previous-hop switch, check the route to its uSID with ip -6 route</td></tr><tr><th scope="row">a SID is in CONFIG_DB, but Offloaded is False</th><td data-l="Cause">a uA without adj, a port that is down, or the last static route was deleted</td><td data-l="Check and action">check the port and adj first; if it stays False, verify that the blackhole route is present, delete the SID, and create it again after 1 s</td></tr><tr><th scope="row">Offloaded is True everywhere, but the switch forwards nothing</th><td data-l="Cause">the bgp container has stopped</td><td data-l="Check and action">check the container with docker ps and whether routes for the block remain with ip -6 route (section 9)</td></tr><tr><th scope="row">ping works, RDMA (UDP) does not</th><td data-l="Cause">the receiver does not deliver decapsulated packets to the application, or the MTU is too small</td><td data-l="Check and action">capture on the receiving NIC and look for the inner packet; check the MTU with ping -M do -s</td></tr><tr><th scope="row">only one of two links is used</th><td data-l="Cause">uN specifies only the switch, and the hash input is one flow</td><td data-l="Check and action">specify the link with uA (section 6)</td></tr><tr><th scope="row">jobs run normally, but bandwidth decreases gradually</th><td data-l="Cause">the NICs are excluding failed paths one by one</td><td data-l="Check and action">probe every link, and collect the lists of paths excluded by the NICs (section 8)</td></tr></tbody></table></div>
+<p>The order of checks is as follows. <b>First narrow the fault down to a link or a switch with probes, then check the SIDs and routes on that switch.</b> Capturing the destination address on every link, as <code class="nb" translate="no">addresses</code> does, also shows which switch did not remove its uSID.</p>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. Key commands</h2>
+<p>All 10 were run and verified on leaf1.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Function</th></tr></thead><tbody><tr><td translate="no">show srv6 locators</td><td>the number of this switch, and the lengths of block and node</td></tr><tr><td translate="no">show srv6 static-sids</td><td>the SIDs, their kind, and whether they are installed; look at Offloaded first</td></tr><tr><td translate="no">vtysh -c &quot;show segment-routing srv6 sid&quot;</td><td>the SIDs FRR has allocated, with the port of every uA</td></tr><tr><td translate="no">vtysh -c &quot;show running-config&quot; | grep -A24 &quot;^segment-routing&quot;</td><td>what bgpcfgd has configured in FRR; check that adj has become the nexthop</td></tr><tr><td translate="no">vtysh -c &quot;show ipv6 route fcbb:<wbr>bbbb::/<wbr>32 longer-prefixes&quot;</td><td>all routes of the block and their next hops</td></tr><tr><td translate="no">ip -6 route show | grep fcbb</td><td>the routes and actions in the kernel (End, End.X)</td></tr><tr><td translate="no">sonic-db-cli APPL_DB KEYS &quot;SRV6*&quot;</td><td>the SIDs that orchagent was given</td></tr><tr><td translate="no">show srv6 stats</td><td>packets per SID (empty on a virtual switch)</td></tr><tr><td translate="no">sudo grep -a -i srv6 /var/<wbr>log/<wbr>syslog | grep -a -v DEBUG | tail -5</td><td>the latest log lines on SRv6</td></tr><tr><td translate="no">sudo tcpdump -c 3 -tnli Ethernet16 ip6 proto 4</td><td>the paths in the packets from a server; shows something only while there is SRv6 traffic</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. Not verified</h2>
+<ul><li>A real NIC. A Python program selected the paths, and the transmission rate was 2,000 packets per second. The speed, congestion control and packet trimming of a NIC that supports MRC were not tested.</li><li>The ASIC. The Linux kernel forwarded the packets. Whether a switch ASIC handles uN and uA at line rate, and how many SIDs it can hold, has to be checked for each product.</li><li>Statistics of SRv6 packets. <code class="nb" translate="no">show srv6 stats</code> stayed empty on the virtual switch.</li><li>Three-tier networks and paths between data centres. The segment routing header, required for more than six uSIDs, was not used either.</li><li>Whether forwarding on a real switch is maintained while its bgp container restarts (section 9).</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Designs of AI data centres: <a href="https://arxiv.org/abs/2605.04333" target="_blank" rel="noopener">MRC and SRv6 paper (OpenAI, Microsoft and others, 2026)</a> · <a href="https://openai.com/index/mrc-supercomputer-networking/" target="_blank" rel="noopener">OpenAI: MRC</a> · <a href="https://www.segment-routing.net/images/OCP-summit25-SRv6_for_AI_Backend.pdf" target="_blank" rel="noopener">Microsoft: SRv6 for AI backend networks (OCP 2025)</a> · <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2026/01/2025_SRv6.pdf" target="_blank" rel="noopener">Microsoft Research: packet steering with SRv6</a> · <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-openai-clustermapper/" target="_blank" rel="noopener">OpenAI: Clustermapper (OCP 2026)</a> · <a href="https://www.segment-routing.net/conferences/2026-10-15-ocp-summit26-google-virgo/" target="_blank" rel="noopener">Google: Virgo (OCP 2026)</a> · <a href="https://engineering.fb.com/2026/10/12/open-source/ocp-summit-2026-powering-ai-with-open-innovations-in-scale-up-scale-out-and-scale-across-networks/" target="_blank" rel="noopener">Meta at OCP 2026</a> · <a href="https://datatracker.ietf.org/meeting/126/materials/slides-126-srv6ops-23-srv6-sonic-01" target="_blank" rel="noopener">SRv6 in SONiC (IETF 126)</a> · <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 NVL72 Enterprise RA: logical architecture</a> · <a href="https://arxiv.org/abs/2605.21187" target="_blank" rel="noopener">Spectrum-X paper</a></span><span>Standards and documentation: <a href="https://www.rfc-editor.org/rfc/rfc8754" target="_blank" rel="noopener">RFC 8754 (segment routing header)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8986" target="_blank" rel="noopener">RFC 8986 (SRv6 network programming)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9800" target="_blank" rel="noopener">RFC 9800 (compressed segment lists)</a> · <a href="https://www.ietf.org/archive/id/draft-filsfils-srv6ops-srv6-ai-backend-05.txt" target="_blank" rel="noopener">draft-filsfils-srv6ops-srv6-ai-backend-05</a></span><span>SONiC, FRR: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/srv6/srv6_static_config_hld.md" target="_blank" rel="noopener">SONiC static SRv6 configuration design</a> · <a href="https://github.com/FRRouting/frr/issues/24818" target="_blank" rel="noopener">FRR #24818</a></span><span>Related pages: <a href="/en/net/ecmp/">ECMP</a> · <a href="/en/net/bgp/">BGP</a> · <a href="/en/net/bfd/">BFD</a> · <a href="/en/net/ip-plan/">Reference network and IP plan</a></span><span>Test setup: 2026-12-26, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, FRR 10.7.1, kernel 6.12). Starting from new switches, a script ran the commands with a prompt in the order of this page and recorded the output.</span><span>Documents and sources were downloaded and checked on December 25 and 26, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="srv6-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 13 of 25</a> <a class="site-order-pn" href="/en/net/gateway/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">Anycast gateway and DHCP relay: a redundant default gateway</span></a> <a class="site-order-pn" href="/en/net/adaptive-routing/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">Adaptive routing: per-packet load balancing based on queue length</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>

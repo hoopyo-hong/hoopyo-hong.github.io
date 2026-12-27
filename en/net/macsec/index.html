@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MACsec: inter-data-centre link encryption and hitless CAK rotation</title>
+<meta name="description" content="The reference network is split across two buildings, with MACsec on the link between them. Frames captured before and after are compared, and the roles of CAK and SAK, replay and tampering, and hitless rotation with a fallback CAK are tested. Cleartext leakage during a container restart and an incorrect status display are reproduced, and the page calculates why high-speed links require XPN and how many CAKs are needed at real scale."><meta property="og:title" content="MACsec: inter-data-centre link encryption and hitless CAK rotation"><meta property="og:description" content="The reference network is split across two buildings, with MACsec on the link between them. Frames captured before and after are compared, and the roles of CAK and SAK, replay and tampering, and hitless rotation with a fallback CAK are tested. Cleartext leakage during a container restart and an incorrect status display are reproduced, and the page calculates why high-speed links require XPN and how many CAKs are needed at real scale."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/macsec/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/macsec/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/macsec/">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>:root{
+  --paper:#F1F4F3; --sheet:#FBFCFC; --ink:#15201C; --muted:#55625D; --rule:#C6D0CC; --faint:#E2E8E5; --accent:#A4511C; --accent-soft:#F2DFD0; --link:#2A5FA6; --mask:#B7C2BD; --ctl:#6250D6; --node:#EB6834; --task:#3D4B5C;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0E1412; --sheet:#141C19; --ink:#E3EBE7; --muted:#97A59F; --rule:#2C3733; --faint:#1D2622; --accent:#E5975F; --accent-soft:#3A2516; --link:#80AEEA; --mask:#3A4743; --ctl:#9085E9; --node:#D95926; --task:#C3CCD7; color-scheme:dark}
+
+body{background:var(--paper);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 96px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+header{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.lede{color:var(--muted);font-size:16px}
+nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
+nav a{display:inline-block;font-size:13px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--sheet)}
+nav a:hover{border-color:var(--accent);color:var(--accent)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.strip div{background:var(--sheet);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.strip b{font-family:var(--f-mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip span{font-size:12.5px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.plate{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 12px}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:14px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid}
+svg text{font-family:var(--f-sans);font-size:12.5px}
+.t{fill:var(--ink)} .tm{fill:var(--muted)} .tb{font-weight:700} .tn{font-family:var(--f-mono)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tbl-scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--faint)}
+thead th{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.02em;background:var(--faint)}
+tbody th{font-weight:700;white-space:nowrap}
+@media screen and (width <= 960px){.tbl-scroll table{border-collapse:separate;border-spacing:0;min-width:var(--tw,0)}.tbl-scroll col{width:var(--w)}.tbl-scroll thead th,.tbl-scroll tbody th{white-space:normal}.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--rule)}.tbl-scroll.pin tbody th{background:var(--sheet)}}@media screen and (width < 360px){.tbl-scroll.pin tbody th,.tbl-scroll.pin thead th:first-child{position:static;box-shadow:none}}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:12px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--sheet)}
+.card .q{font-weight:700;font-size:14.5px}
+.card .a{font-family:var(--f-mono);font-size:13.5px;color:var(--accent)}
+.js .card .a{visibility:hidden}
+.js .card.open .a{visibility:visible}
+.card .cbtn{display:none;align-self:flex-start;margin-top:auto;font-size:12.5px;padding:3px 10px}
+.js .card{cursor:pointer}
+.js .card .cbtn{display:inline-block}
+.js .card.open .cbtn{color:var(--muted)}
+.src{font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.src a{color:var(--link)}
+.note{font-size:14px;color:var(--muted)}
+.memo .plate:not(.shown-all) svg:not(.live) text:not(.shown):not(.keep){fill:var(--mask)!important;stroke:var(--mask)!important;stroke-width:9px;stroke-linejoin:round;paint-order:stroke;cursor:pointer}
+.memo .plate:not(.shown-all) figcaption:not(.shown),.memo .tbl-scroll:not(.shown-all) td:not(.shown),.memo .note:not(.shown-all):not(.shown),.memo .strip:not(.shown-all) .k:not(.shown){color:transparent!important;background:var(--mask);border-radius:4px;cursor:pointer}
+html:not(.js) #memoBtn,html:not(.js) .controls,html:not(.js) .jsonly{display:none}
+#memoBtn{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:5;padding:10px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--sheet);color:var(--accent);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+#memoBtn[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: no-preference){html{scroll-behavior:smooth}}
+
+h3{font-size:16px;margin:0;font-weight:700}
+a{color:var(--link)}
+ol.find,ul.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:76ch}
+ol.find b,ul.plain b{font-weight:700}
+ol.find b{display:block}
+td.r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+th.r{text-align:right;white-space:nowrap}
+.qbox{border-left:3px solid var(--accent);background:var(--sheet);border-radius:0 8px 8px 0;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;max-width:80ch}
+.qbox .q{font-weight:700}
+code{font-family:var(--f-mono);font-size:.92em}
+
+details.exact{font-size:14px;color:var(--muted);max-width:80ch} details.exact summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.fold .tbl-scroll{margin-top:8px} details.exact ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+details.fold{max-width:none} details.fold ul{max-width:80ch} details.fold>p{margin-top:8px}
+ol.keep3{margin:2px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:76ch}
+pre.code,pre.term{margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow-x:auto;
+  font-family:var(--f-mono);font-size:13px;line-height:1.5;max-width:100%;color:var(--muted);tab-size:4}
+code.nb{white-space:nowrap} svg.narrow{max-width:500px} pre.code{color:var(--ink)} pre.term b{font-weight:500;color:var(--ink)} pre.term .pr{color:var(--accent);user-select:none}
+pre.term .cut{font-style:italic}
+.filebox{position:relative;margin-top:8px} .filebox .copy{position:absolute;top:8px;right:8px;font-size:12.5px;padding:3px 10px}
+.filebox pre{padding-top:40px}
+.lab{display:flex;flex-direction:column;gap:10px} .lab>p{max-width:72ch}
+.legend i.ctl{background:var(--ctl);border-color:var(--ctl)} .legend i.node{background:var(--node);border-color:var(--node)}
+.legend i.task{background:var(--task);border-color:var(--task)}
+.bx{fill:var(--sheet);stroke:var(--rule);stroke-width:1.2} .bx.ctl{stroke:var(--ctl);stroke-width:2} .bx.node{stroke:var(--node);stroke-width:2}
+.bx.task{stroke:var(--task);stroke-width:2} .bx.inner{fill:var(--faint);stroke:var(--rule)} .bx.opt{stroke-dasharray:5 4} .bx.none{fill:none;stroke:none}
+.bar{stroke:none} .bar.ctl{fill:var(--ctl);opacity:.16} .bar.nodefill{fill:var(--node);opacity:.18} .bar.hot{fill:var(--node);opacity:.5}
+.nd{fill:var(--faint);stroke:var(--rule);stroke-width:1} .nd.hot{fill:var(--node);stroke:var(--node)} .nd.open{fill:none;stroke-dasharray:4 3} .gpu{fill:var(--node);fill-opacity:.22;stroke:var(--node);stroke-width:1.2}
+.gpu.two{fill:var(--ctl);stroke:var(--ctl)} .gpu.three{fill:var(--task);stroke:var(--task)}
+.bg{fill:var(--sheet)} .tg{fill:var(--sheet);font-weight:700}
+.ar{stroke:var(--muted);stroke-width:1.4;fill:none} .ar.dash{stroke-dasharray:5 4} .ahf{fill:var(--muted)}
+.life{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 4} .spine{stroke:var(--ctl);stroke-width:3}
+.sm{font-size:11.5px}
+.bar.task2{fill:var(--task);opacity:.18} .bar.solid{fill:var(--node);opacity:.9} .bar.grey{fill:var(--rule)} .ahf2{fill:var(--ctl)}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round} .ln.a{stroke:var(--node)} .ln.b{stroke:var(--node);stroke-dasharray:2 4} .ln.t{stroke:var(--task);stroke-width:3} .ln.c{stroke:var(--ctl);stroke-dasharray:6 3} .legend i.dashctl{background:none;border:0;border-top:3px dashed var(--ctl);height:0;align-self:center} .legend i.dotnode{background:none;border:0;border-top:3px dotted var(--node);height:0;align-self:center} .legend i.solidctl{background:var(--ctl);border-color:var(--ctl);opacity:.9}
+.dot{stroke:var(--sheet);stroke-width:2} .dot.ctl{fill:var(--ctl)} .dot.node{fill:var(--node)} .dot.task{fill:var(--task)} .gone{stroke:var(--task);stroke-width:3}
+.grid{stroke:var(--rule);stroke-width:1} .hl{paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round} .legend i.task2{background:var(--task);border-color:var(--task);opacity:.3} .legend i.hot{background:var(--node);border-color:var(--node);opacity:.55}
+table.cmds{table-layout:fixed} .cmds td:first-child{font-family:var(--f-mono);font-size:12.5px;overflow-wrap:anywhere} .cmds th:first-child{width:54%}
+@media (max-width:760px){.cmds,.cmds tbody,.cmds tr,.cmds td{display:block} .cmds thead{display:none} .cmds tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .cmds tr:last-child{border-bottom:0}
+  .cmds td,.cmds td:first-child{border:0;padding:1px 0;white-space:normal}}
+@media (max-width:760px){table.stk{min-width:0!important;width:100%!important} .stk,.stk tbody,.stk tr,.stk td,.stk tbody th{display:block} .stk thead,.stk colgroup{display:none} .stk tr{padding:9px 12px;border-bottom:1px solid var(--rule)} .stk tr:last-child{border-bottom:0}
+  .stk td,.stk tbody th{border:0!important;box-shadow:none!important;padding:1px 0;white-space:normal;width:auto!important;position:static;background:none} .stk td{display:flex;gap:10px;overflow-wrap:anywhere} .stk td::before{content:attr(data-l);flex:none;font-family:var(--f-sans);text-align:left;width:var(--stk,4.6em);color:var(--muted);font-size:12.5px;padding-top:1px} html[lang="en"]{--stk:7.4em}}
+figcaption,.note{overflow-wrap:anywhere}
+.bx.none2{fill:none;stroke:var(--muted);stroke-dasharray:5 4;stroke-width:1.2} .bar.ctl{opacity:.18} .bar.solidctl{fill:var(--ctl);opacity:.9} .bar.solidtask{fill:var(--task);opacity:.9}
+.wire{stroke:var(--muted);stroke-width:1.6} .wire.r0{stroke:var(--node);stroke-width:2.2} .wire.r1{stroke:var(--ctl);stroke-width:2.2} .ar.big{stroke:var(--ink);stroke-width:1.9}
+.cell{fill:var(--faint);stroke:var(--rule);stroke-width:1} .cell.a{fill:var(--task);fill-opacity:.22;stroke:var(--task)} .cell.b{fill:var(--node);fill-opacity:.24;stroke:var(--node)} .cell.c{fill:var(--ctl);fill-opacity:.2;stroke:var(--ctl)}
+.cell.d{fill:var(--sheet);stroke:var(--ink);stroke-width:1.4} .cell.e{fill:var(--ink);fill-opacity:.12;stroke:var(--ink);stroke-width:1.4}
+.lk{fill:none;stroke:var(--ctl);stroke-width:2} .onfill2{fill:var(--sheet)!important} .flow{fill:none;stroke-width:2.4} .flow.a{stroke:var(--node)} .flow.c0{stroke:var(--ctl)} .flow.c{stroke:var(--ctl);stroke-dasharray:6 4} .onfill{fill:#161616!important} .dot.none2x{fill:var(--sheet);stroke:var(--muted);stroke-width:1.6} .wire.cutx{stroke-dasharray:3 4;opacity:.6}
+</style>
+<style>.site-top,.site-foot{max-width:1040px;margin:0 auto;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.site-top{margin-bottom:20px}.site-foot{margin-top:40px;padding-top:14px;border-top:1px solid currentColor;opacity:.75;flex-direction:column;gap:4px}.site-top a,.site-foot a{color:inherit;text-decoration:none;opacity:.75}.site-top a:hover,.site-top a:focus-visible{opacity:1;text-decoration:underline}.site-top .sp{flex:1}</style>
+<style>.site-order{max-width:1040px;margin:36px auto 0;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.site-order-up{grid-column:1/-1;justify-self:start;display:inline-block;padding:13px 0;font-size:13px;line-height:18px;opacity:.8;color:inherit;text-decoration:none}.site-order-u{text-decoration:underline}.site-order-up:hover,.site-order-up:focus-visible{opacity:1}.site-order-pn{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:8px;color:inherit;text-decoration:none;background:color-mix(in srgb,currentColor 4%,transparent)}.site-order-pn:hover .site-order-t,.site-order-pn:focus-visible .site-order-t{text-decoration:underline}.site-order-lb{font-size:12.5px;opacity:.8}.site-order-t{font-weight:700}.site-order-pn[rel=prev]{grid-column:1}.site-order-pn[rel=next]{grid-column:2;text-align:right}@media (max-width:560px){.site-order{grid-template-columns:1fr}.site-order-pn[rel=next]{grid-column:1;text-align:left}}</style>
+</head>
+<body>
+<nav class="site-top" aria-label="site"><a href="/en/">← Hoopyo Hong · Study notes</a><a href="/en/net/">Networking</a><span class="sp"></span><a href="/ko/net/macsec/" hreflang="ko" lang="ko">한국어</a></nav>
+<script>document.documentElement.classList.add("js");try{if(localStorage.getItem("macsec-memo")==="1")document.documentElement.classList.add("memo")}catch(e){}</script>
+<button id="memoBtn" type="button" aria-pressed="false">Memorise</button>
+<div class="wrap">
+<header><span class="eyebrow">Networking · Switches of an AI data centre 22 · operation</span>
+<h1>MACsec: inter-data-centre link encryption and hitless CAK rotation</h1><p class="lede">When an AI cluster is extended over several buildings (scale-across), leaf–spine links or the storage path cross inter-building links, and checkpoints and training data are transmitted over them. <b>MACsec</b> (IEEE 802.1AE) is the Layer 2 standard with which the switches at both ends of a link encrypt and authenticate Ethernet frames. This page splits the reference network over two buildings and applies MACsec to the core1–tor2 link. It captures and compares frames on the link before and after, then tests replay and tampering, CAK rotation under traffic, and MKA failures. The most important result for operations: during a clean restart of the macsec container, part of a checkpoint was sent in cleartext (observed on virtual switches; not verified on a real ASIC).</p>
+<div class="keep"><h2>Key points</h2><ol class="keep3">
+<li><b>MACsec encrypts hop by hop.</b> Every switch decrypts, so all switches on the path have to be inside the trust boundary. For tenant isolation or end-to-end confidentiality, add PSP or TLS.</li>
+<li><b>The CAK authenticates the peer, the SAK encrypts the data.</b> Operators manage the CAK. With a fallback CAK configured, CAKs can be rotated without packet loss.</li>
+<li><b>A true in <code class="nb" translate="no">show macsec --mka</code> alone does not show the current state.</b> The value is refreshed every 20 s, and after the container crashes the last value remains.</li>
+</ol></div></header>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">0 / 8,301</b><span>packets lost during CAK rotation with a fallback CAK</span></div><div><b class="k">6.7 s</b><span>traffic interruption when both profiles are replaced without a fallback CAK</span></div><div><b class="k">7</b><span>TCP packets sent in cleartext during a clean restart of the macsec container; they contain checkpoint weights</span></div><div><b class="k">+32 byte</b><span>overhead per frame (SecTAG and ICV); bandwidth reduction 0.8% with 4 KB RoCE, 28% with 64-byte frames</span></div><div><b class="k">5.0 s</b><span>time for 64-byte frames at 800G to exhaust a 32-bit PN; the reason XPN is required</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#why">Why MACsec</a></li><li><a href="#plan">Test network and IP plan</a></li><li><a href="#before">Before</a></li><li><a href="#set">Configuration</a></li><li><a href="#on">After</a></li><li><a href="#how">MKA and frames</a></li><li><a href="#forge">Replay and tampering</a></li><li><a href="#rotate">CAK rotation</a></li><li><a href="#fail">Failures and cleartext</a></li><li><a href="#scale">At real scale</a></li><li><a href="#use">Recommended settings</a></li><li><a href="#faults">Symptoms and actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<section id="why" aria-labelledby="h-why"><h2 id="h-why">1. Why AI data centres use MACsec</h2>
+<p>MACsec encrypts hop by hop. The transmitting port encrypts the entire payload after the MAC addresses with AES-GCM; the port at the remote end of the link decrypts the frame and then forwards it. On the link the IP header is not visible either, but inside the switch the frame is cleartext. The design therefore has three decisions: <b>which links are in the threat scope, whether the switches on the path are trusted, and how CAKs are distributed and rotated.</b></p>
+<h3>Links leave the physical security perimeter</h3>
+<p>The power and capacity of a single data centre are limited, so large clusters are extended over several buildings or campuses. This configuration is called scale-across. Access control protects the cables inside a building, but not the fiber in the outside section. The fiber does not have to be cut: the optical signal that leaks at a bend can be tapped. Checkpoints containing model weights, training data and inference requests are transmitted over these links.</p>
+<h3>Encryption scope by operator</h3>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Operator</th><th scope="col">Scope</th><th scope="col">Method</th></tr></thead><tbody><tr><th scope="row">Microsoft Azure</th><td data-l="Scope"><span>all traffic within and between regions; enabled by default</span></td><td data-l="Method"><span>MACsec</span></td></tr><tr><th scope="row">CoreWeave</th><td data-l="Scope"><span>backbone, Direct Connect, traffic inside data centres</span></td><td data-l="Method"><span>MACsec</span></td></tr><tr><th scope="row">AWS Direct Connect</th><td data-l="Scope"><span>Direct Connect dedicated connections between customers and AWS; configured by the customer</span></td><td data-l="Method"><span>MACsec</span></td></tr><tr><th scope="row">Google</th><td data-l="Scope"><span>within and between data centres</span></td><td data-l="Method"><span>PSP, encrypted in the NIC of the server</span></td></tr></tbody></table></div>
+<p>According to their public documents, Azure and Google meet the same requirement at different points: Azure <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">encrypts hop by hop</a> on the links between data centres, Google <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">host to host in the NIC</a>. The selection criterion is the trust boundary. If the switches can be included in the trust boundary, MACsec is simpler; if not, encryption has to be done in the NIC.</p>
+<h3>Protection scope of each layer and the trust boundary</h3>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>encrypted</span><span><i class="node"></i>cleartext</span></div><div class="fig-scroll"><svg viewBox="0 0 940 252" role="img" aria-label="L1 encrypts everything, MACsec all but the MAC addresses, IPsec and PSP all but the outer headers, TLS only the data" style="min-width:820px"><text x="206.0" y="18.0" class="t sm tb" text-anchor="middle">MAC addresses</text><text x="322.0" y="18.0" class="t sm tb" text-anchor="middle">IP addresses</text><text x="438.0" y="18.0" class="t sm tb" text-anchor="middle">TCP, UDP</text><text x="573.0" y="18.0" class="t sm tb" text-anchor="middle">data</text><text x="672.0" y="18.0" class="t sm tb" text-anchor="start">decryption point = trust boundary</text><text x="20.0" y="52.0" class="t tb keep" text-anchor="start">optics (L1)</text><rect x="150" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M202.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="200.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="266" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M318.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="316.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="382" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="30" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="52.0" class="t" text-anchor="start">both ends of every link</text><text x="20.0" y="96.0" class="t tb keep" text-anchor="start">MACsec</text><rect x="150" y="74" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="96.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="74" width="112" height="34" rx="4" class="cell c"/><path d="M318.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="316.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="382" y="74" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="74" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="96.0" class="t" text-anchor="start">both ends of a MACsec link</text><text x="20.0" y="140.0" class="t tb keep" text-anchor="start">IPsec</text><rect x="150" y="118" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="140.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="118" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="140.0" class="t sm" text-anchor="middle">outer only</text><rect x="382" y="118" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,132.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="132.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="118" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,132.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="132.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="140.0" class="t" text-anchor="start">both ends of the tunnel</text><text x="20.0" y="184.0" class="t tb keep" text-anchor="start">PSP, TSS</text><rect x="150" y="162" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="184.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="162" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="184.0" class="t sm" text-anchor="middle">cleartext</text><rect x="382" y="162" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,176.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="176.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="162" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,176.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="176.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="184.0" class="t" text-anchor="start">the NICs of the servers</text><text x="20.0" y="228.0" class="t tb keep" text-anchor="start">TLS</text><rect x="150" y="206" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="206" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="382" y="206" width="112" height="34" rx="4" class="cell b"/><text x="438.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="498" y="206" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,220.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="220.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="228.0" class="t" text-anchor="start">the applications</text></svg></div><figcaption>Figure 1. Information visible to an attacker who taps the link. A lock marks the encrypted part. Further down, more headers are exposed, but fewer devices have to be trusted. IPsec is a tunnel between the two buildings; PSP and TSS run from NIC to NIC.</figcaption></figure>
+<p><b>MACsec is transparent to the upper layers.</b> Applications and servers stay unchanged; configuring only the switches at both ends of the link protects storage traffic, RDMA and BGP. The switch ASIC, a gearbox (PHY) or the optical module performs the encryption, and the overhead is 32 bytes per frame. <b>The limitation is that every hop decrypts.</b> If the path includes another operator&#x27;s switch, or if mutually untrusted tenants share the fabric, MACsec alone is not sufficient. In that case, also apply end-to-end encryption such as PSP or TLS.</p>
+<h3>Whether to apply MACsec to the E-W fabric inside a building</h3>
+<p>Operators differ. CoreWeave states that it also applies MACsec to traffic inside its data centres; the E-W fabric of NVIDIA&#x27;s <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">reference design for the GB300 NVL72</a>, on which the reference network is based, has no MACsec configuration. My assessment is to start with <b>the links that cannot be physically controlled</b>. If MACsec is applied to the whole fabric, an MKA session and CAKs have to be managed for every link, and the PFC headroom has to be recalculated for the added latency. If encryption of server-to-server traffic is a requirement, encrypting in the NIC is the better choice, because the switches can then be outside the trust boundary.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>The term scale-across and the limits of power and capacity in a single facility are in <a href="https://nvidianews.nvidia.com/news/nvidia-introduces-spectrum-xgs-ethernet-to-connect-distributed-data-centers-into-giga-scale-ai-super-factories" target="_blank" rel="noopener">an announcement by NVIDIA</a> (August 2025). <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">Azure</a> states that traffic between data centres is encrypted with MACsec on links outside the physical boundaries controlled by Microsoft, by default for all Azure traffic within a region or between regions. <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">Google</a> states that PSP is used whenever SmartNICs are available.</li><li>The CoreWeave row is based on the company's announcements (<a href="https://www.coreweave.com/blog/coreweave-builds-the-first-global-backbone-network-purpose-built-for-ai" target="_blank" rel="noopener">backbone</a>, <a href="https://www.coreweave.com/blog/what-we-shipped-in-2026-ai-storage-and-networking-that-keeps-compute-fed" target="_blank" rel="noopener">2026 in review</a>), which do not specify the network inside the data centres to which MACsec is applied. The <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS guide</a> states explicitly that MACsec is point-to-point and is not end-to-end encryption.</li><li>Tapping a fiber by bending it is described in a <a href="https://www.ieee802.org/1/files/public/docs2026/new-wang-inter-datacenter-sec-0126-v02.pdf" target="_blank" rel="noopener">contribution to IEEE 802.1</a> (January 2026). It lists the 32-byte overhead, the difficulty of implementing MACsec in pluggable optical modules and the lack of protection for PFC and LLDP as limitations of MACsec, and proposes physical layer encryption. It is a proposal, not a standard.</li><li>TSS in the figure is the security layer of Ultra Ethernet. Like PSP it encrypts in the NIC, with keys per security domain, such as a job or a tenant (<a href="https://semiengineering.com/securing-terabit-ethernet-for-ai-where-macsec-ipsec-and-uet-tss-each-fit-and-why-you-need-more-than-one/" target="_blank" rel="noopener">comparison</a>). The headers that switches need for forwarding stay in cleartext.</li></ul></details>
+</section>
+<section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. Test network and IP plan: no new address</h2>
+<p>The test network is <a href="/en/net/ip-plan/">the reference network</a>, unchanged; only the N-S network toward storage is used. The GPU server tray1 in building A saves a checkpoint to the storage server stor1 in building B.</p>
+<figure class="plate"><div class="legend"><span><i class="node"></i>cleartext</span><span><i class="ctl"></i>MACsec link</span></div><div class="fig-scroll"><svg viewBox="0 0 940 226" role="img" aria-label="tray1, tor1 and core1 are in building A, tor2 and stor1 in building B; MACsec is applied to the link between core1 and tor2" style="min-width:820px"><g transform="translate(0,-22)"><defs><marker id="ah-nk" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="12" y="34" width="420" height="176" rx="10" class="bx opt"/><rect x="608" y="34" width="320" height="176" rx="10" class="bx opt"/><text x="26.0" y="56.0" class="t tb" text-anchor="start">building A</text><text x="622.0" y="56.0" class="t tb" text-anchor="start">building B</text><line x1="130.0" y1="112.0" x2="158.0" y2="112.0" class="wire r0"/><line x1="264.0" y1="112.0" x2="298.0" y2="112.0" class="wire r0"/><line x1="740.0" y1="112.0" x2="798.0" y2="112.0" class="wire r0"/><line x1="404" y1="112" x2="634" y2="112" class="wire r1" stroke-width="5" style="stroke-width:5"/><rect x="26.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx task"/><text x="78.0" y="107.0" class="t tb keep" text-anchor="middle">tray1</text><text x="78.0" y="126.0" class="t sm" text-anchor="middle">GPU server</text><rect x="160.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx ctl"/><text x="212.0" y="107.0" class="t tb keep" text-anchor="middle">tor1</text><text x="212.0" y="126.0" class="t sm" text-anchor="middle">AS 65031</text><rect x="300.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx ctl"/><text x="352.0" y="107.0" class="t tb keep" text-anchor="middle">core1</text><text x="352.0" y="126.0" class="t sm" text-anchor="middle">AS 65040</text><rect x="636.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx ctl"/><text x="688.0" y="107.0" class="t tb keep" text-anchor="middle">tor2</text><text x="688.0" y="126.0" class="t sm" text-anchor="middle">AS 65032</text><rect x="800.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx task"/><text x="852.0" y="107.0" class="t tb keep" text-anchor="middle">stor1</text><text x="852.0" y="126.0" class="t sm" text-anchor="middle">storage</text><text x="212.0" y="156.0" class="t sm tn" text-anchor="middle">lo 10.0.0.31</text><text x="352.0" y="156.0" class="t sm tn" text-anchor="middle">lo 10.0.0.41</text><text x="688.0" y="156.0" class="t sm tn" text-anchor="middle">lo 10.0.0.32</text><text x="145.0" y="180.0" class="t sm tn" text-anchor="middle">100.127.1.0/31</text><text x="282.0" y="198.0" class="t sm tn" text-anchor="middle">IPv6 link-local</text><text x="770.0" y="180.0" class="t sm tn" text-anchor="middle">100.127.2.0/31</text><line x1="145.0" y1="118.0" x2="145.0" y2="168.0" class="life"/><line x1="282.0" y1="118.0" x2="282.0" y2="186.0" class="life"/><line x1="770.0" y1="118.0" x2="770.0" y2="168.0" class="life"/><path d="M516.0,94.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="514.0" y="94.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="520.0" y="78.0" class="t sm tb" text-anchor="middle">MACsec</text><text x="520.0" y="60.0" class="t sm" text-anchor="middle">inter-building link</text><text x="414.0" y="132.0" class="t sm tn" text-anchor="start">Ethernet4</text><text x="626.0" y="132.0" class="t sm tn" text-anchor="end">Ethernet0</text><circle cx="520" cy="112" r="6" class="dot node"/><line x1="520.0" y1="118.0" x2="520.0" y2="162.0" class="life"/><text x="520.0" y="176.0" class="t sm" text-anchor="middle">cable.py</text><text x="520.0" y="192.0" class="t sm" text-anchor="middle">captures here</text><line x1="78.0" y1="232.0" x2="852.0" y2="232.0" class="ar big" marker-end="url(#ah-nk)"/><text x="465.0" y="224.0" class="t sm hl" text-anchor="middle">checkpoint: 100.127.1.0 → 100.127.2.0, TCP 9000</text></g></svg></div><figcaption>Figure 2. The test network: the storage network (N-S) of the reference network, split over two buildings. MACsec is applied only to the one inter-building link. The addresses are those of the reference network; MACsec adds no IP address.</figcaption></figure>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col">Role</th></tr></thead><tbody><tr><th scope="row">tray1</th><td data-l="Address"><span>100.127.1.0/31</span></td><td data-l="Role"><span>sends the checkpoint</span></td></tr><tr><th scope="row">tor1</th><td data-l="Address"><span>lo 10.0.0.31, to the server 100.127.1.1/31</span></td><td data-l="Role"><span>forwards cleartext</span></td></tr><tr><th scope="row">core1</th><td data-l="Address"><span>lo 10.0.0.41, to tor2 IPv6 link-local</span></td><td data-l="Role"><span>encrypts on Ethernet4, MKA priority 10</span></td></tr><tr><th scope="row">tor2</th><td data-l="Address"><span>lo 10.0.0.32, to core1 IPv6 link-local</span></td><td data-l="Role"><span>decrypts on Ethernet0, MKA priority 20</span></td></tr><tr><th scope="row">stor1</th><td data-l="Address"><span>100.127.2.0/31</span></td><td data-l="Role"><span>receives the checkpoint</span></td></tr></tbody></table></div>
+<p><b>MACsec operates without IP.</b> MKA (MACsec Key Agreement), which negotiates the keys, uses Ethernet frames with EtherType <code class="nb" translate="no">0x888e</code> (EAPOL) that are not forwarded beyond the link. Encrypted frames have EtherType <code class="nb" translate="no">0x88e5</code>. MACsec can therefore be applied to unnumbered links without change, and the only addition to the IP plan is one CKN per link.</p>
+<p><code class="nb" translate="no">cable.py</code> substitutes for the link tap. The links between the virtual switches are inside the PC, so frames can be captured without passing through a switch. An attacker who taps the fiber sees the same frames.</p>
+<details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: the plan of the reference network, with the ports between the buildings added</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
+switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
+switch leaf2  65012  10.0.0.12  Ethernet0,Ethernet4  Ethernet16=172.16.64.1/31  Ethernet20=172.16.64.3/31
+switch spine1 65020  10.0.0.21  Ethernet0,Ethernet4
+switch spine2 65020  10.0.0.22  Ethernet0,Ethernet4
+switch tor1   65031  10.0.0.31  Ethernet0            Vlan101=192.168.1.2/24=Ethernet8  Ethernet12=100.127.1.1/31
+switch tor2   65032  10.0.0.32  Ethernet0            Vlan101=192.168.1.3/24=Ethernet8  Ethernet12=100.127.1.3/31  Ethernet16=100.127.2.1/31
+switch core1  65040  10.0.0.41  Ethernet0,Ethernet4
+# server  NIC      address           cable     gateway       what goes there
+host   tray1  rail0    172.16.0.0/31     leaf1:5   172.16.0.1    172.16.0.0/12
+host   tray1  rail1    172.16.64.0/31    leaf2:5   172.16.64.1   172.16.0.0/12
+host   tray2  rail0    172.16.0.2/31     leaf1:6   172.16.0.3    172.16.0.0/12
+host   tray2  rail1    172.16.64.2/31    leaf2:6   172.16.64.3   172.16.0.0/12
+host   tray1  inband   192.168.1.11/24   tor1:3    192.168.1.2   default
+host   tray2  inband   192.168.1.12/24   tor2:3    192.168.1.3   default
+host   tray1  storage  100.127.1.0/31    tor1:4    100.127.1.1   100.127.0.0/16
+host   tray2  storage  100.127.1.2/31    tor2:4    100.127.1.3   100.127.0.0/16
+host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
+# this page: two buildings. A: tray1, tor1, core1.   B: tor2, stor1.   The cable core1:2 - tor2:1 runs between them
+# building  switch  port to the other building   key server priority (0 wins)
+macsec A    core1   Ethernet4                    10
+macsec B    tor2    Ethernet0                    20
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">sec.sh</code>: configures MACsec, reads states, measures loss</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-sec" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-sec" translate="no"><code>#!/bin/bash
+# sec.sh: MACsec on the cable between two buildings.   (run as root, after refnet.sh ns)
+#   base                    a BGP neighbor on both cables between ToR and core; the ToRs announce their storage subnets; starts the storage server
+#   on SWITCH KEY [KEY2]    makes a profile with this key (and KEY2 as the fallback) and turns it on; prints the commands
+#                           A/D: the name of A with the key of D.   CIPHER=... in front: another cipher
+#   off                     MACsec off at both ends
+#   wait                    until both ends have a session
+#   loss SECONDS            100 pings a second from tray1 to stor1
+#   count SWITCH            what the receiving end did with the frames, from the kernel, which is the chip here
+#   log SWITCH              what wpa_supplicant wrote about the keys since &quot;on&quot;
+#   db SWITCH               from the profile to the chip: one line of each table
+set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+[ ! -f keys.env ] || . ./keys.env
+L() { ./lab.sh sh &quot;$@&quot;; }
+asn() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
+port() { awk -v s=&quot;$1&quot; -v c=&quot;$2&quot; &#x27;$1 == &quot;macsec&quot; &amp;&amp; $3 == s { print $c }&#x27; plan.txt; }
+vt() { local s=$1 a=&quot;&quot;; shift; for c in &quot;$@&quot;; do a+=&quot; -c &#x27;$c&#x27;&quot;; done; L &quot;$s&quot; &quot;vtysh$a&quot;; }
+neighbor() { L &quot;$1&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$2&#x27; asn $(asn &quot;$3&quot;) name $3 admin_status up &gt; /dev/null&quot;; }
+key() { local n=CKN_${2%/*} k=CAK_${2#*/}; echo &quot;--$1_ckn ${!n} --$1_cak ${!k}&quot;; }
+dev() { [ &quot;$1&quot; = core1 ] &amp;&amp; echo macsec_eth2 || echo macsec_eth1; }
+case ${1:-} in
+base)
+  neighbor tor1 Ethernet0 core1; neighbor tor2 Ethernet0 core1; neighbor core1 Ethernet0 tor1; neighbor core1 Ethernet4 tor2
+  for s in tor1 tor2 core1; do L $s &quot;sudo sh -c &#x27;for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 &gt; \$f; done&#x27;&quot;; done       # a switch chip does not check source addresses
+  until [ &quot;$(vt core1 &#x27;show bgp ipv4 unicast summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do sleep 1; done
+  for s in tor1 tor2; do vt $s &#x27;configure terminal&#x27; &#x27;ip prefix-list STORAGE permit 100.127.0.0/16 ge 31 le 31&#x27; &#x27;route-map STORAGE permit 10&#x27; \
+    &#x27;match ip address prefix-list STORAGE&#x27; &#x27;exit&#x27; &quot;router bgp $(asn $s)&quot; &#x27;address-family ipv4 unicast&#x27; &#x27;redistribute connected route-map STORAGE&#x27; &gt; /dev/null; done
+  until ip netns exec tray1 ping -c 1 -W 1 100.127.2.0 &gt; /dev/null; do sleep 1; done; echo &quot;tray1 reaches stor1 after $SECONDS s&quot;
+  ip netns exec stor1 ./store.py serve &gt; store.log 2&gt;&amp;1 &amp; ;;
+on)
+  a=&quot;sudo config macsec profile add dci --priority $(port $2 5) --cipher_suite ${CIPHER:-GCM-AES-XPN-256} $(key primary $3)${4:+ $(key fallback $4)}&quot;
+  b=&quot;sudo config macsec port add $(port $2 4) dci&quot;
+  echo &quot;$2# $a&quot; | sed -E &#x27;s/([0-9a-fA-F]{8})[0-9a-fA-F]{40,}/\1.../g&#x27;; echo &quot;$2# $b&quot;; L $2 &quot;date +%T &gt; /tmp/since; $a; $b&quot; ;;
+off) for s in core1 tor2; do L $s &quot;sudo config macsec port del $(port $s 4); sudo config macsec profile del dci&quot;; done ;;
+wait) until [ &quot;$(for s in core1 tor2; do L $s &#x27;show macsec --mka&#x27;; done | grep -c &#x27;active  true&#x27;)&quot; = 2 ]; do sleep 1; done; echo &quot;both ends have a session after $SECONDS s&quot; ;;
+loss) ./gap.sh &quot;$2&quot; tray1 storage 100.127.2.0 ;;
+count) L $2 &quot;ip -s macsec show $(dev $2)&quot; | awk -v s=$2 &#x27;/InPktsUnchecked/ { getline; printf &quot;%s: good %d, late but accepted %d, late and dropped %d, altered and dropped %d\n&quot;, s, $5, $4, $7, $8 }&#x27; ;;
+log) L $2 &quot;sudo awk -v t=\$(cat /tmp/since) &#x27;\$4 &gt;= t &amp;&amp; /KaY/ &amp;&amp; !/watchdog/ { \$1 = \$2 = \$3 = \&quot;\&quot;; print }&#x27; /var/log/syslog; echo end of the log&quot; ;;
+db)
+  p=$(port $2 4); L $2 &quot;sonic-db-cli CONFIG_DB hget &#x27;PORT|$p&#x27; macsec; for t in APPL_DB:MACSEC_PORT_TABLE:$p APPL_DB:MACSEC_EGRESS_SA_TABLE:$p; do sonic-db-cli \${t%%:*} keys \&quot;\${t#*:}*\&quot;; done
+    k=\$(sonic-db-cli ASIC_DB keys &#x27;*MACSEC_SA:*&#x27; | head -1); echo \$k; sonic-db-cli ASIC_DB hget \$k SAI_MACSEC_SA_ATTR_AUTH_KEY; ip macsec show $(dev $2) | grep -m 1 &#x27; PN &#x27;&quot; ;;
+*) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
+esac
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">keys.py</code>: generates CAKs and CKNs</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-keys" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-keys" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;keys.py NAME...: makes a random key (CAK) and its name (CKN) for each NAME, as shell variables.
+SONiC wants the key in the type 7 form of Cisco: two digits, then the key XORed with a public text. That hides it from a glance, not from a reader.&quot;&quot;&quot;
+import secrets
+import sys
+
+TEXT = b&quot;dsfd;kfoA,.iyewrkldJKDHSUBsgvca69834ncxv9873254k;fg87&quot;
+for name in sys.argv[1:]:
+    ckn, cak, start = secrets.token_hex(32), secrets.token_hex(32), secrets.randbelow(len(TEXT))
+    hidden = bytes(c ^ TEXT[(start + i) % len(TEXT)] for i, c in enumerate(cak.encode()))
+    print(f&quot;CKN_{name}={ckn}\nCAK_{name}={start:02d}{hidden.hex()}&quot;)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">cable.py</code>: captures, copies and resends frames on the link</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cable" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-cable" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;cable.py: somebody who can reach the cable between the buildings, core1:2 - tor2:1.   (run as root on the PC)
+  read SECONDS [in]  what can be read from the frames on the cable, both ways   (in: on the cable tor1 - core1 inside building A)
+  watch SECONDS      prints a line whenever another key or another key name is used on the cable
+  keep FILE          saves the next data frame from core1 to tor2
+  send FILE [flip]   sends a saved frame to tor2 again, or with one bit changed&quot;&quot;&quot;
+import collections
+import re
+import select
+import socket
+import struct
+import sys
+import time
+
+ENDS = {&quot;core1-p2&quot;: &quot;core1 to tor2&quot;, &quot;tor2-p1&quot;: &quot;tor2 to core1&quot;}
+MACSEC, EAPOL = 0x88E5, 0x888E
+
+
+def port(name):
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)              # 0: hears nothing before bind, or frames of other ports slip in
+    s.bind((name, 3))
+    return s
+
+
+def frames(names, seconds):
+    socks, end = {port(n): n for n in names}, time.time() + seconds
+    while time.time() &lt; end:
+        for s in select.select(list(socks), [], [], 0.2)[0]:
+            data, addr = s.recvfrom(10000)
+            if addr[2] != 4:                                             # 4: a frame that goes into the switch, seen a second time
+                yield socks[s], data
+
+
+def read(d):
+    &quot;&quot;&quot;(kind of frame, what it says)&quot;&quot;&quot;
+    kind = struct.unpack(&quot;!H&quot;, d[12:14])[0]
+    if kind == MACSEC:
+        flags, _, number = struct.unpack(&quot;!BBI&quot;, d[14:20])
+        return f&quot;MACsec, key {flags &amp; 3}&quot;, f&quot;number {number}, then {len(d) - 14 - (14 if flags &amp; 0x20 else 6) - 16} bytes that look random&quot;
+    if kind == EAPOL and d[15] == 5:
+        size = struct.unpack(&quot;!H&quot;, d[20:22])[0] &amp; 0xFFF
+        return &quot;MKA&quot;, f&quot;priority {d[19]}, key name {d[50:22 + size].hex()[:16]}...&quot;
+    if kind in (0x0800, 0x86DD):
+        v4 = kind == 0x0800
+        proto, a, b = (d[23], socket.inet_ntop(2, d[26:30]), socket.inet_ntop(2, d[30:34])) if v4 else (d[20], socket.inet_ntop(10, d[22:38]), socket.inet_ntop(10, d[38:54]))
+        rest = d[14 + (d[14] &amp; 15) * 4:] if v4 else d[54:]
+        name = {0: &quot;MLD&quot;, 1: &quot;ICMP&quot;, 6: &quot;TCP&quot;, 17: &quot;UDP&quot;, 58: &quot;ICMPv6&quot;}.get(proto, str(proto))
+        if proto == 6:
+            name, rest = f&quot;TCP {min(struct.unpack(&#x27;!HH&#x27;, rest[:4]))}&quot;, rest[(rest[12] &gt;&gt; 4) * 4:]
+        text = [x.decode()[:70] for x in re.findall(rb&quot;[ -~]{12,}&quot;, rest)]
+        return f&quot;{name} {a} &gt; {b}&quot;, f&quot;\n{&#x27;&#x27;:22} &quot;.join(text[:4])
+    return {0x88CC: &quot;LLDP&quot;, 0x0806: &quot;ARP&quot;}.get(kind, f&quot;type {kind:04x}&quot;), &quot;&quot;
+
+
+if sys.argv[1] == &quot;read&quot;:
+    seen = collections.defaultdict(lambda: [0, &quot;&quot;])
+    ends = {&quot;tor1-p1&quot;: &quot;tor1 to core1&quot;, &quot;core1-p1&quot;: &quot;core1 to tor1&quot;} if sys.argv[3:] else ENDS
+    for name, d in frames(ends, float(sys.argv[2])):
+        kind, said = read(d)
+        row = seen[ends[name], kind]
+        row[0], row[1] = row[0] + 1, said if &quot;loss&quot; in said or not row[1] else row[1]
+    for (way, kind), (n, said) in sorted(seen.items()):
+        print(f&quot;{way}  {n:5} x {kind}&quot; + (f&quot;\n{&#x27;&#x27;:22} {said}&quot; if said else &quot;&quot;))
+elif sys.argv[1] == &quot;watch&quot;:
+    start, key, names = time.time(), {}, {}
+    say = lambda way, what: print(f&quot;{time.strftime(&#x27;%T&#x27;)} {time.time() - start:5.1f} s  {way}  {what}&quot;, flush=True)
+    for name, d in frames(ENDS, float(sys.argv[2])):
+        way, (kind, said) = ENDS[name], read(d)
+        if kind.startswith(&quot;MACsec&quot;) and key.get(way) != kind:
+            key[way] = kind
+            say(way, &quot;data under &quot; + kind.split(&quot;, &quot;)[1])
+        elif kind == &quot;MKA&quot;:
+            who = said.split(&quot;key name &quot;)[1]
+            if (way, who) not in names:
+                say(way, &quot;MKA with key name &quot; + who)
+            names[way, who] = time.time()
+        elif kind[:3] in (&quot;TCP&quot;, &quot;UDP&quot;, &quot;ICM&quot;) and key.get(way) != &quot;plain&quot;:
+            key[way] = &quot;plain&quot;
+            say(way, &quot;data in the clear&quot;)
+        for k in [k for k, seen in names.items() if time.time() - seen &gt; 6.5]:
+            say(k[0], &quot;no more MKA with key name &quot; + k[1])
+            del names[k]
+elif sys.argv[1] == &quot;keep&quot;:
+    for name, d in frames([&quot;core1-p2&quot;], 30):
+        if len(d) &gt; 1000:
+            open(sys.argv[2], &quot;wb&quot;).write(d)
+            print(f&quot;kept a frame of {len(d)} bytes: {&#x27;, &#x27;.join(read(d))}&quot;)
+            break
+else:
+    d = bytearray(open(sys.argv[2], &quot;rb&quot;).read())
+    if sys.argv[3:] == [&quot;flip&quot;]:
+        d[600] ^= 1
+    port(&quot;tor2-p1&quot;).send(bytes(d))
+    print(&quot;sent it to tor2&quot; + (&quot; with one bit changed&quot; if sys.argv[3:] else &quot; again&quot;))
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">store.py</code>: sends and receives a checkpoint</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-store" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-store" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;store.py serve: a storage server like S3 without TLS: HTTP PUT on port 9000   |   store.py save STEP: a server writes a checkpoint to it&quot;&quot;&quot;
+import http.client
+import http.server
+import random
+import sys
+
+if sys.argv[1] == &quot;serve&quot;:
+    class Store(http.server.BaseHTTPRequestHandler):
+        def do_PUT(self):
+            n = len(self.rfile.read(int(self.headers[&quot;Content-Length&quot;])))
+            self.send_response(200)
+            self.send_header(&quot;Content-Length&quot;, &quot;0&quot;)
+            self.end_headers()
+            print(f&quot;stored {self.path}: {n} bytes&quot;, flush=True)
+    http.server.ThreadingHTTPServer((&quot;100.127.2.0&quot;, 9000), Store).serve_forever()
+step = int(sys.argv[2])
+rows = [f&quot;model study-7b, step {step}, loss {random.uniform(1.9, 2.1):.4f}&quot;] + [f&quot;layers.{i // 64}.weight[{i % 64}] = {random.gauss(0, .02):+.6f}&quot; for i in range(4096)]
+c = http.client.HTTPConnection(&quot;100.127.2.0&quot;, 9000, timeout=20)
+c.request(&quot;PUT&quot;, f&quot;/checkpoints/step-{step}&quot;, &quot;\n&quot;.join(rows))
+print(f&quot;step {step}: {c.getresponse().status}&quot;)
+</code></pre></div></details>
+<details class="exact fold"><summary><code class="nb" translate="no">gap.sh</code>: measures traffic interruptions</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-gap" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-gap" translate="no"><code>#!/bin/bash
+# gap.sh SECONDS HOST FROM TO: sends about 100 pings a second and prints how many were lost and the longest time without an answer
+ip netns exec &quot;$2&quot; ping -n -D -i 0.01 -w &quot;$1&quot; -I &quot;$3&quot; &quot;$4&quot; | awk -v last=&quot;$(date +%s.%N)&quot; -v sec=&quot;$1&quot; &#x27;
+  function silence(now) { if (now - last &gt; gap) gap = now - last; last = now }
+  BEGIN { end = last + sec }
+  / time=/ { silence(substr($1, 2, length($1) - 2)); seen++; split($0, a, &quot;icmp_seq=&quot;); top = a[2] + 0 }     # -D prints the time of every answer
+  / transmitted/ { sent = end - last &gt; 0.1 ? $1 : top }                                                    # the last ping may still be on its way
+  END { silence(end); printf &quot;lost %d of %d, longest silence %.2f s\n&quot;, sent - seen, sent, (seen &lt; sent ? gap : 0) }&#x27;
+# Time comes from the clock and not from the number of lost pings: while nothing answers, ping sends about 10 % fewer of them.
+</code></pre></div></details>
+<details class="exact fold"><summary>To run it yourself: the commands needed between the sections</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
+chmod +x *.sh *.py
+./sec.sh base
+for s in core1 tor2; do ./lab.sh sh $s &#x27;sudo config feature state macsec enabled&#x27;; done
+sleep 20
+
+# before section 13: both keys again
+./sec.sh off
+./sec.sh on core1 A B &gt; /dev/null
+./sec.sh on tor2 A B &gt; /dev/null
+./sec.sh wait
+
+# the end
+./sec.sh off
+pkill -f &#x27;store.py serve&#x27;
+for s in tor1 tor2 core1; do ./lab.sh stop $s; done
+</code></pre></div></details>
+<p>The switches are the virtual switches of <a href="/en/net/sonic-lab/">the SONiC test network</a>. On a virtual switch, the Linux kernel MACsec replaces the ASIC. Encryption and MKA actually run, but throughput and latency cannot be evaluated.</p>
+</section>
+<section id="before" aria-labelledby="h-before"><h2 id="h-before">3. Before: the checkpoint is exposed in cleartext on the link</h2>
+<p>While tray1 saves a checkpoint, the link between core1 and tor2 is captured for 5 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py read 5 &amp; sleep 1; ip netns exec tray1 ./store.py save 12000; wait</b>
+step 12000: 200
+core1 to tor2     20 x TCP 9000 100.127.1.0 &gt; 100.127.2.0
+                       model study-7b, step 12000, loss 2.0923
+                       layers.0.weight[0] = +0.003195
+                       layers.0.weight[1] = -0.024854
+                       layers.0.weight[2] = +0.008401
+tor2 to core1     20 x TCP 9000 100.127.2.0 &gt; 100.127.1.0
+                       HTTP/1.0 200 OK
+                       Server: BaseHTTP/0.6 Python/3.12.3
+                       Date: Sun, 27 Dec 2026 03:22:56 GMT
+                       Content-Length: 0</pre>
+<p>The model name, the step, the loss and even the weight values are visible in cleartext. The capture does not pass through a switch, so it leaves no trace in the switch counters or logs. <b>Prevention must rely on encryption, not on detection.</b></p>
+</section>
+<section id="set" aria-labelledby="h-set"><h2 id="h-set">4. Configuration: the same CAK and CKN at both ends</h2>
+<p>First, the keys are generated. The <b>CAK</b> (Connectivity Association Key) is a pre-shared key configured at both ends in advance, and the <b>CKN</b> (CAK Name) is the name that identifies the CAK. The CKN is not secret. This page generates four pairs, denoted A, B, C and D.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./keys.py A B C D &gt; keys.env; cut -c1-24 keys.env</b>
+CKN_A=a98914303acfba16e8
+CAK_A=450703085d00560807
+CKN_B=ea4f6116448473a7bc
+CAK_B=4252065106525b5956
+CKN_C=9b021c0f342d05e282
+CAK_C=32000a5504595a4844
+CKN_D=436cac74836355a604
+CAK_D=124e03114652540572</pre>
+<p>In SONiC, a MACsec profile is created and applied to a port. core1 is configured first. The primary is A, the fallback is B.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh on core1 A B; sleep 25; ./lab.sh sh core1 &#x27;show macsec --mka; show interfaces status Ethernet4 | tail -1; vtysh -c &quot;show bgp ipv4 unicast summary&quot; | grep Ethernet4&#x27;; ./sec.sh loss 3</b>
+core1# sudo config macsec profile add dci --priority 10 --cipher_suite GCM-AES-XPN-256 --primary_ckn a9891430... --primary_cak 45070308... --fallback_ckn ea4f6116... --fallback_cak 42520651...
+core1# sudo config macsec port add Ethernet4 dci
+Interface    KaY         Secured    Principal CKN    Role    prim./fall. live peers    Local-KS      Keys distributed
+-----------  ----------  ---------  ---------------  ------  ------------------------  ----------  ------------------
+Ethernet4    not-active  false      -                -       0/0                       false                        0
+  Ethernet4  29,30,31,32      40G   9100    N/A  fortyGigE0/4  routed      up       up     N/A         N/A
+Ethernet4       4      65032        10        10        7    0    0 00:00:58            4        7 tor2
+lost 264 of 264, longest silence 3.00 s</pre>
+<p><b>A link with only one end configured does not immediately appear as a failure.</b> The link is up and BGP is still Established, but all packets are dropped, because core1 transmits no frames other than MKA until the MKA session is established. BGP goes down only when the hold time expires, and until then the other switches keep forwarding over this path. The result is a blackhole. Before enabling MACsec on a link in service, drain its traffic.</p>
+<p>The same keys are configured on tor2; only the MKA priority differs. Loss is measured with 100 pings per second, and <code class="nb" translate="no">cable.py watch</code> prints one line each time a new type of frame appears on the link.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py watch 24 &amp; ./sec.sh loss 22 &amp; sleep 5; ./sec.sh on tor2 A B; wait; sleep 15; ./lab.sh sh core1 &#x27;show macsec --mka&#x27;; ./lab.sh sh tor2 &#x27;show macsec --mka | tail -1&#x27;</b>
+03:23:32   0.5 s  tor2 to core1  data in the clear
+03:23:32   1.1 s  core1 to tor2  MKA with key name ea4f6116448473a7...
+03:23:33   1.9 s  core1 to tor2  MKA with key name a98914303acfba16...
+tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn a9891430... --primary_cak 45070308... --fallback_ckn ea4f6116... --fallback_cak 42520651...
+tor2# sudo config macsec port add Ethernet0 dci
+03:23:39   7.8 s  tor2 to core1  MKA with key name a98914303acfba16...
+03:23:39   8.1 s  tor2 to core1  MKA with key name ea4f6116448473a7...
+03:23:40   9.1 s  core1 to tor2  data under key 0
+03:23:43  11.3 s  tor2 to core1  data under key 0
+lost 1007 of 2078, longest silence 11.30 s
+Interface    KaY     Secured    Principal CKN    Role     prim./fall. live peers    Local-KS      Keys distributed
+-----------  ------  ---------  ---------------  -------  ------------------------  ----------  ------------------
+Ethernet4    active  true       a98914...78fd4f  primary  1/1                       true                         2
+Ethernet0    active  true       a98914...78fd4f  primary  1/1                       false                        0</pre>
+<p>About 1 s after tor2 sent its first MKA frame, core1 started to send encrypted data; at about 4 s, bidirectional traffic was restored.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Setting</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row">--primary_ckn, --primary_cak</th><td data-l="Meaning"><span>primary CKN and CAK, identical at both ends</span></td></tr><tr><th scope="row">--fallback_ckn, --fallback_cak</th><td data-l="Meaning"><span>fallback CKN and CAK; keeps the session up when the primary is rotated or misconfigured (section 8)</span></td></tr><tr><th scope="row">--priority 10</th><td data-l="Meaning"><span>the lower value becomes the key server and generates the SAK</span></td></tr><tr><th scope="row">--cipher_suite GCM-AES-XPN-256</th><td data-l="Meaning"><span>256-bit key, 64-bit PN (section 10); the default is GCM-AES-128</span></td></tr><tr><th scope="row">config macsec port add</th><td data-l="Meaning"><span>blocks the port immediately; unblocked when the MKA session is established</span></td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The values of <code translate="no">show macsec --mka</code> are polled from wpa_supplicant and recorded by <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgrd</a> every 20 s. Immediately after a configuration change the previous values may be shown, so the commands above wait before checking.</li><li>The CAK is entered in Type-7 format. This is only obfuscation, an XOR with a publicly known string, not encryption. Read access to the configuration file is equivalent to knowing the CAK.</li><li>Immediately after MACsec is enabled, one more SAK rekey can occur. In this run, the first data used key number 0, and from section 5 on it is 1. A rekey causes no loss (section 10).</li><li>Detecting a link with only one end configured through BGP takes until the hold time expires. With <a href="/en/net/bfd/">BFD</a>, it is detected earlier and traffic switches to an alternate path. This test network has no alternate path, so BFD is not configured.</li><li>Without an MKA session, SONiC blocks traffic (fail-close). <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS Direct Connect</a> offers both: must_encrypt blocks traffic when MACsec fails, should_encrypt continues in cleartext (fail-open). New connections default to should_encrypt.</li></ul></details>
+</section>
+<section id="on" aria-labelledby="h-on"><h2 id="h-on">5. After: information visible on the same link</h2>
+<p>Another checkpoint is saved while the same link is captured.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py read 5 &amp; sleep 1; ip netns exec tray1 ./store.py save 12100; wait</b>
+step 12100: 200
+core1 to tor2     20 x MACsec, key 1
+                       number 5, then 62 bytes that look random
+core1 to tor2      6 x MKA
+                       priority 10, key name a98914303acfba16...
+tor2 to core1     20 x MACsec, key 1
+                       number 6, then 62 bytes that look random
+tor2 to core1      6 x MKA
+                       priority 20, key name a98914303acfba16...</pre>
+<p>The payload and the IP header cannot be read. Only the MAC addresses, the key number, the packet number and the frame length are visible. However, <b>traffic analysis is still possible:</b> bursts of large frames at regular intervals allow the time of checkpoint saves to be estimated. MKA is exchanged in cleartext, so the CKN is exposed as well. Do not include building or customer names in the CKN.</p>
+<p>Next, the tor1–core1 link inside building A, one hop upstream, is captured.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py read 5 in &amp; sleep 1; ip netns exec tray1 ./store.py save 12200; wait</b>
+step 12200: 200
+core1 to tor1      1 x ICMPv6 fe80::20da:a5ff:feb3:cb9 &gt; ff02::1
+core1 to tor1     21 x TCP 9000 100.127.2.0 &gt; 100.127.1.0
+                       HTTP/1.0 200 OK
+                       Server: BaseHTTP/0.6 Python/3.12.3
+                       Date: Sun, 27 Dec 2026 03:24:20 GMT
+                       Content-Length: 0
+tor1 to core1      1 x ICMPv6 fe80::20f9:e8ff:fe96:2d4f &gt; ff02::1
+tor1 to core1     21 x TCP 9000 100.127.1.0 &gt; 100.127.2.0
+                       model study-7b, step 12200, loss 2.0745
+                       layers.0.weight[0] = +0.006883
+                       layers.0.weight[1] = -0.008737
+                       layers.0.weight[2] = +0.013719</pre>
+<p>The frames are cleartext. core1 encrypts only on transmission through Ethernet4. <b>The protection scope of MACsec is one link.</b> It does not protect against an attacker who can log in to a switch or access a link inside the building.</p>
+</section>
+<section id="how" aria-labelledby="h-how"><h2 id="h-how">6. From MKA to the encrypted frame</h2>
+<h3>Frame format: SecTAG and ICV</h3>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>encrypted</span><span><i class="node"></i>cleartext</span><span><i class="task"></i>integrity check</span></div><div class="fig-scroll"><svg viewBox="0 0 940 254" role="img" aria-label="A SecTAG follows the MAC addresses, an ICV is added at the end, and everything between them is encrypted" style="min-width:820px"><text x="20.0" y="24.0" class="t sm tb" text-anchor="start">before</text><rect x="20" y="34" width="140" height="46" rx="4" class="cell b"/><text x="90.0" y="53.0" class="t sm tb" text-anchor="middle">MAC addresses</text><text x="90.0" y="69.0" class="t sm tn" text-anchor="middle">12 bytes</text><rect x="163" y="34" width="70" height="46" rx="4" class="cell b"/><text x="198.0" y="53.0" class="t sm tb" text-anchor="middle">EtherType</text><text x="198.0" y="69.0" class="t sm tn" text-anchor="middle">2</text><rect x="236" y="34" width="330" height="46" rx="4" class="cell b"/><text x="401.0" y="53.0" class="t sm tb" text-anchor="middle">IP, TCP, checkpoint</text><text x="401.0" y="69.0" class="t sm tn" text-anchor="middle">all cleartext</text><rect x="569" y="34" width="70" height="46" rx="4" class="cell a"/><text x="604.0" y="53.0" class="t sm tb" text-anchor="middle">FCS</text><text x="604.0" y="69.0" class="t sm tn" text-anchor="middle">4</text><text x="20.0" y="114.0" class="t sm tb" text-anchor="start">after</text><rect x="20" y="124" width="140" height="46" rx="4" class="cell b"/><text x="90.0" y="143.0" class="t sm tb" text-anchor="middle">MAC addresses</text><text x="90.0" y="159.0" class="t sm tn" text-anchor="middle">12 bytes</text><rect x="163" y="124" width="170" height="46" rx="4" class="cell b"/><text x="248.0" y="143.0" class="t sm tb" text-anchor="middle">SecTAG</text><text x="248.0" y="159.0" class="t sm tn" text-anchor="middle">16</text><rect x="336" y="124" width="70" height="46" rx="4" class="cell c"/><text x="371.0" y="143.0" class="t sm tb" text-anchor="middle">EtherType</text><text x="371.0" y="159.0" class="t sm tn" text-anchor="middle">2</text><rect x="409" y="124" width="330" height="46" rx="4" class="cell c"/><text x="574.0" y="143.0" class="t sm tb" text-anchor="middle">IP, TCP, checkpoint</text><text x="574.0" y="159.0" class="t sm tn" text-anchor="middle">encrypted</text><rect x="742" y="124" width="90" height="46" rx="4" class="cell a"/><text x="787.0" y="143.0" class="t sm tb" text-anchor="middle">ICV</text><text x="787.0" y="159.0" class="t sm tn" text-anchor="middle">16</text><rect x="835" y="124" width="60" height="46" rx="4" class="cell a"/><text x="865.0" y="143.0" class="t sm tb" text-anchor="middle">FCS</text><text x="865.0" y="159.0" class="t sm tn" text-anchor="middle">4</text><line x1="163.0" y1="172.0" x2="60.0" y2="200.0" class="life"/><line x1="333.0" y1="172.0" x2="700.0" y2="200.0" class="life"/><rect x="60" y="200" width="130" height="46" rx="4" class="cell b"/><text x="125.0" y="219.0" class="t sm tb" text-anchor="middle">EtherType 88e5</text><text x="125.0" y="235.0" class="t sm tn" text-anchor="middle">2</text><rect x="193" y="200" width="110" height="46" rx="4" class="cell b"/><text x="248.0" y="219.0" class="t sm tb" text-anchor="middle">AN</text><text x="248.0" y="235.0" class="t sm tn" text-anchor="middle">2, with SL</text><rect x="306" y="200" width="150" height="46" rx="4" class="cell b"/><text x="381.0" y="219.0" class="t sm tb" text-anchor="middle">PN</text><text x="381.0" y="235.0" class="t sm tn" text-anchor="middle">4</text><rect x="459" y="200" width="246" height="46" rx="4" class="cell b"/><text x="582.0" y="219.0" class="t sm tb" text-anchor="middle">SCI: sending switch and port</text><text x="582.0" y="235.0" class="t sm tn" text-anchor="middle">8</text><text x="722.0" y="219.0" class="t sm tb" text-anchor="start">Covered by the ICV:</text><text x="722.0" y="237.0" class="t sm" text-anchor="start">MAC addresses to data</text></svg></div><figcaption>Figure 3. Change of the frame format. Orange: cleartext. Purple: encrypted. The SecTAG and the ICV add 16 bytes each, 32 bytes in total. The MAC addresses and the SecTAG are readable, but altering them causes ICV verification to fail.</figcaption></figure>
+<p>The <b>SecTAG</b> carries the information the receiver needs for decryption: the AN (association number, 0 to 3, shown as key in the output above) that identifies the SAK, the PN (packet number), and the SCI (secure channel identifier) that identifies the sender. The <b>ICV</b> is the AES-GCM authentication tag over the whole frame; if a single bit is altered, verification fails. The PN increments by one with every frame, and <b>the same PN must not be reused with the same SAK.</b> The PN is part of the AES-GCM IV, and a repeated IV makes frame forgery attacks possible. An SAK rekey therefore has to complete before the PN is exhausted (section 10).</p>
+<h3>From the configuration to the first encrypted frame</h3>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 518" role="img" aria-label="From CONFIG_DB to macsecmgrd; both ends authenticate each other with MKA; core1 distributes the SAK; orchagent programs the ASIC" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="128.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="128.0" y="38.0" class="tm keep" text-anchor="middle">core1</text><line x1="128" y1="46" x2="128" y2="510" class="life"/><text x="292.0" y="20.0" class="t tb keep" text-anchor="middle">macsecmgrd</text><text x="292.0" y="38.0" class="tm keep" text-anchor="middle">wpa_supplicant</text><line x1="292" y1="46" x2="292" y2="510" class="life"/><text x="476.0" y="20.0" class="t tb keep" text-anchor="middle">orchagent</text><text x="476.0" y="38.0" class="tm keep" text-anchor="middle">SAI, ASIC</text><line x1="476" y1="46" x2="476" y2="510" class="life"/><text x="812.0" y="20.0" class="t tb keep" text-anchor="middle">tor2</text><text x="812.0" y="38.0" class="tm keep" text-anchor="middle">same as core1</text><line x1="812" y1="46" x2="812" y2="510" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">Configuration: the port is blocked</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">1</text><line x1="132.0" y1="111.0" x2="288.0" y2="111.0" class="ar" marker-end="url(#ah-q)"/><text x="210.0" y="104.0" class="t" text-anchor="middle">profile, port</text><text x="210.0" y="126.0" class="tm sm" text-anchor="middle">CKN, CAK</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">2</text><line x1="296.0" y1="157.0" x2="472.0" y2="157.0" class="ar" marker-end="url(#ah-q)"/><text x="384.0" y="150.0" class="t" text-anchor="middle">MACSEC_PORT</text><text x="384.0" y="172.0" class="tm sm" text-anchor="middle">only MKA passes</text><rect x="8" y="180" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="194.0" class="t tb sm keep" text-anchor="start">MKA: verifies that the peer has the same CAK. Cleartext, authenticated by an ICV</text><text x="14.0" y="233.0" class="t tn" text-anchor="start">3</text><line x1="296.0" y1="229.0" x2="808.0" y2="229.0" class="ar" marker-end="url(#ah-q)"/><rect x="481.9" y="211.0" width="140.2" height="14" class="bg"/><text x="552.0" y="222.0" class="t" text-anchor="middle">MKA: CKN, priority 10</text><rect x="524.2" y="233.0" width="55.6" height="14" class="bg"/><text x="552.0" y="244.0" class="tm sm" text-anchor="middle">every 2 s</text><text x="14.0" y="279.0" class="t tn" text-anchor="start">4</text><line x1="808.0" y1="275.0" x2="296.0" y2="275.0" class="ar" marker-end="url(#ah-q)"/><rect x="481.9" y="257.0" width="140.2" height="14" class="bg"/><text x="552.0" y="268.0" class="t" text-anchor="middle">MKA: CKN, priority 20</text><rect x="435.1" y="279.0" width="233.9" height="14" class="bg"/><text x="552.0" y="290.0" class="tm sm" text-anchor="middle">each MKA carries the peer&#x27;s ID = live peer</text><rect x="8" y="298" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="312.0" class="t tb sm keep" text-anchor="start">Key server election: core1, with the lower priority value, generates and distributes the SAK</text><text x="14.0" y="351.0" class="t tn" text-anchor="start">5</text><line x1="296.0" y1="347.0" x2="808.0" y2="347.0" class="ar" marker-end="url(#ah-q)"/><rect x="438.0" y="329.0" width="228.0" height="14" class="bg"/><text x="552.0" y="340.0" class="t" text-anchor="middle">MKA: the SAK, encrypted with the KEK</text><text x="14.0" y="397.0" class="t tn" text-anchor="start">6</text><line x1="296.0" y1="393.0" x2="472.0" y2="393.0" class="ar" marker-end="url(#ah-q)"/><text x="384.0" y="386.0" class="t" text-anchor="middle">SAK, AN 0</text><text x="384.0" y="408.0" class="tm sm" text-anchor="middle">ingress first, then egress</text><text x="14.0" y="443.0" class="t tn" text-anchor="start">7</text><line x1="808.0" y1="439.0" x2="296.0" y2="439.0" class="ar" marker-end="url(#ah-q)"/><rect x="442.8" y="421.0" width="218.5" height="14" class="bg"/><text x="552.0" y="432.0" class="t" text-anchor="middle">MKA: ready to receive with this SAK</text><text x="14.0" y="489.0" class="t tn" text-anchor="start">8</text><line x1="480.0" y1="485.0" x2="808.0" y2="485.0" class="ar" marker-end="url(#ah-q)"/><rect x="555.9" y="467.0" width="176.1" height="14" class="bg"/><text x="644.0" y="478.0" class="t" text-anchor="middle">data, encrypted with the SAK</text></svg></div><figcaption>Figure 4. From the configuration to the first encrypted frame. The CAK configured by the operator does not encrypt data. Keys derived from it are used to authenticate the peer and to distribute the SAK; data is encrypted with the SAK.</figcaption></figure>
+<p><b>The CAK does not encrypt data directly.</b> The CAK is a long-term key. Keys derived from it are used to authenticate the peer and to distribute the SAK. Data is encrypted with the SAK, and the SAK is replaced frequently, so the exposure of one SAK affects only the data encrypted with it. Whether both switches use the same SAK is checked on core1: the upper part is egress, the lower part ingress.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;show macsec Ethernet4 | grep -E &quot;suite|encrypt |replay|encoding|sak|salt|CURRENT&quot;&#x27;</b>
+cipher_suite           GCM-AES-XPN-256
+enable_encrypt         true
+enable_replay_protect  false
+replay_window          0
+	encoding_an  1
+		sak                                    1F8E4E87CE61AC43A9F0A90318D14ACD95C83CCC2A9B840BB0B8F8C53CE077ED
+		salt                                   866CB848FA2C8E2600E0317D
+		SAI_MACSEC_SA_ATTR_CURRENT_XPN         48
+		sak                                      1F8E4E87CE61AC43A9F0A90318D14ACD95C83CCC2A9B840BB0B8F8C53CE077ED
+		salt                                     866CB848FA2C8E2600E0317D
+		SAI_MACSEC_SA_ATTR_CURRENT_XPN           48</pre>
+<p><b><code class="nb" translate="no">show macsec</code> prints the SAK in full.</b> The CAK is not printed, but the SAK is. If this output is attached to a trouble ticket, anyone who has captured the traffic encrypted with that SAK can decrypt it. Remove the <code class="nb" translate="no">sak</code> lines before attaching it.</p>
+<p>Inside SONiC, the profile is programmed into the ASIC in the following order. <code class="nb" translate="no">sec.sh db</code> prints one line per step.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh db core1</b>
+dci
+MACSEC_PORT_TABLE:Ethernet4
+MACSEC_EGRESS_SA_TABLE:Ethernet4:22daa5b30cb90001:1
+ASIC_STATE:SAI_OBJECT_TYPE_MACSEC_SA:oid:0x5c0000000005f7
+A376987AD49BA53FC8AA5955BDC14AD6
+        1: PN 48,SSCI 00000002 state on, key a376987ad49ba53fc8aa5955bdc14ad6</pre>
+<ol class="steps"><li>CONFIG_DB: the profile <code class="nb" translate="no">dci</code> is applied to the port.</li><li>APPL_DB: the port and the egress SA with AN 1 are created. An SA (secure association) is one SAK together with its PN.</li><li>ASIC_DB: the SA is created as a SAI object. The next line is the authentication key of that object.</li><li>Kernel: the last line is the data plane that performs the encryption: the Linux kernel on a virtual switch, the ASIC on a real switch. It shows the same value as the previous step.</li></ol>
+<details class="exact"><summary>To be exact</summary><ul><li>One wpa_supplicant process runs per port, and the KaY (MAC Security Key Agreement Entity) inside it handles MKA. According to <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">the design</a>, this structure limits the impact of a crash to that port. macsecmgrd delivers the configuration and collects the state.</li><li>MKA hellos are sent every 2 s, and a peer is removed after 6 s without one. The SAK is distributed encrypted with the KEK, and MKA frames carry an ICV calculated with the ICK. Both keys are derived from the CAK.</li><li>PN and IV: with the XPN cipher of this test, the kernel builds the IV by XORing the 4-byte SSCI and the 8-byte PN with a salt (<a href="https://github.com/torvalds/linux/blob/master/drivers/net/macsec.c" target="_blank" rel="noopener">source</a>, macsec_fill_iv_xpn). With a 32-bit PN cipher, the IV is the 8-byte SCI followed by the 4-byte PN. According to section 8 of <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf" target="_blank" rel="noopener">NIST SP 800-38D</a>, one repeated IV under the same key may already make forgery attacks possible.</li><li>The SCI in figure 3 (8 bytes) is optional; SONiC includes it by default. Without it, the overhead is 24 bytes.</li><li>Pre-shared CAKs involve no public-key exchange. According to <a href="https://blogs.cisco.com/security/post-quantum-macsec-in-cisco-switches" target="_blank" rel="noopener">Cisco</a>, MACsec can be quantum-secure with PSKs of 256 bits of entropy at both ends and AES-256 throughout. Keys obtained with 802.1X EAP-TLS do involve one, so check whether the EAP-TLS implementation in use supports post-quantum key exchange.</li></ul></details>
+</section>
+<section id="forge" aria-labelledby="h-forge"><h2 id="h-forge">7. Replay and tampering: attacks that need no decryption</h2>
+<p>Even without being able to decrypt, an attacker can capture a frame and retransmit it (replay) or alter part of it. <code class="nb" translate="no">cable.py keep</code> captures one encrypted frame, which is then sent to tor2 once unchanged and once with one bit altered. The tor2 counters are checked each time.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>( sleep 1; ip netns exec tray1 ./store.py save 12300 ) &amp; ./cable.py keep frame.bin; wait; ./sec.sh count tor2; ./cable.py send frame.bin; ./sec.sh count tor2; ./cable.py send frame.bin flip; ./sec.sh count tor2</b>
+kept a frame of 9046 bytes: MACsec, key 1, number 51, then 9002 bytes that look random
+step 12300: 200
+tor2: good 1143, late but accepted 0, late and dropped 0, altered and dropped 0
+sent it to tor2 again
+tor2: good 1144, late but accepted 1, late and dropped 0, altered and dropped 0
+sent it to tor2 with one bit changed
+tor2: good 1144, late but accepted 1, late and dropped 0, altered and dropped 1</pre>
+<p><b>The altered frame was dropped</b>, because ICV verification failed. In contrast, <b>the replayed frame was accepted.</b> A counter recorded that the PN had already been used, but the frame was not blocked. Replay protection is disabled by default in SONiC. It is now enabled on tor2 and the frame is sent again.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo ip link set macsec_eth1 type macsec replay on window 0&#x27;; ./cable.py send frame.bin; ./sec.sh count tor2</b>
+sent it to tor2 again
+tor2: good 1144, late but accepted 1, late and dropped 1, altered and dropped 1</pre>
+<p>This time it was dropped. TCP and RoCE detect duplicate packets by sequence number, but not every protocol does, so enabling replay protection is recommended. The replay window only has to cover the range within which frames can be reordered after the PN is assigned. On the link of this test frames were not reordered, so 0 was sufficient. Check the device documentation for whether frames pass through per-priority queues after encryption.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>A SONiC profile has <code class="nb" translate="no">enable_replay_protect</code> and <code class="nb" translate="no">replay_window</code>. In this test the values were propagated to ASIC_DB, but the virtual switch did not apply them to the kernel, so replay protection was enabled directly with <code class="nb" translate="no">ip link</code>. On a real switch, configure it in the profile.</li><li>The counters checked are the kernel counters InPktsOK, InPktsDelayed, InPktsLate and InPktsNotValid.</li></ul></details>
+</section>
+<section id="rotate" aria-labelledby="h-rotate"><h2 id="h-rotate">8. CAK rotation: no loss with a fallback CAK</h2>
+<p>The CAK is a long-term key and has to be rotated according to the key management policy. The difficulty is that both ends of a link cannot be changed at the same time; while only one end uses the new CAK, the primary session cannot be established. The <b>fallback CAK</b> maintains the session during this interval. In normal operation the primary and fallback MKA sessions are both maintained, and when the primary session goes down, the fallback session takes over the SAK in use. A is now replaced by C under traffic, first on core1 and about 20 s later on tor2.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>. ./keys.env; ./cable.py watch 85 &amp; ./sec.sh loss 83 &amp; sleep 5; ./lab.sh sh core1 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot;; sleep 20; ./lab.sh sh tor2 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot;; wait</b>
+03:24:29   0.0 s  core1 to tor2  data under key 1
+03:24:29   0.0 s  tor2 to core1  data under key 1
+03:24:29   0.2 s  core1 to tor2  MKA with key name a98914303acfba16...
+03:24:29   0.2 s  core1 to tor2  MKA with key name ea4f6116448473a7...
+03:24:30   0.3 s  tor2 to core1  MKA with key name a98914303acfba16...
+03:24:30   0.3 s  tor2 to core1  MKA with key name ea4f6116448473a7...
+Desired MACsec profile updated; runtime CAK/CKN rotation is best-effort per port and may retry after WPA command failure.
+03:24:51  21.9 s  core1 to tor2  MKA with key name 9b021c0f342d05e2...
+Desired MACsec profile updated; runtime CAK/CKN rotation is best-effort per port and may retry after WPA command failure.
+03:24:56  26.7 s  core1 to tor2  no more MKA with key name a98914303acfba16...
+03:25:02  32.3 s  core1 to tor2  data under key 2
+03:25:03  33.3 s  tor2 to core1  data under key 2
+03:25:07  38.0 s  tor2 to core1  MKA with key name 9b021c0f342d05e2...
+03:25:12  42.8 s  tor2 to core1  no more MKA with key name a98914303acfba16...
+03:25:20  50.3 s  core1 to tor2  data under key 3
+03:25:21  51.3 s  tor2 to core1  data under key 3
+lost 0 of 8301, longest silence 0.00 s</pre>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 242" role="img" aria-label="core1 removes A and starts using C, tor2 follows; B is maintained throughout" style="min-width:820px"><line x1="214.0" y1="26" x2="214.0" y2="214" class="life"/><text x="214.0" y="232.0" class="t sm tn" text-anchor="middle">0</text><line x1="295.2" y1="26" x2="295.2" y2="214" class="life"/><text x="295.2" y="232.0" class="t sm tn" text-anchor="middle">10</text><line x1="376.4" y1="26" x2="376.4" y2="214" class="life"/><text x="376.4" y="232.0" class="t sm tn" text-anchor="middle">20</text><line x1="457.5" y1="26" x2="457.5" y2="214" class="life"/><text x="457.5" y="232.0" class="t sm tn" text-anchor="middle">30</text><line x1="538.7" y1="26" x2="538.7" y2="214" class="life"/><text x="538.7" y="232.0" class="t sm tn" text-anchor="middle">40</text><line x1="619.9" y1="26" x2="619.9" y2="214" class="life"/><text x="619.9" y="232.0" class="t sm tn" text-anchor="middle">50</text><line x1="701.1" y1="26" x2="701.1" y2="214" class="life"/><text x="701.1" y="232.0" class="t sm tn" text-anchor="middle">60</text><line x1="782.2" y1="26" x2="782.2" y2="214" class="life"/><text x="782.2" y="232.0" class="t sm tn" text-anchor="middle">70</text><line x1="863.4" y1="26" x2="863.4" y2="214" class="life"/><text x="863.4" y="232.0" class="t sm tn" text-anchor="middle">80</text><text x="20.0" y="42.0" class="t sm tb" text-anchor="start">CKNs from core1</text><rect x="214.0" y="30.0" width="216.7" height="16.0" rx="3" class="bar solidtask"/><text x="222.0" y="42.0" class="t sm tb onfill2" text-anchor="start">old CAK A</text><rect x="214.0" y="49.0" width="690.0" height="16.0" rx="3" class="bar grey"/><text x="222.0" y="61.0" class="t sm tb " text-anchor="start">fallback B</text><rect x="391.8" y="68.0" width="512.2" height="16.0" rx="3" class="bar solidctl"/><text x="399.8" y="80.0" class="t sm tb onfill2" text-anchor="start">new CAK C</text><text x="20.0" y="111.0" class="t sm tb" text-anchor="start">CKNs from tor2</text><rect x="214.0" y="99.0" width="347.4" height="16.0" rx="3" class="bar solidtask"/><text x="222.0" y="111.0" class="t sm tb onfill2" text-anchor="start">old CAK A</text><rect x="214.0" y="118.0" width="690.0" height="16.0" rx="3" class="bar grey"/><text x="222.0" y="130.0" class="t sm tb " text-anchor="start">fallback B</text><rect x="522.5" y="137.0" width="381.5" height="16.0" rx="3" class="bar solidctl"/><text x="530.5" y="149.0" class="t sm tb onfill2" text-anchor="start">new CAK C</text><text x="20.0" y="182.0" class="t sm tb" text-anchor="start">AN of the data</text><rect x="214.0" y="168.0" width="260.2" height="22.0" rx="3" class="cell c"/><text x="345.1" y="183.0" class="t sm tb" text-anchor="middle">1</text><rect x="476.2" y="168.0" width="144.1" height="22.0" rx="3" class="cell c"/><text x="549.3" y="183.0" class="t sm tb" text-anchor="middle">2</text><rect x="622.3" y="168.0" width="279.7" height="22.0" rx="3" class="cell c"/><text x="763.2" y="183.0" class="t sm tb" text-anchor="middle">3</text><text x="20.0" y="232.0" class="t sm" text-anchor="start">seconds since the start</text></svg></div><figcaption>Figure 5. CAK rotation from A to C under traffic (measured): first core1, about 20 s later tor2. In between, the session of fallback B keeps the link up. The SAK changed twice, and none of the 8,301 packets was lost.</figcaption></figure>
+<p><b>No loss in 8,301 packets.</b> However, the time at which the command completes differs from the time at which the change takes effect. On core1 the command was run 5 s after the start of the measurement, but the new CKN was observed on the link 22 s after the start. The command output also indicates best-effort; if the update fails, it is retried by the periodic check that runs every 20 s. Before working on the next link, therefore, verify the new CKN in <code class="nb" translate="no">show macsec --mka</code> at both ends.</p>
+<p>Next, the behavior without a fallback CAK is checked. Only A is configured as primary, and <code class="nb" translate="no">update_cak</code> is run.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 A &gt; /dev/null; ./sec.sh wait; . ./keys.env; ./lab.sh sh core1 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot;; ./sec.sh loss 40 &amp; sleep 3; ./sec.sh off; ./sec.sh on core1 C &gt; /dev/null; ./sec.sh on tor2 C &gt; /dev/null; wait</b>
+both ends have a session after 13 s
+Usage: config macsec profile update_cak [OPTIONS] &lt;profile_name&gt;
+Try &#x27;config macsec profile update_cak -h&#x27; for help.
+
+Error: profile dci has no fallback CA; create a new profile to replace a primary-only configuration
+lost 720 of 3922, longest silence 6.69 s</pre>
+<p>The command is rejected. To rotate the CAK, MACsec has to be removed and configured again with a new profile. Even though a script configured both ends consecutively, traffic was interrupted for <b>6.7 s</b>. Logging in to the two switches one after the other takes longer. <b>Configure a fallback CAK from the initial deployment.</b></p>
+<details class="exact"><summary>To be exact</summary><ul><li>The fallback CAK and update_cak are features of a <a href="https://github.com/sonic-net/SONiC/pull/2495" target="_blank" rel="noopener">design</a> merged in October 2026. The two SAK changes are also as designed: one rekey after the fallback session takes over, and another after the primary session with the new CAK is established.</li><li>This feature is for planned rotation; <b>it is not a means of immediately revoking a compromised CAK.</b> In this test core1 continued to encrypt with the existing SAK for another 10 s after it started MKA with the new CAK. If a compromise is suspected, shut down the port and configure it again with new keys, even though traffic is interrupted.</li><li>The same switch has to be elected key server for every CAK. SONiC applies a single priority per port to all CAKs, so this condition is met. Verify this condition when interoperating with a switch from another vendor.</li></ul></details>
+</section>
+<section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. Failures: traffic interruption and cleartext leakage</h2>
+<h3>CAK mismatch</h3>
+<p>A profile with the CKN of A and the CAK of D is configured on tor2. This is the case of a mistyped CAK.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 A/D; sleep 25; ./lab.sh sh tor2 &#x27;show macsec --mka&#x27;; ./sec.sh log tor2</b>
+tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn a9891430... --primary_cak 124e0311...
+tor2# sudo config macsec port add Ethernet0 dci
+Interface    KaY     Secured    Principal CKN    Role    prim./fall. live peers    Local-KS      Keys distributed
+-----------  ------  ---------  ---------------  ------  ------------------------  ----------  ------------------
+Ethernet0    active  false      -                -       0/-                       false                        0
+   03:26:57.892059 tor2 WARNING macsec#wpa_supplicant[180]: KaY: Computed ICV is not equal to Received ICV
+end of the log</pre>
+<p>The MKA session is not established, and one line about an ICV mismatch is logged. Next, D is configured with its own CKN as well. This is the case where the key of another link is configured by mistake.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 D; sleep 25; ./lab.sh sh tor2 &#x27;show macsec --mka&#x27;; ./sec.sh log tor2; ./cable.py read 4</b>
+tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn 436cac74... --primary_cak 124e0311...
+tor2# sudo config macsec port add Ethernet0 dci
+Interface    KaY     Secured    Principal CKN    Role    prim./fall. live peers    Local-KS      Keys distributed
+-----------  ------  ---------  ---------------  ------  ------------------------  ----------  ------------------
+Ethernet0    active  false      -                -       0/-                       false                        0
+end of the log
+core1 to tor2      2 x MKA
+                       priority 10, key name a98914303acfba16...
+tor2 to core1      2 x MKA
+                       priority 20, key name 436cac74836355a6...</pre>
+<p>The output of <code class="nb" translate="no">show macsec --mka</code> is the same as before, but <b>nothing is logged</b>: MKA frames with a CKN that is not configured are dropped without a log entry. In this case, compare on the link the CKNs that both ends send. On a switch, check the peer&#x27;s MKA frames with <code class="nb" translate="no">tcpdump</code> (section 13).</p>
+<h3>Clean container restart: the checkpoint is sent in cleartext</h3>
+<p>The configuration is restored to the normal state with both primary and fallback, and tray1 keeps saving checkpoints. Meanwhile, the macsec container on core1 is restarted. A container restart is an operation that can be performed during an upgrade or troubleshooting.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A B &gt; /dev/null; ./sec.sh on tor2 A B &gt; /dev/null; ./sec.sh wait; ( for i in $(seq 20); do timeout 2 ip netns exec tray1 ./store.py save 1240$((i % 10)); sleep 0.3; done &gt; /dev/null 2&gt;&amp;1 ) &amp; ./cable.py read 20 &amp; sleep 3; ./lab.sh sh core1 &quot;sudo systemctl restart macsec&quot;; wait</b>
+both ends have a session after 23 s
+core1 to tor2     70 x MACsec, key 0
+                       number 1, then 118 bytes that look random
+core1 to tor2     92 x MACsec, key 1
+                       number 3, then 62 bytes that look random
+core1 to tor2     13 x MKA
+                       priority 10, key name a98914303acfba16...
+core1 to tor2      7 x TCP 9000 100.127.1.0 &gt; 100.127.2.0
+                       layers.8.weight[49] = -0.018571
+                       layers.8.weight[50] = -0.012626
+                       layers.8.weight[51] = +0.012828
+                       layers.8.weight[52] = -0.022900
+tor2 to core1     65 x MACsec, key 0
+                       number 1, then 118 bytes that look random
+tor2 to core1     92 x MACsec, key 1
+                       number 3, then 62 bytes that look random
+tor2 to core1     20 x MKA
+                       priority 20, key name a98914303acfba16...</pre>
+<p><b>Checkpoint weights were sent in cleartext</b>, in 7 TCP packets. On a clean exit, macsecmgrd removes the MACsec configuration from the port and also deletes the rule that blocks traffic when there is no session. The link is up and BGP is still Established, so core1 keeps forwarding through the same port. During this interval the port is fail-open. tor2 does not accept cleartext frames, so these packets do not reach the destination, and the operator sees only a brief packet loss.</p>
+<p>To prevent it, <b>shut down the port before the restart and start it up afterwards.</b></p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait; ( for i in $(seq 20); do timeout 2 ip netns exec tray1 ./store.py save 1250$((i % 10)); sleep 0.3; done &gt; /dev/null 2&gt;&amp;1 ) &amp; ./cable.py read 40 &amp; sleep 3; ./lab.sh sh core1 &quot;sudo config interface shutdown Ethernet4; sudo systemctl restart macsec; sudo config interface startup Ethernet4&quot;; wait</b>
+both ends have a session after 5 s
+core1 to tor2      1 x ICMPv6 :: &gt; ff02::1:ff29:102
+core1 to tor2      5 x ICMPv6 fe80::20da:a5ff:feb3:cb9 &gt; ff02::1
+core1 to tor2      1 x ICMPv6 fe80::20da:a5ff:feb3:cb9 &gt; ff02::1:ff1f:54d6
+core1 to tor2      1 x LLDP
+core1 to tor2    280 x MACsec, key 0
+                       number 256, then 62 bytes that look random
+core1 to tor2     34 x MKA
+                       priority 10, key name ea4f6116448473a7...
+core1 to tor2      2 x MLD :: &gt; ff02::16
+core1 to tor2      3 x MLD fe80::20da:a5ff:feb3:cb9 &gt; ff02::16
+core1 to tor2      4 x MLD fe80::5054:ff:fe29:102 &gt; ff02::16
+tor2 to core1    277 x MACsec, key 0
+                       number 249, then 62 bytes that look random
+tor2 to core1     42 x MKA
+                       priority 20, key name a98914303acfba16...</pre>
+<p>This time no checkpoint data was sent. The only cleartext sent was control plane messages that a switch sends when a link comes up, such as IPv6 neighbor discovery and LLDP.</p>
+<h3>Container crash: no leak, but the displayed status is not the actual state</h3>
+<p>Next, the macsec container on tor2 is killed with SIGKILL, so it terminates without removing the configuration. The state of both ends is checked after 26 s.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait; ./cable.py watch 72 &amp; ./sec.sh loss 70 &amp; sleep 3; ./lab.sh sh tor2 &quot;docker kill -s KILL macsec; sleep 26; docker ps -a --format &#x27;{{.Names}} {{.Status}}&#x27; | grep macsec; show macsec --mka&quot;; ./lab.sh sh core1 &#x27;show macsec --mka | tail -1&#x27;; wait</b>
+both ends have a session after 2 s
+03:29:44   0.0 s  core1 to tor2  data under key 0
+03:29:44   0.0 s  tor2 to core1  data under key 0
+03:29:44   0.3 s  tor2 to core1  MKA with key name a98914303acfba16...
+03:29:44   0.3 s  tor2 to core1  MKA with key name ea4f6116448473a7...
+03:29:45   0.6 s  core1 to tor2  MKA with key name ea4f6116448473a7...
+03:29:46   1.6 s  core1 to tor2  MKA with key name a98914303acfba16...
+macsec
+03:29:53   8.8 s  tor2 to core1  no more MKA with key name a98914303acfba16...
+03:29:53   8.8 s  tor2 to core1  no more MKA with key name ea4f6116448473a7...
+macsec Exited (137) 26 seconds ago
+Interface    KaY     Secured    Principal CKN    Role     prim./fall. live peers    Local-KS      Keys distributed
+-----------  ------  ---------  ---------------  -------  ------------------------  ----------  ------------------
+Ethernet0    active  true       a98914...78fd4f  primary  1/1                       false                        0
+Ethernet4    active  false      a98914...78fd4f  primary  0/0                       false                        1
+03:30:25  41.2 s  tor2 to core1  MKA with key name ea4f6116448473a7...
+03:30:25  41.2 s  tor2 to core1  MKA with key name a98914303acfba16...
+03:30:26  41.7 s  core1 to tor2  data under key 1
+03:30:28  44.0 s  tor2 to core1  data under key 1
+lost 3094 of 6660, longest silence 34.36 s</pre>
+<p>No cleartext, because the data plane kept its last configuration. After 6 s without MKA, core1 blocked the port. At 26 s the container of tor2 was still down, yet <code class="nb" translate="no">show macsec</code> there reported <b>active, true, 1/1</b>: nothing was left to refresh the state. Traffic only recovered once systemd had restarted the container. The interruption lasted <b>34 s</b>. Do not judge by one end. Compare both, and check that the container is running.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.7em"></colgroup><thead><tr><th scope="col">Failure</th><th scope="col">Traffic</th><th scope="col">Cleartext</th><th scope="col">Status shown</th></tr></thead><tbody><tr><th scope="row">only one end configured</th><td data-l="Traffic"><span>stops</span></td><td data-l="Cleartext"><span>none</span></td><td data-l="Status shown"><span>false, 0/0</span></td></tr><tr><th scope="row">CAK or CKN mismatch</th><td data-l="Traffic"><span>stops</span></td><td data-l="Cleartext"><span>none</span></td><td data-l="Status shown"><span>false, 0/-</span></td></tr><tr><th scope="row">clean restart</th><td data-l="Traffic"><span>short interruption</span></td><td data-l="Cleartext"><span><b>user data</b></span></td><td data-l="Status shown"><span>removed, then restored</span></td></tr><tr><th scope="row">restart with the port shut down</th><td data-l="Traffic"><span>short interruption</span></td><td data-l="Cleartext"><span>ND and LLDP only</span></td><td data-l="Status shown"><span>removed, then restored</span></td></tr><tr><th scope="row">crash</th><td data-l="Traffic"><span>34 s interruption</span></td><td data-l="Cleartext"><span>none</span></td><td data-l="Status shown"><span><b>last values remain</b></span></td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>This sequence was confirmed in <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">the source of macsecmgrd</a>: on exit it removes MACsec from every port, and when orchagent receives the removal request it also deletes the blocking rule in the ASIC. The same SAI calls are issued to a real ASIC, but whether a real switch sends cleartext is not verified. Within the scope of my search, I found no issue that covers this behavior. Testing on the target equipment before deployment is recommended.</li><li>A defect in which the session does not recover after a crash has been <a href="https://github.com/sonic-net/sonic-swss/issues/4571" target="_blank" rel="noopener">reported</a>. In this build the session recovered. systemd restarts the container at most 3 times in 20 minutes, so after several restarts within a short time the container does not start. In that case, run <code translate="no">systemctl reset-failed macsec</code> and then start it.</li><li>MKA frames with an unconfigured CKN are recorded in neither a log nor a counter; this is an <a href="https://github.com/sonic-net/sonic-wpa-supplicant/issues/117" target="_blank" rel="noopener">open issue</a>.</li></ul></details>
+</section>
+<section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. At real scale: PN exhaustion, overhead, number of links</h2>
+<h3>A 32-bit PN is exhausted within seconds on high-speed links</h3>
+<p>The same PN must not be reused with the same SAK, so an SAK rekey has to complete before the PN is exhausted. The PN of the original 802.1AE has 32 bits, about 4.3 billion values. That was sufficient at 10G, but it is not on high-speed links.</p>
+<figure class="plate"><div class="legend"><span><i class="node"></i>64-byte frames</span><span><i class="ctl"></i>4 KB RoCE</span></div><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="At 800G and 1.6T, 64-byte frames exhaust the PN in less than 6 s" style="min-width:820px"><line x1="196.0" y1="30" x2="196.0" y2="196" class="life"/><text x="196.0" y="214.0" class="t sm tn" text-anchor="middle">1</text><line x1="408.1" y1="30" x2="408.1" y2="196" class="life"/><text x="408.1" y="214.0" class="t sm tn" text-anchor="middle">10</text><line x1="620.1" y1="30" x2="620.1" y2="196" class="life"/><text x="620.1" y="214.0" class="t sm tn" text-anchor="middle">100</text><line x1="832.2" y1="30" x2="832.2" y2="196" class="life"/><text x="832.2" y="214.0" class="t sm tn" text-anchor="middle">1,000</text><line x1="361.0" y1="22" x2="361.0" y2="200" class="gone" stroke-width="2"/><text x="367.0" y="24.0" class="t sm tb" text-anchor="start">at least 6 s between two SAKs</text><text x="20.0" y="56.0" class="t tb" text-anchor="start">100G</text><rect x="196.0" y="36.0" width="339.4" height="13.0" rx="2" class="bar solid"/><text x="541.4" y="47.0" class="t sm tn" text-anchor="start">39.9</text><rect x="196.0" y="52.0" width="670.2" height="13.0" rx="2" class="bar solidctl"/><text x="872.2" y="63.0" class="t sm tn" text-anchor="start">1,447</text><text x="20.0" y="98.0" class="t tb" text-anchor="start">400G</text><rect x="196.0" y="78.0" width="211.7" height="13.0" rx="2" class="bar solid"/><text x="413.7" y="89.0" class="t sm tn" text-anchor="start">10.0</text><rect x="196.0" y="94.0" width="542.5" height="13.0" rx="2" class="bar solidctl"/><text x="744.5" y="105.0" class="t sm tn" text-anchor="start">362</text><text x="20.0" y="140.0" class="t tb" text-anchor="start">800G</text><rect x="196.0" y="120.0" width="147.9" height="13.0" rx="2" class="bar solid"/><text x="337.9" y="131.0" class="t sm tn onfill" text-anchor="end">5.0</text><rect x="196.0" y="136.0" width="478.7" height="13.0" rx="2" class="bar solidctl"/><text x="680.7" y="147.0" class="t sm tn" text-anchor="start">181</text><text x="20.0" y="182.0" class="t tb" text-anchor="start">1.6T</text><rect x="196.0" y="162.0" width="84.1" height="13.0" rx="2" class="bar solid"/><text x="286.1" y="173.0" class="t sm tn" text-anchor="start">2.5</text><rect x="196.0" y="178.0" width="414.8" height="13.0" rx="2" class="bar solidctl"/><text x="616.8" y="189.0" class="t sm tn" text-anchor="start">90.4</text><text x="546.0" y="234.0" class="t sm" text-anchor="middle">seconds until a 32-bit PN is exhausted (log scale)</text></svg></div><figcaption>Figure 6. Time until a 32-bit PN is exhausted (calculated). At 800G, continuous 64-byte frames exhaust it in 5 s. The MKA of SONiC generates SAKs at least 6 s apart, so the rekey completes later than PN exhaustion. XPN, with its 64-bit PN, is far outside the range of this figure.</figcaption></figure>
+<p>The rekey itself does not interrupt traffic: the old SAK stays in use until the next one is ready. To verify, the period is set to 30 s (<code class="nb" translate="no">--rekey_period 30</code>).</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; for s in core1 tor2; do CIPHER=&#x27;GCM-AES-256 --rekey_period 30&#x27; ./sec.sh on $s A &gt; /dev/null; done; ./sec.sh wait; ./cable.py watch 72 &amp; ./sec.sh loss 70; wait</b>
+both ends have a session after 24 s
+03:31:25   0.0 s  core1 to tor2  data under key 0
+03:31:25   0.0 s  tor2 to core1  data under key 0
+03:31:26   0.5 s  core1 to tor2  MKA with key name a98914303acfba16...
+03:31:27   1.5 s  tor2 to core1  MKA with key name a98914303acfba16...
+03:31:42  16.5 s  core1 to tor2  data under key 1
+03:31:43  17.6 s  tor2 to core1  data under key 1
+03:32:16  50.6 s  core1 to tor2  data under key 2
+03:32:17  51.6 s  tor2 to core1  data under key 2
+lost 0 of 7001, longest silence 0.00 s</pre>
+<p>The problem is the case in which the new SAK is not distributed in time. With a 32-bit PN cipher, the PN is set to a value 200 before exhaustion.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh loss 40 &amp; sleep 3; ./lab.sh sh core1 &#x27;set -- $(ip macsec show macsec_eth2 | grep TXSC); sudo ip macsec set macsec_eth2 tx sa $5 pn 4294967095 on; sleep 4; ip macsec show macsec_eth2 | grep -A1 TXSC; sleep 15; ip macsec show macsec_eth2 | grep -A1 TXSC&#x27;; wait</b>
+    TXSC: 22daa5b30cb90001 on SA 2
+        2: PN 0, state off, key 0458cacc586682fb61437991792c3fa0
+    TXSC: 22daa5b30cb90001 on SA 3
+        3: PN 1004, state on, key 7c4159481010ace88051ffc1d27cc874
+lost 634 of 3934, longest silence 7.03 s</pre>
+<p>When the PN was exhausted, the SA with AN 2 went to off: transmission stopped rather than reuse a PN. Traffic was interrupted for <b>7.0 s</b>, until the new SAK was distributed. At 800G this can occur in normal operation. 64-byte frames exhaust the PN in 5 s, but the MKA of SONiC does not generate the next SAK within 6 s after distributing one. <b>At 100G and above, therefore, use an XPN (extended packet numbering) cipher.</b> Its PN is 64 bits and is not exhausted for more than a thousand years even at 400G. AWS also supports only XPN on 100G and 400G connections.</p>
+<h3>32 bytes of overhead per frame</h3>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">Frame</th><th scope="col">On the link</th><th scope="col">Reduction</th></tr></thead><tbody><tr><th scope="row">64 bytes (ACK, CNP)</th><td data-l="On the link"><span>84 → 116 byte</span></td><td data-l="Reduction"><span>27.6%</span></td></tr><tr><th scope="row">1,518 byte</th><td data-l="On the link"><span>1,538 → 1,570 byte</span></td><td data-l="Reduction"><span>2.0%</span></td></tr><tr><th scope="row">4,158 bytes (4 KB RoCE)</th><td data-l="On the link"><span>4,178 → 4,210 byte</span></td><td data-l="Reduction"><span>0.8%</span></td></tr></tbody></table></div>
+<p>RoCE data packets and the TCP segments that carry a checkpoint are large frames, so links that mostly carry such traffic can be dimensioned with about 1% (my assessment). The MTU is more important: <b>the port MTU of a MACsec link must have 32 bytes of margin.</b> Without the margin, small packets pass and only large packets are dropped.</p>
+<h3>Number of MACsec links and CAKs</h3>
+<p>The reference system of this series has 576 GPUs, 32 leaves, 12 spines and 1,152 leaf–spine links. If this cluster is split over two buildings with four racks and six spines each, <b>half of the links, 576, become inter-building links.</b> Each leaf has 18 MACsec ports, each spine 48. Including fallback keys, 1,152 CAK/CKN pairs are required. This is not a scale that can be managed manually: per-link CAK generation, distribution to both ends and periodic rotation have to be automated.</p>
+<h3>Links with PFC</h3>
+<p><b>PFC frames are not encrypted by default.</b> An attacker with access to the link can interrupt traffic with forged PFC frames. With <code class="nb" translate="no">pfc_encryption_mode</code> set to <code class="nb" translate="no">strict_encrypt</code>, only encrypted PFC frames are accepted. The encryption latency also requires additional headroom. The SONiC design document requires an additional latency of at most 1 µs; at 400G, 1 µs corresponds to 50 KB.</p>
+<p>Before that, design the network so that PFC-dependent traffic is not sent over the long-distance inter-building links. The reasons are given on <a href="/en/net/pfc/">the page on PFC</a>.</p>
+<details class="exact"><summary>To be exact</summary><ul><li>Calculation: with 32 bytes for MACsec and 20 bytes for preamble and IFG, a 64-byte frame occupies 116 bytes on the link. At 400G that is 431 million frames per second, and 2³² frames are exhausted in 10.0 s. MKA requests the next SAK when 75% of the PN is consumed, at 7.5 s.</li><li>The 6 s limit is in <a href="https://github.com/sonic-net/sonic-wpa-supplicant/blob/202611/src/pae/ieee802_1x_kay.c" target="_blank" rel="noopener">the KaY source of wpa_supplicant</a>: generation of a new SAK is deferred until MKA_LIFE_TIME (6 s) has elapsed since the previous SAK was distributed.</li><li>With <code translate="no">--rekey_period 30</code>, the measured interval was 34 s. With the default 0 there is no time-based rekey; a rekey occurs only when the PN reaches 75%. With XPN this practically never occurs, so specify a period. <a href="https://cloudswit.ch/implementation/macsec-configuration-on-sonic-switch/" target="_blank" rel="noopener">One configuration guide</a> uses 28,800 s (8 hours) as its example value.</li><li>One wpa_supplicant process runs per port; <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">the design</a> estimates 3 to 5 MB per process, so 144 to 240 MB for 48 ports. MACsec is implemented in the switch ASIC or a gearbox (same document), or in the optical module or a dedicated appliance (<a href="https://blogs.cisco.com/news/the-ai-era-demands-more-than-speed-building-secure-intelligent-networks-from-silicon-to-optics" target="_blank" rel="noopener">example</a>). When selecting equipment, check whether MACsec is supported and whether it is processed at line rate.</li><li>On the virtual switches, IP packets of 9,100 bytes passed. A <a href="https://github.com/sonic-net/sonic-mgmt/pull/24406" target="_blank" rel="noopener">SONiC test setup</a> lowers the port MTU to 9,068 to allow for the 32 bytes.</li></ul></details>
+</section>
+<section id="use" aria-labelledby="h-use"><h2 id="h-use">11. Recommended settings</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.7em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.3em"></colgroup><thead><tr><th scope="col">Item</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead><tbody><tr><th scope="row">scope</th><td data-l="Value"><span>links outside physical control first</span></td><td data-l="Why"><span>inside a switch, traffic is cleartext (section 5)</span></td></tr><tr><th scope="row">cipher</th><td data-l="Value"><span>GCM-AES-XPN-256</span></td><td data-l="Why"><span>high-speed links exhaust a 32-bit PN within seconds (section 10)</span></td></tr><tr><th scope="row">CAK</th><td data-l="Value"><span>a different primary and fallback for each link</span></td><td data-l="Why"><span>a compromised key affects one link, and rotation causes no loss (section 8)</span></td></tr><tr><th scope="row">CKN</th><td data-l="Value"><span>random, without a meaning</span></td><td data-l="Why"><span>exposed in cleartext by MKA (section 5)</span></td></tr><tr><th scope="row">priority</th><td data-l="Value"><span>10 at one end, 20 at the other</span></td><td data-l="Why"><span>fixes which switch is the key server (section 6)</span></td></tr><tr><th scope="row">rekey_period</th><td data-l="Value"><span>for example 28800</span></td><td data-l="Why"><span>with XPN, a PN-based rekey does not occur (section 10)</span></td></tr><tr><th scope="row">replay protection</th><td data-l="Value"><span>enabled, with a small window</span></td><td data-l="Why"><span>off by default, and replayed frames are accepted (section 7)</span></td></tr><tr><th scope="row">container restart</th><td data-l="Value"><span>only with the port shut down</span></td><td data-l="Why"><span>traffic is sent in cleartext (section 9)</span></td></tr><tr><th scope="row">checkpoints</th><td data-l="Value"><span>use TLS as well</span></td><td data-l="Why"><span>unreadable even if a link leaks or a switch is compromised</span></td></tr></tbody></table></div>
+</section>
+<section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. Failure symptoms and actions</h2>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:32.3em"><colgroup><col style="--w:8.7em"><col style="--w:10.1em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">link and BGP are up, but packets are dropped</th><td data-l="Cause"><span>only one end is configured, or there is no MKA session</span></td><td data-l="Action"><span>check live peers in <code translate="no">show macsec --mka</code> at both ends (section 4)</span></td></tr><tr><th scope="row">no session, and the log contains Computed ICV</th><td data-l="Cause"><span>same CKN, different CAK</span></td><td data-l="Action"><span>configure the CAK again (section 9)</span></td></tr><tr><th scope="row">no session, and no log entry</th><td data-l="Cause"><span>different CKNs, or no MKA frames are received</span></td><td data-l="Action"><span>check the CKN sent by the peer with <code translate="no">tcpdump</code> (section 13)</span></td></tr><tr><th scope="row"><code translate="no">show macsec</code> shows true, but packets are dropped</th><td data-l="Cause"><span>the container has exited and the last values remain</span></td><td data-l="Action"><span>check <code translate="no">docker ps</code> and compare with the peer (section 9)</span></td></tr><tr><th scope="row">the old CKN is still shown after a rotation</th><td data-l="Cause"><span>a retry is pending, or the state is not refreshed yet</span></td><td data-l="Action"><span>wait more than 20 s and check again; if unchanged, compare the CAKs of both ends (section 8)</span></td></tr><tr><th scope="row">short interruptions at regular intervals</th><td data-l="Cause"><span>a 32-bit PN is exhausted</span></td><td data-l="Action"><span>change to an XPN cipher (section 10)</span></td></tr><tr><th scope="row">only large packets are dropped</th><td data-l="Cause"><span>the MTU does not allow for the 32 bytes</span></td><td data-l="Action"><span>raise the port MTU or lower the IP MTU (section 10)</span></td></tr><tr><th scope="row">the container does not start after restarts</th><td data-l="Cause"><span>the restart limit of systemd was reached</span></td><td data-l="Action"><span><code translate="no">systemctl reset-failed macsec</code>, then start it (section 9)</span></td></tr></tbody></table></div>
+</section>
+<section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. Key commands</h2>
+<p>All 10 commands were run and verified. <code class="nb" translate="no">./cable.py</code> runs on the test PC, the others on a switch. <code class="nb" translate="no">ip macsec</code> exists only on virtual switches; on a real switch, check the counters of <code class="nb" translate="no">show macsec</code>.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">What it shows</th></tr></thead><tbody><tr><td translate="no">show macsec --mka</td><td>MKA session, live peers and key server role of each port</td></tr><tr><td translate="no">show macsec --profile</td><td>the values of the profiles, without the CAK</td></tr><tr><td translate="no">show macsec Ethernet4</td><td>cipher suite, AN, PN and counters of a port. It prints the SAK</td></tr><tr><td translate="no">show feature status macsec</td><td>whether the macsec feature is enabled</td></tr><tr><td translate="no">docker ps --filter name=<wbr>macsec --format &#x27;{{.Names}} {{.Status}}&#x27;</td><td>whether the container runs now; show macsec can show old values</td></tr><tr><td translate="no">sudo timeout 6 tcpdump -Q in -c 1 -ni Ethernet4 -xx ether proto 0x888e 2&gt;/dev/<wbr>null</td><td>the MKA frames of the peer, to compare CKNs</td></tr><tr><td translate="no">sudo grep -c &#x27;Computed ICV is not equal&#x27; /var/<wbr>log/<wbr>syslog</td><td>how often MKA with the same CKN but another CAK was received</td></tr><tr><td translate="no">ip -s macsec show macsec_eth2 | grep -A1 InPktsOK | head -2</td><td>kernel counters of the virtual switch: good, replayed, altered</td></tr><tr><td translate="no">sonic-db-cli APPL_DB keys &#x27;MACSEC_*&#x27;</td><td>the MACsec tables passed to orchagent</td></tr><tr><td translate="no">./cable.<wbr>py read 3</td><td>what is readable on the link</td></tr></tbody></table></div>
+</section>
+<section id="open" aria-labelledby="h-open"><h2 id="h-open">14. Not verified</h2>
+<ul><li>Real ASICs. Whether cleartext is sent during a restart, how much latency encryption adds, and whether encryption runs at line rate have to be verified on real switches.</li><li>Interoperability between vendors. Both ends ran the same SONiC.</li><li>The two PFC encryption modes. The virtual switches have no PFC, so the description is cited from the design document.</li><li>MACsec on LAG members, and CAK distribution with 802.1X.</li><li>Loss caused by an insufficient MTU. It was not reproduced on the virtual switches.</li><li>At real scale. The times, percentages and link counts in section 10 are calculated values.</li></ul>
+</section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>Deployments: <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">Azure encryption overview</a> · <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">Google Cloud: encryption in transit</a> · <a href="https://nvidianews.nvidia.com/news/nvidia-introduces-spectrum-xgs-ethernet-to-connect-distributed-data-centers-into-giga-scale-ai-super-factories" target="_blank" rel="noopener">NVIDIA Spectrum-XGS (2025)</a> · <a href="https://www.coreweave.com/blog/coreweave-builds-the-first-global-backbone-network-purpose-built-for-ai" target="_blank" rel="noopener">CoreWeave backbone (2026)</a> · <a href="https://www.coreweave.com/blog/what-we-shipped-in-2026-ai-storage-and-networking-that-keeps-compute-fed" target="_blank" rel="noopener">CoreWeave: 2026 in review</a> · <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS Direct Connect: MACsec</a></span><span>Comparison and limits: <a href="https://www.ieee802.org/1/files/public/docs2026/new-wang-inter-datacenter-sec-0126-v02.pdf" target="_blank" rel="noopener">IEEE 802.1 contribution: inter-DC link security (2026)</a> · <a href="https://semiengineering.com/securing-terabit-ethernet-for-ai-where-macsec-ipsec-and-uet-tss-each-fit-and-why-you-need-more-than-one/" target="_blank" rel="noopener">MACsec, IPsec and UET TSS (2026)</a> · <a href="https://blogs.cisco.com/security/post-quantum-macsec-in-cisco-switches" target="_blank" rel="noopener">Cisco: post-quantum MACsec</a> · <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf" target="_blank" rel="noopener">NIST SP 800-38D (GCM)</a> · <a href="https://blogs.cisco.com/news/the-ai-era-demands-more-than-speed-building-secure-intelligent-networks-from-silicon-to-optics" target="_blank" rel="noopener">Cisco: from silicon to optics (2026)</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">MACsec design</a> · <a href="https://github.com/sonic-net/SONiC/pull/2495" target="_blank" rel="noopener">fallback CAK (PR 2495)</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgr.cpp (202611)</a> · <a href="https://github.com/sonic-net/sonic-wpa-supplicant/blob/202611/src/pae/ieee802_1x_kay.c" target="_blank" rel="noopener">ieee802_1x_kay.c (202611)</a> · <a href="https://cloudswit.ch/implementation/macsec-configuration-on-sonic-switch/" target="_blank" rel="noopener">configuration guide</a></span><span>Known issues: <a href="https://github.com/sonic-net/sonic-swss/issues/4571" target="_blank" rel="noopener">swss 4571</a> · <a href="https://github.com/sonic-net/sonic-wpa-supplicant/issues/117" target="_blank" rel="noopener">wpa-supplicant 117</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/24406" target="_blank" rel="noopener">sonic-mgmt PR 24406</a></span><span>Related pages: <a href="/en/net/ip-plan/">Reference network and IP plan</a> · <a href="/en/net/lldp/">LLDP</a> · <a href="/en/net/bgp/">BGP</a> · <a href="/en/net/pfc/">PFC</a> · <a href="/en/net/ptp/">PTP</a> · <a href="/en/net/sonic-lab/">Building a SONiC test network</a></span><span>Test setup: 2026-12-26, on the virtual switches of the reference network (the sonic-vs image of the SONiC 202611 branch, build 1316228, kernel 6.12). Encryption was performed by the Linux kernel MACsec. After the switches were created anew, a script ran the commands shown with a prompt in the order of this page and recorded the output. The keys in the output were used only for this test.</span><span>Documents and sources were downloaded and checked on December 26, 2026.</span></div></section>
+</div>
+<script>
+(function(){
+  var STR={"memo": "Memorise", "maskHint": "Hidden. Press Enter to show all", "maskShown": "All shown. Press Enter to hide again", "hint": "Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.", "keynums": "Key numbers", "sections": "Sections", "all": "Show all / hide all", "show": "Show answer", "sources": "Sources"}, KEY="macsec-memo", root=document.documentElement;
+  root.classList.add('js');
+  // memorise: masks drawing text, captions, table cells, notes and the key numbers.
+  // Pointer: tap one masked item. Keyboard: each figure, table, note and the number strip is one stop; Enter shows all of it.
+  var btn=document.getElementById('memoBtn');
+  var boxes=[].slice.call(document.querySelectorAll('figure.plate, .tbl-scroll, .note, .strip'));
+  var MASK='svg:not(.live) text:not(.keep), figcaption, .tbl-scroll td, .note, .strip .k';
+  function setMemo(on){
+    root.classList.toggle('memo',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    [].slice.call(document.querySelectorAll('.shown, .shown-all')).forEach(function(e){e.classList.remove('shown'); e.classList.remove('shown-all');});
+    boxes.forEach(function(e){
+      if(on){e.setAttribute('tabindex','0'); e.setAttribute('data-memo','1'); e.setAttribute('aria-description',STR.maskHint);}
+      else if(e.getAttribute('data-memo')){e.removeAttribute('tabindex'); e.removeAttribute('data-memo'); e.removeAttribute('aria-description');}
+    });
+    try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}
+  }
+  setMemo(root.classList.contains('memo'));
+  btn.addEventListener('click',function(){setMemo(!root.classList.contains('memo'));});
+  function setAll(b,on){
+    b.classList.toggle('shown-all',on);
+    if(!on){b.classList.remove('shown'); [].slice.call(b.querySelectorAll('.shown')).forEach(function(x){x.classList.remove('shown');});}
+    b.setAttribute('aria-description',on?STR.maskShown:STR.maskHint);
+  }
+  document.addEventListener('click',function(e){
+    if(!root.classList.contains('memo')) return;
+    var k=e.target&&e.target.closest?e.target.closest(MASK):null;
+    if(!k) return;
+    var b=k.closest('[data-memo]');
+    if(b&&b.classList.contains('shown-all')){setAll(b,false); return;}
+    k.classList.toggle('shown');
+  });
+  document.addEventListener('keydown',function(e){
+    if(!root.classList.contains('memo')||e.key!=='Enter') return;
+    var t=e.target;
+    if(!t||!t.closest||t.closest('a,button,select,input,textarea,summary')) return;
+    var b=t.closest('[data-memo]');
+    if(b){e.preventDefault(); setAll(b,!b.classList.contains('shown-all'));}
+  });
+})();
+</script>
+<script>
+(function(){[].forEach.call(document.querySelectorAll('button.copy'),function(b){b.addEventListener('click',function(){
+  var pre=document.getElementById(b.getAttribute('data-copy')); if(!pre) return; var t=pre.textContent;
+  if(!b.getAttribute('data-label')) b.setAttribute('data-label',b.textContent);
+  function done(ok){b.textContent=b.getAttribute(ok?'data-ok':'data-sel'); clearTimeout(b._t); b._t=setTimeout(function(){b.textContent=b.getAttribute('data-label');},1600);}
+  function sel(){var r=document.createRange(); r.selectNodeContents(pre); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); done(false);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},sel);} else sel();
+});});})();
+</script>
+<div class="site-order" role="navigation" aria-label="Reading order"><a class="site-order-up" href="/en/#o-en-dc-switch"><span class="site-order-u">Reading order</span> · The switches of an AI data centre · 22 of 25</a> <a class="site-order-pn" href="/en/net/ptp/" rel="prev"><span class="site-order-lb"><span aria-hidden="true">← </span>Previous</span> <span class="site-order-t">PTP: switch clock synchronization and the real error</span></a> <a class="site-order-pn" href="/en/net/switch-maintenance/" rel="next"><span class="site-order-lb">Next<span aria-hidden="true"> →</span></span> <span class="site-order-t">Switch maintenance: drain, cold reboot and warm reboot</span></a></div>
+<footer class="site-foot"><div>© 2026 Hoopyo Hong. All rights reserved.</div></footer>
+</body>
+</html>
