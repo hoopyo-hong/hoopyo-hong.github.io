@@ -186,14 +186,13 @@ L() { ./lab.sh sh &quot;$@&quot;; }
 num() { grep &quot;^host  *$1 &quot; plan.txt | awk &#x27;{print $3}&#x27; | grep -nx &quot;$2&quot; | cut -d: -f1; }                             # the port number of a NIC
 switch() { local sw=$1; shift
   L &quot;$sw&quot; &#x27;cat &gt; addr.py&#x27; &lt; addr.py; L &quot;$sw&quot; &#x27;sudo tee /usr/local/bin/carrier.py &gt; /dev/null&#x27; &lt; carrier.py
-  L &quot;$sw&quot; &quot;printf &#x27;[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/carrier.py\nRestart=always\n[Install]\nWantedBy=multi-user.target\n&#x27; | sudo tee /etc/systemd/system/carrier.service &gt; /dev/null
-    sudo systemctl enable --now carrier 2&gt; /dev/null; sudo python3 addr.py $sw $*; rm -f reload.done
+  L &quot;$sw&quot; &quot;sudo python3 /usr/local/bin/carrier.py install; sudo python3 addr.py $sw $*; rm -f reload.done
     nohup sh -c &#x27;sudo config reload -y -f; touch reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;        # moving eth0 to its VRF cuts open SSH sessions
   sleep 5; until timeout 10 ./lab.sh sh &quot;$sw&quot; test -e reload.done 2&gt; /dev/null; do sleep 2; done; echo &quot;$sw has its addresses&quot;; }
 nic() { local host=$1 dev=$2 ip=$3 cable=$4 gw=$5 dst=$6 n t; n=$(num &quot;$host&quot; &quot;$dev&quot;); t=$((100 + n))
-  [ -e &quot;/run/netns/$host&quot; ] || { ip netns add &quot;$host&quot;; ip -n &quot;$host&quot; link set lo up; }
+  [ -e &quot;/run/netns/$host&quot; ] || { ip netns add &quot;$host&quot;; echo &quot;$host&quot; &gt;&gt; run/hosts; ip -n &quot;$host&quot; link set lo up; }
   ip link del &quot;$host-p$n&quot; 2&gt; /dev/null || true
-  ip link add &quot;$host-p$n&quot; mtu 9216 type veth peer name &quot;$dev&quot; netns &quot;$host&quot;; ip link set &quot;$host-p$n&quot; up; ./lab.sh wire &quot;$host:$n&quot; &quot;$cable&quot; &gt; /dev/null
+  ip link add &quot;$host-p$n&quot; mtu 9216 type veth peer name &quot;$dev&quot; netns &quot;$host&quot;; ip link set &quot;$host-p$n&quot; alias sonic-lab up; ./lab.sh wire &quot;$host:$n&quot; &quot;$cable&quot; &gt; /dev/null
   ip netns exec &quot;$host&quot; ethtool -K &quot;$dev&quot; tx off &gt; /dev/null
   ip -n &quot;$host&quot; link set &quot;$dev&quot; mtu 9000 up; ip -n &quot;$host&quot; addr add &quot;$ip&quot; dev &quot;$dev&quot;
   ip -n &quot;$host&quot; route add &quot;$dst&quot; via &quot;$gw&quot; dev &quot;$dev&quot; metric &quot;$t&quot;

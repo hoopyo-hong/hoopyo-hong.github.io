@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Building a SONiC test network: four virtual switches on KVM</title>
-<meta name="description" content="A leaf–spine network with a BGP underlay from four virtual SONiC switches on one Linux server with KVM, reproducible with four files and a few commands. Virtual links that forward LLDP and LACP frames, link failure reproduction, and the test scope of each type of virtual image."><meta property="og:title" content="Building a SONiC test network: four virtual switches on KVM"><meta property="og:description" content="A leaf–spine network with a BGP underlay from four virtual SONiC switches on one Linux server with KVM, reproducible with four files and a few commands. Virtual links that forward LLDP and LACP frames, link failure reproduction, and the test scope of each type of virtual image."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/sonic-lab/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/sonic-lab/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/sonic-lab/">
+<meta name="description" content="A leaf–spine network with a BGP underlay from four virtual SONiC switches on one Linux server with KVM, reproducible with five files and a few commands. Virtual links that forward LLDP and LACP frames, link failure reproduction, and the test scope of each type of virtual image."><meta property="og:title" content="Building a SONiC test network: four virtual switches on KVM"><meta property="og:description" content="A leaf–spine network with a BGP underlay from four virtual SONiC switches on one Linux server with KVM, reproducible with five files and a few commands. Virtual links that forward LLDP and LACP frames, link failure reproduction, and the test scope of each type of virtual image."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/en/net/sonic-lab/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/sonic-lab/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/sonic-lab/">
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -134,117 +134,159 @@ figcaption,.note{overflow-wrap:anywhere}
 <div class="wrap">
 <header><span class="eyebrow">Networking · Switches of an AI data centre 2 · a reproducible procedure</span>
 <h1>Building a SONiC test network: four virtual switches on KVM</h1>
-<p class="lede">The official builds of SONiC include a virtual machine image, so settings, protocols and failure recovery can be verified without switch hardware. This page runs two leaves and two spines on one Linux PC, connects them and builds a BGP underlay. The procedure was run from the beginning on a freshly installed Ubuntu and recorded; the required files can be copied from this page. Most tests in this series run in this environment. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
+<p class="lede">The official builds of SONiC include a virtual machine image, so settings, protocols and failure recovery can be verified without switch hardware. This page runs two leaves and two spines on one Linux PC, connects them and builds a BGP underlay. The procedure was run from the beginning on a freshly installed Ubuntu and recorded; all required files can be copied from this page. Most tests in this series run in this environment. <span class="jsonly">Turn on <b>Memorise</b> at the bottom right to hide the values in figures, tables and the number strip. Tap a hidden item to show it, or press Enter on a block to show all of it.</span></p>
 <div class="qbox"><span class="q">Key points</span><ol class="keep3">
-<li>The virtual image has no ASIC and no hardware control functions (transceivers, fans, power supplies). The containers, databases, FRR and CLI are the same as on a real switch, so settings, protocols and failure recovery can be verified. Buffers, PFC and forwarding performance cannot.</li>
-<li>When virtual ports are connected through a Linux bridge, LLDP and LACP frames are dropped by default. A tc redirect rule forwards every frame, which is closer to a physical cable.</li>
-<li>To reproduce a link failure, the ports at both ends must go down. The traffic interruption was 0.2 s when both ends detected the failure and 8.4 s when only one end did.</li>
+<li>The virtual image has no ASIC and no hardware control functions (transceivers, fans, power supplies). The container structure, databases, FRR and CLI are built from the same source as the images for real switches, so settings, protocols and failure recovery can be verified. Buffers, PFC and forwarding performance cannot.</li>
+<li>When virtual ports are connected through a Linux bridge, LLDP and LACP frames are by default not forwarded to the opposite port. A tc redirect rule forwards every frame, which is closer to a physical cable.</li>
+<li>To reproduce a disconnected cable, the ports at both ends must go down; the traffic interruption was then 0.24 s at most. When the port at one end stayed up and that device was transmitting over the link, the interruption lasted 6.2 to 8.9 s, until the BGP hold time (9 s) expired.</li>
 </ol></div></header>
-<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">90 s</b><span>from fabric.sh to a ping between the leaves</span></div><div><b class="k">4</b><span>packages to install</span></div><div><b class="k">2.6 GB</b><span>image to download, compressed</span></div><div><b class="k">3.4 GB</b><span>memory used by one switch after 30 minutes, at most</span></div><div><b class="k">0.2 s</b><span>traffic interruption, cable disconnected</span></div><div><b class="k">8.4 s</b><span>traffic interruption, only one port down</span></div></div>
-<nav aria-label="Sections"><ul><li><a href="#big">Overview</a></li><li><a href="#need">Prerequisites</a></li><li><a href="#files">The four files</a></li><li><a href="#run">Execution</a></li><li><a href="#wire">Virtual cables</a></li><li><a href="#cut">Reproducing a link failure</a></li><li><a href="#keep">Saving and stopping</a></li><li><a href="#fail">Failures and corrective actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
+<div class="strip" role="group" aria-label="Key numbers"><div><b class="k">90 s</b><span>from fabric.sh to a ping between the leaves</span></div><div><b class="k">5</b><span>packages to install</span></div><div><b class="k">2.6 GB</b><span>image to download, compressed</span></div><div><b class="k">3.2 GiB</b><span>memory used by one switch after 30 minutes, at most</span></div><div><b class="k">0.24 s</b><span>traffic interruption, cable disconnected (maximum)</span></div><div><b class="k">6.2 to 8.9 s</b><span>traffic interruption when the transmitting end does not detect the failure</span></div></div>
+<nav aria-label="Sections"><ul><li><a href="#big">Overview</a></li><li><a href="#need">Prerequisites</a></li><li><a href="#files">The five files</a></li><li><a href="#run">Execution</a></li><li><a href="#wire">Virtual cables</a></li><li><a href="#cut">Reproducing a link failure</a></li><li><a href="#keep">Saving and stopping</a></li><li><a href="#fail">Failures and corrective actions</a></li><li><a href="#cmds">Key commands</a></li><li><a href="#open">Not verified</a></li></ul></nav>
 <section id="big" aria-labelledby="h-big"><h2 id="h-big">1. Overview</h2>
-<p>The virtual image of SONiC has the containers and the control plane of a real switch; only the ASIC below SAI is replaced by software. Settings, protocols and failure recovery can therefore be verified; forwarding performance and buffer behavior cannot.</p>
+<p>The control plane of the virtual image has the same structure as that of the images for real switches. The platform layer differs: instead of a SAI that calls an ASIC SDK, it contains <a href="https://github.com/sonic-net/sonic-sairedis/tree/202611/vslib" target="_blank" rel="noopener">a SAI implementation that simulates the ASIC</a>. This implementation applies only some port settings, such as the MTU, to the Linux kernel; the kernel forwards the packets along the routes that FRR installs in it. There is also no hardware for fans, power supplies and transceivers. Settings, protocols and failure recovery can therefore be verified; forwarding performance and buffer behaviour cannot.</p>
 <figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 376" role="img" aria-label="Two leaves and two spines as virtual machines inside Linux, the cables between them and a management bridge" style="min-width:760px"><rect x="8.0" y="10.0" width="924.0" height="356.0" rx="6" class="bx inner"/><text x="24.0" y="32.0" class="t tb keep" text-anchor="start">One Linux PC</text><line x1="340" y1="210" x2="340" y2="112" class="ar"/><line x1="420" y1="210" x2="600" y2="112" class="ar"/><line x1="610" y1="210" x2="430" y2="112" class="ar"/><line x1="690" y1="210" x2="690" y2="112" class="ar"/><line x1="470" y1="230" x2="560" y2="230" class="ar"/><line x1="470" y1="252" x2="560" y2="252" class="ar"/><rect x="300.0" y="50.0" width="170.0" height="62.0" rx="6" class="bx ctl"/><text x="385.0" y="76.0" class="t tb keep" text-anchor="middle">spine1</text><text x="385.0" y="96.0" class="tm sm tn" text-anchor="middle">10.80.0.21</text><rect x="560.0" y="50.0" width="170.0" height="62.0" rx="6" class="bx ctl"/><text x="645.0" y="76.0" class="t tb keep" text-anchor="middle">spine2</text><text x="645.0" y="96.0" class="tm sm tn" text-anchor="middle">10.80.0.22</text><rect x="300.0" y="210.0" width="170.0" height="62.0" rx="6" class="bx node"/><text x="385.0" y="236.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="385.0" y="256.0" class="tm sm tn" text-anchor="middle">10.80.0.11</text><rect x="560.0" y="210.0" width="170.0" height="62.0" rx="6" class="bx node"/><text x="645.0" y="236.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="645.0" y="256.0" class="tm sm tn" text-anchor="middle">10.80.0.12</text><rect x="24.0" y="312.0" width="892.0" height="38.0" rx="6" class="bx task"/><text x="40.0" y="336.0" class="t" text-anchor="start">mgmt bridge 10.80.0.1/24 with DHCP: eth0 of every switch is connected here</text><line x1="385.0" y1="272" x2="385.0" y2="312" class="ar dash"/><line x1="645.0" y1="272" x2="645.0" y2="312" class="ar dash"/><path d="M300,81 H270 V312" class="ar dash"/><path d="M730,81 H760 V312" class="ar dash"/><text x="24.0" y="76.0" class="t sm" text-anchor="start">switch = a QEMU virtual machine</text><text x="24.0" y="96.0" class="tm sm" text-anchor="start">4 vCPU, memory 6 GB</text><text x="24.0" y="150.0" class="t sm" text-anchor="start">data port = a tap device</text><text x="24.0" y="170.0" class="tm sm tn" text-anchor="start">leaf1-p1, leaf1-p2 …</text><text x="24.0" y="224.0" class="t sm" text-anchor="start">cable = a tc rule</text><text x="24.0" y="244.0" class="tm sm" text-anchor="start">forwards every frame</text><text x="24.0" y="262.0" class="tm sm" text-anchor="start">between two taps</text><text x="780.0" y="224.0" class="tm sm" text-anchor="start">two links between</text><text x="780.0" y="242.0" class="tm sm" text-anchor="start">the leaves, for LACP</text></svg></div><figcaption>Figure 1. The network built on one PC. Solid lines are cables between ports; dashed lines are the management network, which is not connected outside the PC.</figcaption></figure>
 <p>One switch is one QEMU virtual machine. Each port is connected to a tap, a virtual network device of the PC, and a cable is a rule that forwards frames between two taps. The management port, eth0, is connected to a separate out-of-band management network and is accessed over SSH.</p>
 <h3>Three virtual images of SONiC</h3>
-<p>The official build provides three virtual images, which differ in what can be tested. This page uses the second one in the table, sonic-vs.img.</p>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:53.2em"><colgroup><col style="--w:8.7em"><col style="--w:13.2em"><col style="--w:7.7em"><col style="--w:10.1em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Image</th><th scope="col">Composition</th><th scope="col">Forwarding</th><th scope="col">Suited to</th><th scope="col">Limits</th></tr></thead><tbody><tr><th scope="row">docker-sonic-vs</th><td data-l="Composition">every process in one container (235 MB compressed)</td><td data-l="Forwarding">Linux kernel</td><td data-l="Suited to">orchagent behavior, routing across multiple switches</td><td data-l="Limits">no separate containers, so container restart and boot order cannot be verified</td></tr><tr><th scope="row">sonic-vs.img</th><td data-l="Composition">a virtual machine with the containers of a real switch (2.6 GB compressed)</td><td data-l="Forwarding">Linux kernel</td><td data-l="Suited to">settings, protocols, failure recovery, upgrades</td><td data-l="Limits">no buffers, PFC or ECN</td></tr><tr><th scope="row">sonic-vpp.img</th><td data-l="Composition">a virtual machine whose packets are forwarded by VPP</td><td data-l="Forwarding">VPP</td><td data-l="Suited to">ACLs, SRv6, packet trimming</td><td data-l="Limits">needs more memory (tested with 8 GB); no PFC or ECN marking</td></tr></tbody></table></div>
-<details class="exact"><summary>To be exact</summary><ul><li>The automated tests of the SONiC project also use virtual switches. The <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">KVM testbed of sonic-mgmt</a> runs the SONiC device under test and the containers that act as its neighbors on one server; the T0 topology requires at least 20 GB of free memory.</li><li>A tool for the same purpose is <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">containerlab</a>, which defines the network in one file and is convenient. This page uses hand-written scripts for two reasons: the connections between virtual machine, tap and cable are directly visible, and only four packages have to be installed.</li><li>The HwSKU of the virtual image is Force10-S6000, and 32 ports of 40G are displayed. The HwSKU and the speed are displayed values only; the actual speed depends on the CPU of the PC.</li></ul></details>
+<p>Three virtual images are compared here; they differ in what can be tested. This page uses the second one in the table, sonic-vs.img. (For VPP there is also a single-container image, <a href="https://github.com/sonic-net/sonic-platform-vpp" target="_blank" rel="noopener">docker-sonic-vpp</a>.)</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:53.4em"><colgroup><col style="--w:8.7em"><col style="--w:13.2em"><col style="--w:7.7em"><col style="--w:10.2em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Image</th><th scope="col">Composition</th><th scope="col">Forwarding</th><th scope="col">Suited to</th><th scope="col">Limits</th></tr></thead><tbody><tr><th scope="row">docker-sonic-vs</th><td data-l="Composition">every process in one container (235 MB compressed)</td><td data-l="Forwarding">Linux kernel</td><td data-l="Suited to">orchagent behaviour, routing across multiple switches</td><td data-l="Limits">no separate containers, so container restart and boot order cannot be verified</td></tr><tr><th scope="row">sonic-vs.img</th><td data-l="Composition">a virtual machine with the containers of a real switch (2.6 GB compressed)</td><td data-l="Forwarding">Linux kernel</td><td data-l="Suited to">settings, protocols, failure recovery, upgrades</td><td data-l="Limits">buffers, PFC, ECN, QoS marking, CoPP and data-plane ACLs have no effect on packets; port counters and the ECMP hash are those of the kernel, not of an ASIC</td></tr><tr><th scope="row">sonic-vpp.img</th><td data-l="Composition">a virtual machine whose packets are forwarded by VPP</td><td data-l="Forwarding">VPP</td><td data-l="Suited to">ACLs, SRv6, packet trimming</td><td data-l="Limits">tested with 8 GiB of memory; no PFC or ECN marking</td></tr></tbody></table></div>
+<details class="exact"><summary>To be exact</summary><ul><li>The automated tests of the SONiC project also use virtual switches. The <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">KVM testbed of sonic-mgmt</a> runs the SONiC device under test and the containers that act as its neighbours on one server; the T0 topology requires at least 20 GB of free memory.</li><li>A tool for the same purpose is <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">containerlab</a>, which defines the network in one file and is convenient. This page uses hand-written scripts for two reasons: the connections between virtual machine, tap and cable are directly visible, and the packages of Ubuntu are sufficient to run them.</li><li>The HwSKU of the virtual image is Force10-S6000. The HwSKU determines the number, names and lanes of the ports; with this one there are 32 ports of 40G. The 40G is a configured value; the actual forwarding speed depends on the CPU of the PC.</li></ul></details>
 </section>
 <section id="need" aria-labelledby="h-need"><h2 id="h-need">2. Prerequisites</h2>
-<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Item</th><th scope="col">Used here</th><th scope="col">Reduced setup</th></tr></thead><tbody><tr><th scope="row">OS</th><td>Ubuntu 24.04 (x86-64), freshly installed</td><td>—</td></tr><tr><th scope="row">CPU</th><td>16 vCPUs, 4 for each switch</td><td>2 for each switch also work</td></tr><tr><th scope="row">Memory</th><td>40 GB, up to 6 GB for each switch</td><td>4 GB for each switch, 16 GB or more in all</td></tr><tr><th scope="row">Disk</th><td>about 12 GB (the image is 7.9 GB)</td><td>the same</td></tr><tr><th scope="row">KVM</th><td>required</td><td>if the PC is a virtual machine, enable nested virtualization</td></tr></tbody></table></div>
-<p>With 2 vCPUs and 4 GB for each switch, the first successful ping took 147 s: slower, but everything up to BGP worked. First verify that KVM is available. If <code class="nb" translate="no">/dev/kvm</code> does not exist, check the virtualization setting of the BIOS first (VT-x, AMD-V).</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Item</th><th scope="col">Used here</th><th scope="col">Reduced setup</th></tr></thead><tbody><tr><th scope="row">OS</th><td>Ubuntu 24.04 (x86-64), freshly installed</td><td>—</td></tr><tr><th scope="row">CPU</th><td>16 vCPUs, 4 for each switch</td><td>2 for each switch also work</td></tr><tr><th scope="row">Memory</th><td>40 GB, up to 6 GiB for each switch</td><td>4 GiB for each switch, 20 GB or more in all</td></tr><tr><th scope="row">Disk</th><td>about 12 GB (the image is 8.4 GB)</td><td>the same</td></tr><tr><th scope="row">KVM</th><td>required</td><td>if the PC is a virtual machine, enable nested virtualization</td></tr></tbody></table></div>
+<p>With 2 vCPUs and 4 GiB for each switch (<code translate="no">CPUS=2 MEM=4G ./fabric.sh</code>), the first successful ping between the leaves took 98 s, and all BGP sessions were established. This test, too, was run on the PC with 40 GB; the 20 GB are calculated: 16 GiB for the four switches plus a share for the operating system of the PC. First verify that KVM is available. If <code class="nb" translate="no">/dev/kvm</code> does not exist, check the virtualization setting of the BIOS first (VT-x, AMD-V).</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ls -l /dev/kvm; nproc; free -h | head -2; df -h . | tail -1</b>
-crw-rw---- 1 root kvm 10, 232 Dec 23 20:06 /dev/kvm
+crw-rw---- 1 root kvm 10, 232 Dec 28 02:58 /dev/kvm
 16
                total        used        free      shared  buff/cache   available
-Mem:            39Gi       846Mi        29Gi       1.1Mi       9.4Gi        38Gi
+Mem:            39Gi       835Mi        29Gi       1.1Mi       9.4Gi        38Gi
 /dev/vda1       116G   11G  105G   9% /</pre></div>
-<p>As root, install four packages, then download the image and unpack it.</p>
+<p>As root, install the packages, download the image, verify its checksum and unpack it.</p>
 <div class="filebox"><button type="button" class="copy jsonly" data-copy="c-install" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="c-install" translate="no"><code>apt-get update
-apt-get install -y qemu-system-x86 qemu-utils dnsmasq-base sshpass
+apt-get install -y qemu-system-x86 qemu-utils dnsmasq-base sshpass tcpdump
 </code></pre></div>
 <div class="filebox"><button type="button" class="copy jsonly" data-copy="c-image" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="c-image" translate="no"><code>mkdir -p ~/sonic-lab &amp;&amp; cd ~/sonic-lab
-curl -fL -o sonic-vs.img.gz &quot;https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202611&amp;platform=vs&amp;target=target/sonic-vs.img.gz&quot;
-gunzip sonic-vs.img.gz
+curl -fL -o sonic-vs.img.gz &quot;https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202611&amp;platform=vs&amp;buildId=1316228&amp;target=target/sonic-vs.img.gz&quot;
+echo &quot;a77ab73c6493263bc34a097fb0582c2073cf43f63f0e071fa465c31a4d258daf  sonic-vs.img.gz&quot; | sha256sum -c &amp;&amp; gunzip sonic-vs.img.gz
 </code></pre></div>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ls -lh sonic-vs.img; qemu-img info sonic-vs.img | grep -E &#x27;^(file format|virtual size)&#x27;</b>
--rw-r--r-- 1 root root 7.9G Dec 23 20:09 sonic-vs.img
+-rw-r--r-- 1 root root 7.9G Dec 28 03:01 sonic-vs.img
 file format: qcow2
 virtual size: 16 GiB (17179869184 bytes)</pre></div>
-<details class="exact"><summary>To be exact</summary><ul><li>This address points to the latest successful build of the 202611 branch, so the image differs by download date. The image used here is build 1316228; the sha256 of the compressed file is <code>a77ab73c6493263bc34a097fb0582c2073cf43f63f0e071fa465c31a4d258daf</code>.</li><li>Purpose of each package: qemu-system-x86 runs the virtual machines, qemu-utils creates the disk files, dnsmasq-base provides DHCP for the management network, and sshpass is used to log in to the switches.</li><li>Not verified on WSL2 on Windows, macOS or ARM PCs. I found no virtual image for ARM in the official builds.</li></ul></details>
+<details class="exact"><summary>To be exact</summary><ul><li>The <code class="nb" translate="no">buildId</code> in the address selects build 1316228, the one used on this page. Without <code class="nb" translate="no">buildId</code>, the latest successful build of the 202611 branch is downloaded. If the selected build has been removed from the server, use the latest one. The checksum above belongs to the selected build and cannot verify another one, and the results may differ from this page.</li><li>Do not replace sonic-vs.img with another build while switches exist. The disk of a switch stores only the changes to this file (the backing file of <a href="https://www.qemu.org/docs/master/tools/qemu-img.html" target="_blank" rel="noopener">qemu-img</a>), so its contents are corrupted if the original changes. To replace it, first delete the switches with <code>lab.sh clean</code>.</li><li>Purpose of each package: qemu-system-x86 runs the virtual machines, qemu-utils creates the disk files, dnsmasq-base provides DHCP for the management network, sshpass is used to log in to the switches, and tcpdump shows packets. curl, python3, ssh, ip and tc were already installed in the Ubuntu 24.04 cloud image used here. A minimal image lacks some of these commands; install them separately.</li><li>Not verified on WSL2 on Windows, macOS or ARM PCs. I found no virtual image for ARM in the official builds.</li></ul></details>
 </section>
-<section id="files" aria-labelledby="h-files"><h2 id="h-files">3. The four files</h2>
-<div class="tbl-scroll pin"><table style="--tw:26.8em"><colgroup><col style="--w:6.7em"><col style="--w:12.5em"><col style="--w:7.6em"></colgroup><thead><tr><th scope="col">File</th><th scope="col">Role</th><th scope="col">Runs on</th></tr></thead><tbody><tr><th scope="row">lab.sh</th><td>starts the virtual machines, connects and disconnects the cables</td><td>the PC</td></tr><tr><th scope="row">switch.py</th><td>replaces the default settings of the image with minimal test settings</td><td>the switches</td></tr><tr><th scope="row">carrier.py</th><td>propagates port-down events to the switch&#x27;s Linux kernel (section 6)</td><td>the switches</td></tr><tr><th scope="row">fabric.sh</th><td>uses the other three to build the network of four switches</td><td>the PC</td></tr></tbody></table></div>
+<section id="files" aria-labelledby="h-files"><h2 id="h-files">3. The five files</h2>
+<div class="tbl-scroll pin"><table style="--tw:27.8em"><colgroup><col style="--w:6.7em"><col style="--w:13.5em"><col style="--w:7.6em"></colgroup><thead><tr><th scope="col">File</th><th scope="col">Role</th><th scope="col">Runs on</th></tr></thead><tbody><tr><th scope="row">lab.sh</th><td>starts the virtual machines, connects and disconnects the cables</td><td>the PC</td></tr><tr><th scope="row">switch.py</th><td>replaces the default settings of the image with minimal test settings</td><td>the switches</td></tr><tr><th scope="row">carrier.py</th><td>propagates port-down events to the switch&#x27;s Linux kernel (section 6)</td><td>the switches</td></tr><tr><th scope="row">fabric.sh</th><td>uses the three files above to build the network of four switches</td><td>the PC</td></tr><tr><th scope="row">cut.sh</th><td>takes a link down and prints the interruption of a ping and the reason why the BGP sessions closed (section 6)</td><td>the PC</td></tr></tbody></table></div>
 <p>Each code block below is one file. Pasting the block unchanged into a shell in <code class="nb" translate="no">~/sonic-lab</code> creates the file. After pasting through the last line, grant execute permission.</p>
 <div class="lab"><details class="exact fold"><summary>Show all of <code class="nb" translate="no">lab.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-lab" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-lab" translate="no"><code>cat &gt; lab.sh &lt;&lt;&#x27;END_OF_LAB&#x27;
 #!/bin/bash
 # lab.sh: SONiC switches as virtual machines on one Linux machine, and the wires between them.   (run as root)
 #   net                     management network 10.80.0.0/24 with DHCP
-#   start NAME N PORTS      switch NAME at 10.80.0.N with PORTS front ports   (N = 11 to 99)
-#   wait NAME...            wait until the switches answer
+#   start NAME N PORTS      switch NAME at 10.80.0.N with PORTS front ports   (N = 11 to 99, PORTS = 1 to 26)
+#   wait NAME...            wait until the switches answer (at most 10 minutes)
 #   sh NAME &#x27;command&#x27;       run a command on a switch
-#   wire A:P B:P            connect port P of A to port P of B
+#   wire A:P B:P            connect port P of A to port P of B; a cable already in one of the two ports is taken out
 #   cut A:P [one]           take the link down at both ends (one: only at A)
 #   join A:P                bring it back
+#   restore                 after a reboot of this machine: network, switches and cables as they were
 #   list | stop NAME | clean
-set -eu
+# Every device it makes has the alias &quot;sonic-lab&quot;. It neither changes nor deletes a device or a process of anybody else.
+set -euo pipefail; shopt -s nullglob
 cd &quot;$(dirname &quot;$0&quot;)&quot;; mkdir -p run
 IMG=${IMG:-$PWD/sonic-vs.img}; CPUS=${CPUS:-4}; MEM=${MEM:-6G}
 die() { echo &quot;$*&quot; &gt;&amp;2; exit 1; }
-tap() { ip link show &quot;$1&quot; &gt; /dev/null 2&gt;&amp;1 || ip tuntap add &quot;$1&quot; mode tap; ip link set &quot;$1&quot; mtu 9216 up; sysctl -qw &quot;net.ipv6.conf.$1.disable_ipv6=1&quot;; }
-qmon() { python3 -c &#x27;import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(sys.argv[2].encode()+b&quot;\n&quot;); time.sleep(.3)&#x27; &quot;run/$1.mon&quot; &quot;$2&quot;; }
+mine() { [ &quot;$(cat &quot;/sys/class/net/$1/ifalias&quot; 2&gt; /dev/null)&quot; = sonic-lab ]; }
+free() { [ ! -e &quot;/sys/class/net/$1&quot; ] || mine &quot;$1&quot; || die &quot;$1 exists and is not a part of this lab&quot;; }
+alive() { local p; p=$(cat &quot;run/$1.pid&quot; 2&gt; /dev/null) &amp;&amp; [[ &quot;$({ tr &#x27;\0&#x27; &#x27; &#x27; &lt; &quot;/proc/$p/cmdline&quot;; } 2&gt; /dev/null)&quot; == *&quot;$PWD/run/$1.pid&quot;* ]]; }      # and not another process with this number
+tap() { free &quot;$1&quot;; [ -e &quot;/sys/class/net/$1&quot; ] || { ip tuntap add &quot;$1&quot; mode tap; ip link set &quot;$1&quot; alias sonic-lab; }
+  ip link set &quot;$1&quot; mtu &quot;$2&quot; up; sysctl -qw &quot;net.ipv6.conf.$1.disable_ipv6=1&quot;; }
+taps() { local d; for d in &quot;/sys/class/net/$1-m&quot; &quot;/sys/class/net/$1-p&quot;*; do ! mine &quot;${d##*/}&quot; || ip link del &quot;${d##*/}&quot;; done; }                       # deletes them
+far() { [ ! -f run/wires ] || awk -v p=&quot;$1&quot; &#x27;$1 == p { print $2 } $2 == p { print $1 }&#x27; run/wires; }                                                # the other end of a cable
+unplug() { local e; for e in &quot;$1&quot; $(far &quot;$1&quot;); do tc qdisc del dev &quot;${e/:/-p}&quot; clsact 2&gt; /dev/null || true; done
+  [ ! -f run/wires ] || { awk -v p=&quot;$1&quot; &#x27;$1 != p &amp;&amp; $2 != p&#x27; run/wires &gt; run/wires.new; mv run/wires.new run/wires; }; }
+light() { local d=${1/:/-p}                                              # A:P on|off: the port of a switch through the monitor of QEMU, the port of a server with ip
+  [ -S &quot;run/${1%%:*}.mon&quot; ] || { [ -e &quot;/sys/class/net/$d&quot; ] || die &quot;no port $1&quot;; ip link set &quot;$d&quot; &quot;$([ &quot;$2&quot; = on ] &amp;&amp; echo up || echo down)&quot;; return; }
+  python3 - &quot;run/${1%%:*}.mon&quot; &quot;p${1##*:}nic&quot; &quot;$2&quot; &lt;&lt;&#x27;X&#x27; || die &quot;$1 was not set to $2&quot;
+import socket, sys
+path, nic, state = sys.argv[1:]
+s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(path)
+def answer():
+    b = b&quot;&quot;
+    while not b.endswith(b&quot;(qemu) &quot;):
+        d = s.recv(4096); b += d
+        if not d: sys.exit(&quot;the monitor closed the connection&quot;)
+    return b
+answer(); s.sendall(f&quot;set_link {nic} {state}\n&quot;.encode())
+sys.exit(f&quot;QEMU has no port {nic}&quot; if b&quot;not found&quot; in answer() else 0)
+X
+}
 
 case ${1:-} in
 net)
-  ip link show mgmt &gt; /dev/null 2&gt;&amp;1 || ip link add mgmt type bridge
+  free mgmt; [ -e /sys/class/net/mgmt ] || { ip link add mgmt type bridge; ip link set mgmt alias sonic-lab; }
   ip addr replace 10.80.0.1/24 dev mgmt; ip link set mgmt up
+  sysctl -qw net.ipv4.conf.mgmt.forwarding=0 net.ipv6.conf.mgmt.disable_ipv6=1                       # nothing is forwarded from the switches to the networks of this machine
   fixed=(); for n in $(seq 11 99); do fixed+=(&quot;--dhcp-host=52:54:00:80:00:$(printf %02x &quot;$n&quot;),10.80.0.$n&quot;); done
-  [ -f run/dnsmasq.pid ] &amp;&amp; kill -0 &quot;$(cat run/dnsmasq.pid)&quot; 2&gt; /dev/null ||
-    dnsmasq --conf-file=/dev/null --port=0 --interface=mgmt --bind-interfaces --dhcp-range=10.80.0.100,10.80.0.199,12h \
-      &quot;${fixed[@]}&quot; --dhcp-leasefile=&quot;$PWD/run/leases&quot; --pid-file=&quot;$PWD/run/dnsmasq.pid&quot;
+  alive dnsmasq || dnsmasq --conf-file=/dev/null --port=0 --interface=mgmt --bind-interfaces --dhcp-range=10.80.0.100,10.80.0.199,12h \
+    &quot;${fixed[@]}&quot; --dhcp-leasefile=&quot;$PWD/run/leases&quot; --pid-file=&quot;$PWD/run/dnsmasq.pid&quot;
   echo &quot;mgmt 10.80.0.1/24, DHCP on&quot; ;;
 start)
-  name=$2; n=$3; ports=$4; hex=$(printf %02x &quot;$n&quot;)
+  name=${2:-}; n=${3:-0}; ports=${4:-0}; new=
+  [[ $name =~ ^[a-z][a-z0-9]{0,9}$ &amp;&amp; $n =~ ^[0-9]+$ &amp;&amp; $ports =~ ^[0-9]+$ ]] &amp;&amp; ((n &gt;= 11 &amp;&amp; n &lt;= 99 &amp;&amp; ports &gt;= 1 &amp;&amp; ports &lt;= 26)) || die &quot;usage: start NAME N PORTS (N 11 to 99, PORTS 1 to 26)&quot;
   [ -f &quot;$IMG&quot; ] || die &quot;no image: $IMG&quot;
-  [ -f &quot;run/$name.pid&quot; ] &amp;&amp; kill -0 &quot;$(cat &quot;run/$name.pid&quot;)&quot; 2&gt; /dev/null &amp;&amp; die &quot;$name is already running&quot;
-  [ -f &quot;run/$name.qcow2&quot; ] || qemu-img create -q -f qcow2 -b &quot;$IMG&quot; -F qcow2 &quot;run/$name.qcow2&quot;
-  tap &quot;$name-m&quot;; ip link set &quot;$name-m&quot; master mgmt mtu 1500
+  ! alive &quot;$name&quot; || die &quot;$name is already running&quot;
+  for f in run/*.ip; do [ &quot;$f&quot; = &quot;run/$name.ip&quot; ] || [ &quot;$(cat &quot;$f&quot;)&quot; != &quot;10.80.0.$n&quot; ] || die &quot;10.80.0.$n belongs to $(basename &quot;$f&quot; .ip)&quot;; done
+  tap &quot;$name-m&quot; 1500; ip link set &quot;$name-m&quot; master mgmt; hex=$(printf %02x &quot;$n&quot;)
   nics=(-netdev &quot;tap,id=m,ifname=$name-m,script=no,downscript=no&quot; -device &quot;virtio-net-pci,netdev=m,mac=52:54:00:80:00:$hex,addr=3&quot;)
   for p in $(seq &quot;$ports&quot;); do
-    tap &quot;$name-p$p&quot;
+    tap &quot;$name-p$p&quot; 9216
     nics+=(-netdev &quot;tap,id=p$p,ifname=$name-p$p,script=no,downscript=no&quot;
            -device &quot;virtio-net-pci,netdev=p$p,id=p${p}nic,mac=52:54:00:$hex:01:$(printf %02x &quot;$p&quot;),host_mtu=9216,addr=$(printf %x $((p + 3)))&quot;)
   done
+  [ -f &quot;run/$name.qcow2&quot; ] || { new=1; qemu-img create -q -f qcow2 -b &quot;$IMG&quot; -F qcow2 &quot;run/$name.qcow2&quot;; }
   qemu-system-x86_64 -name &quot;$name&quot; -enable-kvm -machine pc -cpu host -smp &quot;$CPUS&quot; -m &quot;$MEM&quot; -display none -daemonize \
-    -pidfile &quot;run/$name.pid&quot; -serial &quot;unix:run/$name.con,server,nowait,logfile=run/$name.log&quot; -monitor &quot;unix:run/$name.mon,server,nowait&quot; \
-    -drive &quot;file=run/$name.qcow2,if=virtio,cache=writeback&quot; -device virtio-rng-pci,addr=1e &quot;${nics[@]}&quot;
-  echo &quot;10.80.0.$n&quot; &gt; &quot;run/$name.ip&quot;; echo &quot;$name started, 10.80.0.$n&quot; ;;
+    -pidfile &quot;$PWD/run/$name.pid&quot; -serial &quot;unix:run/$name.con,server,nowait,logfile=run/$name.log&quot; -monitor &quot;unix:run/$name.mon,server,nowait&quot; \
+    -drive &quot;file=run/$name.qcow2,if=virtio,cache=writeback&quot; -device virtio-rng-pci,addr=1e &quot;${nics[@]}&quot; ||
+    { taps &quot;$name&quot;; rm -f run/&quot;$name&quot;.{pid,con,mon,log} ${new:+&quot;run/$name.qcow2&quot;}; die &quot;$name did not start&quot;; }
+  echo &quot;10.80.0.$n&quot; &gt; &quot;run/$name.ip&quot;; echo &quot;$n $ports $CPUS $MEM&quot; &gt; &quot;run/$name.arg&quot;; echo &quot;$name started, 10.80.0.$n&quot; ;;
 sh)
-  name=$2; shift 2
-  exec sshpass -p YourPaSsWoRd ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 &quot;admin@$(cat &quot;run/$name.ip&quot;)&quot; &quot;$@&quot; ;;
+  name=$2; shift 2; [ -f &quot;run/$name.ip&quot; ] || die &quot;no switch $name&quot;
+  exec sshpass -p YourPaSsWoRd ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 \
+    -o ServerAliveInterval=5 -o ServerAliveCountMax=6 &quot;admin@$(cat &quot;run/$name.ip&quot;)&quot; &quot;$@&quot; ;;
 wait)
   shift; t=$SECONDS
-  for name in &quot;$@&quot;; do until ./lab.sh sh &quot;$name&quot; true 2&gt; /dev/null; do sleep 2; done; echo &quot;$name answers after $((SECONDS - t)) s&quot;; done ;;
+  for name in &quot;$@&quot;; do until ./lab.sh sh &quot;$name&quot; true 2&gt; /dev/null; do
+      alive &quot;$name&quot; || die &quot;$name is not running&quot;; ((SECONDS - t &lt; 600)) || die &quot;$name does not answer after 10 minutes: see run/$name.log and run/leases&quot;; sleep 2; done
+    echo &quot;$name answers after $((SECONDS - t)) s&quot;; done ;;
 wire)
-  a=${2/:/-p}; b=${3/:/-p}
-  for d in &quot;$a&quot; &quot;$b&quot;; do tc qdisc replace dev &quot;$d&quot; clsact; tc filter del dev &quot;$d&quot; ingress 2&gt; /dev/null || true; done
-  tc filter add dev &quot;$a&quot; ingress matchall action mirred egress redirect dev &quot;$b&quot;
-  tc filter add dev &quot;$b&quot; ingress matchall action mirred egress redirect dev &quot;$a&quot;
-  echo &quot;$2 $3&quot; &gt;&gt; run/wires; echo &quot;$a &lt;-&gt; $b&quot; ;;
+  a=${2/:/-p}; b=${3/:/-p}; for d in &quot;$a&quot; &quot;$b&quot;; do [ -e &quot;/sys/class/net/$d&quot; ] || die &quot;no port $d&quot;; done
+  unplug &quot;$2&quot;; unplug &quot;$3&quot;; echo &quot;$2 $3&quot; &gt;&gt; run/wires
+  tc qdisc add dev &quot;$a&quot; clsact &amp;&amp; tc qdisc add dev &quot;$b&quot; clsact &amp;&amp;
+    tc filter add dev &quot;$a&quot; ingress matchall action mirred egress redirect dev &quot;$b&quot; &amp;&amp;
+    tc filter add dev &quot;$b&quot; ingress matchall action mirred egress redirect dev &quot;$a&quot; || { unplug &quot;$2&quot;; die &quot;$2 and $3 are not connected&quot;; }
+  echo &quot;$a &lt;-&gt; $b&quot; ;;
 cut | join)
-  ends=$2; [ &quot;${3:-}&quot; = one ] || ends=$(grep -wE &quot;$2&quot; run/wires | tail -1); state=off; [ &quot;$1&quot; = join ] &amp;&amp; state=on
-  for e in $ends; do qmon &quot;${e%%:*}&quot; &quot;set_link p${e##*:}nic $state&quot; &amp; echo &quot;$e $state&quot;; done; wait ;;
+  state=off; [ &quot;$1&quot; = join ] &amp;&amp; state=on; ends=$2; jobs=(); bad=
+  [ &quot;${3:-}&quot; = one ] || { other=$(far &quot;$2&quot;); [ -n &quot;$other&quot; ] || die &quot;no cable in $2&quot;; ends=&quot;$2 $other&quot;; }
+  for e in $ends; do light &quot;$e&quot; $state &amp; jobs+=($!); done
+  for j in &quot;${jobs[@]}&quot;; do wait &quot;$j&quot; || bad=1; done; [ -z &quot;$bad&quot; ] || exit 1
+  for e in $ends; do echo &quot;$e $state&quot;; done ;;
+restore)
+  ./lab.sh net
+  for f in run/*.arg; do name=$(basename &quot;$f&quot; .arg); read -r n ports CPUS MEM &lt; &quot;$f&quot;; alive &quot;$name&quot; || CPUS=$CPUS MEM=$MEM ./lab.sh start &quot;$name&quot; &quot;$n&quot; &quot;$ports&quot;; done
+  mapfile -t wires &lt; &lt;(cat run/wires 2&gt; /dev/null || true)
+  for w in &quot;${wires[@]}&quot;; do read -r a b &lt;&lt;&lt; &quot;$w&quot;; if [ -e &quot;/sys/class/net/${a/:/-p}&quot; ] &amp;&amp; [ -e &quot;/sys/class/net/${b/:/-p}&quot; ]; then ./lab.sh wire &quot;$a&quot; &quot;$b&quot;; else echo &quot;$a - $b: no such port now&quot;; fi; done ;;
 list)
-  for f in run/*.pid; do n=$(basename &quot;$f&quot; .pid); [ &quot;$n&quot; = dnsmasq ] &amp;&amp; continue
-    printf &#x27;%-8s %-12s %s\n&#x27; &quot;$n&quot; &quot;$(cat &quot;run/$n.ip&quot;)&quot; &quot;$(ps -o etime=,pcpu=,rss= -p &quot;$(cat &quot;$f&quot;)&quot; | awk &#x27;{printf &quot;up %s, cpu %s %%, memory %.1f GB&quot;, $1, $2, $3 / 1048576}&#x27;)&quot;; done ;;
+  for f in run/*.ip; do n=$(basename &quot;$f&quot; .ip); if alive &quot;$n&quot;; then
+    printf &#x27;%-8s %-12s %s\n&#x27; &quot;$n&quot; &quot;$(cat &quot;$f&quot;)&quot; &quot;$(ps -o etime=,pcpu=,rss= -p &quot;$(cat &quot;run/$n.pid&quot;)&quot; | awk &#x27;{printf &quot;up %s, cpu %s %%, memory %.1f GiB&quot;, $1, $2, $3 / 1048576}&#x27;)&quot;
+    else printf &#x27;%-8s %-12s stopped\n&#x27; &quot;$n&quot; &quot;$(cat &quot;$f&quot;)&quot;; fi; done ;;
 stop)
-  kill &quot;$(cat &quot;run/$2.pid&quot;)&quot;; while kill -0 &quot;$(cat &quot;run/$2.pid&quot; 2&gt; /dev/null)&quot; 2&gt; /dev/null; do sleep 0.5; done; rm -f &quot;run/$2.pid&quot;; echo &quot;$2 stopped&quot; ;;
+  alive &quot;$2&quot; || die &quot;$2 is not running&quot;
+  kill &quot;$(cat &quot;run/$2.pid&quot;)&quot;; while alive &quot;$2&quot;; do sleep 0.5; done; rm -f &quot;run/$2.pid&quot;; echo &quot;$2 stopped&quot; ;;
 clean)
-  for f in run/*.pid; do [ -f &quot;$f&quot; ] &amp;&amp; kill &quot;$(cat &quot;$f&quot;)&quot; 2&gt; /dev/null || true; done; sleep 2
-  for f in run/*.ip; do [ -f &quot;$f&quot; ] || continue; n=$(basename &quot;$f&quot; .ip)
-    for d in $(ls /sys/class/net | grep -E &quot;^$n-(m|p[0-9]+)$&quot; || true); do ip link del &quot;$d&quot;; done; done
-  ip link del mgmt 2&gt; /dev/null || true; rm -rf run; echo clean ;;
+  for f in run/*.pid; do n=$(basename &quot;$f&quot; .pid); ! alive &quot;$n&quot; || { kill &quot;$(cat &quot;$f&quot;)&quot;; while alive &quot;$n&quot;; do sleep 0.2; done; }; done
+  for h in $(cat run/hosts 2&gt; /dev/null || true); do ip netns del &quot;$h&quot; 2&gt; /dev/null || true; done                                                      # the servers of refnet.sh
+  for d in /sys/class/net/*; do ! mine &quot;${d##*/}&quot; || ip link del &quot;${d##*/}&quot;; done
+  rm -rf run; echo clean ;;
 *) grep &#x27;^# &#x27; &quot;$0&quot; | cut -c3- ;;
 esac
 END_OF_LAB
@@ -275,60 +317,121 @@ END_OF_SWITCH
 </code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">carrier.py</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-carrier" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-carrier" translate="no"><code>cat &gt; carrier.py &lt;&lt;&#x27;END_OF_CARRIER&#x27;
 #!/usr/bin/env python3
 &quot;&quot;&quot;carrier.py: tells the Linux kernel when a port goes down. A real switch does this by itself; the virtual image does not,
-so BGP would notice a cut link only when its hold time runs out.   (runs on every switch as a service)&quot;&quot;&quot;
-import redis
+so BGP would notice a cut link only when its hold time runs out.   (runs on every switch as a service)
+usage: carrier.py install     makes the service of it, now and at every start (as root)&quot;&quot;&quot;
+import errno
+import subprocess
+import sys
+import time
 
-db = redis.Redis(unix_socket_path=&quot;/var/run/redis/redis.sock&quot;, db=0, decode_responses=True)      # 0 = APPL_DB
-bell = db.pubsub()
-bell.psubscribe(&quot;__keyspace@0__:PORT_TABLE:Ethernet*&quot;)
-while True:
-    note = bell.get_message(timeout=5)                                                            # a port changed; every 5 s look at all of them
-    ports = [note[&quot;channel&quot;].split(&quot;:&quot;)[-1]] if note and note[&quot;type&quot;] == &quot;pmessage&quot; else [k.split(&quot;:&quot;)[1] for k in db.keys(&quot;PORT_TABLE:Ethernet*&quot;)]
-    for port in ports:
-        want = &quot;1&quot; if db.hget(&quot;PORT_TABLE:&quot; + port, &quot;oper_status&quot;) == &quot;up&quot; else &quot;0&quot;
-        try:
-            with open(f&quot;/sys/class/net/{port}/carrier&quot;, &quot;r+&quot;) as f:
-                if f.read().strip() != want:
-                    f.seek(0)
-                    f.write(want)
-                    f.flush()
-                    print(port, &quot;up&quot; if want == &quot;1&quot; else &quot;down&quot;, flush=True)
-        except OSError:
-            pass                                                                                  # the port does not exist yet, or is shut down
+UNIT = f&quot;&quot;&quot;[Unit]
+After=database.service
+StartLimitIntervalSec=0
+[Service]
+ExecStart=/usr/bin/python3 {__file__}
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+&quot;&quot;&quot;
+
+
+def follow():
+    import redis
+    db = redis.Redis(unix_socket_path=&quot;/var/run/redis/redis.sock&quot;, db=0, decode_responses=True)      # 0 = APPL_DB
+    bell, scan = db.pubsub(), 0.0
+    bell.psubscribe(&quot;__keyspace@0__:PORT_TABLE:Ethernet*&quot;)
+    while True:
+        note = bell.get_message(timeout=1)
+        if time.monotonic() &gt;= scan:                                          # every 5 s all ports, however many changes there are
+            ports, scan = [k.split(&quot;:&quot;)[1] for k in db.scan_iter(&quot;PORT_TABLE:Ethernet*&quot;)], time.monotonic() + 5
+        elif note and note[&quot;type&quot;] == &quot;pmessage&quot;:
+            ports = [note[&quot;channel&quot;].split(&quot;:&quot;)[-1]]
+        else:
+            continue
+        for port in ports:
+            want = {&quot;up&quot;: &quot;1&quot;, &quot;down&quot;: &quot;0&quot;}.get(db.hget(&quot;PORT_TABLE:&quot; + port, &quot;oper_status&quot;))
+            if want is None:                                                  # the port has no state yet: change nothing
+                continue
+            try:
+                with open(f&quot;/sys/class/net/{port}/carrier&quot;, &quot;r+&quot;) as f:
+                    if f.read().strip() != want:
+                        f.seek(0)
+                        f.write(want)
+                        f.flush()
+                        print(port, &quot;up&quot; if want == &quot;1&quot; else &quot;down&quot;, flush=True)
+            except OSError as e:
+                if e.errno not in (errno.ENOENT, errno.EINVAL):               # no such port in the kernel yet, or it is shut down
+                    raise
+
+
+if sys.argv[1:] == [&quot;install&quot;]:
+    with open(&quot;/etc/systemd/system/carrier.service&quot;, &quot;w&quot;) as f:
+        f.write(UNIT)
+    for c in (&quot;daemon-reload&quot;, &quot;enable carrier&quot;, &quot;restart carrier&quot;, &quot;is-active --quiet carrier&quot;):
+        subprocess.run([&quot;systemctl&quot;, *c.split()], check=True, stderr=subprocess.DEVNULL if c.startswith(&quot;enable&quot;) else None)
+else:
+    follow()
 END_OF_CARRIER
 </code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">fabric.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-fabric" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-fabric" translate="no"><code>cat &gt; fabric.sh &lt;&lt;&#x27;END_OF_FABRIC&#x27;
 #!/bin/bash
-# fabric.sh: two leaves, two spines, BGP between them.   (run as root, after the image is in place)
-set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+# fabric.sh: makes two leaves, two spines and BGP between them.   (run as root, once, after the image is in place)
+set -euo pipefail; cd &quot;$(dirname &quot;$0&quot;)&quot;
+die() { echo &quot;$*&quot; &gt;&amp;2; exit 1; }
+[ ! -e run/leaf1.qcow2 ] || die &quot;the switches exist already. &#x27;./lab.sh restore&#x27; starts them as they are, &#x27;./lab.sh clean&#x27; deletes them.&quot;
 ./lab.sh net
 ./lab.sh start leaf1 11 10; ./lab.sh start leaf2 12 10; ./lab.sh start spine1 21 4; ./lab.sh start spine2 22 4
 ./lab.sh wire leaf1:1 spine1:1; ./lab.sh wire leaf1:2 spine2:1      # Ethernet0 and Ethernet4 of leaf1
 ./lab.sh wire leaf2:1 spine1:2; ./lab.sh wire leaf2:2 spine2:2      # Ethernet0 and Ethernet4 of leaf2
 ./lab.sh wire leaf1:3 leaf2:3;  ./lab.sh wire leaf1:4 leaf2:4       # two links between the leaves, for LACP later
 ./lab.sh wait leaf1 leaf2 spine1 spine2
-unit=&#x27;[Unit]\nAfter=database.service\n[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/carrier.py\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n&#x27;
 setup() { local sw=$1; shift
   ./lab.sh sh &quot;$sw&quot; &#x27;cat &gt; switch.py&#x27; &lt; switch.py; ./lab.sh sh &quot;$sw&quot; &#x27;sudo tee /usr/local/bin/carrier.py &gt; /dev/null&#x27; &lt; carrier.py
-  ./lab.sh sh &quot;$sw&quot; &quot;printf &#x27;$unit&#x27; | sudo tee /etc/systemd/system/carrier.service &gt; /dev/null; sudo systemctl enable --now carrier &gt; /dev/null 2&gt;&amp;1&quot;
-  ./lab.sh sh &quot;$sw&quot; &quot;sudo cp -n /etc/sonic/config_db.json /etc/sonic/config_db.json.orig; sudo python3 switch.py $sw $* &amp;&amp; sudo config reload -y -f &gt; reload.log 2&gt;&amp;1&quot;; }
-setup leaf1  65011 10.0.0.11 Ethernet0=10.1.11.1/31=10.1.11.0=65020=spine1 Ethernet4=10.1.12.1/31=10.1.12.0=65020=spine2 &amp;
-setup leaf2  65012 10.0.0.12 Ethernet0=10.1.21.1/31=10.1.21.0=65020=spine1 Ethernet4=10.1.22.1/31=10.1.22.0=65020=spine2 &amp;
-setup spine1 65020 10.0.0.21 Ethernet0=10.1.11.0/31=10.1.11.1=65011=leaf1  Ethernet4=10.1.21.0/31=10.1.21.1=65012=leaf2 &amp;
-setup spine2 65020 10.0.0.22 Ethernet0=10.1.12.0/31=10.1.12.1=65011=leaf1  Ethernet4=10.1.22.0/31=10.1.22.1=65012=leaf2 &amp;
-wait
-until [ &quot;$(./lab.sh sh leaf1 &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; 2&gt; /dev/null | grep -c &#x27; spine&#x27;)&quot; = 2 ] &amp;&amp;
-      ./lab.sh sh leaf1 &#x27;ping -c 1 -W 1 -I 10.0.0.11 10.0.0.12&#x27; &gt; /dev/null 2&gt;&amp;1; do sleep 2; done
+  ./lab.sh sh &quot;$sw&quot; &quot;sudo python3 /usr/local/bin/carrier.py install &amp;&amp; sudo cp /etc/sonic/config_db.json /etc/sonic/config_db.json.orig &amp;&amp;
+    sudo python3 switch.py $sw $* &amp;&amp; sudo config reload -y -f &gt; reload.log 2&gt;&amp;1&quot;; }
+jobs=()
+setup leaf1  65011 10.0.0.11 Ethernet0=10.1.11.1/31=10.1.11.0=65020=spine1 Ethernet4=10.1.12.1/31=10.1.12.0=65020=spine2 &amp; jobs+=($!)
+setup leaf2  65012 10.0.0.12 Ethernet0=10.1.21.1/31=10.1.21.0=65020=spine1 Ethernet4=10.1.22.1/31=10.1.22.0=65020=spine2 &amp; jobs+=($!)
+setup spine1 65020 10.0.0.21 Ethernet0=10.1.11.0/31=10.1.11.1=65011=leaf1  Ethernet4=10.1.21.0/31=10.1.21.1=65012=leaf2 &amp; jobs+=($!)
+setup spine2 65020 10.0.0.22 Ethernet0=10.1.12.0/31=10.1.12.1=65011=leaf1  Ethernet4=10.1.22.0/31=10.1.22.1=65012=leaf2 &amp; jobs+=($!)
+bad=; for j in &quot;${jobs[@]}&quot;; do wait &quot;$j&quot; || bad=1; done; [ -z &quot;$bad&quot; ] || die &quot;a switch was not configured: see above, and reload.log on the switch&quot;
+up() { [ &quot;$(./lab.sh sh &quot;$1&quot; &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; 2&gt; /dev/null | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; }
+until up leaf1 &amp;&amp; up leaf2 &amp;&amp; up spine1 &amp;&amp; up spine2 &amp;&amp;                                                   # all four sessions, seen from both ends
+      [ &quot;$(./lab.sh sh leaf1 &#x27;ip route show 10.0.0.12&#x27; | grep -c &#x27;dev Ethernet[04] &#x27;)&quot; = 2 ] &amp;&amp;           # a path over each spine
+      ./lab.sh sh leaf1 &#x27;ping -c 1 -W 1 -I 10.0.0.11 10.0.0.12&#x27; &gt; /dev/null; do
+  [ $SECONDS -lt 900 ] || die &quot;BGP is not complete after 15 minutes: &#x27;./lab.sh sh leaf1 \&quot;show ip bgp summary\&quot;&#x27;, the same on the others&quot;; sleep 2; done
 echo &quot;leaf1 reaches leaf2 after $SECONDS s&quot;
 END_OF_FABRIC
+</code></pre></div></details><details class="exact fold"><summary>Show all of <code class="nb" translate="no">cut.sh</code></summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cut" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="f-cut" translate="no"><code>cat &gt; cut.sh &lt;&lt;&#x27;END_OF_CUT&#x27;
+#!/bin/bash
+# cut.sh N END   leaf1 pings leaf2 every 0.02 s; then the cable between leaf1 and spineN is cut at both ends (END = both) or at one end only (leaf, spine).
+#                Prints the way of the packets before the cut, the longest time without a reply, and why each end closed its BGP session.   (run as root)
+set -euo pipefail; cd &quot;$(dirname &quot;$0&quot;)&quot;
+case &quot;${1:-}-${2:-}&quot; in [12]-both) at=&quot;leaf1:$1&quot; ;; [12]-leaf) at=&quot;leaf1:$1 one&quot; ;; [12]-spine) at=&quot;spine$1:1 one&quot; ;; *) grep &#x27;^# &#x27; &quot;$0&quot; | cut -c3-; exit 1 ;; esac
+way() { local n; for n in 1 2; do                                         # on which cable do these packets leave the leaf? 8: the requests, 0: the replies
+  ! timeout 1 tcpdump -nn --immediate-mode -c 1 -i &quot;$1-p$n&quot; -Q in &quot;icmp[0] = $2&quot; &gt; /dev/null 2&gt;&amp;1 || echo &quot;spine$n&quot;; done; }
+why() { ./lab.sh sh &quot;$1&quot; &quot;vtysh -c &#x27;show bgp summary failed&#x27;&quot; | awk &#x27;/^10\./ { sub(/^.*:[0-9][0-9] /, &quot;&quot;); sub(/ \(n\/a\)/, &quot;&quot;); print; n++ } END { if (n != 1) print n + 0 &quot; sessions down&quot; }&#x27;; }
+up() { [ &quot;$(./lab.sh sh &quot;$1&quot; &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; 2&gt; /dev/null | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; }
+./lab.sh sh leaf1 &#x27;ping -n -D -i 0.02 -w 22 -I 10.0.0.11 10.0.0.12&#x27; &gt; run/ping &amp; ping=$!; sleep 1
+out=$(way leaf1 8); back=$(way leaf2 0)
+[[ $out-$back =~ ^spine[12]-spine[12]$ ]] || { echo &quot;no clear way: requests by [$out], replies by [$back]. Are all sessions up?&quot; &gt;&amp;2; exit 1; }
+sleep $((RANDOM % 3)).$((RANDOM % 10))                       # 0 to 2.9 s: at any moment between two KEEPALIVEs
+trap &#x27;./lab.sh join $at &gt; /dev/null&#x27; EXIT                               # whatever happens, the cable is back at the end
+./lab.sh cut $at &gt; /dev/null; wait $ping; reasons=&quot;leaf1: $(why leaf1) | spine$1: $(why &quot;spine$1&quot;)&quot;; trap - EXIT; ./lab.sh join $at &gt; /dev/null
+awk -v a=&quot;leaf1-spine$1 cut, $2 | requests by $out, replies by $back&quot; -v z=&quot;$reasons&quot; &#x27;
+  / time=/ { t = substr($1, 2) + 0; if (!n) first = t; if (last &amp;&amp; t - last &gt; gap) gap = t - last; last = t; n++ }
+  END { if (last &lt; first + 20) { print a &quot; | no reply until the end of the test: not recovered&quot;; exit 1 }; printf &quot;%s | %.2f s without a reply | %s\n&quot;, a, gap, z }&#x27; run/ping
+for i in $(seq 60); do if up leaf1 &amp;&amp; up &quot;spine$1&quot;; then sleep 2; exit; fi; sleep 1; done; echo &quot;the BGP sessions are not back after a minute&quot; &gt;&amp;2; exit 1
+END_OF_CUT
 </code></pre></div></details>
-<div class="filebox"><button type="button" class="copy jsonly" data-copy="c-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="c-chmod" translate="no"><code>chmod +x lab.sh fabric.sh
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="c-chmod" data-ok="Copied" data-sel="Selected — press Ctrl+C">Copy</button><pre class="code" id="c-chmod" translate="no"><code>chmod +x *.sh
 </code></pre></div></div>
 <p>The four main actions of <code class="nb" translate="no">lab.sh start</code> are as follows.</p>
-<ol class="steps"><li><b>Only one base image is kept.</b> Each switch has an overlay disk that stores only its changes, so running four switches does not require four copies of the image.</li><li><b>The first NIC becomes eth0, for management.</b> The following ones are eth1, eth2 and so on, which SONiC maps to Ethernet0, Ethernet4 and so on. So <code class="nb" translate="no">leaf1:1</code> is Ethernet0 and <code class="nb" translate="no">leaf1:2</code> is Ethernet4.</li><li><b>The management IP address is determined by the MAC address.</b> If the last byte of the MAC is 0b (decimal 11), DHCP assigns 10.80.0.11, so the address is unchanged when a switch is re-created.</li><li><b>The MTU of the taps is set to 9216.</b> The default MTU of SONiC ports is 9100; with taps at 1500 only large packets are dropped, which is hard to diagnose.</li></ol>
-<details class="exact"><summary>To be exact</summary><ul><li>Port numbers increase by four because a 40G port uses four lanes. In the virtual image the mapping between eth1 and the lanes is in <code class="nb" translate="no">lanemap.ini</code> in the HwSKU directory.</li><li>The login account is admin / YourPaSsWoRd, the default in the SONiC source. It is left unchanged because this network is not connected outside the PC. On real equipment it must be changed immediately.</li><li><code class="nb" translate="no">switch.py</code> removes the sample settings included in the image (IP addresses and BGP neighbors on all 32 ports) and configures only the required links. The keepalive of 3 s and the hold time of 9 s are also set here.</li></ul></details>
+<ol class="steps"><li><b>Only one base image is kept.</b> Each switch has an overlay disk that stores only its changes, so running four switches does not require four copies of the image.</li><li><b>The first NIC becomes eth0, for management.</b> The following ones are eth1, eth2 and so on, which SONiC maps to Ethernet0, Ethernet4 and so on. So <code class="nb" translate="no">leaf1:1</code> is Ethernet0 and <code class="nb" translate="no">leaf1:2</code> is Ethernet4.</li><li><b>The management IP address is determined by the MAC address.</b> If the last byte of the MAC is 0b (decimal 11), DHCP assigns 10.80.0.11, so the address is unchanged when a switch is re-created.</li><li><b>The maximum MTU of the ports is set to 9216.</b> <code class="nb" translate="no">host_mtu</code> of QEMU is the <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/net/virtio_net.c" target="_blank" rel="noopener">upper limit of the MTU</a> that can be set on a NIC of the virtual machine. The default MTU of SONiC ports is 9100, so the limit must be higher.</li></ol>
+<details class="exact"><summary>To be exact</summary><ul><li>Port numbers increase by four because a 40G port uses four lanes. In the virtual image the mapping between eth1 and the lanes is in <code class="nb" translate="no">lanemap.ini</code> in the HwSKU directory.</li><li>The login account is admin / YourPaSsWoRd, the default in the SONiC source. It is left unchanged because only the taps of the switches are connected to the management bridge and the PC does not forward packets of this network to other networks (<code translate="no">net.ipv4.conf.mgmt.forwarding=0</code>). Services of the PC itself are reachable from the switches. If the PC already uses the range 10.80.0.0/24, the management network takes over that route, so check first that they do not overlap. On real equipment it must be changed immediately.</li><li><code class="nb" translate="no">switch.py</code> removes the sample settings included in the image (IP addresses and BGP neighbours on all 32 ports) and configures only the required links. The keepalive of 3 s and the hold time of 9 s are also set here. The device type LeafRouter on the spines avoids a problem of this virtual image (section 8); it is not a setting for real equipment.</li></ul></details>
 </section>
 <section id="run" aria-labelledby="h-run"><h2 id="h-run">4. Execution</h2>
-<p>There is one command. It exits when a ping from leaf1 to the loopback of leaf2 succeeds.</p>
+<p>There is one command. It exits when the BGP sessions are established on all four switches, leaf1 has two paths to the loopback of leaf2, and a ping to that address succeeds.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fabric.sh</b>
 mgmt 10.80.0.1/24, DHCP on
 leaf1 started, 10.80.0.11
@@ -341,23 +444,23 @@ leaf2-p1 &lt;-&gt; spine1-p2
 leaf2-p2 &lt;-&gt; spine2-p2
 leaf1-p3 &lt;-&gt; leaf2-p3
 leaf1-p4 &lt;-&gt; leaf2-p4
-leaf1 answers after 40 s
-leaf2 answers after 41 s
-spine1 answers after 42 s
-spine2 answers after 43 s
+leaf1 answers after 41 s
+leaf2 answers after 42 s
+spine1 answers after 43 s
+spine2 answers after 44 s
+spine1 ports: Ethernet0, Ethernet4 neighbors: 2
 spine2 ports: Ethernet0, Ethernet4 neighbors: 2
 leaf2 ports: Ethernet0, Ethernet4 neighbors: 2
-spine1 ports: Ethernet0, Ethernet4 neighbors: 2
 leaf1 ports: Ethernet0, Ethernet4 neighbors: 2
 leaf1 reaches leaf2 after 90 s</pre></div>
-<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 538" role="img" aria-label="Sequence diagram: management network, virtual machines, cables, settings, BGP" style="min-width:780px"><defs><marker id="ah-fab" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="170.0" y="20.0" class="t tb keep" text-anchor="middle">fabric.sh</text><text x="170.0" y="38.0" class="tm keep" text-anchor="middle">the machine</text><line x1="170" y1="46" x2="170" y2="530" class="life"/><text x="340.0" y="20.0" class="t tb keep" text-anchor="middle">dnsmasq</text><text x="340.0" y="38.0" class="tm keep" text-anchor="middle">the machine</text><line x1="340" y1="46" x2="340" y2="530" class="life"/><text x="540.0" y="20.0" class="t tb keep" text-anchor="middle">QEMU</text><text x="540.0" y="38.0" class="tm keep" text-anchor="middle">four switches</text><line x1="540" y1="46" x2="540" y2="530" class="life"/><text x="760.0" y="20.0" class="t tb keep" text-anchor="middle">SONiC</text><text x="760.0" y="38.0" class="tm keep" text-anchor="middle">inside a switch</text><line x1="760" y1="46" x2="760" y2="530" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">Devices and cables</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0 s</text><line x1="174.0" y1="111.0" x2="336.0" y2="111.0" class="ar" marker-end="url(#ah-fab)"/><text x="255.0" y="104.0" class="t" text-anchor="middle">mgmt network, DHCP</text><text x="255.0" y="126.0" class="tm sm" text-anchor="middle">lab.sh net</text><text x="14.0" y="161.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="157.0" x2="536.0" y2="157.0" class="ar" marker-end="url(#ah-fab)"/><rect x="256.6" y="139.0" width="196.7" height="14" class="bg"/><text x="355.0" y="150.0" class="t" text-anchor="middle">creates the taps, starts the VMs</text><rect x="318.0" y="161.0" width="74.0" height="14" class="bg"/><text x="355.0" y="172.0" class="tm sm" text-anchor="middle">lab.sh start</text><text x="14.0" y="207.0" class="t tn" text-anchor="start"></text><rect x="84.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx task"/><text x="170.0" y="199.0" class="t" text-anchor="middle">connects the ports</text><text x="170.0" y="215.0" class="tm sm" text-anchor="middle">lab.sh wire</text><text x="14.0" y="253.0" class="t tn" text-anchor="start"></text><line x1="536.0" y1="249.0" x2="344.0" y2="249.0" class="ar" marker-end="url(#ah-fab)"/><text x="440.0" y="242.0" class="t" text-anchor="middle">requests eth0&#x27;s address</text><text x="440.0" y="264.0" class="tm sm" text-anchor="middle">fixed address per MAC</text><text x="14.0" y="299.0" class="t tn" text-anchor="start">40 s</text><line x1="174.0" y1="295.0" x2="756.0" y2="295.0" class="ar" marker-end="url(#ah-fab)"/><rect x="424.4" y="277.0" width="81.1" height="14" class="bg"/><text x="465.0" y="288.0" class="t" text-anchor="middle">ssh responds</text><rect x="430.9" y="299.0" width="68.1" height="14" class="bg"/><text x="465.0" y="310.0" class="tm sm" text-anchor="middle">lab.sh wait</text><rect x="8" y="318" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="332.0" class="t tb sm keep" text-anchor="start">Settings</text><text x="14.0" y="371.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="367.0" x2="756.0" y2="367.0" class="ar" marker-end="url(#ah-fab)"/><rect x="429.8" y="349.0" width="70.4" height="14" class="bg"/><text x="465.0" y="360.0" class="t" text-anchor="middle">carrier.py</text><rect x="372.6" y="371.0" width="184.8" height="14" class="bg"/><text x="465.0" y="382.0" class="tm sm" text-anchor="middle">service: port state to the kernel</text><text x="14.0" y="417.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="413.0" x2="756.0" y2="413.0" class="ar" marker-end="url(#ah-fab)"/><rect x="433.0" y="395.0" width="64.0" height="14" class="bg"/><text x="465.0" y="406.0" class="t" text-anchor="middle">switch.py</text><rect x="405.2" y="417.0" width="119.7" height="14" class="bg"/><text x="465.0" y="428.0" class="tm sm" text-anchor="middle">edits config_db.json</text><text x="14.0" y="463.0" class="t tn" text-anchor="start"></text><rect x="674.0" y="439.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="455.0" class="t" text-anchor="middle">config reload</text><text x="760.0" y="471.0" class="tm sm" text-anchor="middle">restarts all containers</text><text x="14.0" y="509.0" class="t tn" text-anchor="start">90 s</text><rect x="674.0" y="485.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="501.0" class="t" text-anchor="middle">BGP up, ping succeeds</text><text x="760.0" y="517.0" class="tm sm" text-anchor="middle">leaf1 → leaf2</text></svg></div><figcaption>Figure 2. Execution sequence of fabric.sh. The times are the values measured in the run above.</figcaption></figure>
-<p>Check the switch status, the LLDP neighbors and BGP in that order. The lldp container starts 90 seconds after boot and transmits an LLDPDU every 30 seconds, so all four neighbors are listed only one to two minutes after fabric.sh finishes.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 538" role="img" aria-label="Sequence diagram: management network, virtual machines, cables, settings, BGP" style="min-width:780px"><defs><marker id="ah-fab" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="170.0" y="20.0" class="t tb keep" text-anchor="middle">fabric.sh</text><text x="170.0" y="38.0" class="tm keep" text-anchor="middle">the machine</text><line x1="170" y1="46" x2="170" y2="530" class="life"/><text x="340.0" y="20.0" class="t tb keep" text-anchor="middle">dnsmasq</text><text x="340.0" y="38.0" class="tm keep" text-anchor="middle">the machine</text><line x1="340" y1="46" x2="340" y2="530" class="life"/><text x="540.0" y="20.0" class="t tb keep" text-anchor="middle">QEMU</text><text x="540.0" y="38.0" class="tm keep" text-anchor="middle">four switches</text><line x1="540" y1="46" x2="540" y2="530" class="life"/><text x="760.0" y="20.0" class="t tb keep" text-anchor="middle">SONiC</text><text x="760.0" y="38.0" class="tm keep" text-anchor="middle">inside a switch</text><line x1="760" y1="46" x2="760" y2="530" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">Devices and cables</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0 s</text><line x1="174.0" y1="111.0" x2="336.0" y2="111.0" class="ar" marker-end="url(#ah-fab)"/><text x="255.0" y="104.0" class="t" text-anchor="middle">mgmt network, DHCP</text><text x="255.0" y="126.0" class="tm sm" text-anchor="middle">lab.sh net</text><text x="14.0" y="161.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="157.0" x2="536.0" y2="157.0" class="ar" marker-end="url(#ah-fab)"/><rect x="256.6" y="139.0" width="196.7" height="14" class="bg"/><text x="355.0" y="150.0" class="t" text-anchor="middle">creates the taps, starts the VMs</text><rect x="318.0" y="161.0" width="74.0" height="14" class="bg"/><text x="355.0" y="172.0" class="tm sm" text-anchor="middle">lab.sh start</text><text x="14.0" y="207.0" class="t tn" text-anchor="start"></text><rect x="84.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx task"/><text x="170.0" y="199.0" class="t" text-anchor="middle">connects the ports</text><text x="170.0" y="215.0" class="tm sm" text-anchor="middle">lab.sh wire</text><text x="14.0" y="253.0" class="t tn" text-anchor="start"></text><line x1="536.0" y1="249.0" x2="344.0" y2="249.0" class="ar" marker-end="url(#ah-fab)"/><text x="440.0" y="242.0" class="t" text-anchor="middle">requests eth0&#x27;s address</text><text x="440.0" y="264.0" class="tm sm" text-anchor="middle">fixed address per MAC</text><text x="14.0" y="299.0" class="t tn" text-anchor="start">41 s</text><line x1="174.0" y1="295.0" x2="756.0" y2="295.0" class="ar" marker-end="url(#ah-fab)"/><rect x="424.4" y="277.0" width="81.1" height="14" class="bg"/><text x="465.0" y="288.0" class="t" text-anchor="middle">ssh responds</text><rect x="430.9" y="299.0" width="68.1" height="14" class="bg"/><text x="465.0" y="310.0" class="tm sm" text-anchor="middle">lab.sh wait</text><rect x="8" y="318" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="332.0" class="t tb sm keep" text-anchor="start">Settings</text><text x="14.0" y="371.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="367.0" x2="756.0" y2="367.0" class="ar" marker-end="url(#ah-fab)"/><rect x="429.8" y="349.0" width="70.4" height="14" class="bg"/><text x="465.0" y="360.0" class="t" text-anchor="middle">carrier.py</text><rect x="372.6" y="371.0" width="184.8" height="14" class="bg"/><text x="465.0" y="382.0" class="tm sm" text-anchor="middle">service: port state to the kernel</text><text x="14.0" y="417.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="413.0" x2="756.0" y2="413.0" class="ar" marker-end="url(#ah-fab)"/><rect x="433.0" y="395.0" width="64.0" height="14" class="bg"/><text x="465.0" y="406.0" class="t" text-anchor="middle">switch.py</text><rect x="405.2" y="417.0" width="119.7" height="14" class="bg"/><text x="465.0" y="428.0" class="tm sm" text-anchor="middle">edits config_db.json</text><text x="14.0" y="463.0" class="t tn" text-anchor="start"></text><rect x="674.0" y="439.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="455.0" class="t" text-anchor="middle">config reload</text><text x="760.0" y="471.0" class="tm sm" text-anchor="middle">restarts the SONiC services</text><text x="14.0" y="509.0" class="t tn" text-anchor="start">90 s</text><rect x="674.0" y="485.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="501.0" class="t" text-anchor="middle">BGP up, ping succeeds</text><text x="760.0" y="517.0" class="tm sm" text-anchor="middle">leaf1 → leaf2</text></svg></div><figcaption>Figure 2. Execution sequence of fabric.sh. The times are the values measured in the run above.</figcaption></figure>
+<p>Check the switch status, the LLDP neighbours and BGP in that order. The lldp container is one of the features whose start SONiC delays; in this image <a href="https://github.com/sonic-net/sonic-host-services/blob/202611/data/debian/sonic-host-services-data.featured.timer" target="_blank" rel="noopener">featured, which runs 90 seconds after boot</a>, starts it once the ports are initialized. LLDPDUs are transmitted every 30 seconds. Therefore wait two minutes after fabric.sh finishes.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh list</b>
-leaf1    10.80.0.11   up 03:29, cpu 98.7 %, memory 2.9 GB
-leaf2    10.80.0.12   up 03:29, cpu 99.9 %, memory 3.0 GB
-spine1   10.80.0.21   up 03:29, cpu 94.9 %, memory 2.9 GB
-spine2   10.80.0.22   up 03:29, cpu 95.0 %, memory 2.9 GB
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show lldp table&#x27;</b>
+leaf1    10.80.0.11   up 01:28, cpu 158 %, memory 2.5 GiB
+leaf2    10.80.0.12   up 01:28, cpu 159 %, memory 2.5 GiB
+spine1   10.80.0.21   up 01:28, cpu 159 %, memory 2.5 GiB
+spine2   10.80.0.22   up 01:28, cpu 160 %, memory 2.6 GiB
+<span class="pr">pc# </span><b>sleep 120; for s in leaf1 leaf2; do ./lab.sh sh $s &#x27;show lldp table&#x27;; done</b>
 Capability codes: (R) Router, (B) Bridge, (O) Other
 LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
 -----------  --------------  --------------  ------------  -----------------
@@ -367,32 +470,50 @@ Ethernet8    leaf2           fortyGigE0/8    BR            Ethernet8
 Ethernet12   leaf2           fortyGigE0/12   BR            Ethernet12
 --------------------------------------------------
 Total entries displayed:  4
+Capability codes: (R) Router, (B) Bridge, (O) Other
+LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
+-----------  --------------  --------------  ------------  -----------------
+Ethernet0    spine1          fortyGigE0/4    BR            Ethernet4
+Ethernet4    spine2          fortyGigE0/4    BR            Ethernet4
+Ethernet8    leaf1           fortyGigE0/8    BR            Ethernet8
+Ethernet12   leaf1           fortyGigE0/12   BR            Ethernet12
+--------------------------------------------------
+Total entries displayed:  4
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         48         49         4      0       0  00:02:07                2  spine1
-10.1.12.0      4  65020         48         48         4      0       0  00:02:07                2  spine2
+10.1.11.0      4  65020         48         50         5      0       0  00:02:08                2  spine1
+10.1.12.0      4  65020         48         50         5      0       0  00:02:08                2  spine2
 
 Total number of neighbors 2</pre></div>
-<p>If the list of LLDP neighbors matches figure 1, the cabling is correct. NVIDIA&#x27;s <a href="https://docs.nvidia.com/switch-infrastructure/config-manager/user-guides/validation/cable-validation" target="_blank" rel="noopener">Config Manager</a> also validates cabling by comparing LLDP neighbors with the design data. Next, check the route from leaf1 to leaf2.</p>
+<p>The lists of the two leaves cover all six cables. If they match figure 1, the cabling is correct. NVIDIA&#x27;s <a href="https://docs.nvidia.com/switch-infrastructure/config-manager/user-guides/validation/cable-validation" target="_blank" rel="noopener">Config Manager</a> also validates cabling by comparing LLDP neighbours with the design data. Next, check the route from leaf1 to leaf2.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &quot;vtysh -c &#x27;show ip route 10.0.0.12/32&#x27;&quot;</b>
 Routing entry for 10.0.0.12/32
   Known via &quot;bgp&quot;, distance 20, metric 0, best
-  Last update 00:02:06 ago
+  Last update 00:02:07 ago
   Flags: Selected Offloaded
   Status: Installed
   * 10.1.11.0, via Ethernet0, rmapsrc 10.0.0.11, weight 1
   * 10.1.12.0, via Ethernet4, rmapsrc 10.0.0.11, weight 1
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ping -c 3 -I 10.0.0.11 10.0.0.12&#x27;</b>
 PING 10.0.0.12 (10.0.0.12) from 10.0.0.11 : 56(84) bytes of data.
-64 bytes from 10.0.0.12: icmp_seq=1 ttl=63 time=2.47 ms
-64 bytes from 10.0.0.12: icmp_seq=2 ttl=63 time=2.28 ms
-64 bytes from 10.0.0.12: icmp_seq=3 ttl=63 time=2.20 ms
+64 bytes from 10.0.0.12: icmp_seq=1 ttl=63 time=2.22 ms
+64 bytes from 10.0.0.12: icmp_seq=2 ttl=63 time=2.90 ms
+64 bytes from 10.0.0.12: icmp_seq=3 ttl=63 time=3.23 ms
+
+--- 10.0.0.12 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2002ms
+rtt min/avg/max/mdev = 2.215/2.780/3.228/0.421 ms
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ping -c 3 -M do -s 9072 -I 10.0.0.11 10.0.0.12&#x27;</b>
+PING 10.0.0.12 (10.0.0.12) from 10.0.0.11 : 9072(9100) bytes of data.
+9080 bytes from 10.0.0.12: icmp_seq=1 ttl=63 time=2.93 ms
+9080 bytes from 10.0.0.12: icmp_seq=2 ttl=63 time=2.55 ms
+9080 bytes from 10.0.0.12: icmp_seq=3 ttl=63 time=2.74 ms
 
 --- 10.0.0.12 ping statistics ---
 3 packets transmitted, 3 received, 0% packet loss, time 2003ms
-rtt min/avg/max/mdev = 2.199/2.315/2.469/0.113 ms</pre></div>
-<p>There are two next hops, one via spine1 and one via spine2. This is ECMP, which distributes traffic over the two paths. The ttl of 63 in the ping shows that the packet traversed one spine.</p>
-<p>The IP addresses on this page are temporary values, chosen only to verify that the test network works. From the BGP page on, the series uses a reference network that applies the address plan of a GB300 rack to the same four switches; the page <a href="/en/net/ip-plan/">Reference network and IP design</a> describes how to build it.</p><p>Memory usage of one switch was 3.0 GB immediately after start and 3.1 to 3.4 GB after half an hour. Disk usage is less than 200 MB for each switch.</p>
+rtt min/avg/max/mdev = 2.552/2.740/2.932/0.155 ms</pre></div>
+<p>There are two next hops, one via spine1 and one via spine2. This is ECMP, the use of two paths of equal cost. The ttl shown by ping is that of the reply; 63 means that the reply from leaf2 traversed one spine. Pings with the same addresses use only one path, so this result does not demonstrate load distribution. The last ping uses IP packets of 9,100 bytes, the MTU of the ports (9,072 of data, 8 of ICMP header, 20 of IP header).</p>
+<p>The IP addresses on this page are temporary values, chosen only to verify that the test network works. From the BGP page on, the series uses a reference network that applies the address plan of a GB300 rack to the same four switches; the page <a href="/en/net/ip-plan/">Reference network and IP design</a> describes how to build it.</p><p>Memory usage of one switch was 2.5 to 2.6 GiB immediately after start and 3.1 to 3.2 GiB after half an hour. The overlay disk of each switch occupies about 197 MiB.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>du -sh run/*.qcow2</b>
 197M	run/leaf1.qcow2
 197M	run/leaf2.qcow2
@@ -400,8 +521,8 @@ rtt min/avg/max/mdev = 2.199/2.315/2.469/0.113 ms</pre></div>
 197M	run/spine2.qcow2</pre></div>
 </section>
 <section id="wire" aria-labelledby="h-wire"><h2 id="h-wire">5. Virtual cables: a bridge or tc redirect</h2>
-<p>The ports of virtual machines can also be connected by a Linux bridge, but a bridge operates as an IEEE 802.1Q bridge, not as a cable. The MAC addresses 01:80:C2:00:00:0x are reserved for link-local use, so a bridge does not forward frames destined to them to other ports (a Linux bridge with STP disabled <a href="https://github.com/torvalds/linux/blob/v6.12/net/bridge/br_input.c" target="_blank" rel="noopener">forwards</a> only :00, the BPDU address). LLDP and LACP use these addresses.</p>
-<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="A bridge drops LLDP and LACP; a tc rule forwards all frames" style="min-width:780px"><defs><marker id="ah-wi" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="14.0" y="20.0" class="t tb keep" text-anchor="start">Linux bridge</text><text x="14.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 — br3 — leaf2-p3</text><rect x="14.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="60.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="360.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="406.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="188.0" y="56.0" width="90.0" height="172.0" rx="6" class="bx task"/><text x="233.0" y="80.0" class="t tb keep" text-anchor="middle">bridge</text><line x1="108.0" y1="118.0" x2="358.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="147.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="108.0" y1="162.0" x2="186.0" y2="162.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="233.0" y="167.0" class="t sm" text-anchor="middle">dropped</text><line x1="108.0" y1="206.0" x2="186.0" y2="206.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="233.0" y="211.0" class="t sm" text-anchor="middle">dropped</text><text x="486.0" y="20.0" class="t tb keep" text-anchor="start">a tc redirect rule</text><text x="486.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 ⇄ leaf2-p3</text><rect x="486.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="532.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="832.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="878.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="580.0" y1="118.0" x2="830.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="580.0" y1="162.0" x2="830.0" y2="162.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="705.0" y="177.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:0E</text><line x1="580.0" y1="206.0" x2="830.0" y2="206.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="705.0" y="221.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:02</text></svg></div><figcaption>Figure 3. Two ways to connect ports. In accordance with IEEE 802.1Q, a bridge does not forward frames destined to 01:80:C2:00:00:0x. A tc redirect rule forwards every received frame to the opposite port, regardless of frame type.</figcaption></figure>
+<p>The ports of virtual machines can also be connected by a Linux bridge, but a bridge operates as an IEEE 802.1Q bridge, not as a cable. The MAC addresses 01:80:C2:00:00:0x are reserved for link-local use, so a bridge does not forward frames destined to them to other ports (a Linux bridge with STP disabled <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_input.c" target="_blank" rel="noopener">forwards</a> only :00, the BPDU address). LLDP and LACP use these addresses.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="A bridge drops LLDP and LACP; a tc rule forwards all frames" style="min-width:780px"><defs><marker id="ah-wi" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="14.0" y="20.0" class="t tb keep" text-anchor="start">Linux bridge</text><text x="14.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 — br3 — leaf2-p3</text><rect x="14.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="60.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="360.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="406.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="188.0" y="56.0" width="90.0" height="172.0" rx="6" class="bx task"/><text x="233.0" y="80.0" class="t tb keep" text-anchor="middle">bridge</text><line x1="108.0" y1="118.0" x2="358.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="147.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="108.0" y1="162.0" x2="186.0" y2="162.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="233.0" y="167.0" class="t sm" text-anchor="middle">not forwarded</text><line x1="108.0" y1="206.0" x2="186.0" y2="206.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="233.0" y="211.0" class="t sm" text-anchor="middle">not forwarded</text><text x="486.0" y="20.0" class="t tb keep" text-anchor="start">a tc redirect rule</text><text x="486.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 ⇄ leaf2-p3</text><rect x="486.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="532.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="832.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="878.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="580.0" y1="118.0" x2="830.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="580.0" y1="162.0" x2="830.0" y2="162.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="705.0" y="177.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:0E</text><line x1="580.0" y1="206.0" x2="830.0" y2="206.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="705.0" y="221.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:02</text></svg></div><figcaption>Figure 3. Two ways to connect ports. In accordance with IEEE 802.1Q, a bridge does not forward frames destined to 01:80:C2:00:00:0x. A tc redirect rule forwards every received frame to the opposite port, regardless of frame type.</figcaption></figure>
 <p><code class="nb" translate="no">lab.sh wire</code> uses tc rules instead of a bridge. Each rule forwards every frame received on one tap to the opposite tap, regardless of frame type; there is one rule for each direction. Verify LLDP on the direct links between leaf1 and leaf2, then configure an LACP port channel over the two links.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>tc filter show dev leaf1-p3 ingress</b>
 filter protocol all pref 49152 matchall chain 0
@@ -410,17 +531,20 @@ filter protocol all pref 49152 matchall chain 0 handle 0x1
 	action order 1: mirred (Egress Redirect to device leaf2-p3) stolen
 	index 9 ref 1 bind 1
 <span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;sudo timeout 45 tcpdump -Q in -i Ethernet8 -nn -c 1 ether proto 0x88cc 2&gt;&amp;1 | tail -4&#x27;</b>
-20:14:22.521695 LLDP, length 259: leaf1
+21:07:52.986819 LLDP, length 259: leaf1
 1 packet captured
 1 packet received by filter
 0 packets dropped by kernel
-<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &quot;
   sudo config portchannel add PortChannel01
   sudo config portchannel member add PortChannel01 Ethernet8
-  sudo config portchannel member add PortChannel01 Ethernet12&#x27;; done</b>
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
-   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)</pre></div>
-<p><code class="nb" translate="no">(S)</code> indicates a link that LACP has selected and is using. Next, replace only the first cable with a bridge. LLDP is no longer received, and after 90 seconds LACP removes the link from the port channel, shown as <code class="nb" translate="no">(D)</code>. IP connectivity over the port channel is maintained on the remaining link, so a connectivity check alone does not reveal the problem.</p>
+  sudo config portchannel member add PortChannel01 Ethernet12
+  sudo config interface ip add PortChannel01 10.1.99.$((n - 1))/31&quot;; done</b>
+<span class="pr">pc# </span><b>sleep 20; ./lab.sh sh leaf1 &#x27;show interfaces portchannel | tail -1; ping -c 3 10.1.99.1 | tail -2&#x27;</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)
+3 packets transmitted, 3 received, 0% packet loss, time 2004ms
+rtt min/avg/max/mdev = 1.067/1.308/1.631/0.237 ms</pre></div>
+<p><code class="nb" translate="no">(S)</code> indicates a link that LACP has selected and is using. Next, replace only the first cable with a bridge. LLDP is no longer received, and 90 seconds after the last received LACPDU, LACP stops using the link for traffic; if none arrives during the short timeout of 3 seconds that follows, it removes the link from the port channel, shown as <code class="nb" translate="no">(D)</code>. IP connectivity over the port channel is still maintained on the remaining link, so a ping alone does not reveal the problem.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for d in leaf1-p3 leaf2-p3; do tc qdisc del dev $d clsact; done
 ip link add br3 type bridge; ip link set br3 up
 for d in leaf1-p3 leaf2-p3; do ip link set $d master br3; done</b>
@@ -429,117 +553,167 @@ for d in leaf1-p3 leaf2-p3; do ip link set $d master br3; done</b>
 0 packets captured
 2 packets received by filter
 0 packets dropped by kernel
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
-   01  PortChannel01  LACP(A)(Up)  Ethernet8(D) Ethernet12(S)</pre></div>
+<span class="pr">pc# </span><b>sleep 75; ./lab.sh sh leaf1 &#x27;show interfaces portchannel | tail -1; ping -c 3 10.1.99.1 | tail -2&#x27;</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet8(D) Ethernet12(S)
+3 packets transmitted, 3 received, 0% packet loss, time 2004ms
+rtt min/avg/max/mdev = 1.389/1.589/1.856/0.196 ms</pre></div>
 <p>A bridge also has an exception setting. <code class="nb" translate="no">group_fwd_mask</code> is a bitmask of the addresses to forward; LLDP is 0x4000. Adding LACP (0x4) is rejected by the kernel. The per-port setting, unlike the bridge-wide setting, accepts it.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>echo 0x4000 &gt; /sys/class/net/br3/bridge/group_fwd_mask</b>
 <span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;sudo timeout 45 tcpdump -Q in -i Ethernet8 -nn -c 1 ether proto 0x88cc 2&gt;&amp;1 | tail -4&#x27;</b>
-20:16:54.108941 LLDP, length 259: leaf1
+21:10:26.790990 LLDP, length 259: leaf1
 1 packet captured
 1 packet received by filter
 0 packets dropped by kernel
 <span class="pr">pc# </span><b>echo 0x4004 &gt; /sys/class/net/br3/bridge/group_fwd_mask</b>
 bash: line 1: echo: write error: Invalid argument
 <span class="pr">pc# </span><b>for d in leaf1-p3 leaf2-p3; do ip link set $d type bridge_slave group_fwd_mask 0x4004; done</b>
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
-   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)</pre></div>
+<span class="pr">pc# </span><b>sleep 40; ./lab.sh sh leaf1 &#x27;show interfaces portchannel | tail -1; ping -c 3 10.1.99.1 | tail -2&#x27;</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)
+3 packets transmitted, 3 received, 0% packet loss, time 2002ms
+rtt min/avg/max/mdev = 0.839/0.973/1.068/0.097 ms</pre></div>
 <p>With a bridge, such exceptions must be set for each protocol. A tc rule forwards every frame without additional settings. Restore the original setup.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip link del br3; ./lab.sh wire leaf1:3 leaf2:3</b>
 leaf1-p3 &lt;-&gt; leaf2-p3
-<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &quot;
+  sudo config interface ip remove PortChannel01 10.1.99.$((n - 1))/31
   sudo config portchannel member del PortChannel01 Ethernet8
   sudo config portchannel member del PortChannel01 Ethernet12
-  sudo config portchannel del PortChannel01&#x27;; done</b></pre></div>
-<details class="exact"><summary>To be exact</summary><ul><li>For the whole bridge, <code>group_fwd_mask</code> refuses STP (0x1), PAUSE (0x2) and LACP (0x4); for a port it refuses only PAUSE (<a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">br_private.h of Linux 6.8</a>, <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_netlink.c" target="_blank" rel="noopener">br_netlink.c</a>).</li><li>The destination address of PAUSE and PFC frames is 01:80:C2:00:00:01. On a real switch these frames are handled by the MAC of the ASIC, so they cannot be tested on virtual switches with any connection method.</li><li>LACP waited 90 seconds because the SONiC default is the slow rate: LACPDUs are transmitted every 30 seconds, and the link is removed after three are not received. At the fast rate, LACPDUs are transmitted every second and the timeout is three seconds. The LACP page covers this in detail.</li><li>containerlab also connects the ports of virtual machines with tc rules, so that frames such as LACP are forwarded (<a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">its documentation</a>).</li></ul></details>
+  sudo config portchannel del PortChannel01&quot;; done</b></pre></div>
+<details class="exact"><summary>To be exact</summary><ul><li>For the whole bridge, <code>group_fwd_mask</code> refuses STP (0x1), PAUSE (0x2) and LACP (0x4); for a port it refuses only PAUSE (<a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">br_private.h of Linux 6.8</a>, <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_netlink.c" target="_blank" rel="noopener">br_netlink.c</a>).</li><li>The destination address of PAUSE and PFC frames is 01:80:C2:00:00:01. On a real switch these frames are handled by the MAC of the ASIC, so they cannot be tested on virtual switches with any connection method.</li><li>LACP waited 90 seconds because the SONiC default is the slow rate: LACPDUs are transmitted every 30 seconds, and the port changes to the expired state when none has been received for 90 seconds (<a href="https://github.com/jpirko/libteam/blob/v1.31/teamd/teamd_runner_lacp.c" target="_blank" rel="noopener">teamd 1.31</a>). At the fast rate the interval is one second and the timeout three seconds. The LACP page covers this in detail.</li><li>containerlab also connects the ports of virtual machines with tc rules, so that frames such as LACP are forwarded (<a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">its documentation</a>).</li></ul></details>
 </section>
 <section id="cut" aria-labelledby="h-cut"><h2 id="h-cut">6. Reproducing a link failure</h2>
-<p>When a cable is disconnected, the ports on both devices go down at the same time. <code class="nb" translate="no">lab.sh cut</code> sends a command to QEMU that sets the link of both virtual NICs down. When BGP is checked two seconds later, the session with spine1 is already down.</p>
+<p>When a cable is disconnected, the ports on both devices go down at the same time. <code class="nb" translate="no">lab.sh cut</code> sends a command to QEMU that sets the link of both virtual NICs down. Two seconds later the BGP session with spine1 is already down.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh cut leaf1:1</b>
 leaf1:1 off
 spine1:1 off
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
------------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020        123        124         0      0       0  00:00:03   Active          spine1
-10.1.12.0      4  65020        124        125         6      0       0  00:05:57   2               spine2
+<span class="pr">pc# </span><b>sleep 2; ./lab.sh sh leaf1 &quot;vtysh -c &#x27;show bgp summary failed&#x27;&quot; | tail -6</b>
+Neighbor        EstdCnt DropCnt ResetTime Reason
+10.1.11.0             1       1  00:00:03 Interface down (n/a)
+  Down last reset: No path to specified Neighbor, 2 seconds ago
 
+Displayed neighbors 1
 Total number of neighbors 2
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo grep ADJCHANGE /var/log/frr/bgpd.log | tail -1&#x27;</b>
-2026 Dec 23 20:17:39.269400 leaf1 INFO bgp#bgpd[77]: [PXVXG-TFNNT] %ADJCHANGE: neighbor 10.1.11.0(spine1) in vrf default Down Interface down
 <span class="pr">pc# </span><b>./lab.sh join leaf1:1</b>
 leaf1:1 on
 spine1:1 on
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+<span class="pr">pc# </span><b>sleep 20; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020        137        141         8      0       0  00:00:22                2  spine1
-10.1.12.0      4  65020        132        134         8      0       0  00:06:19                2  spine2
+10.1.11.0      4  65020        139        144         8      0       0  00:00:21                2  spine1
+10.1.12.0      4  65020        135        139         8      0       0  00:06:27                2  spine2
 
 Total number of neighbors 2</pre></div>
-<p>The log records <code class="nb" translate="no">Interface down</code> as the reason the session went down. This is not a hold time expiry (Hold Timer Expired); BGP closed the session as soon as the port went down. The traffic interruption for each method of taking the link down was as follows:</p>
-<figure class="plate"><div class="fig-scroll"><svg class="narrow" viewBox="0 0 390 238" role="img" aria-label="Short when both ends go down, about 8 seconds when only leaf1&#x27;s end does" style="min-width:0px"><text x="6.0" y="20.0" class="t tb" text-anchor="start">both ports down (cable disconnected)</text><rect x="6" y="30" width="7.5" height="20" rx="3" class="bar hot"/><text x="21.5" y="45.0" class="t tb" text-anchor="start">0.2 s</text><text x="6.0" y="80.0" class="t tb" text-anchor="start">only spine1 end down (spine1 changes reply path)</text><rect x="6" y="90" width="6.8" height="20" rx="3" class="bar hot"/><text x="20.8" y="105.0" class="t tb" text-anchor="start">0.2 s</text><text x="6.0" y="140.0" class="t tb" text-anchor="start">only leaf1 end down (spine1 detects at hold time expiry)</text><rect x="6" y="150" width="297.2" height="20" rx="3" class="bar hot"/><text x="311.2" y="165.0" class="t tb" text-anchor="start">8.4 s</text><text x="6.0" y="200.0" class="t tb" text-anchor="start">both ends, no carrier.py (kernel not updated)</text><rect x="6" y="210" width="305.8" height="20" rx="3" class="bar hot"/><text x="319.8" y="225.0" class="t tb" text-anchor="start">8.6 s</text></svg></div><figcaption>Figure 4. Traffic interruption of pings from leaf1 to leaf2 when the link between leaf1 and spine1 was taken down (median of three runs per case), measured while leaf2&#x27;s replies returned via spine1.</figcaption></figure>
-<p>When only leaf1&#x27;s end is cut, leaf1 knows at once and stops using spine1. But on spine1 the link is still up, so it keeps sending leaf2&#x27;s replies into it, until the hold time of 9 seconds runs out. A real network is in the same situation when transport equipment or an L2 switch sits between the two. <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">BFD</a> is the protocol that detects such failures; it has <a href="/en/net/bfd/">its own page</a>.</p>
+<p>The reason the session closed is <code class="nb" translate="no">Interface down</code>. After an expired hold time, <code class="nb" translate="no">Hold Timer Expired</code> is shown instead. BGP therefore closed the session because it detected that the port was down. In FRR, which SONiC uses, <a href="https://docs.frrouting.org/en/stable-10.7/bgp.html" target="_blank" rel="noopener">fast external failover</a> is enabled by default: when the port of a directly connected eBGP neighbour goes down, the session is closed without waiting for the hold time.</p>
+<p>Next, compare the traffic interruption for the different ways of taking the link down. <code class="nb" translate="no">cut.sh</code> pings leaf2 from leaf1 every 0.02 s, takes the link down, and prints the spine traversed by the requests and by the replies, the longest time without a reply, and the reason why the BGP session closed on each device.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1 2; do ./cut.sh $n both; ./cut.sh $n leaf; done</b>
+leaf1-spine1 cut, both | requests by spine2, replies by spine2 | 0.03 s without a reply | leaf1: Interface down | spine1: Interface down
+leaf1-spine1 cut, leaf | requests by spine2, replies by spine2 | 0.03 s without a reply | leaf1: Interface down | spine1: Notification sent (Hold Timer Expired)
+leaf1-spine2 cut, both | requests by spine2, replies by spine2 | 0.19 s without a reply | leaf1: Interface down | spine2: Interface down
+leaf1-spine2 cut, leaf | requests by spine2, replies by spine2 | 8.00 s without a reply | leaf1: Interface down | spine2: Notification sent (Hold Timer Expired)</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg class="narrow" viewBox="0 0 390 238" role="img" aria-label="Short when both ends go down, 6 to 9 seconds when one end goes down and the opposite end is transmitting" style="min-width:0px"><text x="6.0" y="20.0" class="t tb" text-anchor="start">both ports down (cable disconnected) (7)</text><rect x="6" y="30" width="7.5" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="30" width="5.9" height="20" rx="3" class="bar hot"/><text x="21.5" y="45.0" class="t tb" text-anchor="start">0.19 to 0.24 s</text><text x="6.0" y="80.0" class="t tb" text-anchor="start">one port down, opposite end not transmitting (18)</text><rect x="6" y="90" width="6.2" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="90" width="3.0" height="20" rx="3" class="bar hot"/><text x="20.2" y="105.0" class="t tb" text-anchor="start">0.02 to 0.20 s</text><text x="6.0" y="140.0" class="t tb" text-anchor="start">one port down, opposite end transmitting (10)</text><rect x="6" y="150" width="277.8" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="150" width="195.0" height="20" rx="3" class="bar hot"/><text x="291.8" y="165.0" class="t tb" text-anchor="start">6.2 to 8.9 s</text><text x="6.0" y="200.0" class="t tb" text-anchor="start">both down, no carrier.py (kernel not updated) (3)</text><rect x="6" y="210" width="245.9" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="210" width="205.9" height="20" rx="3" class="bar hot"/><text x="259.9" y="225.0" class="t tb" text-anchor="start">6.6 to 7.9 s</text></svg></div><figcaption>Figure 4. Time without a reply to pings from leaf1 to leaf2 when the link between leaf1 and a spine was taken down. Minimum and maximum, with the number of runs in parentheses. In the first and the fourth case, requests or replies traversed this link.</figcaption></figure>
+<p>When only one port goes down, the device at that end immediately closes the BGP session and removes the routes over this link. At the opposite end the port is still up, so the packets that device was transmitting over this link are lost until the BGP hold time of 9 s expires. With only leaf1&#x27;s port down, the replies that traversed the spine are lost; with only the spine&#x27;s port down, the requests from leaf1 are lost. When the opposite device was not transmitting over this link, the interruption was 0.20 s or less. The hold timer restarts with every KEEPALIVE or UPDATE received. In this test, without route changes, only the KEEPALIVEs arrive, every 3 s. The interruption is therefore roughly between 6 and 9 s, depending on the moment at which the link goes down; the measured values were 6.2 to 8.9 s.</p>
+<p>In a real network, too, only one of the two ports may go down when transport equipment or an L2 switch sits between the two switches. <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">BFD</a> is the protocol that detects such failures; it has <a href="/en/net/bfd/">its own page</a>.</p>
 <h3>A step missing from the virtual image: the carrier state in the kernel</h3>
-<p>The last bar of figure 4 is the default behavior of this image. When a port goes down, syncd notifies orchagent; orchagent writes the state to APPL_DB and then requests, through SAI, a change of the kernel netdev state. FRR reads the link state from the kernel. The SAI of the virtual image does not execute that last request, so APPL_DB recorded down while Ethernet0 in the Linux kernel remained up. As a result, even with both ends down, FRR kept the session until the hold time expired, and the traffic interruption was 8.5 to 9.3 s.</p>
+<p>The last bar of figure 4 is the default behaviour of this image. When a port goes down, syncd notifies orchagent; orchagent writes the state to APPL_DB and then requests, through SAI, a change of the kernel netdev state. FRR reads the link state from the kernel. The SAI of the virtual image does not execute that last request, so APPL_DB recorded down while Ethernet0 in the Linux kernel remained up. As a result, even with both ends down, FRR kept the session until the hold time expired (the reason at both ends was <code class="nb" translate="no">Hold Timer Expired</code>), and the traffic interruption was 6.6 to 7.9 s.</p>
 <p><code class="nb" translate="no">carrier.py</code> performs this step instead: when the state of a port changes in APPL_DB, it applies the state to the same port in the kernel. Convergence times measured without this workaround result from the limitation of the virtual image and do not represent the performance of SONiC.</p>
-<details class="exact"><summary>To be exact</summary><ul><li>Measured with pings at 0.02 s intervals, three runs for each case. The link taken down was the one between leaf1 and the spine that carried leaf2&#x27;s replies; taking down the other link does not change the reply path and gives different results. I did not record which spine the requests from leaf1 traversed.</li><li>The request that SONiC passes to the kernel is recorded in <code class="nb" translate="no">sairedis.rec</code> (SAI_HOSTIF_ATTR_OPER_STATUS=false). With the SAI implementation of this image, the carrier in the kernel was still 1 after that request.</li><li>Taking both ends down and taking only the spine1 end down give similar results because spine1 is the device that must change the reply path. If spine1 detects the failure immediately, the state of the leaf1 end does not affect the result.</li></ul></details>
+<details class="exact"><summary>To be exact</summary><ul><li>The values in figure 4 come from 38 runs of <code class="nb" translate="no">cut.sh</code>. The dark part of a bar ends at the minimum of each case and the light part at the maximum; the number of runs is in parentheses. Runs with both ends down in which neither direction used the link are not included. <code class="nb" translate="no">cut.sh</code> chooses the moment of the cut at random in every run. Requests and replies may traverse different spines. The kernel of each leaf selects the spine by a hash of the addresses, and the selection may change after a link has gone down and come back. Therefore the path in both directions was determined from packets in every run.</li><li>The request that SONiC passes to the kernel is recorded in <code class="nb" translate="no">sairedis.rec</code> (SAI_HOSTIF_ATTR_OPER_STATUS=false). With the SAI implementation of this image, the carrier in the kernel was still 1 after that request.</li></ul></details>
 </section>
 <section id="keep" aria-labelledby="h-keep"><h2 id="h-keep">7. Saving and stopping</h2>
-<p>Settings changed with the <code class="nb" translate="no">config</code> command exist only in CONFIG_DB, in memory. They are not retained if the switch is stopped without saving. <code class="nb" translate="no">lab.sh stop</code> cuts the power without a shutdown procedure. Add an IP address, then stop and restart the switch without saving.</p>
+<p>Settings changed with the <code class="nb" translate="no">config</code> command exist only in CONFIG_DB, in memory. They are not retained if the switch is stopped without saving. <code class="nb" translate="no">lab.sh stop</code> cuts the power without a shutdown procedure. Add an IP address, verify that it is in effect, then stop and restart the switch without saving.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config interface ip add Ethernet16 10.9.9.1/24&#x27;</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip interfaces | grep -E &quot;Ethernet(0|4|16) &quot;; grep -c 10.9.9.1 /etc/sonic/config_db.json || true&#x27;</b>
+Ethernet0              10.1.11.1/31         up/up         spine1          10.1.11.0
+Ethernet4              10.1.12.1/31         up/up         spine2          10.1.12.0
+Ethernet16             10.9.9.1/24          up/up         N/A             N/A
+0
 <span class="pr">pc# </span><b>./lab.sh stop leaf1</b>
 leaf1 stopped
 <span class="pr">pc# </span><b>./lab.sh start leaf1 11 10 &amp;&amp; ./lab.sh wait leaf1</b>
 leaf1 started, 10.80.0.11
-leaf1 answers after 29 s
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+leaf1 answers after 31 s
+<span class="pr">pc# </span><b>sleep 45; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         14         16         5      0       0  00:00:26                2  spine1
-10.1.12.0      4  65020         14         16         5      0       0  00:00:25                2  spine2
+10.1.11.0      4  65020         13         13         4      0       0  00:00:24                2  spine1
+10.1.12.0      4  65020         13         14         4      0       0  00:00:24                2  spine2
 
 Total number of neighbors 2
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip interfaces | grep -E &quot;Ethernet(0|4|16) &quot;&#x27;</b>
 Ethernet0              10.1.11.1/31         up/up         spine1          10.1.11.0
 Ethernet4              10.1.12.1/31         up/up         spine2          10.1.12.0</pre></div>
 <p>The BGP sessions are re-established, but the IP address on Ethernet16 is absent. The settings of <code class="nb" translate="no">fabric.sh</code> are retained because they were written to the file config_db.json. Save changes that must be retained with <code class="nb" translate="no">config save -y</code>.</p>
-<div class="tbl-scroll pin"><table style="--tw:30.5em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:12.1em"></colgroup><thead><tr><th scope="col">Action</th><th scope="col">Retained</th><th scope="col">Removed</th></tr></thead><tbody><tr><th scope="row">lab.sh stop</th><td>disk, saved settings, cables</td><td>unsaved settings</td></tr><tr><th scope="row">reboot of the PC</th><td>disk, saved settings</td><td>taps, cables, management network; run ./fabric.sh again (section 8)</td></tr><tr><th scope="row">lab.sh clean</th><td>the image and the four files</td><td>all switches and their disks</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">Action</th><th scope="col">Retained</th><th scope="col">Removed</th></tr></thead><tbody><tr><th scope="row">lab.sh stop</th><td>disk, saved settings, cables</td><td>unsaved settings</td></tr><tr><th scope="row">reboot of the PC</th><td>disk, saved settings</td><td>taps, cables, management network, unsaved settings</td></tr><tr><th scope="row">lab.sh clean</th><td>the image and the five files</td><td>all switches and their disks</td></tr></tbody></table></div>
+<p>After a reboot of the PC, run <code class="nb" translate="no">lab.sh restore</code>. It sets up the management network, the switches and the cables as before the reboot, from the records in the run directory. The following is the output after an actual reboot of the PC. Do not use <code class="nb" translate="no">fabric.sh</code> for this purpose; it writes the settings of the switches from the beginning.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh list; tc filter show dev leaf1-p1 ingress</b>
+leaf1    10.80.0.11   stopped
+leaf2    10.80.0.12   stopped
+spine1   10.80.0.21   stopped
+spine2   10.80.0.22   stopped
+Cannot find device &quot;leaf1-p1&quot;
+<span class="pr">pc# </span><b>./lab.sh restore &amp;&amp; ./lab.sh wait leaf1 leaf2 spine1 spine2</b>
+mgmt 10.80.0.1/24, DHCP on
+leaf1 started, 10.80.0.11
+leaf2 started, 10.80.0.12
+spine1 started, 10.80.0.21
+spine2 started, 10.80.0.22
+leaf1-p1 &lt;-&gt; spine1-p1
+leaf1-p2 &lt;-&gt; spine2-p1
+leaf2-p1 &lt;-&gt; spine1-p2
+leaf2-p2 &lt;-&gt; spine2-p2
+leaf1-p4 &lt;-&gt; leaf2-p4
+leaf1-p3 &lt;-&gt; leaf2-p3
+leaf1 answers after 30 s
+leaf2 answers after 30 s
+spine1 answers after 31 s
+spine2 answers after 32 s
+<span class="pr">pc# </span><b>sleep 60; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5; ./lab.sh sh leaf1 &#x27;ping -c 3 -I 10.0.0.11 10.0.0.12&#x27; | tail -2</b>
+-----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
+10.1.11.0      4  65020         19         21         5      0       0  00:00:40                2  spine1
+10.1.12.0      4  65020         19         20         5      0       0  00:00:40                2  spine2
+
+Total number of neighbors 2
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+rtt min/avg/max/mdev = 1.731/1.937/2.137/0.165 ms</pre></div>
 </section>
 <section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">8. Failures and corrective actions</h2>
 <p>Problems encountered while building the test network, or prevented in advance.</p>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Remedy</th></tr></thead><tbody><tr><th scope="row">Could not access KVM kernel module</th><td data-l="Cause">virtualization is disabled in the BIOS, or the PC is a VM with nested virtualization disabled</td><td data-l="Remedy">enable it and restart</td></tr><tr><th scope="row">ssh does not respond</th><td data-l="Cause">still booting (about 40 s), or DHCP assigned no address</td><td data-l="Remedy">check run/leaf1.log and run/leases; run lab.sh net again</td></tr><tr><th scope="row">fabric.sh does not finish for minutes</th><td data-l="Cause">while the settings are applied, orchagent exits after about 30 s if syncd does not respond; after a PC reboot and rerun it occurred on two of the four switches</td><td data-l="Remedy">wait; it recovers automatically. That run took 270 s. Check with lab.sh sh leaf1 &#x27;docker ps -a&#x27; whether swss restarted</td></tr><tr><th scope="row">show lldp table is empty or fails</th><td data-l="Cause">the lldp container starts 90 s after boot; the LLDPDU interval is 30 s</td><td data-l="Remedy">check again two minutes after boot</td></tr><tr><th scope="row">port up, but BGP session not established</th><td data-l="Cause">the tc rule is missing; it is removed when the PC reboots</td><td data-l="Remedy">check with tc filter show, run lab.sh wire again</td></tr><tr><th scope="row">a spine has no BGP neighbor at all</th><td data-l="Cause">with the device type SpineRouter, bgpcfgd of this image searches for the chassis database, stops, and configures no BGP neighbors</td><td data-l="Remedy">set the spines to LeafRouter as well, as switch.py does</td></tr><tr><th scope="row">small pings work, large packets are dropped</th><td data-l="Cause">the MTU of the taps is below the 9100 of SONiC&#x27;s ports</td><td data-l="Remedy">set the tap MTU to 9216</td></tr><tr><th scope="row">a link taken down is not detected until the hold time (9 s) expires</th><td data-l="Cause">the virtual image does not update kernel port state (section 6)</td><td data-l="Remedy">check that carrier.py is running: systemctl status carrier</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">Symptom</th><th scope="col">Cause</th><th scope="col">Remedy</th></tr></thead><tbody><tr><th scope="row">Could not access KVM kernel module</th><td data-l="Cause">virtualization is disabled in the BIOS, or the PC is a VM with nested virtualization disabled</td><td data-l="Remedy">enable it and restart</td></tr><tr><th scope="row">ssh does not respond</th><td data-l="Cause">still booting (about 40 s), or DHCP assigned no address</td><td data-l="Remedy">check run/leaf1.log and run/leases; run lab.sh net again</td></tr><tr><th scope="row">fabric.sh does not finish for minutes</th><td data-l="Cause">while the settings are applied, orchagent exits if syncd does not respond in time; it once occurred on two of the four switches</td><td data-l="Remedy">wait; it recovers automatically. The first ping then succeeded after 270 s. Check with lab.sh sh leaf1 &#x27;docker ps -a&#x27; whether swss restarted</td></tr><tr><th scope="row">show lldp table is empty or fails</th><td data-l="Cause">the lldp container starts 90 s after boot at the earliest; the LLDPDU interval is 30 s</td><td data-l="Remedy">check again two minutes after boot</td></tr><tr><th scope="row">port up, but BGP session not established</th><td data-l="Cause">the tc rule is missing; it is removed when the PC reboots</td><td data-l="Remedy">check with tc filter show; run lab.sh restore after a reboot of the PC, or lab.sh wire for one cable</td></tr><tr><th scope="row">a spine has no BGP neighbour at all</th><td data-l="Cause">with the device type SpineRouter, bgpcfgd of this image searches for the chassis database, stops, and configures no BGP neighbours</td><td data-l="Remedy">set the spines to LeafRouter as well, as switch.py does</td></tr><tr><th scope="row">small pings work, large packets are dropped</th><td data-l="Cause">a port on the path has a smaller MTU</td><td data-l="Remedy">find the size that passes with ping -M do, then compare the MTU of both ports in show interfaces status</td></tr><tr><th scope="row">a link taken down is not detected until the hold time (9 s) expires</th><td data-l="Cause">the virtual image does not update kernel port state (section 6)</td><td data-l="Remedy">check with systemctl status carrier that carrier.py is running, and with journalctl -u carrier that it recorded the port as down</td></tr></tbody></table></div>
 <p>The following failures can be identified from the error message: the output when a running switch is started again, and when KVM is not available.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh start leaf1 11 10</b>
 leaf1 is already running
 <span class="pr">pc# </span><b>./lab.sh start extra 31 4</b>
 Could not access KVM kernel module: No such file or directory
-qemu-system-x86_64: failed to initialize kvm: No such file or directory</pre></div>
+qemu-system-x86_64: failed to initialize kvm: No such file or directory
+extra did not start</pre></div>
 <p>A removed tc rule cannot be diagnosed from the switch. With the rules between leaf1 and spine1 deleted, the port is up and only the BGP session is not established.</p>
-<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 14; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         15         21         0      0       0  00:00:07   Connect         spine1
-10.1.12.0      4  65020         20         23         7      0       0  00:00:42   2               spine2
+10.1.11.0      4  65020         20         25         0      0       0  00:00:07   Connect         spine1
+10.1.12.0      4  65020         25         27         6      0       0  00:00:58   2               spine2
 
 Total number of neighbors 2
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces status&#x27; | grep -E &#x27;Ethernet0 &#x27;</b>
   Ethernet0      25,26,27,28      40G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
-<span class="pr">pc# </span><b>tc filter show dev leaf1-p1 ingress | wc -l</b>
-0
+<span class="pr">pc# </span><b>for d in leaf1-p1 leaf1-p2; do echo &quot;$d:&quot;; tc filter show dev $d ingress | grep Redirect; done</b>
+leaf1-p1:
+leaf1-p2:
+	action order 1: mirred (Egress Redirect to device spine2-p1) stolen
 <span class="pr">pc# </span><b>./lab.sh wire leaf1:1 spine1:1</b>
 leaf1-p1 &lt;-&gt; spine1-p1
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+<span class="pr">pc# </span><b>sleep 20; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         28         35         9      0       0  00:00:21                2  spine1
-10.1.12.0      4  65020         27         31         9      0       0  00:01:05                2  spine2
+10.1.11.0      4  65020         33         39         8      0       0  00:00:22                2  spine1
+10.1.12.0      4  65020         32         35         8      0       0  00:01:21                2  spine2
 
 Total number of neighbors 2</pre></div>
-<p>If the number of rules on the PC is 0, the cable is absent. The order is the same as in a real network, where a port that is up but carries no traffic is checked first for its LLDP neighbor information, because a port is also up when the cable is connected to the wrong port.</p>
+<p>On the PC, leaf1-p2 has a redirect rule and leaf1-p1 has none: the cable is absent. The order is the same as in a real network, where a port that is up but carries no traffic is checked first for its LLDP neighbour information, because a port is also up when the cable is connected to the wrong port.</p>
 </section>
 <section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">9. Key commands</h2>
-<p>Run them as root in <code class="nb" translate="no">~/sonic-lab</code> on the PC. All 16 were run in order from the top and verified.</p>
-<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Action</th></tr></thead><tbody><tr><td translate="no">./lab.<wbr>sh list</td><td>running switches with address, CPU and memory</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;show version&#x27;</td><td>run one command on a switch; leave the command out for a shell</td></tr><tr><td translate="no">./lab.<wbr>sh cut leaf1:<wbr>1</td><td>both ends go down, like a pulled cable</td></tr><tr><td translate="no">./lab.<wbr>sh join leaf1:<wbr>1</td><td>connect it again</td></tr><tr><td translate="no">CPUS=<wbr>2 MEM=<wbr>4G ./lab.<wbr>sh start extra 31 4</td><td>one more switch, with 2 vCPUs and 4 GB</td></tr><tr><td translate="no">./lab.<wbr>sh wire extra:<wbr>1 leaf1:<wbr>5</td><td>connect Ethernet0 of the new switch to Ethernet16 of leaf1</td></tr><tr><td translate="no">./lab.<wbr>sh stop extra</td><td>switch one off, as if the power were cut</td></tr><tr><td translate="no">timeout 10 tcpdump -i leaf1-p1 -nn -c 5</td><td>watch the packets on a cable, from the PC</td></tr><tr><td translate="no">tc -s filter show dev leaf1-p1 ingress</td><td>the rule of a cable and how many packets it passed on</td></tr><tr><td translate="no">ip -br link show master mgmt</td><td>the taps on the management network</td></tr><tr><td translate="no">cat run/<wbr>leases</td><td>management addresses given out by DHCP</td></tr><tr><td translate="no">tail -n 3 run/<wbr>leaf1.<wbr>log</td><td>boot messages of the switch (serial console)</td></tr><tr><td translate="no">qemu-img info -U run/<wbr>leaf1.<wbr>qcow2</td><td>the base image and how much this switch has changed</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config save -y&#x27;</td><td>save the current settings to config_db.json</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config reload -y -f&#x27;</td><td>read config_db.json again and restart all containers</td></tr><tr><td translate="no">./lab.<wbr>sh clean</td><td>remove switches, taps, management network and run/; the image stays</td></tr></tbody></table></div>
+<p>Run them as root in <code class="nb" translate="no">~/sonic-lab</code> on the PC. All 17 were run in order from the top and verified.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">Command</th><th scope="col">Action</th></tr></thead><tbody><tr><td translate="no">./lab.<wbr>sh list</td><td>running switches with address, CPU and memory</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;show version&#x27;</td><td>run one command on a switch; leave the command out for a shell</td></tr><tr><td translate="no">./lab.<wbr>sh cut leaf1:<wbr>1</td><td>both ends go down, like a pulled cable</td></tr><tr><td translate="no">./lab.<wbr>sh join leaf1:<wbr>1</td><td>connect it again</td></tr><tr><td translate="no">CPUS=<wbr>2 MEM=<wbr>4G ./lab.<wbr>sh start extra 31 4</td><td>one more switch, with 2 vCPUs and 4 GiB</td></tr><tr><td translate="no">./lab.<wbr>sh wire extra:<wbr>1 leaf1:<wbr>5</td><td>connect Ethernet0 of the new switch to Ethernet16 of leaf1</td></tr><tr><td translate="no">./lab.<wbr>sh stop extra</td><td>switch one off, as if the power were cut</td></tr><tr><td translate="no">timeout 10 tcpdump -i leaf1-p1 -nn -c 5</td><td>watch the packets on a cable, from the PC</td></tr><tr><td translate="no">tc -s filter show dev leaf1-p1 ingress</td><td>the rule of a cable and how many packets it passed on</td></tr><tr><td translate="no">ip -br link show master mgmt</td><td>the taps on the management network</td></tr><tr><td translate="no">cat run/<wbr>leases</td><td>management addresses given out by DHCP</td></tr><tr><td translate="no">tail -n 3 run/<wbr>leaf1.<wbr>log</td><td>boot messages of the switch (serial console)</td></tr><tr><td translate="no">qemu-img info -U run/<wbr>leaf1.<wbr>qcow2</td><td>the base image, and the disk space of the PC that the overlay file occupies (values may be inconsistent while the switch runs)</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config save -y&#x27;</td><td>save the current settings to config_db.json</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config reload -y -f&#x27;</td><td>read config_db.json again and restart all services except the database; traffic is interrupted meanwhile</td></tr><tr><td translate="no">./lab.<wbr>sh restore</td><td>after a reboot of the PC: bring back the management network, the switches and the cables</td></tr><tr><td translate="no">./lab.<wbr>sh clean</td><td>remove switches, taps, management network and run/; the image stays</td></tr></tbody></table></div>
 </section>
 <section id="open" aria-labelledby="h-open"><h2 id="h-open">10. Not verified</h2>
-<ul><li>Times on a physical PC. Without nested virtualization I expect them to be shorter than the ones on this page.</li><li>Other Linux distributions; I ran it on Ubuntu 24.04 only.</li><li>Networks of more than four switches. At up to 6 GB each, a PC with 64 GB can run nine by calculation, with 8 GB left for the host; this was not run.</li><li>Forwarding performance. The kernel forwards the packets, so a throughput measurement does not indicate the performance of a switch.</li></ul>
+<ul><li>Times on a physical PC. Without nested virtualization I expect them to be shorter than the ones on this page.</li><li>Other Linux distributions; I ran it on Ubuntu 24.04 only.</li><li>Networks of more than four switches. At 6 GiB each, nine switches need 54 GiB, so I expect a PC with 64 GB to run them.</li><li>Forwarding performance. The kernel forwards the packets, so a throughput measurement does not indicate the performance of a switch.</li></ul>
 </section>
-<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>SONiC&#x27;s virtual images: <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsvm.md" target="_blank" rel="noopener">README.vsvm (sonic-vs.img)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsdocker.md" target="_blank" rel="noopener">README.vsdocker (docker-sonic-vs)</a> · <a href="https://github.com/sonic-net/sonic-platform-vpp" target="_blank" rel="noopener">sonic-platform-vpp</a> · <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">sonic-mgmt KVM testbed</a> · <a href="https://github.com/sonic-net/sonic-sairedis/tree/202611/vslib" target="_blank" rel="noopener">sonic-sairedis vslib</a></span><span>containerlab: <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">SONiC (VM)</a> · <a href="https://containerlab.dev/manual/kinds/sonic-vs/" target="_blank" rel="noopener">SONiC (container)</a> · <a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">VM-based routers</a></span><span>Linux: <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">br_private.h</a> · <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_input.c" target="_blank" rel="noopener">br_input.c</a> · <a href="https://man7.org/linux/man-pages/man8/tc-mirred.8.html" target="_blank" rel="noopener">tc-mirred(8)</a></span><span>Related pages: <a href="/en/net/sonic/">SONiC architecture</a> · <a href="/en/net/switch-burst/">When the burst hits the switch</a> · <a href="/en/net/link-anatomy/">Anatomy of a link</a></span><span>Test environment: 2026-12-23, Ubuntu 24.04 (Linux 6.8), QEMU 8.2, the sonic-vs image of the SONiC 202611 branch (build 1316228). The PC is a virtual machine on a server, and the switches run under nested virtualization. The commands with a prompt and their output were run by a script and recorded, in the order of this page, on a freshly installed PC. The traffic interruption on link failure was measured separately on the same network.</span><span>Documents and sources were downloaded and checked on 2026-12-23.</span></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">Sources</h2><div class="src"><span>SONiC&#x27;s virtual images: <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsvm.md" target="_blank" rel="noopener">README.vsvm (sonic-vs.img)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsdocker.md" target="_blank" rel="noopener">README.vsdocker (docker-sonic-vs)</a> · <a href="https://github.com/sonic-net/sonic-platform-vpp" target="_blank" rel="noopener">sonic-platform-vpp</a> · <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">sonic-mgmt KVM testbed</a> · <a href="https://github.com/sonic-net/sonic-sairedis/tree/202611/vslib" target="_blank" rel="noopener">sonic-sairedis vslib</a></span><span>containerlab: <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">SONiC (VM)</a> · <a href="https://containerlab.dev/manual/kinds/sonic-vs/" target="_blank" rel="noopener">SONiC (container)</a> · <a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">VM-based routers</a></span><span>FRR: <a href="https://docs.frrouting.org/en/stable-10.7/bgp.html" target="_blank" rel="noopener">BGP</a></span><span>Linux: <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">br_private.h</a> · <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_input.c" target="_blank" rel="noopener">br_input.c</a> · <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/net/virtio_net.c" target="_blank" rel="noopener">virtio_net.c</a> · <a href="https://man7.org/linux/man-pages/man8/tc-mirred.8.html" target="_blank" rel="noopener">tc-mirred(8)</a></span><span>Related pages: <a href="/en/net/sonic/">SONiC architecture</a> · <a href="/en/net/switch-burst/">When the burst hits the switch</a> · <a href="/en/net/link-anatomy/">Anatomy of a link</a></span><span>Test environment: 2026-12-27 / 2026-12-30, Ubuntu 24.04 (Linux 6.8), QEMU 8.2, the sonic-vs image of the SONiC 202611 branch (build 1316228). The PC is a virtual machine on a server, and the switches run under nested virtualization. The commands with a prompt and their output were run by a script and recorded, in the order of this page, on a freshly installed PC. The values in figure 4 and the time of the reduced setup were measured afterwards on the same PC.</span><span>Documents and sources were downloaded and checked on 2026-12-23 and 2026-12-27.</span></div></section>
 </div>
 <script>
 (function(){

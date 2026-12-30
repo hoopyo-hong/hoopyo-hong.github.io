@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SONiC 시험망 구성: KVM 가상 스위치 네 대</title>
-<meta name="description" content="KVM 을 지원하는 Linux 서버 한 대에 SONiC 가상 스위치 네 대로 leaf–spine 망과 BGP underlay 를 구성한다. 파일 네 개와 명령어로 재현할 수 있다. LLDP 와 LACP frame 을 통과시키는 가상 링크, 링크 장애 재현, 가상 이미지 종류별 시험 범위를 정리한다."><meta property="og:title" content="SONiC 시험망 구성: KVM 가상 스위치 네 대"><meta property="og:description" content="KVM 을 지원하는 Linux 서버 한 대에 SONiC 가상 스위치 네 대로 leaf–spine 망과 BGP underlay 를 구성한다. 파일 네 개와 명령어로 재현할 수 있다. LLDP 와 LACP frame 을 통과시키는 가상 링크, 링크 장애 재현, 가상 이미지 종류별 시험 범위를 정리한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/sonic-lab/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/sonic-lab/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/sonic-lab/">
+<meta name="description" content="KVM 을 지원하는 Linux 서버 한 대에 SONiC 가상 스위치 네 대로 leaf–spine 망과 BGP underlay 를 구성한다. 파일 다섯 개와 명령어로 재현할 수 있다. LLDP 와 LACP frame 을 통과시키는 가상 링크, 링크 장애 재현, 가상 이미지 종류별 시험 범위를 정리한다."><meta property="og:title" content="SONiC 시험망 구성: KVM 가상 스위치 네 대"><meta property="og:description" content="KVM 을 지원하는 Linux 서버 한 대에 SONiC 가상 스위치 네 대로 leaf–spine 망과 BGP underlay 를 구성한다. 파일 다섯 개와 명령어로 재현할 수 있다. LLDP 와 LACP frame 을 통과시키는 가상 링크, 링크 장애 재현, 가상 이미지 종류별 시험 범위를 정리한다."><meta property="og:type" content="article"><meta property="og:url" content="https://hoopyo-hong.github.io/ko/net/sonic-lab/"><link rel="alternate" hreflang="ko" href="https://hoopyo-hong.github.io/ko/net/sonic-lab/"><link rel="alternate" hreflang="en" href="https://hoopyo-hong.github.io/en/net/sonic-lab/">
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}html{word-break:keep-all;overflow-wrap:break-word}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -134,117 +134,159 @@ figcaption,.note{overflow-wrap:anywhere}
 <div class="wrap">
 <header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 2 · 그대로 따라 할 수 있는 절차</span>
 <h1>SONiC 시험망 구성: KVM 가상 스위치 네 대</h1>
-<p class="lede">SONiC 의 공식 빌드에는 가상 머신 이미지가 포함되어 있어, 스위치 하드웨어 없이 설정, 프로토콜, 장애 복구를 검증할 수 있다. 이 글에서는 Linux PC 한 대에서 leaf 두 대와 spine 두 대를 실행하고 연결해 BGP underlay 를 구성한다. 새로 설치한 Ubuntu 에서 처음부터 실행해 기록했고, 필요한 파일은 이 페이지에서 복사할 수 있다. 이 연재의 시험은 대부분 이 환경에서 실행한다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
+<p class="lede">SONiC 의 공식 빌드에는 가상 머신 이미지가 포함되어 있어, 스위치 하드웨어 없이 설정, 프로토콜, 장애 복구를 검증할 수 있다. 이 글에서는 Linux PC 한 대에서 leaf 두 대와 spine 두 대를 실행하고 연결해 BGP underlay 를 구성한다. 새로 설치한 Ubuntu 에서 처음부터 실행해 기록했고, 필요한 파일은 모두 이 페이지에서 복사할 수 있다. 이 연재의 시험은 대부분 이 환경에서 실행한다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
 <div class="qbox"><span class="q">핵심 세 가지</span><ol class="keep3">
-<li>가상 이미지에는 ASIC 과 하드웨어 제어 기능(transceiver, 팬, 전원)이 없다. 컨테이너, 데이터베이스, FRR, CLI 는 실제 스위치와 같아서 설정, 프로토콜, 장애 복구를 검증할 수 있다. buffer, PFC, 전달 성능은 확인할 수 없다.</li>
-<li>가상 포트를 Linux bridge 로 연결하면 기본 설정에서 LLDP 와 LACP frame 이 drop 된다. tc 의 redirect 규칙은 모든 frame 을 전달하므로 실제 케이블에 가깝다.</li>
-<li>링크 장애를 재현하려면 양쪽 포트가 모두 down 되어야 한다. 트래픽 중단 시간은 양쪽이 감지하면 0.2초, 한쪽만 감지하면 8.4초였다.</li>
+<li>가상 이미지에는 ASIC 과 하드웨어 제어 기능(transceiver, 팬, 전원)이 없다. 컨테이너 구성, 데이터베이스, FRR, CLI 는 실제 장비용 이미지와 같은 소스에서 빌드되므로 설정, 프로토콜, 장애 복구를 검증할 수 있다. buffer, PFC, 전달 성능은 확인할 수 없다.</li>
+<li>가상 포트를 Linux bridge 로 연결하면 기본 설정에서 LLDP 와 LACP frame 이 반대쪽 포트로 전달되지 않는다. tc 의 redirect 규칙은 모든 frame 을 전달하므로 실제 케이블에 가깝다.</li>
+<li>케이블 분리를 재현하려면 양쪽 포트를 모두 down 시켜야 한다. 이때 트래픽 중단 시간은 최대 0.24초였다. 한쪽 포트가 up 으로 남고 그 장비가 해당 링크로 송신 중이면 BGP hold time(9초)이 만료될 때까지 6.2–8.9초 동안 중단됐다.</li>
 </ol></div></header>
-<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">90 s</b><span>fabric.sh 실행부터 leaf 간 ping 성공까지</span></div><div><b class="k">4개</b><span>설치할 패키지</span></div><div><b class="k">2.6 GB</b><span>내려받는 이미지 (압축)</span></div><div><b class="k">3.4 GB</b><span>30분 실행 후 스위치 한 대의 메모리 사용량 (최대)</span></div><div><b class="k">0.2 s</b><span>케이블 분리 시 트래픽 중단 시간</span></div><div><b class="k">8.4 s</b><span>한쪽 포트만 down 시 트래픽 중단 시간</span></div></div>
-<nav aria-label="이 글의 절"><ul><li><a href="#big">전체 구성</a></li><li><a href="#need">준비</a></li><li><a href="#files">파일 네 개</a></li><li><a href="#run">실행</a></li><li><a href="#wire">가상 케이블</a></li><li><a href="#cut">링크 장애 재현</a></li><li><a href="#keep">저장과 종료</a></li><li><a href="#fail">장애와 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">90 s</b><span>fabric.sh 실행부터 leaf 간 ping 성공까지</span></div><div><b class="k">5개</b><span>설치할 패키지</span></div><div><b class="k">2.6 GB</b><span>내려받는 이미지 (압축)</span></div><div><b class="k">3.2 GiB</b><span>30분 실행 후 스위치 한 대의 메모리 사용량 (최대)</span></div><div><b class="k">0.24 s</b><span>케이블 분리 시 트래픽 중단 시간 (최대)</span></div><div><b class="k">6.2–8.9 s</b><span>송신 측이 링크 장애를 감지하지 못할 때의 중단 시간</span></div></div>
+<nav aria-label="이 글의 절"><ul><li><a href="#big">전체 구성</a></li><li><a href="#need">준비</a></li><li><a href="#files">파일 다섯 개</a></li><li><a href="#run">실행</a></li><li><a href="#wire">가상 케이블</a></li><li><a href="#cut">링크 장애 재현</a></li><li><a href="#keep">저장과 종료</a></li><li><a href="#fail">장애와 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
 <section id="big" aria-labelledby="h-big"><h2 id="h-big">1. 전체 구성</h2>
-<p>SONiC 의 가상 이미지에는 실제 스위치와 같은 컨테이너와 control plane 이 있고, SAI 아래의 ASIC 만 소프트웨어로 대체돼 있다. 그래서 설정, 프로토콜, 장애 복구는 검증할 수 있고, 전달 성능과 buffer 동작은 검증할 수 없다.</p>
+<p>SONiC 의 가상 이미지는 실제 장비용 이미지와 control plane 의 구조가 같다. 다른 부분은 platform 계층이다. ASIC SDK 를 호출하는 SAI 대신 <a href="https://github.com/sonic-net/sonic-sairedis/tree/202611/vslib" target="_blank" rel="noopener">ASIC 의 동작을 모사하는 SAI 구현</a>이 들어 있다. 이 구현은 MTU 같은 포트 설정 일부만 Linux kernel 에 반영하고, packet 은 FRR 이 kernel 에 설치한 경로에 따라 kernel 이 전달한다. 또한 팬, 전원, transceiver 를 제어할 하드웨어가 없다. 그래서 설정, 프로토콜, 장애 복구는 검증할 수 있고, 전달 성능과 buffer 동작은 검증할 수 없다.</p>
 <figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 376" role="img" aria-label="Linux PC 안의 leaf 2대와 spine 2대의 가상 머신, 이를 연결하는 케이블, mgmt bridge" style="min-width:760px"><rect x="8.0" y="10.0" width="924.0" height="356.0" rx="6" class="bx inner"/><text x="24.0" y="32.0" class="t tb keep" text-anchor="start">Linux PC 한 대</text><line x1="340" y1="210" x2="340" y2="112" class="ar"/><line x1="420" y1="210" x2="600" y2="112" class="ar"/><line x1="610" y1="210" x2="430" y2="112" class="ar"/><line x1="690" y1="210" x2="690" y2="112" class="ar"/><line x1="470" y1="230" x2="560" y2="230" class="ar"/><line x1="470" y1="252" x2="560" y2="252" class="ar"/><rect x="300.0" y="50.0" width="170.0" height="62.0" rx="6" class="bx ctl"/><text x="385.0" y="76.0" class="t tb keep" text-anchor="middle">spine1</text><text x="385.0" y="96.0" class="tm sm tn" text-anchor="middle">10.80.0.21</text><rect x="560.0" y="50.0" width="170.0" height="62.0" rx="6" class="bx ctl"/><text x="645.0" y="76.0" class="t tb keep" text-anchor="middle">spine2</text><text x="645.0" y="96.0" class="tm sm tn" text-anchor="middle">10.80.0.22</text><rect x="300.0" y="210.0" width="170.0" height="62.0" rx="6" class="bx node"/><text x="385.0" y="236.0" class="t tb keep" text-anchor="middle">leaf1</text><text x="385.0" y="256.0" class="tm sm tn" text-anchor="middle">10.80.0.11</text><rect x="560.0" y="210.0" width="170.0" height="62.0" rx="6" class="bx node"/><text x="645.0" y="236.0" class="t tb keep" text-anchor="middle">leaf2</text><text x="645.0" y="256.0" class="tm sm tn" text-anchor="middle">10.80.0.12</text><rect x="24.0" y="312.0" width="892.0" height="38.0" rx="6" class="bx task"/><text x="40.0" y="336.0" class="t" text-anchor="start">mgmt bridge 10.80.0.1/24 와 DHCP: 각 스위치의 eth0 이 연결된다</text><line x1="385.0" y1="272" x2="385.0" y2="312" class="ar dash"/><line x1="645.0" y1="272" x2="645.0" y2="312" class="ar dash"/><path d="M300,81 H270 V312" class="ar dash"/><path d="M730,81 H760 V312" class="ar dash"/><text x="24.0" y="76.0" class="t sm" text-anchor="start">스위치 = QEMU 가상 머신</text><text x="24.0" y="96.0" class="tm sm" text-anchor="start">4 vCPU, 메모리 6 GB</text><text x="24.0" y="150.0" class="t sm" text-anchor="start">데이터 포트 = tap</text><text x="24.0" y="170.0" class="tm sm tn" text-anchor="start">leaf1-p1, leaf1-p2 …</text><text x="24.0" y="224.0" class="t sm" text-anchor="start">케이블 = tc 규칙</text><text x="24.0" y="244.0" class="tm sm" text-anchor="start">두 tap 사이에서</text><text x="24.0" y="262.0" class="tm sm" text-anchor="start">frame 을 그대로 전달</text><text x="780.0" y="224.0" class="tm sm" text-anchor="start">leaf 사이 링크 2개</text><text x="780.0" y="242.0" class="tm sm" text-anchor="start">(LACP 시험용)</text></svg></div><figcaption>그림 1. PC 한 대에 구성하는 망. 실선은 포트를 연결하는 케이블, 점선은 관리망이다. 관리망은 PC 밖으로 연결하지 않는다.</figcaption></figure>
 <p>스위치 한 대는 QEMU 가상 머신 하나다. 포트 하나는 PC 의 tap(가상 network device) 하나에 연결되고, 케이블은 두 tap 사이에서 frame 을 전달하는 규칙이다. management 포트 eth0 은 별도의 out-of-band 관리망에 연결하고 SSH 로 접속한다.</p>
 <h3>가상 SONiC 이미지 세 가지</h3>
-<p>공식 빌드에서 제공하는 가상 이미지는 세 가지이고 시험할 수 있는 범위가 다르다. 이 글에서는 표의 두 번째인 sonic-vs.img 를 사용한다.</p>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:47.8em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:7.7em"><col style="--w:9.7em"><col style="--w:12.0em"></colgroup><thead><tr><th scope="col">이미지</th><th scope="col">구성</th><th scope="col">data plane</th><th scope="col">적합한 시험</th><th scope="col">한계</th></tr></thead><tbody><tr><th scope="row">docker-sonic-vs</th><td data-l="구성">컨테이너 하나에 모든 프로세스 (압축 235 MB)</td><td data-l="data plane">Linux kernel</td><td data-l="적합한 시험">orchagent 의 동작, 스위치 여러 대의 라우팅</td><td data-l="한계">컨테이너가 분리되어 있지 않아 컨테이너 재시작과 부팅 순서를 확인할 수 없다</td></tr><tr><th scope="row">sonic-vs.img</th><td data-l="구성">가상 머신. 실제 스위치와 같은 컨테이너 구성 (압축 2.6 GB)</td><td data-l="data plane">Linux kernel</td><td data-l="적합한 시험">설정, 프로토콜, 장애 복구, 업그레이드</td><td data-l="한계">buffer, PFC, ECN 이 없다</td></tr><tr><th scope="row">sonic-vpp.img</th><td data-l="구성">가상 머신. VPP 가 packet 을 전달한다</td><td data-l="data plane">VPP</td><td data-l="적합한 시험">ACL, SRv6, packet trimming</td><td data-l="한계">메모리를 더 쓴다(8 GB 로 시험). PFC 와 ECN marking 은 없다</td></tr></tbody></table></div>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>SONiC 프로젝트의 자동 시험도 가상 스위치를 쓴다. <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">sonic-mgmt 의 KVM testbed</a> 는 시험할 SONiC 한 대와 neighbor 역할을 하는 컨테이너를 서버 한 대에서 함께 실행하는 방식이고, T0 구성에 여유 메모리 20 GB 이상이 필요하다.</li><li>같은 역할을 하는 도구로 <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">containerlab</a> 이 있다. 파일 하나로 망을 정의할 수 있어 편리하다. 이 글에서 스크립트를 직접 작성한 이유는 두 가지다. 가상 머신, tap, 케이블의 연결 구조를 직접 확인할 수 있고, 패키지 네 개만 설치하면 된다.</li><li>가상 이미지의 HwSKU 는 Force10-S6000 이고 포트는 40G 32개로 표시된다. HwSKU 와 속도는 표시 값일 뿐이고 실제 속도는 PC 의 CPU 성능에 따라 달라진다.</li></ul></details>
+<p>가상 이미지 세 가지를 비교한다. 이미지마다 시험할 수 있는 범위가 다르다. 이 글에서는 표의 두 번째인 sonic-vs.img 를 사용한다. (VPP 방식에는 컨테이너 하나로 된 <a href="https://github.com/sonic-net/sonic-platform-vpp" target="_blank" rel="noopener">docker-sonic-vpp</a> 도 있다.)</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:49.3em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:7.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">이미지</th><th scope="col">구성</th><th scope="col">data plane</th><th scope="col">적합한 시험</th><th scope="col">한계</th></tr></thead><tbody><tr><th scope="row">docker-sonic-vs</th><td data-l="구성">컨테이너 하나에 모든 프로세스 (압축 235 MB)</td><td data-l="data plane">Linux kernel</td><td data-l="적합한 시험">orchagent 의 동작, 스위치 여러 대의 라우팅</td><td data-l="한계">컨테이너가 분리되어 있지 않아 컨테이너 재시작과 부팅 순서를 확인할 수 없다</td></tr><tr><th scope="row">sonic-vs.img</th><td data-l="구성">가상 머신. 실제 스위치와 같은 컨테이너 구성 (압축 2.6 GB)</td><td data-l="data plane">Linux kernel</td><td data-l="적합한 시험">설정, 프로토콜, 장애 복구, 업그레이드</td><td data-l="한계">buffer, PFC, ECN, QoS marking, CoPP, data plane ACL 이 packet 에 적용되지 않는다. 포트 counter 와 ECMP hash 도 ASIC 이 아니라 kernel 의 것이다</td></tr><tr><th scope="row">sonic-vpp.img</th><td data-l="구성">가상 머신. VPP 가 packet 을 전달한다</td><td data-l="data plane">VPP</td><td data-l="적합한 시험">ACL, SRv6, packet trimming</td><td data-l="한계">8 GiB 를 할당해 시험했다. PFC 와 ECN marking 은 없다</td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>SONiC 프로젝트의 자동 시험도 가상 스위치를 쓴다. <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">sonic-mgmt 의 KVM testbed</a> 는 시험할 SONiC 한 대와 neighbor 역할을 하는 컨테이너를 서버 한 대에서 함께 실행하는 방식이고, T0 구성에 여유 메모리 20 GB 이상이 필요하다.</li><li>같은 역할을 하는 도구로 <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">containerlab</a> 이 있다. 파일 하나로 망을 정의할 수 있어 편리하다. 이 글에서 스크립트를 직접 작성한 이유는 두 가지다. 가상 머신, tap, 케이블의 연결 구조를 직접 확인할 수 있고, Ubuntu 의 패키지만으로 실행된다.</li><li>가상 이미지의 HwSKU 는 Force10-S6000 이다. HwSKU 는 포트의 수, 이름, lane 구성을 정하며, 이 HwSKU 에서는 40G 포트가 32개다. 40G 는 설정 값이고 실제 전달 속도는 PC 의 CPU 성능에 따라 달라진다.</li></ul></details>
 </section>
 <section id="need" aria-labelledby="h-need"><h2 id="h-need">2. 준비</h2>
-<div class="tbl-scroll pin"><table><thead><tr><th scope="col">항목</th><th scope="col">이 글의 구성</th><th scope="col">축소 구성</th></tr></thead><tbody><tr><th scope="row">운영체제</th><td>Ubuntu 24.04 (x86-64), 새로 설치한 상태</td><td>—</td></tr><tr><th scope="row">CPU</th><td>16 vCPU, 스위치마다 4개</td><td>스위치마다 2개도 된다</td></tr><tr><th scope="row">메모리</th><td>40 GB, 스위치마다 최대 6 GB</td><td>스위치마다 4 GB, 전체 16 GB 이상</td></tr><tr><th scope="row">디스크</th><td>약 12 GB (이미지 7.9 GB)</td><td>같다</td></tr><tr><th scope="row">KVM</th><td>필요하다</td><td>PC 가 가상 머신이면 중첩 가상화를 활성화한다</td></tr></tbody></table></div>
-<p>스위치마다 vCPU 2개와 4 GB 로 줄이면 ping 성공까지 147초가 걸렸다. 느리지만 BGP 까지 모두 동작했다. 먼저 KVM 을 사용할 수 있는지 확인한다. <code class="nb" translate="no">/dev/kvm</code> 이 없으면 BIOS 의 가상화 설정(VT-x, AMD-V)부터 확인한다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">항목</th><th scope="col">이 글의 구성</th><th scope="col">축소 구성</th></tr></thead><tbody><tr><th scope="row">운영체제</th><td>Ubuntu 24.04 (x86-64), 새로 설치한 상태</td><td>—</td></tr><tr><th scope="row">CPU</th><td>16 vCPU, 스위치마다 4개</td><td>스위치마다 2개도 된다</td></tr><tr><th scope="row">메모리</th><td>40 GB, 스위치마다 최대 6 GiB</td><td>스위치마다 4 GiB, 전체 20 GB 이상</td></tr><tr><th scope="row">디스크</th><td>약 12 GB (이미지 8.4 GB)</td><td>같다</td></tr><tr><th scope="row">KVM</th><td>필요하다</td><td>PC 가 가상 머신이면 중첩 가상화를 활성화한다</td></tr></tbody></table></div>
+<p>스위치마다 vCPU 2개와 4 GiB 로 줄이면(<code translate="no">CPUS=2 MEM=4G ./fabric.sh</code>) leaf 간 ping 성공까지 98초가 걸렸고 BGP 세션은 모두 수립됐다. 이 시험도 메모리가 40 GB 인 PC 에서 실행했다. 20 GB 는 스위치 네 대의 16 GiB 에 PC 의 운영체제가 쓸 몫을 더한 계산값이다. 먼저 KVM 을 사용할 수 있는지 확인한다. <code class="nb" translate="no">/dev/kvm</code> 이 없으면 BIOS 의 가상화 설정(VT-x, AMD-V)부터 확인한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ls -l /dev/kvm; nproc; free -h | head -2; df -h . | tail -1</b>
-crw-rw---- 1 root kvm 10, 232 Dec 23 20:06 /dev/kvm
+crw-rw---- 1 root kvm 10, 232 Dec 28 02:58 /dev/kvm
 16
                total        used        free      shared  buff/cache   available
-Mem:            39Gi       846Mi        29Gi       1.1Mi       9.4Gi        38Gi
+Mem:            39Gi       835Mi        29Gi       1.1Mi       9.4Gi        38Gi
 /dev/vda1       116G   11G  105G   9% /</pre></div>
-<p>root 로 패키지 네 개를 설치하고, 이미지를 내려받아 압축을 푼다.</p>
+<p>root 로 패키지를 설치하고, 이미지를 내려받아 checksum 을 확인한 뒤 압축을 푼다.</p>
 <div class="filebox"><button type="button" class="copy jsonly" data-copy="c-install" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="c-install" translate="no"><code>apt-get update
-apt-get install -y qemu-system-x86 qemu-utils dnsmasq-base sshpass
+apt-get install -y qemu-system-x86 qemu-utils dnsmasq-base sshpass tcpdump
 </code></pre></div>
 <div class="filebox"><button type="button" class="copy jsonly" data-copy="c-image" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="c-image" translate="no"><code>mkdir -p ~/sonic-lab &amp;&amp; cd ~/sonic-lab
-curl -fL -o sonic-vs.img.gz &quot;https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202611&amp;platform=vs&amp;target=target/sonic-vs.img.gz&quot;
-gunzip sonic-vs.img.gz
+curl -fL -o sonic-vs.img.gz &quot;https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202611&amp;platform=vs&amp;buildId=1316228&amp;target=target/sonic-vs.img.gz&quot;
+echo &quot;a77ab73c6493263bc34a097fb0582c2073cf43f63f0e071fa465c31a4d258daf  sonic-vs.img.gz&quot; | sha256sum -c &amp;&amp; gunzip sonic-vs.img.gz
 </code></pre></div>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ls -lh sonic-vs.img; qemu-img info sonic-vs.img | grep -E &#x27;^(file format|virtual size)&#x27;</b>
--rw-r--r-- 1 root root 7.9G Dec 23 20:09 sonic-vs.img
+-rw-r--r-- 1 root root 7.9G Dec 28 03:01 sonic-vs.img
 file format: qcow2
 virtual size: 16 GiB (17179869184 bytes)</pre></div>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>이 주소는 202611 브랜치에서 가장 최근에 성공한 빌드를 가리킨다. 그래서 내려받는 날짜에 따라 이미지가 다르다. 이 글의 이미지는 build 1316228 이고 압축 파일의 sha256 은 <code>a77ab73c6493263bc34a097fb0582c2073cf43f63f0e071fa465c31a4d258daf</code> 이다.</li><li>각 패키지의 역할: qemu-system-x86 은 가상 머신, qemu-utils 는 디스크 파일, dnsmasq-base 는 관리망의 DHCP, sshpass 는 스위치 로그인에 쓴다.</li><li>Windows 의 WSL2, macOS, ARM PC 에서는 확인하지 않았다. 공식 빌드에서 ARM 용 가상 이미지는 찾지 못했다.</li></ul></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>주소의 <code class="nb" translate="no">buildId</code> 는 이 글에서 사용한 build 1316228 을 지정한다. <code class="nb" translate="no">buildId</code> 를 빼면 202611 브랜치에서 가장 최근에 성공한 빌드를 내려받는다. 지정한 빌드가 서버에서 삭제된 경우에는 최신 빌드를 쓴다. 위의 checksum 은 지정한 빌드의 값이므로 최신 빌드의 검증에는 쓸 수 없고, 결과가 이 글과 다를 수 있다.</li><li>스위치를 만든 뒤에는 sonic-vs.img 를 다른 빌드로 교체하지 않는다. 스위치의 디스크는 이 파일의 변경분만 저장하므로(<a href="https://www.qemu.org/docs/master/tools/qemu-img.html" target="_blank" rel="noopener">qemu-img</a> 의 backing file), 원본이 바뀌면 디스크 내용이 손상된다. 교체하려면 먼저 <code>lab.sh clean</code> 으로 스위치를 삭제한다.</li><li>각 패키지의 역할: qemu-system-x86 은 가상 머신, qemu-utils 는 디스크 파일, dnsmasq-base 는 관리망의 DHCP, sshpass 는 스위치 로그인, tcpdump 는 packet 확인에 쓴다. curl, python3, ssh, ip, tc 는 시험한 Ubuntu 24.04 cloud image 에 이미 설치되어 있었다. minimal 이미지에는 없는 명령이 있으므로 따로 설치한다.</li><li>Windows 의 WSL2, macOS, ARM PC 에서는 확인하지 않았다. 공식 빌드에서 ARM 용 가상 이미지는 찾지 못했다.</li></ul></details>
 </section>
-<section id="files" aria-labelledby="h-files"><h2 id="h-files">3. 파일 네 개</h2>
-<div class="tbl-scroll pin"><table><thead><tr><th scope="col">파일</th><th scope="col">역할</th><th scope="col">실행 위치</th></tr></thead><tbody><tr><th scope="row">lab.sh</th><td>가상 머신을 시작하고, 케이블을 연결하고 분리한다</td><td>PC</td></tr><tr><th scope="row">switch.py</th><td>이미지의 기본 설정을 시험용 최소 설정으로 교체한다</td><td>스위치</td></tr><tr><th scope="row">carrier.py</th><td>포트가 down 되면 스위치의 Linux kernel 에 반영한다 (6절)</td><td>스위치</td></tr><tr><th scope="row">fabric.sh</th><td>위의 세 파일로 스위치 네 대의 망을 구성한다</td><td>PC</td></tr></tbody></table></div>
+<section id="files" aria-labelledby="h-files"><h2 id="h-files">3. 파일 다섯 개</h2>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">파일</th><th scope="col">역할</th><th scope="col">실행 위치</th></tr></thead><tbody><tr><th scope="row">lab.sh</th><td>가상 머신을 시작하고, 케이블을 연결하고 분리한다</td><td>PC</td></tr><tr><th scope="row">switch.py</th><td>이미지의 기본 설정을 시험용 최소 설정으로 교체한다</td><td>스위치</td></tr><tr><th scope="row">carrier.py</th><td>포트가 down 되면 스위치의 Linux kernel 에 반영한다 (6절)</td><td>스위치</td></tr><tr><th scope="row">fabric.sh</th><td>위의 세 파일로 스위치 네 대의 망을 구성한다</td><td>PC</td></tr><tr><th scope="row">cut.sh</th><td>링크를 down 시키고 ping 의 중단 시간과 BGP 세션의 종료 이유를 출력한다 (6절)</td><td>PC</td></tr></tbody></table></div>
 <p>아래 코드 블록 하나가 파일 하나다. <code class="nb" translate="no">~/sonic-lab</code> 에서 블록의 내용을 그대로 붙여 넣으면 파일이 생성된다. 마지막 줄까지 붙여 넣은 뒤 실행 권한을 부여한다.</p>
 <div class="lab"><details class="exact fold"><summary><code class="nb" translate="no">lab.sh</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-lab" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-lab" translate="no"><code>cat &gt; lab.sh &lt;&lt;&#x27;END_OF_LAB&#x27;
 #!/bin/bash
 # lab.sh: SONiC switches as virtual machines on one Linux machine, and the wires between them.   (run as root)
 #   net                     management network 10.80.0.0/24 with DHCP
-#   start NAME N PORTS      switch NAME at 10.80.0.N with PORTS front ports   (N = 11 to 99)
-#   wait NAME...            wait until the switches answer
+#   start NAME N PORTS      switch NAME at 10.80.0.N with PORTS front ports   (N = 11 to 99, PORTS = 1 to 26)
+#   wait NAME...            wait until the switches answer (at most 10 minutes)
 #   sh NAME &#x27;command&#x27;       run a command on a switch
-#   wire A:P B:P            connect port P of A to port P of B
+#   wire A:P B:P            connect port P of A to port P of B; a cable already in one of the two ports is taken out
 #   cut A:P [one]           take the link down at both ends (one: only at A)
 #   join A:P                bring it back
+#   restore                 after a reboot of this machine: network, switches and cables as they were
 #   list | stop NAME | clean
-set -eu
+# Every device it makes has the alias &quot;sonic-lab&quot;. It neither changes nor deletes a device or a process of anybody else.
+set -euo pipefail; shopt -s nullglob
 cd &quot;$(dirname &quot;$0&quot;)&quot;; mkdir -p run
 IMG=${IMG:-$PWD/sonic-vs.img}; CPUS=${CPUS:-4}; MEM=${MEM:-6G}
 die() { echo &quot;$*&quot; &gt;&amp;2; exit 1; }
-tap() { ip link show &quot;$1&quot; &gt; /dev/null 2&gt;&amp;1 || ip tuntap add &quot;$1&quot; mode tap; ip link set &quot;$1&quot; mtu 9216 up; sysctl -qw &quot;net.ipv6.conf.$1.disable_ipv6=1&quot;; }
-qmon() { python3 -c &#x27;import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(sys.argv[2].encode()+b&quot;\n&quot;); time.sleep(.3)&#x27; &quot;run/$1.mon&quot; &quot;$2&quot;; }
+mine() { [ &quot;$(cat &quot;/sys/class/net/$1/ifalias&quot; 2&gt; /dev/null)&quot; = sonic-lab ]; }
+free() { [ ! -e &quot;/sys/class/net/$1&quot; ] || mine &quot;$1&quot; || die &quot;$1 exists and is not a part of this lab&quot;; }
+alive() { local p; p=$(cat &quot;run/$1.pid&quot; 2&gt; /dev/null) &amp;&amp; [[ &quot;$({ tr &#x27;\0&#x27; &#x27; &#x27; &lt; &quot;/proc/$p/cmdline&quot;; } 2&gt; /dev/null)&quot; == *&quot;$PWD/run/$1.pid&quot;* ]]; }      # and not another process with this number
+tap() { free &quot;$1&quot;; [ -e &quot;/sys/class/net/$1&quot; ] || { ip tuntap add &quot;$1&quot; mode tap; ip link set &quot;$1&quot; alias sonic-lab; }
+  ip link set &quot;$1&quot; mtu &quot;$2&quot; up; sysctl -qw &quot;net.ipv6.conf.$1.disable_ipv6=1&quot;; }
+taps() { local d; for d in &quot;/sys/class/net/$1-m&quot; &quot;/sys/class/net/$1-p&quot;*; do ! mine &quot;${d##*/}&quot; || ip link del &quot;${d##*/}&quot;; done; }                       # deletes them
+far() { [ ! -f run/wires ] || awk -v p=&quot;$1&quot; &#x27;$1 == p { print $2 } $2 == p { print $1 }&#x27; run/wires; }                                                # the other end of a cable
+unplug() { local e; for e in &quot;$1&quot; $(far &quot;$1&quot;); do tc qdisc del dev &quot;${e/:/-p}&quot; clsact 2&gt; /dev/null || true; done
+  [ ! -f run/wires ] || { awk -v p=&quot;$1&quot; &#x27;$1 != p &amp;&amp; $2 != p&#x27; run/wires &gt; run/wires.new; mv run/wires.new run/wires; }; }
+light() { local d=${1/:/-p}                                              # A:P on|off: the port of a switch through the monitor of QEMU, the port of a server with ip
+  [ -S &quot;run/${1%%:*}.mon&quot; ] || { [ -e &quot;/sys/class/net/$d&quot; ] || die &quot;no port $1&quot;; ip link set &quot;$d&quot; &quot;$([ &quot;$2&quot; = on ] &amp;&amp; echo up || echo down)&quot;; return; }
+  python3 - &quot;run/${1%%:*}.mon&quot; &quot;p${1##*:}nic&quot; &quot;$2&quot; &lt;&lt;&#x27;X&#x27; || die &quot;$1 was not set to $2&quot;
+import socket, sys
+path, nic, state = sys.argv[1:]
+s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(path)
+def answer():
+    b = b&quot;&quot;
+    while not b.endswith(b&quot;(qemu) &quot;):
+        d = s.recv(4096); b += d
+        if not d: sys.exit(&quot;the monitor closed the connection&quot;)
+    return b
+answer(); s.sendall(f&quot;set_link {nic} {state}\n&quot;.encode())
+sys.exit(f&quot;QEMU has no port {nic}&quot; if b&quot;not found&quot; in answer() else 0)
+X
+}
 
 case ${1:-} in
 net)
-  ip link show mgmt &gt; /dev/null 2&gt;&amp;1 || ip link add mgmt type bridge
+  free mgmt; [ -e /sys/class/net/mgmt ] || { ip link add mgmt type bridge; ip link set mgmt alias sonic-lab; }
   ip addr replace 10.80.0.1/24 dev mgmt; ip link set mgmt up
+  sysctl -qw net.ipv4.conf.mgmt.forwarding=0 net.ipv6.conf.mgmt.disable_ipv6=1                       # nothing is forwarded from the switches to the networks of this machine
   fixed=(); for n in $(seq 11 99); do fixed+=(&quot;--dhcp-host=52:54:00:80:00:$(printf %02x &quot;$n&quot;),10.80.0.$n&quot;); done
-  [ -f run/dnsmasq.pid ] &amp;&amp; kill -0 &quot;$(cat run/dnsmasq.pid)&quot; 2&gt; /dev/null ||
-    dnsmasq --conf-file=/dev/null --port=0 --interface=mgmt --bind-interfaces --dhcp-range=10.80.0.100,10.80.0.199,12h \
-      &quot;${fixed[@]}&quot; --dhcp-leasefile=&quot;$PWD/run/leases&quot; --pid-file=&quot;$PWD/run/dnsmasq.pid&quot;
+  alive dnsmasq || dnsmasq --conf-file=/dev/null --port=0 --interface=mgmt --bind-interfaces --dhcp-range=10.80.0.100,10.80.0.199,12h \
+    &quot;${fixed[@]}&quot; --dhcp-leasefile=&quot;$PWD/run/leases&quot; --pid-file=&quot;$PWD/run/dnsmasq.pid&quot;
   echo &quot;mgmt 10.80.0.1/24, DHCP on&quot; ;;
 start)
-  name=$2; n=$3; ports=$4; hex=$(printf %02x &quot;$n&quot;)
+  name=${2:-}; n=${3:-0}; ports=${4:-0}; new=
+  [[ $name =~ ^[a-z][a-z0-9]{0,9}$ &amp;&amp; $n =~ ^[0-9]+$ &amp;&amp; $ports =~ ^[0-9]+$ ]] &amp;&amp; ((n &gt;= 11 &amp;&amp; n &lt;= 99 &amp;&amp; ports &gt;= 1 &amp;&amp; ports &lt;= 26)) || die &quot;usage: start NAME N PORTS (N 11 to 99, PORTS 1 to 26)&quot;
   [ -f &quot;$IMG&quot; ] || die &quot;no image: $IMG&quot;
-  [ -f &quot;run/$name.pid&quot; ] &amp;&amp; kill -0 &quot;$(cat &quot;run/$name.pid&quot;)&quot; 2&gt; /dev/null &amp;&amp; die &quot;$name is already running&quot;
-  [ -f &quot;run/$name.qcow2&quot; ] || qemu-img create -q -f qcow2 -b &quot;$IMG&quot; -F qcow2 &quot;run/$name.qcow2&quot;
-  tap &quot;$name-m&quot;; ip link set &quot;$name-m&quot; master mgmt mtu 1500
+  ! alive &quot;$name&quot; || die &quot;$name is already running&quot;
+  for f in run/*.ip; do [ &quot;$f&quot; = &quot;run/$name.ip&quot; ] || [ &quot;$(cat &quot;$f&quot;)&quot; != &quot;10.80.0.$n&quot; ] || die &quot;10.80.0.$n belongs to $(basename &quot;$f&quot; .ip)&quot;; done
+  tap &quot;$name-m&quot; 1500; ip link set &quot;$name-m&quot; master mgmt; hex=$(printf %02x &quot;$n&quot;)
   nics=(-netdev &quot;tap,id=m,ifname=$name-m,script=no,downscript=no&quot; -device &quot;virtio-net-pci,netdev=m,mac=52:54:00:80:00:$hex,addr=3&quot;)
   for p in $(seq &quot;$ports&quot;); do
-    tap &quot;$name-p$p&quot;
+    tap &quot;$name-p$p&quot; 9216
     nics+=(-netdev &quot;tap,id=p$p,ifname=$name-p$p,script=no,downscript=no&quot;
            -device &quot;virtio-net-pci,netdev=p$p,id=p${p}nic,mac=52:54:00:$hex:01:$(printf %02x &quot;$p&quot;),host_mtu=9216,addr=$(printf %x $((p + 3)))&quot;)
   done
+  [ -f &quot;run/$name.qcow2&quot; ] || { new=1; qemu-img create -q -f qcow2 -b &quot;$IMG&quot; -F qcow2 &quot;run/$name.qcow2&quot;; }
   qemu-system-x86_64 -name &quot;$name&quot; -enable-kvm -machine pc -cpu host -smp &quot;$CPUS&quot; -m &quot;$MEM&quot; -display none -daemonize \
-    -pidfile &quot;run/$name.pid&quot; -serial &quot;unix:run/$name.con,server,nowait,logfile=run/$name.log&quot; -monitor &quot;unix:run/$name.mon,server,nowait&quot; \
-    -drive &quot;file=run/$name.qcow2,if=virtio,cache=writeback&quot; -device virtio-rng-pci,addr=1e &quot;${nics[@]}&quot;
-  echo &quot;10.80.0.$n&quot; &gt; &quot;run/$name.ip&quot;; echo &quot;$name started, 10.80.0.$n&quot; ;;
+    -pidfile &quot;$PWD/run/$name.pid&quot; -serial &quot;unix:run/$name.con,server,nowait,logfile=run/$name.log&quot; -monitor &quot;unix:run/$name.mon,server,nowait&quot; \
+    -drive &quot;file=run/$name.qcow2,if=virtio,cache=writeback&quot; -device virtio-rng-pci,addr=1e &quot;${nics[@]}&quot; ||
+    { taps &quot;$name&quot;; rm -f run/&quot;$name&quot;.{pid,con,mon,log} ${new:+&quot;run/$name.qcow2&quot;}; die &quot;$name did not start&quot;; }
+  echo &quot;10.80.0.$n&quot; &gt; &quot;run/$name.ip&quot;; echo &quot;$n $ports $CPUS $MEM&quot; &gt; &quot;run/$name.arg&quot;; echo &quot;$name started, 10.80.0.$n&quot; ;;
 sh)
-  name=$2; shift 2
-  exec sshpass -p YourPaSsWoRd ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 &quot;admin@$(cat &quot;run/$name.ip&quot;)&quot; &quot;$@&quot; ;;
+  name=$2; shift 2; [ -f &quot;run/$name.ip&quot; ] || die &quot;no switch $name&quot;
+  exec sshpass -p YourPaSsWoRd ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 \
+    -o ServerAliveInterval=5 -o ServerAliveCountMax=6 &quot;admin@$(cat &quot;run/$name.ip&quot;)&quot; &quot;$@&quot; ;;
 wait)
   shift; t=$SECONDS
-  for name in &quot;$@&quot;; do until ./lab.sh sh &quot;$name&quot; true 2&gt; /dev/null; do sleep 2; done; echo &quot;$name answers after $((SECONDS - t)) s&quot;; done ;;
+  for name in &quot;$@&quot;; do until ./lab.sh sh &quot;$name&quot; true 2&gt; /dev/null; do
+      alive &quot;$name&quot; || die &quot;$name is not running&quot;; ((SECONDS - t &lt; 600)) || die &quot;$name does not answer after 10 minutes: see run/$name.log and run/leases&quot;; sleep 2; done
+    echo &quot;$name answers after $((SECONDS - t)) s&quot;; done ;;
 wire)
-  a=${2/:/-p}; b=${3/:/-p}
-  for d in &quot;$a&quot; &quot;$b&quot;; do tc qdisc replace dev &quot;$d&quot; clsact; tc filter del dev &quot;$d&quot; ingress 2&gt; /dev/null || true; done
-  tc filter add dev &quot;$a&quot; ingress matchall action mirred egress redirect dev &quot;$b&quot;
-  tc filter add dev &quot;$b&quot; ingress matchall action mirred egress redirect dev &quot;$a&quot;
-  echo &quot;$2 $3&quot; &gt;&gt; run/wires; echo &quot;$a &lt;-&gt; $b&quot; ;;
+  a=${2/:/-p}; b=${3/:/-p}; for d in &quot;$a&quot; &quot;$b&quot;; do [ -e &quot;/sys/class/net/$d&quot; ] || die &quot;no port $d&quot;; done
+  unplug &quot;$2&quot;; unplug &quot;$3&quot;; echo &quot;$2 $3&quot; &gt;&gt; run/wires
+  tc qdisc add dev &quot;$a&quot; clsact &amp;&amp; tc qdisc add dev &quot;$b&quot; clsact &amp;&amp;
+    tc filter add dev &quot;$a&quot; ingress matchall action mirred egress redirect dev &quot;$b&quot; &amp;&amp;
+    tc filter add dev &quot;$b&quot; ingress matchall action mirred egress redirect dev &quot;$a&quot; || { unplug &quot;$2&quot;; die &quot;$2 and $3 are not connected&quot;; }
+  echo &quot;$a &lt;-&gt; $b&quot; ;;
 cut | join)
-  ends=$2; [ &quot;${3:-}&quot; = one ] || ends=$(grep -wE &quot;$2&quot; run/wires | tail -1); state=off; [ &quot;$1&quot; = join ] &amp;&amp; state=on
-  for e in $ends; do qmon &quot;${e%%:*}&quot; &quot;set_link p${e##*:}nic $state&quot; &amp; echo &quot;$e $state&quot;; done; wait ;;
+  state=off; [ &quot;$1&quot; = join ] &amp;&amp; state=on; ends=$2; jobs=(); bad=
+  [ &quot;${3:-}&quot; = one ] || { other=$(far &quot;$2&quot;); [ -n &quot;$other&quot; ] || die &quot;no cable in $2&quot;; ends=&quot;$2 $other&quot;; }
+  for e in $ends; do light &quot;$e&quot; $state &amp; jobs+=($!); done
+  for j in &quot;${jobs[@]}&quot;; do wait &quot;$j&quot; || bad=1; done; [ -z &quot;$bad&quot; ] || exit 1
+  for e in $ends; do echo &quot;$e $state&quot;; done ;;
+restore)
+  ./lab.sh net
+  for f in run/*.arg; do name=$(basename &quot;$f&quot; .arg); read -r n ports CPUS MEM &lt; &quot;$f&quot;; alive &quot;$name&quot; || CPUS=$CPUS MEM=$MEM ./lab.sh start &quot;$name&quot; &quot;$n&quot; &quot;$ports&quot;; done
+  mapfile -t wires &lt; &lt;(cat run/wires 2&gt; /dev/null || true)
+  for w in &quot;${wires[@]}&quot;; do read -r a b &lt;&lt;&lt; &quot;$w&quot;; if [ -e &quot;/sys/class/net/${a/:/-p}&quot; ] &amp;&amp; [ -e &quot;/sys/class/net/${b/:/-p}&quot; ]; then ./lab.sh wire &quot;$a&quot; &quot;$b&quot;; else echo &quot;$a - $b: no such port now&quot;; fi; done ;;
 list)
-  for f in run/*.pid; do n=$(basename &quot;$f&quot; .pid); [ &quot;$n&quot; = dnsmasq ] &amp;&amp; continue
-    printf &#x27;%-8s %-12s %s\n&#x27; &quot;$n&quot; &quot;$(cat &quot;run/$n.ip&quot;)&quot; &quot;$(ps -o etime=,pcpu=,rss= -p &quot;$(cat &quot;$f&quot;)&quot; | awk &#x27;{printf &quot;up %s, cpu %s %%, memory %.1f GB&quot;, $1, $2, $3 / 1048576}&#x27;)&quot;; done ;;
+  for f in run/*.ip; do n=$(basename &quot;$f&quot; .ip); if alive &quot;$n&quot;; then
+    printf &#x27;%-8s %-12s %s\n&#x27; &quot;$n&quot; &quot;$(cat &quot;$f&quot;)&quot; &quot;$(ps -o etime=,pcpu=,rss= -p &quot;$(cat &quot;run/$n.pid&quot;)&quot; | awk &#x27;{printf &quot;up %s, cpu %s %%, memory %.1f GiB&quot;, $1, $2, $3 / 1048576}&#x27;)&quot;
+    else printf &#x27;%-8s %-12s stopped\n&#x27; &quot;$n&quot; &quot;$(cat &quot;$f&quot;)&quot;; fi; done ;;
 stop)
-  kill &quot;$(cat &quot;run/$2.pid&quot;)&quot;; while kill -0 &quot;$(cat &quot;run/$2.pid&quot; 2&gt; /dev/null)&quot; 2&gt; /dev/null; do sleep 0.5; done; rm -f &quot;run/$2.pid&quot;; echo &quot;$2 stopped&quot; ;;
+  alive &quot;$2&quot; || die &quot;$2 is not running&quot;
+  kill &quot;$(cat &quot;run/$2.pid&quot;)&quot;; while alive &quot;$2&quot;; do sleep 0.5; done; rm -f &quot;run/$2.pid&quot;; echo &quot;$2 stopped&quot; ;;
 clean)
-  for f in run/*.pid; do [ -f &quot;$f&quot; ] &amp;&amp; kill &quot;$(cat &quot;$f&quot;)&quot; 2&gt; /dev/null || true; done; sleep 2
-  for f in run/*.ip; do [ -f &quot;$f&quot; ] || continue; n=$(basename &quot;$f&quot; .ip)
-    for d in $(ls /sys/class/net | grep -E &quot;^$n-(m|p[0-9]+)$&quot; || true); do ip link del &quot;$d&quot;; done; done
-  ip link del mgmt 2&gt; /dev/null || true; rm -rf run; echo clean ;;
+  for f in run/*.pid; do n=$(basename &quot;$f&quot; .pid); ! alive &quot;$n&quot; || { kill &quot;$(cat &quot;$f&quot;)&quot;; while alive &quot;$n&quot;; do sleep 0.2; done; }; done
+  for h in $(cat run/hosts 2&gt; /dev/null || true); do ip netns del &quot;$h&quot; 2&gt; /dev/null || true; done                                                      # the servers of refnet.sh
+  for d in /sys/class/net/*; do ! mine &quot;${d##*/}&quot; || ip link del &quot;${d##*/}&quot;; done
+  rm -rf run; echo clean ;;
 *) grep &#x27;^# &#x27; &quot;$0&quot; | cut -c3- ;;
 esac
 END_OF_LAB
@@ -275,60 +317,121 @@ END_OF_SWITCH
 </code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">carrier.py</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-carrier" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-carrier" translate="no"><code>cat &gt; carrier.py &lt;&lt;&#x27;END_OF_CARRIER&#x27;
 #!/usr/bin/env python3
 &quot;&quot;&quot;carrier.py: tells the Linux kernel when a port goes down. A real switch does this by itself; the virtual image does not,
-so BGP would notice a cut link only when its hold time runs out.   (runs on every switch as a service)&quot;&quot;&quot;
-import redis
+so BGP would notice a cut link only when its hold time runs out.   (runs on every switch as a service)
+usage: carrier.py install     makes the service of it, now and at every start (as root)&quot;&quot;&quot;
+import errno
+import subprocess
+import sys
+import time
 
-db = redis.Redis(unix_socket_path=&quot;/var/run/redis/redis.sock&quot;, db=0, decode_responses=True)      # 0 = APPL_DB
-bell = db.pubsub()
-bell.psubscribe(&quot;__keyspace@0__:PORT_TABLE:Ethernet*&quot;)
-while True:
-    note = bell.get_message(timeout=5)                                                            # a port changed; every 5 s look at all of them
-    ports = [note[&quot;channel&quot;].split(&quot;:&quot;)[-1]] if note and note[&quot;type&quot;] == &quot;pmessage&quot; else [k.split(&quot;:&quot;)[1] for k in db.keys(&quot;PORT_TABLE:Ethernet*&quot;)]
-    for port in ports:
-        want = &quot;1&quot; if db.hget(&quot;PORT_TABLE:&quot; + port, &quot;oper_status&quot;) == &quot;up&quot; else &quot;0&quot;
-        try:
-            with open(f&quot;/sys/class/net/{port}/carrier&quot;, &quot;r+&quot;) as f:
-                if f.read().strip() != want:
-                    f.seek(0)
-                    f.write(want)
-                    f.flush()
-                    print(port, &quot;up&quot; if want == &quot;1&quot; else &quot;down&quot;, flush=True)
-        except OSError:
-            pass                                                                                  # the port does not exist yet, or is shut down
+UNIT = f&quot;&quot;&quot;[Unit]
+After=database.service
+StartLimitIntervalSec=0
+[Service]
+ExecStart=/usr/bin/python3 {__file__}
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+&quot;&quot;&quot;
+
+
+def follow():
+    import redis
+    db = redis.Redis(unix_socket_path=&quot;/var/run/redis/redis.sock&quot;, db=0, decode_responses=True)      # 0 = APPL_DB
+    bell, scan = db.pubsub(), 0.0
+    bell.psubscribe(&quot;__keyspace@0__:PORT_TABLE:Ethernet*&quot;)
+    while True:
+        note = bell.get_message(timeout=1)
+        if time.monotonic() &gt;= scan:                                          # every 5 s all ports, however many changes there are
+            ports, scan = [k.split(&quot;:&quot;)[1] for k in db.scan_iter(&quot;PORT_TABLE:Ethernet*&quot;)], time.monotonic() + 5
+        elif note and note[&quot;type&quot;] == &quot;pmessage&quot;:
+            ports = [note[&quot;channel&quot;].split(&quot;:&quot;)[-1]]
+        else:
+            continue
+        for port in ports:
+            want = {&quot;up&quot;: &quot;1&quot;, &quot;down&quot;: &quot;0&quot;}.get(db.hget(&quot;PORT_TABLE:&quot; + port, &quot;oper_status&quot;))
+            if want is None:                                                  # the port has no state yet: change nothing
+                continue
+            try:
+                with open(f&quot;/sys/class/net/{port}/carrier&quot;, &quot;r+&quot;) as f:
+                    if f.read().strip() != want:
+                        f.seek(0)
+                        f.write(want)
+                        f.flush()
+                        print(port, &quot;up&quot; if want == &quot;1&quot; else &quot;down&quot;, flush=True)
+            except OSError as e:
+                if e.errno not in (errno.ENOENT, errno.EINVAL):               # no such port in the kernel yet, or it is shut down
+                    raise
+
+
+if sys.argv[1:] == [&quot;install&quot;]:
+    with open(&quot;/etc/systemd/system/carrier.service&quot;, &quot;w&quot;) as f:
+        f.write(UNIT)
+    for c in (&quot;daemon-reload&quot;, &quot;enable carrier&quot;, &quot;restart carrier&quot;, &quot;is-active --quiet carrier&quot;):
+        subprocess.run([&quot;systemctl&quot;, *c.split()], check=True, stderr=subprocess.DEVNULL if c.startswith(&quot;enable&quot;) else None)
+else:
+    follow()
 END_OF_CARRIER
 </code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">fabric.sh</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-fabric" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-fabric" translate="no"><code>cat &gt; fabric.sh &lt;&lt;&#x27;END_OF_FABRIC&#x27;
 #!/bin/bash
-# fabric.sh: two leaves, two spines, BGP between them.   (run as root, after the image is in place)
-set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
+# fabric.sh: makes two leaves, two spines and BGP between them.   (run as root, once, after the image is in place)
+set -euo pipefail; cd &quot;$(dirname &quot;$0&quot;)&quot;
+die() { echo &quot;$*&quot; &gt;&amp;2; exit 1; }
+[ ! -e run/leaf1.qcow2 ] || die &quot;the switches exist already. &#x27;./lab.sh restore&#x27; starts them as they are, &#x27;./lab.sh clean&#x27; deletes them.&quot;
 ./lab.sh net
 ./lab.sh start leaf1 11 10; ./lab.sh start leaf2 12 10; ./lab.sh start spine1 21 4; ./lab.sh start spine2 22 4
 ./lab.sh wire leaf1:1 spine1:1; ./lab.sh wire leaf1:2 spine2:1      # Ethernet0 and Ethernet4 of leaf1
 ./lab.sh wire leaf2:1 spine1:2; ./lab.sh wire leaf2:2 spine2:2      # Ethernet0 and Ethernet4 of leaf2
 ./lab.sh wire leaf1:3 leaf2:3;  ./lab.sh wire leaf1:4 leaf2:4       # two links between the leaves, for LACP later
 ./lab.sh wait leaf1 leaf2 spine1 spine2
-unit=&#x27;[Unit]\nAfter=database.service\n[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/carrier.py\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n&#x27;
 setup() { local sw=$1; shift
   ./lab.sh sh &quot;$sw&quot; &#x27;cat &gt; switch.py&#x27; &lt; switch.py; ./lab.sh sh &quot;$sw&quot; &#x27;sudo tee /usr/local/bin/carrier.py &gt; /dev/null&#x27; &lt; carrier.py
-  ./lab.sh sh &quot;$sw&quot; &quot;printf &#x27;$unit&#x27; | sudo tee /etc/systemd/system/carrier.service &gt; /dev/null; sudo systemctl enable --now carrier &gt; /dev/null 2&gt;&amp;1&quot;
-  ./lab.sh sh &quot;$sw&quot; &quot;sudo cp -n /etc/sonic/config_db.json /etc/sonic/config_db.json.orig; sudo python3 switch.py $sw $* &amp;&amp; sudo config reload -y -f &gt; reload.log 2&gt;&amp;1&quot;; }
-setup leaf1  65011 10.0.0.11 Ethernet0=10.1.11.1/31=10.1.11.0=65020=spine1 Ethernet4=10.1.12.1/31=10.1.12.0=65020=spine2 &amp;
-setup leaf2  65012 10.0.0.12 Ethernet0=10.1.21.1/31=10.1.21.0=65020=spine1 Ethernet4=10.1.22.1/31=10.1.22.0=65020=spine2 &amp;
-setup spine1 65020 10.0.0.21 Ethernet0=10.1.11.0/31=10.1.11.1=65011=leaf1  Ethernet4=10.1.21.0/31=10.1.21.1=65012=leaf2 &amp;
-setup spine2 65020 10.0.0.22 Ethernet0=10.1.12.0/31=10.1.12.1=65011=leaf1  Ethernet4=10.1.22.0/31=10.1.22.1=65012=leaf2 &amp;
-wait
-until [ &quot;$(./lab.sh sh leaf1 &quot;vtysh -c &#x27;show bgp ipv4 unicast summary&#x27;&quot; 2&gt; /dev/null | grep -c &#x27; spine&#x27;)&quot; = 2 ] &amp;&amp;
-      ./lab.sh sh leaf1 &#x27;ping -c 1 -W 1 -I 10.0.0.11 10.0.0.12&#x27; &gt; /dev/null 2&gt;&amp;1; do sleep 2; done
+  ./lab.sh sh &quot;$sw&quot; &quot;sudo python3 /usr/local/bin/carrier.py install &amp;&amp; sudo cp /etc/sonic/config_db.json /etc/sonic/config_db.json.orig &amp;&amp;
+    sudo python3 switch.py $sw $* &amp;&amp; sudo config reload -y -f &gt; reload.log 2&gt;&amp;1&quot;; }
+jobs=()
+setup leaf1  65011 10.0.0.11 Ethernet0=10.1.11.1/31=10.1.11.0=65020=spine1 Ethernet4=10.1.12.1/31=10.1.12.0=65020=spine2 &amp; jobs+=($!)
+setup leaf2  65012 10.0.0.12 Ethernet0=10.1.21.1/31=10.1.21.0=65020=spine1 Ethernet4=10.1.22.1/31=10.1.22.0=65020=spine2 &amp; jobs+=($!)
+setup spine1 65020 10.0.0.21 Ethernet0=10.1.11.0/31=10.1.11.1=65011=leaf1  Ethernet4=10.1.21.0/31=10.1.21.1=65012=leaf2 &amp; jobs+=($!)
+setup spine2 65020 10.0.0.22 Ethernet0=10.1.12.0/31=10.1.12.1=65011=leaf1  Ethernet4=10.1.22.0/31=10.1.22.1=65012=leaf2 &amp; jobs+=($!)
+bad=; for j in &quot;${jobs[@]}&quot;; do wait &quot;$j&quot; || bad=1; done; [ -z &quot;$bad&quot; ] || die &quot;a switch was not configured: see above, and reload.log on the switch&quot;
+up() { [ &quot;$(./lab.sh sh &quot;$1&quot; &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; 2&gt; /dev/null | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; }
+until up leaf1 &amp;&amp; up leaf2 &amp;&amp; up spine1 &amp;&amp; up spine2 &amp;&amp;                                                   # all four sessions, seen from both ends
+      [ &quot;$(./lab.sh sh leaf1 &#x27;ip route show 10.0.0.12&#x27; | grep -c &#x27;dev Ethernet[04] &#x27;)&quot; = 2 ] &amp;&amp;           # a path over each spine
+      ./lab.sh sh leaf1 &#x27;ping -c 1 -W 1 -I 10.0.0.11 10.0.0.12&#x27; &gt; /dev/null; do
+  [ $SECONDS -lt 900 ] || die &quot;BGP is not complete after 15 minutes: &#x27;./lab.sh sh leaf1 \&quot;show ip bgp summary\&quot;&#x27;, the same on the others&quot;; sleep 2; done
 echo &quot;leaf1 reaches leaf2 after $SECONDS s&quot;
 END_OF_FABRIC
+</code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">cut.sh</code> 전체 보기</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cut" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-cut" translate="no"><code>cat &gt; cut.sh &lt;&lt;&#x27;END_OF_CUT&#x27;
+#!/bin/bash
+# cut.sh N END   leaf1 pings leaf2 every 0.02 s; then the cable between leaf1 and spineN is cut at both ends (END = both) or at one end only (leaf, spine).
+#                Prints the way of the packets before the cut, the longest time without a reply, and why each end closed its BGP session.   (run as root)
+set -euo pipefail; cd &quot;$(dirname &quot;$0&quot;)&quot;
+case &quot;${1:-}-${2:-}&quot; in [12]-both) at=&quot;leaf1:$1&quot; ;; [12]-leaf) at=&quot;leaf1:$1 one&quot; ;; [12]-spine) at=&quot;spine$1:1 one&quot; ;; *) grep &#x27;^# &#x27; &quot;$0&quot; | cut -c3-; exit 1 ;; esac
+way() { local n; for n in 1 2; do                                         # on which cable do these packets leave the leaf? 8: the requests, 0: the replies
+  ! timeout 1 tcpdump -nn --immediate-mode -c 1 -i &quot;$1-p$n&quot; -Q in &quot;icmp[0] = $2&quot; &gt; /dev/null 2&gt;&amp;1 || echo &quot;spine$n&quot;; done; }
+why() { ./lab.sh sh &quot;$1&quot; &quot;vtysh -c &#x27;show bgp summary failed&#x27;&quot; | awk &#x27;/^10\./ { sub(/^.*:[0-9][0-9] /, &quot;&quot;); sub(/ \(n\/a\)/, &quot;&quot;); print; n++ } END { if (n != 1) print n + 0 &quot; sessions down&quot; }&#x27;; }
+up() { [ &quot;$(./lab.sh sh &quot;$1&quot; &quot;vtysh -c &#x27;show bgp ipv4 unicast summary json&#x27;&quot; 2&gt; /dev/null | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; }
+./lab.sh sh leaf1 &#x27;ping -n -D -i 0.02 -w 22 -I 10.0.0.11 10.0.0.12&#x27; &gt; run/ping &amp; ping=$!; sleep 1
+out=$(way leaf1 8); back=$(way leaf2 0)
+[[ $out-$back =~ ^spine[12]-spine[12]$ ]] || { echo &quot;no clear way: requests by [$out], replies by [$back]. Are all sessions up?&quot; &gt;&amp;2; exit 1; }
+sleep $((RANDOM % 3)).$((RANDOM % 10))                       # 0 to 2.9 s: at any moment between two KEEPALIVEs
+trap &#x27;./lab.sh join $at &gt; /dev/null&#x27; EXIT                               # whatever happens, the cable is back at the end
+./lab.sh cut $at &gt; /dev/null; wait $ping; reasons=&quot;leaf1: $(why leaf1) | spine$1: $(why &quot;spine$1&quot;)&quot;; trap - EXIT; ./lab.sh join $at &gt; /dev/null
+awk -v a=&quot;leaf1-spine$1 cut, $2 | requests by $out, replies by $back&quot; -v z=&quot;$reasons&quot; &#x27;
+  / time=/ { t = substr($1, 2) + 0; if (!n) first = t; if (last &amp;&amp; t - last &gt; gap) gap = t - last; last = t; n++ }
+  END { if (last &lt; first + 20) { print a &quot; | no reply until the end of the test: not recovered&quot;; exit 1 }; printf &quot;%s | %.2f s without a reply | %s\n&quot;, a, gap, z }&#x27; run/ping
+for i in $(seq 60); do if up leaf1 &amp;&amp; up &quot;spine$1&quot;; then sleep 2; exit; fi; sleep 1; done; echo &quot;the BGP sessions are not back after a minute&quot; &gt;&amp;2; exit 1
+END_OF_CUT
 </code></pre></div></details>
-<div class="filebox"><button type="button" class="copy jsonly" data-copy="c-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="c-chmod" translate="no"><code>chmod +x lab.sh fabric.sh
+<div class="filebox"><button type="button" class="copy jsonly" data-copy="c-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="c-chmod" translate="no"><code>chmod +x *.sh
 </code></pre></div></div>
 <p><code class="nb" translate="no">lab.sh start</code> 의 주요 동작은 네 가지다.</p>
-<ol class="steps"><li><b>원본 이미지는 하나만 둔다.</b> 스위치마다 바뀐 부분만 저장하는 overlay 디스크를 만들기 때문에 네 대를 실행해도 이미지를 네 번 복사하지 않는다.</li><li><b>첫 번째 NIC 가 management 포트 eth0 이 된다.</b> 두 번째 NIC 부터 eth1, eth2 … 가 되고, SONiC 에서는 각각 Ethernet0, Ethernet4 … 에 대응한다. 그래서 <code class="nb" translate="no">leaf1:1</code> 은 Ethernet0, <code class="nb" translate="no">leaf1:2</code> 는 Ethernet4 다.</li><li><b>management IP 는 MAC 주소로 정해진다.</b> MAC 의 마지막 byte 가 0b(10진수 11)이면 DHCP 가 10.80.0.11 을 할당한다. 스위치를 다시 생성해도 주소가 같다.</li><li><b>tap 의 MTU 를 9216 으로 설정한다.</b> SONiC 포트의 기본 MTU 가 9100 이라서, tap 이 1500 이면 큰 packet 만 drop 되어 원인을 찾기 어렵다.</li></ol>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>포트 번호가 4씩 커지는 것은 40G 포트 하나가 lane 4개를 쓰기 때문이다. 가상 이미지에서 eth1 과 lane 의 대응은 HwSKU 디렉터리의 <code class="nb" translate="no">lanemap.ini</code> 에 있다.</li><li>로그인 계정은 admin / YourPaSsWoRd 이고 SONiC 소스의 기본값이다. 이 망은 PC 밖으로 연결되지 않으므로 그대로 썼다. 실제 장비에서는 즉시 변경해야 한다.</li><li><code class="nb" translate="no">switch.py</code> 는 이미지에 포함된 예제 설정(포트 32개의 IP 와 BGP neighbor)을 삭제하고 필요한 링크만 설정한다. keepalive 3초와 hold time 9초도 여기에서 설정한다.</li></ul></details>
+<ol class="steps"><li><b>원본 이미지는 하나만 둔다.</b> 스위치마다 바뀐 부분만 저장하는 overlay 디스크를 만들기 때문에 네 대를 실행해도 이미지를 네 번 복사하지 않는다.</li><li><b>첫 번째 NIC 가 management 포트 eth0 이 된다.</b> 두 번째 NIC 부터 eth1, eth2 … 가 되고, SONiC 에서는 각각 Ethernet0, Ethernet4 … 에 대응한다. 그래서 <code class="nb" translate="no">leaf1:1</code> 은 Ethernet0, <code class="nb" translate="no">leaf1:2</code> 는 Ethernet4 다.</li><li><b>management IP 는 MAC 주소로 정해진다.</b> MAC 의 마지막 byte 가 0b(10진수 11)이면 DHCP 가 10.80.0.11 을 할당한다. 스위치를 다시 생성해도 주소가 같다.</li><li><b>포트의 최대 MTU 를 9216 으로 설정한다.</b> QEMU 의 <code class="nb" translate="no">host_mtu</code> 는 가상 머신의 NIC 에 설정할 수 있는 <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/net/virtio_net.c" target="_blank" rel="noopener">MTU 의 상한</a>이다. SONiC 포트의 기본 MTU 가 9100 이므로 그보다 커야 한다.</li></ol>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>포트 번호가 4씩 커지는 것은 40G 포트 하나가 lane 4개를 쓰기 때문이다. 가상 이미지에서 eth1 과 lane 의 대응은 HwSKU 디렉터리의 <code class="nb" translate="no">lanemap.ini</code> 에 있다.</li><li>로그인 계정은 admin / YourPaSsWoRd 이고 SONiC 소스의 기본값이다. 관리 bridge 에는 스위치의 tap 만 연결되고 PC 는 이 망의 packet 을 다른 망으로 forwarding 하지 않으므로(<code translate="no">net.ipv4.conf.mgmt.forwarding=0</code>) 그대로 썼다. 스위치에서 PC 자체의 서비스에는 접속할 수 있다. PC 가 10.80.0.0/24 대역을 이미 사용하고 있으면 관리망이 그 경로를 대체하므로 먼저 겹치지 않는지 확인한다. 실제 장비에서는 즉시 변경해야 한다.</li><li><code class="nb" translate="no">switch.py</code> 는 이미지에 포함된 예제 설정(포트 32개의 IP 와 BGP neighbor)을 삭제하고 필요한 링크만 설정한다. keepalive 3초와 hold time 9초도 여기에서 설정한다. spine 의 장비 종류를 LeafRouter 로 설정하는 것은 이 가상 이미지의 문제(8절)를 피하기 위한 조치이며 실제 장비에 적용하는 설정이 아니다.</li></ul></details>
 </section>
 <section id="run" aria-labelledby="h-run"><h2 id="h-run">4. 실행</h2>
-<p>명령은 하나다. leaf1 에서 leaf2 의 loopback 으로 ping 이 성공하면 종료한다.</p>
+<p>명령은 하나다. BGP 세션이 네 스위치에서 모두 수립되고, leaf1 에 leaf2 의 loopback 으로 가는 경로가 두 개 생기고, 그 주소로 ping 이 성공하면 종료한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./fabric.sh</b>
 mgmt 10.80.0.1/24, DHCP on
 leaf1 started, 10.80.0.11
@@ -341,23 +444,23 @@ leaf2-p1 &lt;-&gt; spine1-p2
 leaf2-p2 &lt;-&gt; spine2-p2
 leaf1-p3 &lt;-&gt; leaf2-p3
 leaf1-p4 &lt;-&gt; leaf2-p4
-leaf1 answers after 40 s
-leaf2 answers after 41 s
-spine1 answers after 42 s
-spine2 answers after 43 s
+leaf1 answers after 41 s
+leaf2 answers after 42 s
+spine1 answers after 43 s
+spine2 answers after 44 s
+spine1 ports: Ethernet0, Ethernet4 neighbors: 2
 spine2 ports: Ethernet0, Ethernet4 neighbors: 2
 leaf2 ports: Ethernet0, Ethernet4 neighbors: 2
-spine1 ports: Ethernet0, Ethernet4 neighbors: 2
 leaf1 ports: Ethernet0, Ethernet4 neighbors: 2
 leaf1 reaches leaf2 after 90 s</pre></div>
-<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 538" role="img" aria-label="관리망, 가상 머신, 케이블, 설정, BGP 순서의 sequence diagram" style="min-width:780px"><defs><marker id="ah-fab" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="170.0" y="20.0" class="t tb keep" text-anchor="middle">fabric.sh</text><text x="170.0" y="38.0" class="tm keep" text-anchor="middle">PC</text><line x1="170" y1="46" x2="170" y2="530" class="life"/><text x="340.0" y="20.0" class="t tb keep" text-anchor="middle">dnsmasq</text><text x="340.0" y="38.0" class="tm keep" text-anchor="middle">PC</text><line x1="340" y1="46" x2="340" y2="530" class="life"/><text x="540.0" y="20.0" class="t tb keep" text-anchor="middle">QEMU</text><text x="540.0" y="38.0" class="tm keep" text-anchor="middle">스위치 4대</text><line x1="540" y1="46" x2="540" y2="530" class="life"/><text x="760.0" y="20.0" class="t tb keep" text-anchor="middle">SONiC</text><text x="760.0" y="38.0" class="tm keep" text-anchor="middle">스위치 안</text><line x1="760" y1="46" x2="760" y2="530" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">장비와 케이블</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0 s</text><line x1="174.0" y1="111.0" x2="336.0" y2="111.0" class="ar" marker-end="url(#ah-fab)"/><text x="255.0" y="104.0" class="t" text-anchor="middle">관리망과 DHCP</text><text x="255.0" y="126.0" class="tm sm" text-anchor="middle">lab.sh net</text><text x="14.0" y="161.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="157.0" x2="536.0" y2="157.0" class="ar" marker-end="url(#ah-fab)"/><rect x="278.3" y="139.0" width="153.4" height="14" class="bg"/><text x="355.0" y="150.0" class="t" text-anchor="middle">tap 을 만들고 가상 머신 시작</text><rect x="318.0" y="161.0" width="74.0" height="14" class="bg"/><text x="355.0" y="172.0" class="tm sm" text-anchor="middle">lab.sh start</text><text x="14.0" y="207.0" class="t tn" text-anchor="start"></text><rect x="84.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx task"/><text x="170.0" y="199.0" class="t" text-anchor="middle">포트끼리 연결</text><text x="170.0" y="215.0" class="tm sm" text-anchor="middle">lab.sh wire</text><text x="14.0" y="253.0" class="t tn" text-anchor="start"></text><line x1="536.0" y1="249.0" x2="344.0" y2="249.0" class="ar" marker-end="url(#ah-fab)"/><text x="440.0" y="242.0" class="t" text-anchor="middle">eth0 의 IP 요청</text><text x="440.0" y="264.0" class="tm sm" text-anchor="middle">MAC 별 고정 IP</text><text x="14.0" y="299.0" class="t tn" text-anchor="start">40 s</text><line x1="174.0" y1="295.0" x2="756.0" y2="295.0" class="ar" marker-end="url(#ah-fab)"/><rect x="426.2" y="277.0" width="77.6" height="14" class="bg"/><text x="465.0" y="288.0" class="t" text-anchor="middle">ssh 응답 확인</text><rect x="430.9" y="299.0" width="68.1" height="14" class="bg"/><text x="465.0" y="310.0" class="tm sm" text-anchor="middle">lab.sh wait</text><rect x="8" y="318" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="332.0" class="t tb sm keep" text-anchor="start">설정</text><text x="14.0" y="371.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="367.0" x2="756.0" y2="367.0" class="ar" marker-end="url(#ah-fab)"/><rect x="429.8" y="349.0" width="70.4" height="14" class="bg"/><text x="465.0" y="360.0" class="t" text-anchor="middle">carrier.py</text><rect x="370.0" y="371.0" width="190.0" height="14" class="bg"/><text x="465.0" y="382.0" class="tm sm" text-anchor="middle">포트 상태를 kernel 에 전달하는 서비스</text><text x="14.0" y="417.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="413.0" x2="756.0" y2="413.0" class="ar" marker-end="url(#ah-fab)"/><rect x="433.0" y="395.0" width="64.0" height="14" class="bg"/><text x="465.0" y="406.0" class="t" text-anchor="middle">switch.py</text><rect x="376.1" y="417.0" width="177.7" height="14" class="bg"/><text x="465.0" y="428.0" class="tm sm" text-anchor="middle">config_db.json 을 시험용으로 변경</text><text x="14.0" y="463.0" class="t tn" text-anchor="start"></text><rect x="674.0" y="439.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="455.0" class="t" text-anchor="middle">config reload</text><text x="760.0" y="471.0" class="tm sm" text-anchor="middle">모든 컨테이너를 다시 시작</text><text x="14.0" y="509.0" class="t tn" text-anchor="start">90 s</text><rect x="674.0" y="485.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="501.0" class="t" text-anchor="middle">BGP 수립, ping 성공</text><text x="760.0" y="517.0" class="tm sm" text-anchor="middle">leaf1 → leaf2</text></svg></div><figcaption>그림 2. fabric.sh 의 실행 순서. 시간은 위 실행에서 측정한 값이다.</figcaption></figure>
-<p>스위치의 상태, LLDP neighbor, BGP 를 차례로 확인한다. lldp 컨테이너는 부팅 1분 30초 뒤에 시작하고 LLDPDU 를 30초 간격으로 송신한다. 그래서 fabric.sh 가 끝나고 1~2분이 지나야 neighbor 네 개가 모두 표시된다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 538" role="img" aria-label="관리망, 가상 머신, 케이블, 설정, BGP 순서의 sequence diagram" style="min-width:780px"><defs><marker id="ah-fab" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="170.0" y="20.0" class="t tb keep" text-anchor="middle">fabric.sh</text><text x="170.0" y="38.0" class="tm keep" text-anchor="middle">PC</text><line x1="170" y1="46" x2="170" y2="530" class="life"/><text x="340.0" y="20.0" class="t tb keep" text-anchor="middle">dnsmasq</text><text x="340.0" y="38.0" class="tm keep" text-anchor="middle">PC</text><line x1="340" y1="46" x2="340" y2="530" class="life"/><text x="540.0" y="20.0" class="t tb keep" text-anchor="middle">QEMU</text><text x="540.0" y="38.0" class="tm keep" text-anchor="middle">스위치 4대</text><line x1="540" y1="46" x2="540" y2="530" class="life"/><text x="760.0" y="20.0" class="t tb keep" text-anchor="middle">SONiC</text><text x="760.0" y="38.0" class="tm keep" text-anchor="middle">스위치 안</text><line x1="760" y1="46" x2="760" y2="530" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">장비와 케이블</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0 s</text><line x1="174.0" y1="111.0" x2="336.0" y2="111.0" class="ar" marker-end="url(#ah-fab)"/><text x="255.0" y="104.0" class="t" text-anchor="middle">관리망과 DHCP</text><text x="255.0" y="126.0" class="tm sm" text-anchor="middle">lab.sh net</text><text x="14.0" y="161.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="157.0" x2="536.0" y2="157.0" class="ar" marker-end="url(#ah-fab)"/><rect x="278.3" y="139.0" width="153.4" height="14" class="bg"/><text x="355.0" y="150.0" class="t" text-anchor="middle">tap 을 만들고 가상 머신 시작</text><rect x="318.0" y="161.0" width="74.0" height="14" class="bg"/><text x="355.0" y="172.0" class="tm sm" text-anchor="middle">lab.sh start</text><text x="14.0" y="207.0" class="t tn" text-anchor="start"></text><rect x="84.0" y="183.0" width="172.0" height="40.0" rx="6" class="bx task"/><text x="170.0" y="199.0" class="t" text-anchor="middle">포트끼리 연결</text><text x="170.0" y="215.0" class="tm sm" text-anchor="middle">lab.sh wire</text><text x="14.0" y="253.0" class="t tn" text-anchor="start"></text><line x1="536.0" y1="249.0" x2="344.0" y2="249.0" class="ar" marker-end="url(#ah-fab)"/><text x="440.0" y="242.0" class="t" text-anchor="middle">eth0 의 IP 요청</text><text x="440.0" y="264.0" class="tm sm" text-anchor="middle">MAC 별 고정 IP</text><text x="14.0" y="299.0" class="t tn" text-anchor="start">41 s</text><line x1="174.0" y1="295.0" x2="756.0" y2="295.0" class="ar" marker-end="url(#ah-fab)"/><rect x="426.2" y="277.0" width="77.6" height="14" class="bg"/><text x="465.0" y="288.0" class="t" text-anchor="middle">ssh 응답 확인</text><rect x="430.9" y="299.0" width="68.1" height="14" class="bg"/><text x="465.0" y="310.0" class="tm sm" text-anchor="middle">lab.sh wait</text><rect x="8" y="318" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="332.0" class="t tb sm keep" text-anchor="start">설정</text><text x="14.0" y="371.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="367.0" x2="756.0" y2="367.0" class="ar" marker-end="url(#ah-fab)"/><rect x="429.8" y="349.0" width="70.4" height="14" class="bg"/><text x="465.0" y="360.0" class="t" text-anchor="middle">carrier.py</text><rect x="370.0" y="371.0" width="190.0" height="14" class="bg"/><text x="465.0" y="382.0" class="tm sm" text-anchor="middle">포트 상태를 kernel 에 전달하는 서비스</text><text x="14.0" y="417.0" class="t tn" text-anchor="start"></text><line x1="174.0" y1="413.0" x2="756.0" y2="413.0" class="ar" marker-end="url(#ah-fab)"/><rect x="433.0" y="395.0" width="64.0" height="14" class="bg"/><text x="465.0" y="406.0" class="t" text-anchor="middle">switch.py</text><rect x="376.1" y="417.0" width="177.7" height="14" class="bg"/><text x="465.0" y="428.0" class="tm sm" text-anchor="middle">config_db.json 을 시험용으로 변경</text><text x="14.0" y="463.0" class="t tn" text-anchor="start"></text><rect x="674.0" y="439.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="455.0" class="t" text-anchor="middle">config reload</text><text x="760.0" y="471.0" class="tm sm" text-anchor="middle">SONiC 서비스를 다시 시작</text><text x="14.0" y="509.0" class="t tn" text-anchor="start">90 s</text><rect x="674.0" y="485.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="760.0" y="501.0" class="t" text-anchor="middle">BGP 수립, ping 성공</text><text x="760.0" y="517.0" class="tm sm" text-anchor="middle">leaf1 → leaf2</text></svg></div><figcaption>그림 2. fabric.sh 의 실행 순서. 시간은 위 실행에서 측정한 값이다.</figcaption></figure>
+<p>스위치의 상태, LLDP neighbor, BGP 를 차례로 확인한다. lldp 컨테이너는 SONiC 이 시작을 지연시키는 기능 중 하나다. 이 이미지에서는 <a href="https://github.com/sonic-net/sonic-host-services/blob/202611/data/debian/sonic-host-services-data.featured.timer" target="_blank" rel="noopener">부팅 1분 30초 뒤에 실행되는 featured</a> 가 포트 초기화를 확인하고 시작한다. LLDPDU 는 30초 간격으로 송신된다. 그래서 fabric.sh 가 끝나고 2분을 기다린 뒤 확인한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh list</b>
-leaf1    10.80.0.11   up 03:29, cpu 98.7 %, memory 2.9 GB
-leaf2    10.80.0.12   up 03:29, cpu 99.9 %, memory 3.0 GB
-spine1   10.80.0.21   up 03:29, cpu 94.9 %, memory 2.9 GB
-spine2   10.80.0.22   up 03:29, cpu 95.0 %, memory 2.9 GB
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show lldp table&#x27;</b>
+leaf1    10.80.0.11   up 01:28, cpu 158 %, memory 2.5 GiB
+leaf2    10.80.0.12   up 01:28, cpu 159 %, memory 2.5 GiB
+spine1   10.80.0.21   up 01:28, cpu 159 %, memory 2.5 GiB
+spine2   10.80.0.22   up 01:28, cpu 160 %, memory 2.6 GiB
+<span class="pr">pc# </span><b>sleep 120; for s in leaf1 leaf2; do ./lab.sh sh $s &#x27;show lldp table&#x27;; done</b>
 Capability codes: (R) Router, (B) Bridge, (O) Other
 LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
 -----------  --------------  --------------  ------------  -----------------
@@ -367,32 +470,50 @@ Ethernet8    leaf2           fortyGigE0/8    BR            Ethernet8
 Ethernet12   leaf2           fortyGigE0/12   BR            Ethernet12
 --------------------------------------------------
 Total entries displayed:  4
+Capability codes: (R) Router, (B) Bridge, (O) Other
+LocalPort    RemoteDevice    RemotePortID    Capability    RemotePortDescr
+-----------  --------------  --------------  ------------  -----------------
+Ethernet0    spine1          fortyGigE0/4    BR            Ethernet4
+Ethernet4    spine2          fortyGigE0/4    BR            Ethernet4
+Ethernet8    leaf1           fortyGigE0/8    BR            Ethernet8
+Ethernet12   leaf1           fortyGigE0/12   BR            Ethernet12
+--------------------------------------------------
+Total entries displayed:  4
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         48         49         4      0       0  00:02:07                2  spine1
-10.1.12.0      4  65020         48         48         4      0       0  00:02:07                2  spine2
+10.1.11.0      4  65020         48         50         5      0       0  00:02:08                2  spine1
+10.1.12.0      4  65020         48         50         5      0       0  00:02:08                2  spine2
 
 Total number of neighbors 2</pre></div>
-<p>LLDP neighbor 목록이 그림 1과 같으면 배선이 맞다. NVIDIA 의 <a href="https://docs.nvidia.com/switch-infrastructure/config-manager/user-guides/validation/cable-validation" target="_blank" rel="noopener">Config Manager</a> 도 LLDP neighbor 와 설계 데이터를 비교해 배선을 검사한다. 다음으로 leaf1 에서 leaf2 로 가는 경로를 확인한다.</p>
+<p>두 leaf 의 목록에 케이블 여섯 개가 모두 나타난다. 목록이 그림 1과 같으면 배선이 맞다. NVIDIA 의 <a href="https://docs.nvidia.com/switch-infrastructure/config-manager/user-guides/validation/cable-validation" target="_blank" rel="noopener">Config Manager</a> 도 LLDP neighbor 와 설계 데이터를 비교해 배선을 검사한다. 다음으로 leaf1 에서 leaf2 로 가는 경로를 확인한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &quot;vtysh -c &#x27;show ip route 10.0.0.12/32&#x27;&quot;</b>
 Routing entry for 10.0.0.12/32
   Known via &quot;bgp&quot;, distance 20, metric 0, best
-  Last update 00:02:06 ago
+  Last update 00:02:07 ago
   Flags: Selected Offloaded
   Status: Installed
   * 10.1.11.0, via Ethernet0, rmapsrc 10.0.0.11, weight 1
   * 10.1.12.0, via Ethernet4, rmapsrc 10.0.0.11, weight 1
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ping -c 3 -I 10.0.0.11 10.0.0.12&#x27;</b>
 PING 10.0.0.12 (10.0.0.12) from 10.0.0.11 : 56(84) bytes of data.
-64 bytes from 10.0.0.12: icmp_seq=1 ttl=63 time=2.47 ms
-64 bytes from 10.0.0.12: icmp_seq=2 ttl=63 time=2.28 ms
-64 bytes from 10.0.0.12: icmp_seq=3 ttl=63 time=2.20 ms
+64 bytes from 10.0.0.12: icmp_seq=1 ttl=63 time=2.22 ms
+64 bytes from 10.0.0.12: icmp_seq=2 ttl=63 time=2.90 ms
+64 bytes from 10.0.0.12: icmp_seq=3 ttl=63 time=3.23 ms
+
+--- 10.0.0.12 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2002ms
+rtt min/avg/max/mdev = 2.215/2.780/3.228/0.421 ms
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;ping -c 3 -M do -s 9072 -I 10.0.0.11 10.0.0.12&#x27;</b>
+PING 10.0.0.12 (10.0.0.12) from 10.0.0.11 : 9072(9100) bytes of data.
+9080 bytes from 10.0.0.12: icmp_seq=1 ttl=63 time=2.93 ms
+9080 bytes from 10.0.0.12: icmp_seq=2 ttl=63 time=2.55 ms
+9080 bytes from 10.0.0.12: icmp_seq=3 ttl=63 time=2.74 ms
 
 --- 10.0.0.12 ping statistics ---
 3 packets transmitted, 3 received, 0% packet loss, time 2003ms
-rtt min/avg/max/mdev = 2.199/2.315/2.469/0.113 ms</pre></div>
-<p>next hop 이 두 개이고 각각 spine1 과 spine2 를 경유한다. 트래픽을 두 경로로 분산하는 ECMP 다. ping 의 ttl 이 63인 것은 spine 한 대를 경유했기 때문이다.</p>
-<p>이 글의 IP 주소는 시험망의 동작을 확인하려고 임시로 정한 값이다. BGP 편부터는 같은 스위치 네 대에 GB300 랙의 주소 체계를 적용한 기준망을 사용하며, 구성 방법은 <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> 글에 있다.</p><p>스위치 한 대의 메모리 사용량은 시작 직후 3.0 GB 였고 30분 뒤에는 3.1 ~ 3.4 GB 였다. 디스크 사용량은 스위치마다 200 MB 미만이다.</p>
+rtt min/avg/max/mdev = 2.552/2.740/2.932/0.155 ms</pre></div>
+<p>next hop 이 두 개이고 각각 spine1 과 spine2 를 경유한다. 목적지까지의 cost 가 같은 두 경로를 함께 사용하는 ECMP 다. ping 에 표시되는 ttl 은 응답의 값이고, 63은 leaf2 의 응답이 spine 한 대를 경유했다는 뜻이다. 주소가 같은 ping 은 한 경로만 사용하므로 이 결과로 부하 분산을 확인할 수는 없다. 마지막 ping 은 IP packet 크기를 포트의 MTU 와 같은 9,100 byte 로 설정한 것이다 (data 9,072, ICMP header 8, IP header 20).</p>
+<p>이 글의 IP 주소는 시험망의 동작을 확인하려고 임시로 정한 값이다. BGP 편부터는 같은 스위치 네 대에 GB300 랙의 주소 체계를 적용한 기준망을 사용하며, 구성 방법은 <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> 글에 있다.</p><p>스위치 한 대의 메모리 사용량은 시작 직후 2.5–2.6 GiB 였고 30분 뒤에는 3.1–3.2 GiB 였다. overlay 디스크는 스위치마다 약 197 MiB 를 차지한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>du -sh run/*.qcow2</b>
 197M	run/leaf1.qcow2
 197M	run/leaf2.qcow2
@@ -400,8 +521,8 @@ rtt min/avg/max/mdev = 2.199/2.315/2.469/0.113 ms</pre></div>
 197M	run/spine2.qcow2</pre></div>
 </section>
 <section id="wire" aria-labelledby="h-wire"><h2 id="h-wire">5. 가상 케이블: bridge 와 tc redirect</h2>
-<p>가상 머신의 포트는 Linux bridge 로도 연결할 수 있지만, bridge 는 케이블이 아니라 IEEE 802.1Q bridge 로 동작한다. 01:80:C2:00:00:0x 는 link-local 용으로 예약된 MAC 주소라서 bridge 는 이 주소가 목적지인 frame 을 다른 포트로 전달하지 않는다(STP 가 비활성화된 Linux bridge 는 BPDU 주소인 :00 만 <a href="https://github.com/torvalds/linux/blob/v6.12/net/bridge/br_input.c" target="_blank" rel="noopener">전달한다</a>). LLDP 와 LACP 가 이 주소를 사용한다.</p>
-<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="bridge 는 LLDP 와 LACP 를 drop 하고 tc 규칙은 모두 전달한다" style="min-width:780px"><defs><marker id="ah-wi" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="14.0" y="20.0" class="t tb keep" text-anchor="start">Linux bridge</text><text x="14.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 — br3 — leaf2-p3</text><rect x="14.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="60.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="360.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="406.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="188.0" y="56.0" width="90.0" height="172.0" rx="6" class="bx task"/><text x="233.0" y="80.0" class="t tb keep" text-anchor="middle">bridge</text><line x1="108.0" y1="118.0" x2="358.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="147.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="108.0" y1="162.0" x2="186.0" y2="162.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="233.0" y="167.0" class="t sm" text-anchor="middle">drop</text><line x1="108.0" y1="206.0" x2="186.0" y2="206.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="233.0" y="211.0" class="t sm" text-anchor="middle">drop</text><text x="486.0" y="20.0" class="t tb keep" text-anchor="start">tc 의 redirect 규칙</text><text x="486.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 ⇄ leaf2-p3</text><rect x="486.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="532.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="832.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="878.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="580.0" y1="118.0" x2="830.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="580.0" y1="162.0" x2="830.0" y2="162.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="705.0" y="177.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:0E</text><line x1="580.0" y1="206.0" x2="830.0" y2="206.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="705.0" y="221.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:02</text></svg></div><figcaption>그림 3. 포트를 연결하는 두 가지 방법. bridge 는 IEEE 802.1Q 에 따라 목적지가 01:80:C2:00:00:0x 인 frame 을 전달하지 않는다. tc 의 redirect 규칙은 수신한 frame 을 종류와 관계없이 반대쪽 포트로 전달한다.</figcaption></figure>
+<p>가상 머신의 포트는 Linux bridge 로도 연결할 수 있지만, bridge 는 케이블이 아니라 IEEE 802.1Q bridge 로 동작한다. 01:80:C2:00:00:0x 는 link-local 용으로 예약된 MAC 주소라서 bridge 는 이 주소가 목적지인 frame 을 다른 포트로 전달하지 않는다(STP 가 비활성화된 Linux bridge 는 BPDU 주소인 :00 만 <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_input.c" target="_blank" rel="noopener">전달한다</a>). LLDP 와 LACP 가 이 주소를 사용한다.</p>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="bridge 는 LLDP 와 LACP 를 drop 하고 tc 규칙은 모두 전달한다" style="min-width:780px"><defs><marker id="ah-wi" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="14.0" y="20.0" class="t tb keep" text-anchor="start">Linux bridge</text><text x="14.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 — br3 — leaf2-p3</text><rect x="14.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="60.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="360.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="406.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><rect x="188.0" y="56.0" width="90.0" height="172.0" rx="6" class="bx task"/><text x="233.0" y="80.0" class="t tb keep" text-anchor="middle">bridge</text><line x1="108.0" y1="118.0" x2="358.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="147.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="108.0" y1="162.0" x2="186.0" y2="162.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="233.0" y="167.0" class="t sm" text-anchor="middle">전달 안 함</text><line x1="108.0" y1="206.0" x2="186.0" y2="206.0" class="ar dash" marker-end="url(#ah-wi)"/><text x="147.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="233.0" y="211.0" class="t sm" text-anchor="middle">전달 안 함</text><text x="486.0" y="20.0" class="t tb keep" text-anchor="start">tc 의 redirect 규칙</text><text x="486.0" y="40.0" class="tm sm tn" text-anchor="start">leaf1-p3 ⇄ leaf2-p3</text><rect x="486.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="532.0" y="80.0" class="t tb keep" text-anchor="middle">leaf1</text><rect x="832.0" y="56.0" width="92.0" height="172.0" rx="6" class="bx node"/><text x="878.0" y="80.0" class="t tb keep" text-anchor="middle">leaf2</text><line x1="580.0" y1="118.0" x2="830.0" y2="118.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="111.0" class="t sm hl" text-anchor="middle">IP, BGP</text><line x1="580.0" y1="162.0" x2="830.0" y2="162.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="155.0" class="t sm hl" text-anchor="middle">LLDP</text><text x="705.0" y="177.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:0E</text><line x1="580.0" y1="206.0" x2="830.0" y2="206.0" class="ar" marker-end="url(#ah-wi)"/><text x="705.0" y="199.0" class="t sm hl" text-anchor="middle">LACP</text><text x="705.0" y="221.0" class="tm sm tn hl" text-anchor="middle">01:80:C2:00:00:02</text></svg></div><figcaption>그림 3. 포트를 연결하는 두 가지 방법. bridge 는 IEEE 802.1Q 에 따라 목적지가 01:80:C2:00:00:0x 인 frame 을 전달하지 않는다. tc 의 redirect 규칙은 수신한 frame 을 종류와 관계없이 반대쪽 포트로 전달한다.</figcaption></figure>
 <p><code class="nb" translate="no">lab.sh wire</code> 는 bridge 대신 tc 규칙을 사용한다. tap 에 수신된 frame 을 종류와 관계없이 반대쪽 tap 으로 전달하는 규칙이고, 방향마다 하나씩 있다. leaf1 과 leaf2 를 직접 연결한 링크에서 LLDP 를 확인하고, 두 링크로 LACP port channel 을 구성한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>tc filter show dev leaf1-p3 ingress</b>
 filter protocol all pref 49152 matchall chain 0
@@ -410,17 +531,20 @@ filter protocol all pref 49152 matchall chain 0 handle 0x1
 	action order 1: mirred (Egress Redirect to device leaf2-p3) stolen
 	index 9 ref 1 bind 1
 <span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;sudo timeout 45 tcpdump -Q in -i Ethernet8 -nn -c 1 ether proto 0x88cc 2&gt;&amp;1 | tail -4&#x27;</b>
-20:14:22.521695 LLDP, length 259: leaf1
+21:07:52.986819 LLDP, length 259: leaf1
 1 packet captured
 1 packet received by filter
 0 packets dropped by kernel
-<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &quot;
   sudo config portchannel add PortChannel01
   sudo config portchannel member add PortChannel01 Ethernet8
-  sudo config portchannel member add PortChannel01 Ethernet12&#x27;; done</b>
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
-   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)</pre></div>
-<p><code class="nb" translate="no">(S)</code> 는 LACP 가 선택해 사용 중인 링크라는 뜻이다. 다음으로 첫 번째 케이블만 bridge 로 교체한다. LLDP 는 수신되지 않고, 90초가 지나면 LACP 가 해당 링크를 제외해 <code class="nb" translate="no">(D)</code> 가 된다. port channel 의 IP 통신은 나머지 링크로 유지되기 때문에 통신 여부만으로는 이 문제를 알 수 없다.</p>
+  sudo config portchannel member add PortChannel01 Ethernet12
+  sudo config interface ip add PortChannel01 10.1.99.$((n - 1))/31&quot;; done</b>
+<span class="pr">pc# </span><b>sleep 20; ./lab.sh sh leaf1 &#x27;show interfaces portchannel | tail -1; ping -c 3 10.1.99.1 | tail -2&#x27;</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)
+3 packets transmitted, 3 received, 0% packet loss, time 2004ms
+rtt min/avg/max/mdev = 1.067/1.308/1.631/0.237 ms</pre></div>
+<p><code class="nb" translate="no">(S)</code> 는 LACP 가 선택해 사용 중인 링크라는 뜻이다. 다음으로 첫 번째 케이블만 bridge 로 교체한다. LLDP 는 수신되지 않는다. 마지막 LACPDU 를 수신한 때부터 90초가 지나면 LACP 는 이 링크를 트래픽에 사용하지 않는다. 이어지는 short timeout(3초) 동안에도 LACPDU 를 수신하지 못하면 링크를 제외하고 <code class="nb" translate="no">(D)</code> 로 표시한다. 그 뒤에도 port channel 의 IP 통신은 나머지 링크로 유지되므로 ping 만으로는 이 문제를 알 수 없다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for d in leaf1-p3 leaf2-p3; do tc qdisc del dev $d clsact; done
 ip link add br3 type bridge; ip link set br3 up
 for d in leaf1-p3 leaf2-p3; do ip link set $d master br3; done</b>
@@ -429,117 +553,167 @@ for d in leaf1-p3 leaf2-p3; do ip link set $d master br3; done</b>
 0 packets captured
 2 packets received by filter
 0 packets dropped by kernel
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
-   01  PortChannel01  LACP(A)(Up)  Ethernet8(D) Ethernet12(S)</pre></div>
+<span class="pr">pc# </span><b>sleep 75; ./lab.sh sh leaf1 &#x27;show interfaces portchannel | tail -1; ping -c 3 10.1.99.1 | tail -2&#x27;</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet8(D) Ethernet12(S)
+3 packets transmitted, 3 received, 0% packet loss, time 2004ms
+rtt min/avg/max/mdev = 1.389/1.589/1.856/0.196 ms</pre></div>
 <p>bridge 에도 예외 설정이 있다. <code class="nb" translate="no">group_fwd_mask</code> 는 전달할 주소를 bit 로 지정하는 값이고, LLDP 는 0x4000 이다. LACP(0x4)를 추가하면 kernel 이 거부한다. 다만 bridge 전체가 아닌 포트별 설정에서는 허용된다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>echo 0x4000 &gt; /sys/class/net/br3/bridge/group_fwd_mask</b>
 <span class="pr">pc# </span><b>./lab.sh sh leaf2 &#x27;sudo timeout 45 tcpdump -Q in -i Ethernet8 -nn -c 1 ether proto 0x88cc 2&gt;&amp;1 | tail -4&#x27;</b>
-20:16:54.108941 LLDP, length 259: leaf1
+21:10:26.790990 LLDP, length 259: leaf1
 1 packet captured
 1 packet received by filter
 0 packets dropped by kernel
 <span class="pr">pc# </span><b>echo 0x4004 &gt; /sys/class/net/br3/bridge/group_fwd_mask</b>
 bash: line 1: echo: write error: Invalid argument
 <span class="pr">pc# </span><b>for d in leaf1-p3 leaf2-p3; do ip link set $d type bridge_slave group_fwd_mask 0x4004; done</b>
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces portchannel&#x27; | tail -1</b>
-   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)</pre></div>
+<span class="pr">pc# </span><b>sleep 40; ./lab.sh sh leaf1 &#x27;show interfaces portchannel | tail -1; ping -c 3 10.1.99.1 | tail -2&#x27;</b>
+   01  PortChannel01  LACP(A)(Up)  Ethernet8(S) Ethernet12(S)
+3 packets transmitted, 3 received, 0% packet loss, time 2002ms
+rtt min/avg/max/mdev = 0.839/0.973/1.068/0.097 ms</pre></div>
 <p>bridge 를 사용하려면 이런 예외를 프로토콜마다 설정해야 한다. tc 규칙은 별도 설정 없이 모든 frame 을 전달한다. 원래 구성으로 복원한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip link del br3; ./lab.sh wire leaf1:3 leaf2:3</b>
 leaf1-p3 &lt;-&gt; leaf2-p3
-<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &#x27;
+<span class="pr">pc# </span><b>for n in 1 2; do ./lab.sh sh leaf$n &quot;
+  sudo config interface ip remove PortChannel01 10.1.99.$((n - 1))/31
   sudo config portchannel member del PortChannel01 Ethernet8
   sudo config portchannel member del PortChannel01 Ethernet12
-  sudo config portchannel del PortChannel01&#x27;; done</b></pre></div>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>bridge 전체의 <code>group_fwd_mask</code> 에서 거부되는 것은 STP(0x1), PAUSE(0x2), LACP(0x4)다. 포트별 설정에서는 PAUSE 만 거부된다 (<a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">Linux 6.8 의 br_private.h</a>, <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_netlink.c" target="_blank" rel="noopener">br_netlink.c</a>).</li><li>PAUSE 와 PFC frame 의 목적지 주소는 01:80:C2:00:00:01 이다. 실제 스위치에서는 ASIC 의 MAC 이 처리하는 frame 이라 가상 스위치에서는 어떤 방법으로 연결해도 시험할 수 없다.</li><li>LACP 가 90초를 기다린 것은 SONiC 의 기본값인 slow rate 때문이다. LACPDU 를 30초 간격으로 송신하고 세 번을 수신하지 못하면 제외한다. fast rate 에서는 1초 간격으로 송신하고 3초에 timeout 된다. LACP 편에서 자세히 다룬다.</li><li>containerlab 도 가상 머신의 포트를 tc 규칙으로 연결한다. LACP 같은 frame 까지 전달하기 위해서다 (<a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">containerlab 문서</a>).</li></ul></details>
+  sudo config portchannel del PortChannel01&quot;; done</b></pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>bridge 전체의 <code>group_fwd_mask</code> 에서 거부되는 것은 STP(0x1), PAUSE(0x2), LACP(0x4)다. 포트별 설정에서는 PAUSE 만 거부된다 (<a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">Linux 6.8 의 br_private.h</a>, <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_netlink.c" target="_blank" rel="noopener">br_netlink.c</a>).</li><li>PAUSE 와 PFC frame 의 목적지 주소는 01:80:C2:00:00:01 이다. 실제 스위치에서는 ASIC 의 MAC 이 처리하는 frame 이라 가상 스위치에서는 어떤 방법으로 연결해도 시험할 수 없다.</li><li>LACP 가 90초를 기다린 것은 SONiC 의 기본값인 slow rate 때문이다. LACPDU 는 30초 간격으로 송신되고, 마지막으로 수신한 때부터 90초 동안 수신하지 못하면 만료(expired) 상태가 된다(<a href="https://github.com/jpirko/libteam/blob/v1.31/teamd/teamd_runner_lacp.c" target="_blank" rel="noopener">teamd 1.31</a>). fast rate 의 간격은 1초, timeout 은 3초다. LACP 편에서 자세히 다룬다.</li><li>containerlab 도 가상 머신의 포트를 tc 규칙으로 연결한다. LACP 같은 frame 까지 전달하기 위해서다 (<a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">containerlab 문서</a>).</li></ul></details>
 </section>
 <section id="cut" aria-labelledby="h-cut"><h2 id="h-cut">6. 링크 장애 재현</h2>
-<p>케이블을 분리하면 양쪽 장비의 포트가 동시에 down 된다. <code class="nb" translate="no">lab.sh cut</code> 은 QEMU 에 명령을 보내 양쪽 가상 NIC 의 링크를 모두 down 시킨다. 2초 뒤에 BGP 를 확인하면 spine1 과의 세션이 이미 down 되어 있다.</p>
+<p>케이블을 분리하면 양쪽 장비의 포트가 동시에 down 된다. <code class="nb" translate="no">lab.sh cut</code> 은 QEMU 에 명령을 보내 양쪽 가상 NIC 의 링크를 모두 down 시킨다. 2초 뒤에 확인하면 spine1 과의 BGP 세션이 이미 down 되어 있다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh cut leaf1:1</b>
 leaf1:1 off
 spine1:1 off
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
------------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020        123        124         0      0       0  00:00:03   Active          spine1
-10.1.12.0      4  65020        124        125         6      0       0  00:05:57   2               spine2
+<span class="pr">pc# </span><b>sleep 2; ./lab.sh sh leaf1 &quot;vtysh -c &#x27;show bgp summary failed&#x27;&quot; | tail -6</b>
+Neighbor        EstdCnt DropCnt ResetTime Reason
+10.1.11.0             1       1  00:00:03 Interface down (n/a)
+  Down last reset: No path to specified Neighbor, 2 seconds ago
 
+Displayed neighbors 1
 Total number of neighbors 2
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo grep ADJCHANGE /var/log/frr/bgpd.log | tail -1&#x27;</b>
-2026 Dec 23 20:17:39.269400 leaf1 INFO bgp#bgpd[77]: [PXVXG-TFNNT] %ADJCHANGE: neighbor 10.1.11.0(spine1) in vrf default Down Interface down
 <span class="pr">pc# </span><b>./lab.sh join leaf1:1</b>
 leaf1:1 on
 spine1:1 on
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+<span class="pr">pc# </span><b>sleep 20; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020        137        141         8      0       0  00:00:22                2  spine1
-10.1.12.0      4  65020        132        134         8      0       0  00:06:19                2  spine2
+10.1.11.0      4  65020        139        144         8      0       0  00:00:21                2  spine1
+10.1.12.0      4  65020        135        139         8      0       0  00:06:27                2  spine2
 
 Total number of neighbors 2</pre></div>
-<p>세션이 down 된 이유는 로그에 <code class="nb" translate="no">Interface down</code> 으로 기록된다. hold time 만료(Hold Timer Expired)가 아니라, 포트가 down 되는 즉시 BGP 가 세션을 종료했다. 링크를 down 시키는 방법에 따른 트래픽 중단 시간은 다음과 같다.</p>
-<figure class="plate"><div class="fig-scroll"><svg class="narrow" viewBox="0 0 390 238" role="img" aria-label="양쪽을 down 시키면 짧고, leaf1 쪽만 down 시키면 약 8초" style="min-width:0px"><text x="6.0" y="20.0" class="t tb" text-anchor="start">양쪽 포트 모두 down (케이블 분리)</text><rect x="6" y="30" width="7.5" height="20" rx="3" class="bar hot"/><text x="21.5" y="45.0" class="t tb" text-anchor="start">0.2초</text><text x="6.0" y="80.0" class="t tb" text-anchor="start">spine1 쪽만 down (응답의 경로를 spine1 이 바꾼다)</text><rect x="6" y="90" width="6.8" height="20" rx="3" class="bar hot"/><text x="20.8" y="105.0" class="t tb" text-anchor="start">0.2초</text><text x="6.0" y="140.0" class="t tb" text-anchor="start">leaf1 쪽만 down (spine1 은 hold time 만료까지 감지 못함)</text><rect x="6" y="150" width="297.2" height="20" rx="3" class="bar hot"/><text x="311.2" y="165.0" class="t tb" text-anchor="start">8.4초</text><text x="6.0" y="200.0" class="t tb" text-anchor="start">양쪽 모두, carrier.py 없이 (kernel 에 전달 안 됨)</text><rect x="6" y="210" width="305.8" height="20" rx="3" class="bar hot"/><text x="319.8" y="225.0" class="t tb" text-anchor="start">8.6초</text></svg></div><figcaption>그림 4. leaf1 과 spine1 사이의 링크를 down 시켰을 때 leaf1 에서 leaf2 로 가는 ping 의 트래픽 중단 시간 (경우마다 세 번 측정한 중앙값). leaf2 의 응답이 spine1 을 경유해 돌아오는 상태에서 측정했다.</figcaption></figure>
-<p>leaf1 쪽 포트만 down 시키면 leaf1 은 즉시 감지하고 spine1 경로를 사용하지 않는다. 그러나 spine1 에서는 링크가 여전히 up 이므로 leaf2 의 응답을 장애가 난 링크로 계속 전송한다. hold time 9초가 만료되어야 중단된다. 두 스위치 사이에 전송 장비나 L2 스위치가 있으면 실제 망에서도 같은 상황이 발생한다. <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">BFD</a> 는 이런 장애를 감지하는 프로토콜이고 <a href="/ko/net/bfd/">별도의 글</a>에서 다룬다.</p>
+<p>세션이 종료된 이유(Reason)는 <code class="nb" translate="no">Interface down</code> 이다. hold time 이 만료된 경우에는 <code class="nb" translate="no">Hold Timer Expired</code> 로 표시된다. 즉 BGP 는 포트가 down 된 것을 감지하고 세션을 종료했다. SONiC 이 사용하는 FRR 은 직접 연결된 eBGP neighbor 의 포트가 down 되면 hold time 을 기다리지 않고 세션을 종료하는 <a href="https://docs.frrouting.org/en/stable-10.7/bgp.html" target="_blank" rel="noopener">fast external failover</a> 가 기본으로 활성화되어 있다.</p>
+<p>이어서 링크를 down 시키는 방법에 따른 트래픽 중단 시간을 비교한다. <code class="nb" translate="no">cut.sh</code> 는 leaf1 에서 leaf2 로 0.02초 간격의 ping 을 실행하면서 링크를 down 시키고, request 와 reply 가 경유한 spine, 응답이 없던 최대 시간, 양쪽 장비에서 BGP 세션이 종료된 이유를 출력한다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1 2; do ./cut.sh $n both; ./cut.sh $n leaf; done</b>
+leaf1-spine1 cut, both | requests by spine2, replies by spine2 | 0.03 s without a reply | leaf1: Interface down | spine1: Interface down
+leaf1-spine1 cut, leaf | requests by spine2, replies by spine2 | 0.03 s without a reply | leaf1: Interface down | spine1: Notification sent (Hold Timer Expired)
+leaf1-spine2 cut, both | requests by spine2, replies by spine2 | 0.19 s without a reply | leaf1: Interface down | spine2: Interface down
+leaf1-spine2 cut, leaf | requests by spine2, replies by spine2 | 8.00 s without a reply | leaf1: Interface down | spine2: Notification sent (Hold Timer Expired)</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg class="narrow" viewBox="0 0 390 238" role="img" aria-label="양쪽을 down 시키면 짧고, 한쪽만 down 시키고 반대쪽이 송신 중이면 6–9초" style="min-width:0px"><text x="6.0" y="20.0" class="t tb" text-anchor="start">양쪽 포트 down (케이블 분리) (7)</text><rect x="6" y="30" width="7.5" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="30" width="5.9" height="20" rx="3" class="bar hot"/><text x="21.5" y="45.0" class="t tb" text-anchor="start">0.19–0.24초</text><text x="6.0" y="80.0" class="t tb" text-anchor="start">한쪽만 down, 반대쪽은 이 링크로 송신하지 않음 (18)</text><rect x="6" y="90" width="6.2" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="90" width="3.0" height="20" rx="3" class="bar hot"/><text x="20.2" y="105.0" class="t tb" text-anchor="start">0.02–0.20초</text><text x="6.0" y="140.0" class="t tb" text-anchor="start">한쪽만 down, 반대쪽이 이 링크로 송신 중 (10)</text><rect x="6" y="150" width="277.8" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="150" width="195.0" height="20" rx="3" class="bar hot"/><text x="291.8" y="165.0" class="t tb" text-anchor="start">6.2–8.9초</text><text x="6.0" y="200.0" class="t tb" text-anchor="start">양쪽 down, carrier.py 없음 (kernel 에 반영 안 됨) (3)</text><rect x="6" y="210" width="245.9" height="20" rx="3" class="bar hot" opacity=".45"/><rect x="6" y="210" width="205.9" height="20" rx="3" class="bar hot"/><text x="259.9" y="225.0" class="t tb" text-anchor="start">6.6–7.9초</text></svg></div><figcaption>그림 4. leaf1 과 spine 사이의 링크를 down 시켰을 때 leaf1 에서 leaf2 로 가는 ping 에 응답이 없던 시간. 최솟값과 최댓값이고 괄호 안은 측정 횟수다. 첫 번째와 네 번째는 request 나 reply 가 이 링크를 경유한 경우다.</figcaption></figure>
+<p>한쪽 포트만 down 시키면 그 장비는 즉시 BGP 세션을 종료하고 이 링크를 쓰던 경로를 삭제한다. 그러나 반대쪽 장비에서는 포트가 여전히 up 이므로, 그 장비가 이 링크로 송신하던 packet 은 BGP hold time 9초가 만료될 때까지 전달되지 않는다. leaf1 쪽만 down 시키면 spine 을 경유하던 reply 가, spine 쪽만 down 시키면 leaf1 이 보내던 request 가 전달되지 않는다. 반대쪽 장비가 이 링크로 송신하고 있지 않으면 중단 시간은 0.20초 이하였다. hold timer 는 KEEPALIVE 나 UPDATE 를 수신할 때마다 다시 시작한다. 경로 변경이 없는 이 시험에서는 3초 간격의 KEEPALIVE 만 수신된다. 따라서 중단 시간은 링크가 down 된 시점에 따라 대략 6초에서 9초 사이이며, 측정값은 6.2–8.9초였다.</p>
+<p>두 스위치 사이에 전송 장비나 L2 스위치가 있으면 실제 망에서도 한쪽 포트만 down 될 수 있다. <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">BFD</a> 는 이런 장애를 감지하는 프로토콜이고 <a href="/ko/net/bfd/">별도의 글</a>에서 다룬다.</p>
 <h3>가상 이미지에서 누락된 단계: kernel 의 carrier 상태</h3>
-<p>그림 4의 마지막 막대는 이 이미지의 기본 동작이다. 포트가 down 되면 syncd 가 orchagent 에 통지하고, orchagent 는 APPL_DB 에 기록한 뒤 SAI 로 kernel 의 netdev 상태를 바꾸도록 요청한다. FRR 은 kernel 의 링크 상태를 확인한다. 가상 이미지의 SAI 는 마지막 요청을 실행하지 않아서, APPL_DB 에는 down 이 기록됐지만 Linux kernel 의 Ethernet0 은 계속 up 이었다. 그래서 양쪽을 모두 down 시켜도 FRR 은 hold time 이 만료될 때까지 세션을 유지했고, 트래픽 중단 시간은 8.5 ~ 9.3초였다.</p>
+<p>그림 4의 마지막 막대는 이 이미지의 기본 동작이다. 포트가 down 되면 syncd 가 orchagent 에 통지하고, orchagent 는 APPL_DB 에 기록한 뒤 SAI 로 kernel 의 netdev 상태를 바꾸도록 요청한다. FRR 은 kernel 의 링크 상태를 확인한다. 가상 이미지의 SAI 는 마지막 요청을 실행하지 않아서, APPL_DB 에는 down 이 기록됐지만 Linux kernel 의 Ethernet0 은 계속 up 이었다. 그래서 양쪽을 모두 down 시켜도 FRR 은 hold time 이 만료될 때까지 세션을 유지했고(종료 이유는 양쪽 모두 <code class="nb" translate="no">Hold Timer Expired</code>), 트래픽 중단 시간은 6.6–7.9초였다.</p>
 <p><code class="nb" translate="no">carrier.py</code> 가 이 단계를 대신한다. APPL_DB 의 포트 상태가 바뀌면 kernel 의 같은 포트에 반영한다. 이 보완 없이 측정한 수렴 시간은 가상 이미지의 제한 때문에 생긴 값이며 SONiC 의 성능이 아니다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>0.02초 간격의 ping 으로 측정했고, 경우마다 세 번 반복했다. leaf2 의 응답이 돌아오는 spine 과 leaf1 사이의 링크를 선택해 down 시켰다. 다른 링크를 down 시키면 응답의 경로가 바뀌지 않아 결과가 다르다. leaf1 이 보내는 request 가 어느 spine 을 경유했는지는 기록하지 않았다.</li><li>SONiC 이 kernel 로 전달하는 요청은 <code class="nb" translate="no">sairedis.rec</code> 에 기록되어 있다(SAI_HOSTIF_ATTR_OPER_STATUS=false). 이 이미지의 SAI 구현에서는 그 뒤에도 kernel 의 carrier 가 1이었다.</li><li>양쪽을 down 시킨 경우와 spine1 쪽만 down 시킨 경우의 결과가 비슷한 것은 응답의 경로를 바꿔야 하는 장비가 spine1 이기 때문이다. spine1 이 즉시 감지하면 leaf1 쪽의 상태는 결과에 영향을 주지 않는다.</li></ul></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>그림 4의 값은 <code class="nb" translate="no">cut.sh</code> 를 38회 실행한 결과다. 막대의 진한 부분은 각 경우의 최솟값, 옅은 부분은 최댓값까지이고 괄호 안은 횟수다. 양쪽을 down 시킨 실행 중에서 어느 방향의 packet 도 그 링크를 경유하지 않은 것은 제외했다. 링크를 down 시키는 시점은 <code class="nb" translate="no">cut.sh</code> 가 매번 무작위로 정한다. request 와 reply 는 서로 다른 spine 을 경유할 수 있다. 어느 spine 을 사용하는지는 각 leaf 의 kernel 이 주소의 hash 로 정하며, 링크가 down 되었다가 복구되면 바뀔 수 있다. 그래서 측정할 때마다 두 방향의 경로를 packet 으로 확인했다.</li><li>SONiC 이 kernel 로 전달하는 요청은 <code class="nb" translate="no">sairedis.rec</code> 에 기록되어 있다(SAI_HOSTIF_ATTR_OPER_STATUS=false). 이 이미지의 SAI 구현에서는 그 뒤에도 kernel 의 carrier 가 1이었다.</li></ul></details>
 </section>
 <section id="keep" aria-labelledby="h-keep"><h2 id="h-keep">7. 저장과 종료</h2>
-<p><code class="nb" translate="no">config</code> 명령으로 변경한 설정은 메모리의 CONFIG_DB 에만 있다. 저장하지 않고 스위치를 종료하면 유지되지 않는다. <code class="nb" translate="no">lab.sh stop</code> 은 종료 절차 없이 전원을 차단한다. IP 를 하나 추가하고, 저장하지 않은 상태에서 스위치를 종료했다가 다시 시작한다.</p>
+<p><code class="nb" translate="no">config</code> 명령으로 변경한 설정은 메모리의 CONFIG_DB 에만 있다. 저장하지 않고 스위치를 종료하면 유지되지 않는다. <code class="nb" translate="no">lab.sh stop</code> 은 종료 절차 없이 전원을 차단한다. IP 를 하나 추가해 적용된 것을 확인하고, 저장하지 않은 상태에서 스위치를 종료했다가 다시 시작한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;sudo config interface ip add Ethernet16 10.9.9.1/24&#x27;</b>
+<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip interfaces | grep -E &quot;Ethernet(0|4|16) &quot;; grep -c 10.9.9.1 /etc/sonic/config_db.json || true&#x27;</b>
+Ethernet0              10.1.11.1/31         up/up         spine1          10.1.11.0
+Ethernet4              10.1.12.1/31         up/up         spine2          10.1.12.0
+Ethernet16             10.9.9.1/24          up/up         N/A             N/A
+0
 <span class="pr">pc# </span><b>./lab.sh stop leaf1</b>
 leaf1 stopped
 <span class="pr">pc# </span><b>./lab.sh start leaf1 11 10 &amp;&amp; ./lab.sh wait leaf1</b>
 leaf1 started, 10.80.0.11
-leaf1 answers after 29 s
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+leaf1 answers after 31 s
+<span class="pr">pc# </span><b>sleep 45; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         14         16         5      0       0  00:00:26                2  spine1
-10.1.12.0      4  65020         14         16         5      0       0  00:00:25                2  spine2
+10.1.11.0      4  65020         13         13         4      0       0  00:00:24                2  spine1
+10.1.12.0      4  65020         13         14         4      0       0  00:00:24                2  spine2
 
 Total number of neighbors 2
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip interfaces | grep -E &quot;Ethernet(0|4|16) &quot;&#x27;</b>
 Ethernet0              10.1.11.1/31         up/up         spine1          10.1.11.0
 Ethernet4              10.1.12.1/31         up/up         spine2          10.1.12.0</pre></div>
 <p>BGP 세션은 다시 수립됐지만 Ethernet16 의 IP 는 없다. <code class="nb" translate="no">fabric.sh</code> 의 설정은 config_db.json 파일에 기록했기 때문에 유지된다. 유지할 변경은 <code class="nb" translate="no">config save -y</code> 로 저장한다.</p>
-<div class="tbl-scroll pin"><table><thead><tr><th scope="col">동작</th><th scope="col">유지</th><th scope="col">삭제</th></tr></thead><tbody><tr><th scope="row">lab.sh stop</th><td>디스크, 저장한 설정, 케이블</td><td>저장하지 않은 설정</td></tr><tr><th scope="row">PC 재부팅</th><td>디스크, 저장한 설정</td><td>tap, 케이블, 관리망. ./fabric.sh 를 다시 실행하면 된다 (8절)</td></tr><tr><th scope="row">lab.sh clean</th><td>이미지와 파일 네 개</td><td>스위치와 디스크 전부</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">동작</th><th scope="col">유지</th><th scope="col">삭제</th></tr></thead><tbody><tr><th scope="row">lab.sh stop</th><td>디스크, 저장한 설정, 케이블</td><td>저장하지 않은 설정</td></tr><tr><th scope="row">PC 재부팅</th><td>디스크, 저장한 설정</td><td>tap, 케이블, 관리망, 저장하지 않은 설정</td></tr><tr><th scope="row">lab.sh clean</th><td>이미지와 파일 다섯 개</td><td>스위치와 디스크 전부</td></tr></tbody></table></div>
+<p>PC 를 재부팅하면 <code class="nb" translate="no">lab.sh restore</code> 를 실행한다. run 디렉터리의 기록에 따라 관리망, 스위치, 케이블을 재부팅 전과 같이 구성한다. 다음은 PC 를 실제로 재부팅한 뒤의 출력이다. <code class="nb" translate="no">fabric.sh</code> 는 스위치의 설정을 처음부터 다시 쓰는 스크립트이므로 이때 사용하지 않는다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh list; tc filter show dev leaf1-p1 ingress</b>
+leaf1    10.80.0.11   stopped
+leaf2    10.80.0.12   stopped
+spine1   10.80.0.21   stopped
+spine2   10.80.0.22   stopped
+Cannot find device &quot;leaf1-p1&quot;
+<span class="pr">pc# </span><b>./lab.sh restore &amp;&amp; ./lab.sh wait leaf1 leaf2 spine1 spine2</b>
+mgmt 10.80.0.1/24, DHCP on
+leaf1 started, 10.80.0.11
+leaf2 started, 10.80.0.12
+spine1 started, 10.80.0.21
+spine2 started, 10.80.0.22
+leaf1-p1 &lt;-&gt; spine1-p1
+leaf1-p2 &lt;-&gt; spine2-p1
+leaf2-p1 &lt;-&gt; spine1-p2
+leaf2-p2 &lt;-&gt; spine2-p2
+leaf1-p4 &lt;-&gt; leaf2-p4
+leaf1-p3 &lt;-&gt; leaf2-p3
+leaf1 answers after 30 s
+leaf2 answers after 30 s
+spine1 answers after 31 s
+spine2 answers after 32 s
+<span class="pr">pc# </span><b>sleep 60; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5; ./lab.sh sh leaf1 &#x27;ping -c 3 -I 10.0.0.11 10.0.0.12&#x27; | tail -2</b>
+-----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
+10.1.11.0      4  65020         19         21         5      0       0  00:00:40                2  spine1
+10.1.12.0      4  65020         19         20         5      0       0  00:00:40                2  spine2
+
+Total number of neighbors 2
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+rtt min/avg/max/mdev = 1.731/1.937/2.137/0.165 ms</pre></div>
 </section>
 <section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">8. 장애와 조치</h2>
 <p>시험망을 구성하면서 발생했거나 미리 방지해 둔 문제다.</p>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">Could not access KVM kernel module</th><td data-l="원인">BIOS 의 가상화 기능이 비활성화되어 있거나, PC 가 가상 머신인데 중첩 가상화가 비활성화되어 있다</td><td data-l="조치">활성화하고 다시 시작한다</td></tr><tr><th scope="row">ssh 가 응답하지 않는다</th><td data-l="원인">부팅 중이거나(40초 정도) DHCP 가 IP 를 할당하지 못했다</td><td data-l="조치">run/leaf1.log 와 run/leases 를 확인하고 lab.sh net 을 다시 실행한다</td></tr><tr><th scope="row">fabric.sh 가 몇 분이 지나도 끝나지 않는다</th><td data-l="원인">설정을 적용하는 동안 orchagent 가 syncd 의 응답을 받지 못하면 약 30초 뒤에 종료된다. PC 를 재부팅하고 다시 실행했을 때 네 대 중 두 대에서 발생했다</td><td data-l="조치">기다리면 자동으로 복구된다. 당시 소요 시간은 270초였다. lab.sh sh leaf1 &#x27;docker ps -a&#x27; 로 swss 가 다시 시작했는지 확인한다</td></tr><tr><th scope="row">show lldp table 이 비어 있거나 오류가 나온다</th><td data-l="원인">lldp 컨테이너는 부팅 90초 뒤에 시작하고 LLDPDU 는 30초 간격이다</td><td data-l="조치">부팅하고 2분이 지난 뒤 다시 확인한다</td></tr><tr><th scope="row">포트는 up 인데 BGP 세션이 수립되지 않는다</th><td data-l="원인">tc 규칙이 없다. PC 를 재부팅하면 삭제된다</td><td data-l="조치">tc filter show 로 확인하고 lab.sh wire 를 다시 실행한다</td></tr><tr><th scope="row">spine 에 BGP neighbor 가 하나도 없다</th><td data-l="원인">장비 종류를 SpineRouter 로 설정하면 이 이미지의 bgpcfgd 가 chassis 용 DB 를 찾다가 중단되어 BGP neighbor 를 하나도 설정하지 않는다</td><td data-l="조치">switch.py 처럼 spine 도 LeafRouter 로 설정한다</td></tr><tr><th scope="row">작은 ping 은 되는데 큰 packet 만 drop 된다</th><td data-l="원인">tap 의 MTU 가 SONiC 포트의 9100 보다 작다</td><td data-l="조치">tap 의 MTU 를 9216 으로 설정한다</td></tr><tr><th scope="row">링크를 down 시켜도 hold time(9초)이 만료될 때까지 감지하지 못한다</th><td data-l="원인">가상 이미지가 포트 상태를 kernel 에 반영하지 않는다 (6절)</td><td data-l="조치">systemctl status carrier 로 carrier.py 가 실행 중인지 확인한다</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">Could not access KVM kernel module</th><td data-l="원인">BIOS 의 가상화 기능이 비활성화되어 있거나, PC 가 가상 머신인데 중첩 가상화가 비활성화되어 있다</td><td data-l="조치">활성화하고 다시 시작한다</td></tr><tr><th scope="row">ssh 가 응답하지 않는다</th><td data-l="원인">부팅 중이거나(40초 정도) DHCP 가 IP 를 할당하지 못했다</td><td data-l="조치">run/leaf1.log 와 run/leases 를 확인하고 lab.sh net 을 다시 실행한다</td></tr><tr><th scope="row">fabric.sh 가 몇 분이 지나도 끝나지 않는다</th><td data-l="원인">설정을 적용하는 동안 orchagent 가 제한 시간 안에 syncd 의 응답을 받지 못하면 종료된다. 네 대 중 두 대에서 발생한 적이 있다</td><td data-l="조치">기다리면 자동으로 복구된다. 당시 ping 성공까지 270초가 걸렸다. lab.sh sh leaf1 &#x27;docker ps -a&#x27; 로 swss 가 다시 시작했는지 확인한다</td></tr><tr><th scope="row">show lldp table 이 비어 있거나 오류가 나온다</th><td data-l="원인">lldp 컨테이너는 빨라야 부팅 90초 뒤에 시작하고 LLDPDU 는 30초 간격이다</td><td data-l="조치">부팅하고 2분이 지난 뒤 다시 확인한다</td></tr><tr><th scope="row">포트는 up 인데 BGP 세션이 수립되지 않는다</th><td data-l="원인">tc 규칙이 없다. PC 를 재부팅하면 삭제된다</td><td data-l="조치">tc filter show 로 확인한다. PC 를 재부팅했으면 lab.sh restore, 케이블 하나면 lab.sh wire 를 실행한다</td></tr><tr><th scope="row">spine 에 BGP neighbor 가 하나도 없다</th><td data-l="원인">장비 종류를 SpineRouter 로 설정하면 이 이미지의 bgpcfgd 가 chassis 용 DB 를 찾다가 중단되어 BGP neighbor 를 하나도 설정하지 않는다</td><td data-l="조치">switch.py 처럼 spine 도 LeafRouter 로 설정한다</td></tr><tr><th scope="row">작은 ping 은 되는데 큰 packet 만 drop 된다</th><td data-l="원인">경로에 MTU 가 더 작은 포트가 있다</td><td data-l="조치">ping -M do 로 통과하는 크기를 확인하고, show interfaces status 에서 양쪽 포트의 MTU 를 비교한다</td></tr><tr><th scope="row">링크를 down 시켜도 hold time(9초)이 만료될 때까지 감지하지 못한다</th><td data-l="원인">가상 이미지가 포트 상태를 kernel 에 반영하지 않는다 (6절)</td><td data-l="조치">systemctl status carrier 로 carrier.py 가 실행 중인지, journalctl -u carrier 에 해당 포트의 down 이 기록됐는지 확인한다</td></tr></tbody></table></div>
 <p>다음은 오류 메시지로 원인을 확인할 수 있는 장애다. 이미 실행 중인 스위치를 다시 시작했을 때와 KVM 이 없을 때의 출력이다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh start leaf1 11 10</b>
 leaf1 is already running
 <span class="pr">pc# </span><b>./lab.sh start extra 31 4</b>
 Could not access KVM kernel module: No such file or directory
-qemu-system-x86_64: failed to initialize kvm: No such file or directory</pre></div>
+qemu-system-x86_64: failed to initialize kvm: No such file or directory
+extra did not start</pre></div>
 <p>tc 규칙이 삭제된 장애는 스위치에서 원인을 확인할 수 없다. leaf1 과 spine1 사이의 규칙을 삭제하고 확인하면, 포트는 up 이고 BGP 세션만 수립되지 않는다.</p>
-<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 14; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         15         21         0      0       0  00:00:07   Connect         spine1
-10.1.12.0      4  65020         20         23         7      0       0  00:00:42   2               spine2
+10.1.11.0      4  65020         20         25         0      0       0  00:00:07   Connect         spine1
+10.1.12.0      4  65020         25         27         6      0       0  00:00:58   2               spine2
 
 Total number of neighbors 2
 <span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show interfaces status&#x27; | grep -E &#x27;Ethernet0 &#x27;</b>
   Ethernet0      25,26,27,28      40G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
-<span class="pr">pc# </span><b>tc filter show dev leaf1-p1 ingress | wc -l</b>
-0
+<span class="pr">pc# </span><b>for d in leaf1-p1 leaf1-p2; do echo &quot;$d:&quot;; tc filter show dev $d ingress | grep Redirect; done</b>
+leaf1-p1:
+leaf1-p2:
+	action order 1: mirred (Egress Redirect to device spine2-p1) stolen
 <span class="pr">pc# </span><b>./lab.sh wire leaf1:1 spine1:1</b>
 leaf1-p1 &lt;-&gt; spine1-p1
-<span class="pr">pc# </span><b>./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
+<span class="pr">pc# </span><b>sleep 20; ./lab.sh sh leaf1 &#x27;show ip bgp summary&#x27; | tail -5</b>
 -----------  ---  -----  ---------  ---------  --------  -----  ------  ---------  --------------  --------------
-10.1.11.0      4  65020         28         35         9      0       0  00:00:21                2  spine1
-10.1.12.0      4  65020         27         31         9      0       0  00:01:05                2  spine2
+10.1.11.0      4  65020         33         39         8      0       0  00:00:22                2  spine1
+10.1.12.0      4  65020         32         35         8      0       0  00:01:21                2  spine2
 
 Total number of neighbors 2</pre></div>
-<p>PC 에서 규칙의 수가 0이면 케이블이 없는 상태다. 실제 망에서 &quot;포트는 up 인데 통신이 안 된다&quot; 면 LLDP neighbor 정보부터 확인하는 것과 같은 순서다. 케이블이 잘못된 포트에 연결돼도 포트는 up 이기 때문이다.</p>
+<p>PC 에서 확인하면 leaf1-p2 에는 redirect 규칙이 있고 leaf1-p1 에는 없다. 케이블이 없는 상태다. 실제 망에서 &quot;포트는 up 인데 통신이 안 된다&quot; 면 LLDP neighbor 정보부터 확인하는 것과 같은 순서다. 케이블이 잘못된 포트에 연결돼도 포트는 up 이기 때문이다.</p>
 </section>
 <section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">9. 주요 명령어</h2>
-<p>PC 의 <code class="nb" translate="no">~/sonic-lab</code> 에서 root 로 실행한다. 16개 모두 위에서부터 차례로 실행해 확인했다.</p>
-<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">동작</th></tr></thead><tbody><tr><td translate="no">./lab.<wbr>sh list</td><td>실행 중인 스위치, 주소, CPU, 메모리</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;show version&#x27;</td><td>스위치에서 명령 하나 실행 (명령을 생략하면 대화형 shell)</td></tr><tr><td translate="no">./lab.<wbr>sh cut leaf1:<wbr>1</td><td>케이블 분리와 같이 양쪽 포트를 down</td></tr><tr><td translate="no">./lab.<wbr>sh join leaf1:<wbr>1</td><td>다시 연결</td></tr><tr><td translate="no">CPUS=<wbr>2 MEM=<wbr>4G ./lab.<wbr>sh start extra 31 4</td><td>vCPU 2개, 메모리 4 GB 로 스위치 한 대 추가</td></tr><tr><td translate="no">./lab.<wbr>sh wire extra:<wbr>1 leaf1:<wbr>5</td><td>새 스위치의 Ethernet0 과 leaf1 의 Ethernet16 을 연결</td></tr><tr><td translate="no">./lab.<wbr>sh stop extra</td><td>스위치 한 대의 전원을 강제로 차단한다</td></tr><tr><td translate="no">timeout 10 tcpdump -i leaf1-p1 -nn -c 5</td><td>PC 에서 케이블을 지나는 packet 확인</td></tr><tr><td translate="no">tc -s filter show dev leaf1-p1 ingress</td><td>tc 규칙과 전달한 packet 수</td></tr><tr><td translate="no">ip -br link show master mgmt</td><td>관리망에 연결된 tap</td></tr><tr><td translate="no">cat run/<wbr>leases</td><td>DHCP 가 할당한 management IP</td></tr><tr><td translate="no">tail -n 3 run/<wbr>leaf1.<wbr>log</td><td>스위치의 부팅 메시지 (serial console)</td></tr><tr><td translate="no">qemu-img info -U run/<wbr>leaf1.<wbr>qcow2</td><td>원본 이미지와 overlay 디스크의 크기</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config save -y&#x27;</td><td>현재 설정을 config_db.json 에 저장</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config reload -y -f&#x27;</td><td>config_db.json 을 다시 읽고 컨테이너를 모두 다시 시작</td></tr><tr><td translate="no">./lab.<wbr>sh clean</td><td>스위치, tap, 관리망, run 디렉터리 삭제 (이미지는 남는다)</td></tr></tbody></table></div>
+<p>PC 의 <code class="nb" translate="no">~/sonic-lab</code> 에서 root 로 실행한다. 17개 모두 위에서부터 차례로 실행해 확인했다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">동작</th></tr></thead><tbody><tr><td translate="no">./lab.<wbr>sh list</td><td>실행 중인 스위치, 주소, CPU, 메모리</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;show version&#x27;</td><td>스위치에서 명령 하나 실행 (명령을 생략하면 대화형 shell)</td></tr><tr><td translate="no">./lab.<wbr>sh cut leaf1:<wbr>1</td><td>케이블 분리와 같이 양쪽 포트를 down</td></tr><tr><td translate="no">./lab.<wbr>sh join leaf1:<wbr>1</td><td>다시 연결</td></tr><tr><td translate="no">CPUS=<wbr>2 MEM=<wbr>4G ./lab.<wbr>sh start extra 31 4</td><td>vCPU 2개, 메모리 4 GiB 로 스위치 한 대 추가</td></tr><tr><td translate="no">./lab.<wbr>sh wire extra:<wbr>1 leaf1:<wbr>5</td><td>새 스위치의 Ethernet0 과 leaf1 의 Ethernet16 을 연결</td></tr><tr><td translate="no">./lab.<wbr>sh stop extra</td><td>스위치 한 대의 전원을 강제로 차단한다</td></tr><tr><td translate="no">timeout 10 tcpdump -i leaf1-p1 -nn -c 5</td><td>PC 에서 케이블을 지나는 packet 확인</td></tr><tr><td translate="no">tc -s filter show dev leaf1-p1 ingress</td><td>tc 규칙과 전달한 packet 수</td></tr><tr><td translate="no">ip -br link show master mgmt</td><td>관리망에 연결된 tap</td></tr><tr><td translate="no">cat run/<wbr>leases</td><td>DHCP 가 할당한 management IP</td></tr><tr><td translate="no">tail -n 3 run/<wbr>leaf1.<wbr>log</td><td>스위치의 부팅 메시지 (serial console)</td></tr><tr><td translate="no">qemu-img info -U run/<wbr>leaf1.<wbr>qcow2</td><td>원본 이미지와, overlay 파일이 PC 의 디스크에서 차지하는 크기 (실행 중에는 값이 정확하지 않을 수 있다)</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config save -y&#x27;</td><td>현재 설정을 config_db.json 에 저장</td></tr><tr><td translate="no">./lab.<wbr>sh sh leaf1 &#x27;sudo config reload -y -f&#x27;</td><td>config_db.json 을 다시 읽고 database 를 제외한 서비스를 재시작. 진행 중에는 트래픽이 중단된다</td></tr><tr><td translate="no">./lab.<wbr>sh restore</td><td>PC 를 재부팅한 뒤 관리망, 스위치, 케이블을 복원</td></tr><tr><td translate="no">./lab.<wbr>sh clean</td><td>스위치, tap, 관리망, run 디렉터리 삭제 (이미지는 남는다)</td></tr></tbody></table></div>
 </section>
 <section id="open" aria-labelledby="h-open"><h2 id="h-open">10. 확인하지 못한 것</h2>
-<ul><li>물리 PC 에서의 소요 시간. 중첩 가상화를 쓰지 않으므로 이 글의 값보다 짧을 것으로 예상한다.</li><li>다른 Linux 배포판. Ubuntu 24.04 에서만 실행했다.</li><li>스위치 네 대보다 큰 망. 스위치마다 최대 6 GB 로 계산하면 64 GB PC 에서 호스트용 8 GB 를 빼고 아홉 대까지 가능하지만 실행해 보지 않았다.</li><li>전달 성능. packet 을 kernel 이 전달하므로 throughput 을 측정해도 스위치의 성능과는 관계가 없다.</li></ul>
+<ul><li>물리 PC 에서의 소요 시간. 중첩 가상화를 쓰지 않으므로 이 글의 값보다 짧을 것으로 예상한다.</li><li>다른 Linux 배포판. Ubuntu 24.04 에서만 실행했다.</li><li>스위치 네 대보다 큰 망. 스위치마다 6 GiB 를 할당하면 아홉 대에 54 GiB 가 필요하므로 64 GB PC 에서 실행할 수 있을 것으로 예상한다.</li><li>전달 성능. packet 을 kernel 이 전달하므로 throughput 을 측정해도 스위치의 성능과는 관계가 없다.</li></ul>
 </section>
-<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>SONiC 의 가상 이미지: <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsvm.md" target="_blank" rel="noopener">README.vsvm (sonic-vs.img)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsdocker.md" target="_blank" rel="noopener">README.vsdocker (docker-sonic-vs)</a> · <a href="https://github.com/sonic-net/sonic-platform-vpp" target="_blank" rel="noopener">sonic-platform-vpp</a> · <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">sonic-mgmt KVM testbed</a> · <a href="https://github.com/sonic-net/sonic-sairedis/tree/202611/vslib" target="_blank" rel="noopener">sonic-sairedis vslib</a></span><span>containerlab: <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">SONiC (VM)</a> · <a href="https://containerlab.dev/manual/kinds/sonic-vs/" target="_blank" rel="noopener">SONiC (container)</a> · <a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">VM-based routers</a></span><span>Linux: <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">br_private.h</a> · <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_input.c" target="_blank" rel="noopener">br_input.c</a> · <a href="https://man7.org/linux/man-pages/man8/tc-mirred.8.html" target="_blank" rel="noopener">tc-mirred(8)</a></span><span>관련 글: <a href="/ko/net/sonic/">SONiC 아키텍처</a> · <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> · <a href="/ko/net/link-anatomy/">링크 해부도</a></span><span>시험 환경: 2026-12-23, Ubuntu 24.04 (Linux 6.8), QEMU 8.2, SONiC 202611 브랜치의 sonic-vs 이미지(build 1316228). PC 는 서버 안의 가상 머신이고 스위치는 중첩 가상화로 실행했다. 프롬프트가 붙은 명령과 출력은 새로 설치한 PC 에서 이 글의 순서대로 스크립트로 실행해 기록했다. 링크 장애 시의 트래픽 중단 시간은 같은 망에서 별도로 측정했다.</span><span>문서와 소스는 2026-12-23 에 원문을 내려받아 확인했다.</span></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>SONiC 의 가상 이미지: <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsvm.md" target="_blank" rel="noopener">README.vsvm (sonic-vs.img)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/platform/vs/README.vsdocker.md" target="_blank" rel="noopener">README.vsdocker (docker-sonic-vs)</a> · <a href="https://github.com/sonic-net/sonic-platform-vpp" target="_blank" rel="noopener">sonic-platform-vpp</a> · <a href="https://github.com/sonic-net/sonic-mgmt/blob/master/docs/testbed/README.testbed.VsSetup.md" target="_blank" rel="noopener">sonic-mgmt KVM testbed</a> · <a href="https://github.com/sonic-net/sonic-sairedis/tree/202611/vslib" target="_blank" rel="noopener">sonic-sairedis vslib</a></span><span>containerlab: <a href="https://containerlab.dev/manual/kinds/sonic-vm/" target="_blank" rel="noopener">SONiC (VM)</a> · <a href="https://containerlab.dev/manual/kinds/sonic-vs/" target="_blank" rel="noopener">SONiC (container)</a> · <a href="https://containerlab.dev/manual/vrnetlab/" target="_blank" rel="noopener">VM-based routers</a></span><span>FRR: <a href="https://docs.frrouting.org/en/stable-10.7/bgp.html" target="_blank" rel="noopener">BGP</a></span><span>Linux: <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_private.h" target="_blank" rel="noopener">br_private.h</a> · <a href="https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_input.c" target="_blank" rel="noopener">br_input.c</a> · <a href="https://github.com/torvalds/linux/blob/v6.12/drivers/net/virtio_net.c" target="_blank" rel="noopener">virtio_net.c</a> · <a href="https://man7.org/linux/man-pages/man8/tc-mirred.8.html" target="_blank" rel="noopener">tc-mirred(8)</a></span><span>관련 글: <a href="/ko/net/sonic/">SONiC 아키텍처</a> · <a href="/ko/net/switch-burst/">버스트가 스위치에 닿으면</a> · <a href="/ko/net/link-anatomy/">링크 해부도</a></span><span>시험 환경: 2026-12-27 / 2026-12-30, Ubuntu 24.04 (Linux 6.8), QEMU 8.2, SONiC 202611 브랜치의 sonic-vs 이미지(build 1316228). PC 는 서버 안의 가상 머신이고 스위치는 중첩 가상화로 실행했다. 프롬프트가 붙은 명령과 출력은 새로 설치한 PC 에서 이 글의 순서대로 스크립트로 실행해 기록했다. 그림 4의 값과 축소 구성의 시간은 같은 PC 에서 이어서 측정했다.</span><span>문서와 소스는 2026-12-23 과 2026-12-27 에 원문을 내려받아 확인했다.</span></div></section>
 </div>
 <script>
 (function(){
