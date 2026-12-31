@@ -138,33 +138,33 @@ figcaption,.note{overflow-wrap:anywhere}
 <button id="memoBtn" type="button" aria-pressed="false">외우기</button>
 <div class="wrap">
 <header><span class="eyebrow">네트워크 · AI 데이터센터의 스위치 22 · 운영</span>
-<h1>MACsec: 데이터센터 간 링크 암호화와 무중단 CAK rotation</h1><p class="lede">AI 클러스터를 여러 건물로 확장하면(scale-across) leaf–spine 링크나 스토리지 경로가 건물 간 링크를 지나고, checkpoint 와 학습 데이터도 그 링크로 전송된다. <b>MACsec</b>(IEEE 802.1AE)은 링크 양 끝의 스위치가 Ethernet frame 을 암호화하고 인증하는 L2 표준이다. 이 글에서는 기준망을 두 건물로 나누고 core1–tor2 링크에 MACsec 을 적용한다. 적용 전후의 frame 을 링크에서 캡처해 비교한 다음 replay 와 변조, 트래픽 전송 중의 CAK rotation, MKA 장애를 시험한다. 운영에서 가장 중요한 결과는 macsec 컨테이너를 정상 재시작할 때 checkpoint 의 일부가 cleartext 로 송신된 것이다(가상 스위치에서 확인했으며 실제 ASIC 에서는 확인하지 못했다).</p>
+<h1>MACsec: 데이터센터 간 링크 암호화와 무중단 CAK rotation</h1><p class="lede">AI 클러스터를 여러 건물로 확장하면(scale-across) leaf–spine 링크나 스토리지 경로가 건물 간 링크를 지나고, checkpoint 와 학습 데이터도 그 링크로 전송된다. <b>MACsec</b>(IEEE 802.1AE)은 링크 양 끝의 스위치가 Ethernet frame 을 암호화하고 인증하는 L2 표준이다. 이 글에서는 기준망을 두 건물로 나누고 core1–tor2 링크에 MACsec 을 적용한다. 적용 전후의 frame 을 링크에서 캡처해 비교한 다음 replay 와 변조, 트래픽 전송 중의 CAK rotation, MKA 장애를 시험한다. 운영에서 가장 중요한 결과는 macsec 컨테이너를 재시작하는 동안에는 checkpoint 가, profile 을 교체하는 동안에는 ping 이 cleartext 로 송신된 것이다. 컨테이너 재시작에 대해서는 트래픽을 먼저 우회시켜 이를 방지하는 절차까지 확인한다(가상 스위치에서 확인했으며 실제 ASIC 에서는 확인하지 못했다).</p>
 <div class="keep"><h2>핵심 세 가지</h2><ol class="keep3">
-<li><b>MACsec 은 hop-by-hop 암호화다.</b> 스위치마다 복호화하므로 경로의 모든 스위치가 trust boundary 안에 있어야 한다. 테넌트 격리나 end-to-end 기밀성이 필요하면 PSP 나 TLS 를 함께 쓴다.</li>
-<li><b>CAK 로 peer 를 인증하고 SAK 로 데이터를 암호화한다.</b> 운영자가 관리하는 key 는 CAK 다. fallback CAK 를 함께 설정해 두면 packet 손실 없이 CAK 를 교체할 수 있다.</li>
-<li><b><code class="nb" translate="no">show macsec --mka</code> 의 true 만으로는 현재 상태를 알 수 없다.</b> 이 값은 20초 주기로 갱신되고, 컨테이너가 비정상 종료되면 마지막 값이 그대로 남는다.</li>
+<li><b>MACsec 은 링크 단위로 암호화한다.</b> routed fabric 에서는 경로의 스위치마다 복호화하므로 모든 스위치가 trust boundary 안에 있어야 한다. 테넌트 격리나 end-to-end 기밀성이 필요하면 PSP 나 TLS 를 함께 쓴다.</li>
+<li><b>CAK 로 peer 를 인증하고 SAK 로 데이터를 암호화한다.</b> 운영자가 관리하는 key 는 CAK 다. 양쪽에 fallback CAK 를 설정하고 그 세션이 정상인 것을 확인한 뒤에 교체하면 교체 중에도 세션이 유지된다. 시험에서는 packet 손실이 없었다.</li>
+<li><b>컨테이너를 재시작하거나 profile 을 해제하면 링크는 차단되지 않고 cleartext 로 통신한다(fail-open).</b> 이런 작업은 트래픽을 우회시킨 뒤에 하고, 양쪽의 MKA 세션을 확인한 뒤에 트래픽을 되돌린다.</li>
 </ol></div></header>
-<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">0 / 8,301</b><span>CAK rotation 중의 packet 손실 (fallback CAK 설정)</span></div><div><b class="k">6.7초</b><span>fallback CAK 없이 양쪽 profile 을 교체할 때의 트래픽 중단 시간</span></div><div><b class="k">7개</b><span>macsec 컨테이너를 정상 재시작할 때 cleartext 로 송신된 TCP packet. checkpoint 의 weight 가 들어 있다</span></div><div><b class="k">+32 byte</b><span>frame 당 overhead (SecTAG 와 ICV). 대역폭 감소는 4 KB RoCE 에서 0.8%, 64 byte 에서 28%</span></div><div><b class="k">5.0초</b><span>800G 에서 64 byte frame 이 32 bit PN 을 소진하는 시간. XPN 이 필요한 이유다</span></div></div>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">0 / 18,300</b><span>primary 와 fallback CAK 를 차례로 모두 교체하는 동안의 packet 손실</span></div><div><b class="k">8.4초</b><span>fallback CAK 없이 양쪽 profile 을 교체할 때의 트래픽 중단 시간 합계. 두 중단 사이에는 cleartext 로 통신했다</span></div><div><b class="k">20개</b><span>macsec 컨테이너를 재시작하는 동안 cleartext 로 송신된 checkpoint 의 TCP packet. 이 가운데 10개에서 weight 를 읽을 수 있었다</span></div><div><b class="k">+32 byte</b><span>frame 당 overhead (SecTAG 와 ICV). 대역폭 감소는 4 KB RoCE 에서 0.8%, 64 byte 에서 28%</span></div><div><b class="k">5.0초</b><span>800G 에서 64 byte frame 이 32 bit PN 을 소진하는 시간. XPN 이 필요한 이유다</span></div></div>
 <nav aria-label="이 글의 절"><ul><li><a href="#why">MACsec 을 쓰는 이유</a></li><li><a href="#plan">시험망과 IP plan</a></li><li><a href="#before">적용 전</a></li><li><a href="#set">설정</a></li><li><a href="#on">적용 후</a></li><li><a href="#how">MKA 와 frame</a></li><li><a href="#forge">replay 와 변조</a></li><li><a href="#rotate">CAK rotation</a></li><li><a href="#fail">장애와 cleartext</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">증상과 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
 <section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 MACsec 을 쓰는 이유</h2>
-<p>MACsec 은 hop-by-hop 암호화다. 송신 포트가 MAC 주소 뒤의 payload 전체를 AES-GCM 으로 암호화하고, 링크 반대편 포트가 복호화한 뒤 forwarding 한다. 링크에서는 IP 헤더도 보이지 않지만 스위치 내부에서는 cleartext 다. 따라서 설계에서 결정할 항목은 세 가지다. <b>위협 범위에 포함할 링크, 경로 스위치의 신뢰 여부, CAK 의 배포와 교체 방식.</b></p>
+<p>MACsec 은 두 MACsec 포트 사이의 Ethernet frame 을 암호화한다. 이 글의 설정에서는 송신 포트가 MAC 주소 뒤의 payload 전체를 AES-GCM 으로 암호화하고, 링크 반대편 포트가 복호화한 뒤 forwarding 한다. 스위치마다 이 과정을 반복하므로 routed fabric 에서는 hop-by-hop 암호화가 된다. 링크에서는 IP 헤더도 보이지 않지만 스위치 내부에서는 cleartext 다. 따라서 설계에서 결정할 항목은 세 가지다. <b>위협 범위에 포함할 링크, 경로 스위치의 신뢰 여부, CAK 의 배포와 교체 방식.</b></p>
 <h3>링크가 물리 보안 경계를 벗어난다</h3>
 <p>단일 데이터센터의 전력과 용량에는 한계가 있어, 대형 클러스터는 여러 건물이나 캠퍼스로 확장된다. 이 구성을 scale-across 라고 한다. 건물 안의 케이블은 출입 통제로 보호되지만 외부 구간의 광케이블은 그렇지 않다. 케이블을 절단하지 않아도 bending 으로 누설되는 광 신호를 tapping 할 수 있다. 이 링크로 모델의 weight 가 담긴 checkpoint, 학습 데이터, 추론 요청이 전송된다.</p>
 <h3>사업자별 적용 구간</h3>
-<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">사업자</th><th scope="col">적용 구간</th><th scope="col">방식</th></tr></thead><tbody><tr><th scope="row">Microsoft Azure</th><td data-l="적용 구간"><span>region 내부와 region 간 트래픽 전체. 기본 적용</span></td><td data-l="방식"><span>MACsec</span></td></tr><tr><th scope="row">CoreWeave</th><td data-l="적용 구간"><span>backbone, Direct Connect, 데이터센터 내부 트래픽</span></td><td data-l="방식"><span>MACsec</span></td></tr><tr><th scope="row">AWS Direct Connect</th><td data-l="적용 구간"><span>고객과 AWS 를 잇는 Direct Connect 전용 회선. 고객이 설정</span></td><td data-l="방식"><span>MACsec</span></td></tr><tr><th scope="row">Google</th><td data-l="적용 구간"><span>데이터센터 내부와 데이터센터 간</span></td><td data-l="방식"><span>PSP. 서버의 NIC 에서 암호화</span></td></tr></tbody></table></div>
-<p>Azure 와 Google 의 공개 문서를 보면 같은 요구사항을 서로 다른 위치에서 해결한다. Azure 는 <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">데이터센터 간 링크에서 hop-by-hop</a> 으로, Google 은 <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">NIC 에서 host-to-host</a> 로 암호화한다. 선택 기준은 trust boundary 다. 스위치를 trust boundary 에 포함할 수 있으면 MACsec 이 단순하고, 포함할 수 없으면 NIC 에서 암호화해야 한다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">사업자</th><th scope="col">적용 구간</th><th scope="col">방식</th></tr></thead><tbody><tr><th scope="row">Microsoft Azure</th><td data-l="적용 구간"><span>데이터센터 간 트래픽. region 내부와 region 간 모두 기본 적용</span></td><td data-l="방식"><span>MACsec</span></td></tr><tr><th scope="row">CoreWeave</th><td data-l="적용 구간"><span>backbone, Direct Connect, 데이터센터 내부 트래픽</span></td><td data-l="방식"><span>MACsec</span></td></tr><tr><th scope="row">AWS Direct Connect</th><td data-l="적용 구간"><span>고객과 AWS 를 잇는 Direct Connect 전용 회선. 고객이 설정</span></td><td data-l="방식"><span>MACsec</span></td></tr><tr><th scope="row">Google</th><td data-l="적용 구간"><span>데이터센터 내부와 데이터센터 간</span></td><td data-l="방식"><span>PSP. 서버의 NIC 에서 암호화</span></td></tr></tbody></table></div>
+<p>Azure 와 Google 의 공개 문서를 보면 같은 요구사항을 서로 다른 위치에서 해결한다. Azure 는 <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">데이터센터 간 링크에서 hop-by-hop</a> 으로, Google 은 SmartNIC 이 있는 서버의 <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">NIC 에서 host-to-host</a> 로 암호화한다. 선택 기준은 trust boundary 다. 스위치를 trust boundary 에 포함할 수 있으면 MACsec 이 단순하고, 포함할 수 없으면 서버에서 암호화해야 한다. software 로도 할 수 있지만 이런 속도에서는 NIC offload 가 필요하다(내 판단).</p>
 <h3>계층별 보호 범위와 trust boundary</h3>
-<figure class="plate"><div class="legend"><span><i class="ctl"></i>암호화</span><span><i class="node"></i>cleartext</span></div><div class="fig-scroll"><svg viewBox="0 0 940 252" role="img" aria-label="L1 은 전부, MACsec 은 MAC 주소를 제외한 전부, IPsec 과 PSP 는 outer 헤더를 제외한 나머지, TLS 는 데이터만 암호화한다" style="min-width:820px"><text x="206.0" y="18.0" class="t sm tb" text-anchor="middle">MAC 주소</text><text x="322.0" y="18.0" class="t sm tb" text-anchor="middle">IP 주소</text><text x="438.0" y="18.0" class="t sm tb" text-anchor="middle">TCP, UDP</text><text x="573.0" y="18.0" class="t sm tb" text-anchor="middle">데이터</text><text x="672.0" y="18.0" class="t sm tb" text-anchor="start">복호화 위치 = trust boundary</text><text x="20.0" y="52.0" class="t tb keep" text-anchor="start">광 모듈 (L1)</text><rect x="150" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M202.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="200.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="266" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M318.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="316.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="382" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="30" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="52.0" class="t" text-anchor="start">링크마다 양 끝</text><text x="20.0" y="96.0" class="t tb keep" text-anchor="start">MACsec</text><rect x="150" y="74" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="96.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="74" width="112" height="34" rx="4" class="cell c"/><path d="M318.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="316.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="382" y="74" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="74" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="96.0" class="t" text-anchor="start">MACsec 링크의 양 끝</text><text x="20.0" y="140.0" class="t tb keep" text-anchor="start">IPsec</text><rect x="150" y="118" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="140.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="118" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="140.0" class="t sm" text-anchor="middle">outer 만</text><rect x="382" y="118" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,132.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="132.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="118" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,132.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="132.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="140.0" class="t" text-anchor="start">tunnel 의 양 끝</text><text x="20.0" y="184.0" class="t tb keep" text-anchor="start">PSP, TSS</text><rect x="150" y="162" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="184.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="162" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="184.0" class="t sm" text-anchor="middle">cleartext</text><rect x="382" y="162" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,176.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="176.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="162" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,176.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="176.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="184.0" class="t" text-anchor="start">서버의 NIC</text><text x="20.0" y="228.0" class="t tb keep" text-anchor="start">TLS</text><rect x="150" y="206" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="206" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="382" y="206" width="112" height="34" rx="4" class="cell b"/><text x="438.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="498" y="206" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,220.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="220.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="228.0" class="t" text-anchor="start">애플리케이션</text></svg></div><figcaption>그림 1. 링크를 tapping 한 공격자가 볼 수 있는 정보. 자물쇠는 암호화된 부분이다. 아래로 갈수록 노출되는 헤더는 늘지만 신뢰해야 하는 장비는 줄어든다. IPsec 은 두 건물 사이의 tunnel, PSP 와 TSS 는 NIC 에서 NIC 까지다.</figcaption></figure>
-<p><b>MACsec 은 상위 계층에 transparent 하다.</b> 애플리케이션과 서버를 바꾸지 않고 링크 양 끝의 스위치만 설정하면 스토리지 트래픽, RDMA, BGP 가 모두 보호된다. 암호화는 스위치 ASIC, gearbox(PHY), 광 모듈 가운데 하나가 처리하고, overhead 는 frame 당 32 byte 다. <b>한계는 hop 마다 복호화한다는 것이다.</b> 경로에 다른 사업자가 운영하는 스위치가 있거나, 서로 신뢰하지 않는 테넌트가 fabric 을 공유하면 MACsec 만으로는 부족하다. 이때는 PSP 나 TLS 처럼 end-to-end 로 암호화하는 방식을 함께 적용한다.</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>암호화</span><span><i class="node"></i>cleartext</span></div><div class="fig-scroll"><svg viewBox="0 0 940 252" role="img" aria-label="L1 은 전부, MACsec 은 MAC 주소를 제외한 전부, IPsec 과 PSP 는 outer 헤더를 제외한 나머지, TLS 는 데이터만 암호화한다" style="min-width:820px"><text x="206.0" y="18.0" class="t sm tb" text-anchor="middle">MAC 주소</text><text x="322.0" y="18.0" class="t sm tb" text-anchor="middle">IP 주소</text><text x="438.0" y="18.0" class="t sm tb" text-anchor="middle">TCP, UDP</text><text x="573.0" y="18.0" class="t sm tb" text-anchor="middle">데이터</text><text x="672.0" y="18.0" class="t sm tb" text-anchor="start">복호화 위치 = trust boundary</text><text x="20.0" y="52.0" class="t tb keep" text-anchor="start">광 모듈 (L1)</text><rect x="150" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M202.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="200.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="266" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M318.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="316.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="382" y="30" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="30" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,44.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="44.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="52.0" class="t" text-anchor="start">링크마다 양 끝</text><text x="20.0" y="96.0" class="t tb keep" text-anchor="start">MACsec</text><rect x="150" y="74" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="96.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="74" width="112" height="34" rx="4" class="cell c"/><path d="M318.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="316.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="382" y="74" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="74" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,88.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="88.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="96.0" class="t" text-anchor="start">MACsec 링크의 양 끝</text><text x="20.0" y="140.0" class="t tb keep" text-anchor="start">IPsec</text><rect x="150" y="118" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="140.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="118" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="140.0" class="t sm" text-anchor="middle">outer 만</text><rect x="382" y="118" width="112" height="34" rx="4" class="cell c"/><path d="M434.0,132.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="432.0" y="132.0" width="12" height="9" rx="2" class="bar solidctl"/><rect x="498" y="118" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,132.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="132.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="140.0" class="t" text-anchor="start">tunnel 의 양 끝</text><text x="20.0" y="184.0" class="t tb keep" text-anchor="start">PSP, TSS</text><rect x="150" y="162" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="184.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="162" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="184.0" class="t sm" text-anchor="middle">cleartext</text><rect x="382" y="162" width="112" height="34" rx="4" class="cell b"/><text x="438.0" y="184.0" class="t sm" text-anchor="middle">outer 만</text><rect x="498" y="162" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,176.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="176.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="184.0" class="t" text-anchor="start">서버의 NIC</text><text x="20.0" y="228.0" class="t tb keep" text-anchor="start">TLS</text><rect x="150" y="206" width="112" height="34" rx="4" class="cell b"/><text x="206.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="266" y="206" width="112" height="34" rx="4" class="cell b"/><text x="322.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="382" y="206" width="112" height="34" rx="4" class="cell b"/><text x="438.0" y="228.0" class="t sm" text-anchor="middle">cleartext</text><rect x="498" y="206" width="150" height="34" rx="4" class="cell c"/><path d="M569.0,220.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="567.0" y="220.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="672.0" y="228.0" class="t" text-anchor="start">애플리케이션</text></svg></div><figcaption>그림 1. 링크를 tapping 한 공격자가 볼 수 있는 정보. 자물쇠는 암호화된 부분이다. 아래로 갈수록 노출되는 헤더는 늘지만 신뢰해야 하는 장비는 줄어든다. IPsec 은 두 건물 사이의 tunnel, PSP 와 TSS 는 NIC 에서 NIC 까지이고, PSP 와 TSS 에서는 outer UDP 헤더도 보인다.</figcaption></figure>
+<p><b>MACsec 은 상위 계층에 transparent 하다.</b> 애플리케이션과 서버를 바꾸지 않고 링크 양 끝의 스위치만 설정하면 스토리지 트래픽, RDMA, BGP 가 모두 보호된다. 암호화는 스위치 ASIC, gearbox(PHY), 광 모듈 가운데 하나가 처리하고, overhead 는 frame 당 32 byte 다. <b>한계는 MACsec 을 종단하는 스위치마다 복호화한다는 것이다.</b> 다른 사업자의 스위치가 경로에서 MACsec 을 종단하거나, 서로 신뢰하지 않는 테넌트가 fabric 을 공유하면 MACsec 만으로는 부족하다. 이때는 PSP 나 TLS 처럼 end-to-end 로 암호화하는 방식을 함께 적용한다.</p>
 <h3>건물 내부 E-W fabric 의 적용 여부</h3>
-<p>사업자마다 다르다. CoreWeave 는 데이터센터 내부 트래픽에도 적용한다고 밝혔고, 기준망의 근거인 NVIDIA 의 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">GB300 NVL72 참조 설계</a> E-W fabric 에는 MACsec 설정이 없다. 내 판단은 <b>물리적으로 통제할 수 없는 구간부터</b> 적용하는 것이다. fabric 전체에 적용하면 링크마다 MKA 세션과 CAK 를 관리해야 하고, 늘어난 지연만큼 PFC headroom 도 다시 계산해야 한다. 서버 간 트래픽의 암호화가 요구사항이라면 NIC 에서 암호화하는 편이 낫다. 스위치를 trust boundary 밖에 둘 수 있기 때문이다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>scale-across 라는 용어와 단일 시설의 전력⁠·용량 한계는 <a href="https://nvidianews.nvidia.com/news/nvidia-introduces-spectrum-xgs-ethernet-to-connect-distributed-data-centers-into-giga-scale-ai-super-factories" target="_blank" rel="noopener">NVIDIA 의 발표</a>(2025년 8월)에 나온다. <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">Azure 문서</a>에 따르면 데이터센터 간 트래픽이 Microsoft 가 통제하는 물리 경계 밖의 링크를 지날 때 MACsec 으로 암호화하며, region 내부와 region 간의 모든 Azure 트래픽에 기본으로 적용된다. <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">Google 문서</a>에는 SmartNIC 이 있으면 PSP 로 암호화한다고 나와 있다.</li><li>CoreWeave 의 내용은 CoreWeave 의 발표(<a href="https://www.coreweave.com/blog/coreweave-builds-the-first-global-backbone-network-purpose-built-for-ai" target="_blank" rel="noopener">backbone</a>, <a href="https://www.coreweave.com/blog/what-we-shipped-in-2026-ai-storage-and-networking-that-keeps-compute-fed" target="_blank" rel="noopener">2026년 정리</a>)를 근거로 했다. 데이터센터 내부의 어느 네트워크에 적용하는지는 나와 있지 않다. <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS 문서</a>에는 MACsec 이 point-to-point 이며 end-to-end 암호화가 아니라고 명시되어 있다.</li><li>광케이블 bending 을 이용한 tapping 은 IEEE 802.1 에 제출된 <a href="https://www.ieee802.org/1/files/public/docs2026/new-wang-inter-datacenter-sec-0126-v02.pdf" target="_blank" rel="noopener">기고문</a>(2026년 1월)에 나온다. 여기에서는 32 byte overhead, pluggable 광 모듈 안에 구현하기 어려운 점, PFC⁠·LLDP 를 보호하지 못하는 점을 MACsec 의 한계로 꼽고 physical layer 암호화를 제안한다. 제안 단계이며 표준은 아니다.</li><li>그림의 TSS 는 Ultra Ethernet 의 보안 계층이다. PSP 와 마찬가지로 NIC 에서 암호화하고, job 이나 테넌트 단위의 security domain 별로 key 를 분리한다(<a href="https://semiengineering.com/securing-terabit-ethernet-for-ai-where-macsec-ipsec-and-uet-tss-each-fit-and-why-you-need-more-than-one/" target="_blank" rel="noopener">비교 글</a>). 스위치의 forwarding 에 필요한 헤더는 cleartext 로 둔다.</li></ul></details>
+<p>사업자마다 다르다. CoreWeave 는 데이터센터 내부 트래픽에도 적용한다고 밝혔고, 기준망의 근거인 NVIDIA 의 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/networking-physical-topologies" target="_blank" rel="noopener">GB300 NVL72 참조 설계</a> E-W fabric 에는 MACsec 설정이 없다. 내 판단은 <b>물리적으로 통제할 수 없는 구간부터</b> 적용하는 것이다. fabric 전체에 적용하면 링크마다 MKA 세션과 CAK 를 관리해야 하고, 늘어난 지연만큼 PFC headroom 도 다시 계산해야 한다. 서버 간 트래픽의 암호화가 요구사항이라면 서버(NIC)에서 암호화하는 편이 낫다. 스위치를 trust boundary 밖에 둘 수 있기 때문이다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>scale-across 라는 용어와 단일 시설의 전력⁠·용량 한계는 <a href="https://nvidianews.nvidia.com/news/nvidia-introduces-spectrum-xgs-ethernet-to-connect-distributed-data-centers-into-giga-scale-ai-super-factories" target="_blank" rel="noopener">NVIDIA 의 발표</a>(2025년 8월)에 나온다. <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">Azure 문서</a>에 따르면 데이터센터 간 트래픽이 Microsoft 가 통제하는 물리 경계 밖의 링크를 지날 때 MACsec 으로 암호화하며, region 내부와 region 간의 모든 Azure 트래픽에 기본으로 적용된다. <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">Google 문서</a>에는 SmartNIC 이 있으면 PSP 로 암호화한다고 나와 있다.</li><li>CoreWeave 의 내용은 CoreWeave 의 발표(<a href="https://www.coreweave.com/blog/coreweave-builds-the-first-global-backbone-network-purpose-built-for-ai" target="_blank" rel="noopener">backbone</a>, <a href="https://www.coreweave.com/blog/what-we-shipped-in-2026-ai-storage-and-networking-that-keeps-compute-fed" target="_blank" rel="noopener">2026년 정리</a>)를 근거로 했다. 데이터센터 내부의 어느 네트워크에 적용하는지는 나와 있지 않다. <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS 문서</a>에는 MACsec 이 point-to-point 이며 end-to-end 암호화가 아니라고 명시되어 있다.</li><li>광케이블 bending 을 이용한 tapping 은 IEEE 802.1 에 제출된 <a href="https://www.ieee802.org/1/files/public/docs2026/new-wang-inter-datacenter-sec-0126-v02.pdf" target="_blank" rel="noopener">기고문</a>(2026년 1월)에 나온다. 여기에서는 32 byte overhead, pluggable 광 모듈 안에 구현하기 어려운 점, PFC⁠·LLDP 를 보호하지 못하는 점을 MACsec 의 한계로 꼽고 physical layer 암호화를 제안한다. 제안 단계이며 표준은 아니다.</li><li>그림의 TSS 는 Ultra Ethernet 의 보안 계층이다. PSP 와 마찬가지로 NIC 에서 암호화하고, job 이나 테넌트 단위의 security domain 별로 key 를 분리한다(<a href="https://semiengineering.com/securing-terabit-ethernet-for-ai-where-macsec-ipsec-and-uet-tss-each-fit-and-why-you-need-more-than-one/" target="_blank" rel="noopener">비교 글</a>). 스위치의 forwarding 에 필요한 헤더는 cleartext 로 둔다.</li><li>그림의 PSP 와 TSS 에서는 암호화된 packet 앞의 IP 헤더와 UDP 헤더가 cleartext 다. PSP 의 경우 <a href="https://cloud.google.com/blog/products/identity-security/announcing-psp-security-protocol-is-now-open-source" target="_blank" rel="noopener">Google 의 설명</a>에 따르면 IP 헤더, 정해진 목적지 포트의 UDP 헤더, PSP 헤더, 원래의 TCP/UDP packet 순서이고, Crypt Offset 만큼은 원래 헤더도 암호화하지 않고 둘 수 있다.</li><li>MACsec 의 두 종단이 인접한 스위치일 필요는 없다. L2 회선 사업자의 장비가 EAPOL 과 MACsec frame 을 그대로 전달하면 고객 장비끼리 직접 암호화할 수 있고(<a href="https://www.juniper.net/documentation/us/en/software/junos/security-services/topics/topic-map/understanding_media_access_control_security_wan.html" target="_blank" rel="noopener">Junos: MACsec over WAN</a>), IEEE 도 이 용도의 EDE(Ethernet Data Encryption device)를 <a href="https://1.ieee802.org/security/802-1ae/" target="_blank" rel="noopener">802.1AEcg</a> 에 정의했다. 이때 중간 장비는 복호화하지 않는다.</li></ul></details>
 </section>
 <section id="plan" aria-labelledby="h-plan"><h2 id="h-plan">2. 시험망과 IP plan: 새로 할당하는 IP 는 없다</h2>
 <p>시험망은 <a href="/ko/net/ip-plan/">기준망</a> 그대로이며, 스토리지로 이어지는 N-S 네트워크만 사용한다. 건물 A 의 GPU 서버 tray1 이 건물 B 의 스토리지 stor1 에 checkpoint 를 저장한다.</p>
 <figure class="plate"><div class="legend"><span><i class="node"></i>cleartext</span><span><i class="ctl"></i>MACsec 적용 링크</span></div><div class="fig-scroll"><svg viewBox="0 0 940 226" role="img" aria-label="tray1, tor1, core1 은 건물 A 에, tor2 와 stor1 은 건물 B 에 있고, core1 과 tor2 사이의 링크에 MACsec 을 적용한다" style="min-width:820px"><g transform="translate(0,-22)"><defs><marker id="ah-nk" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="12" y="34" width="420" height="176" rx="10" class="bx opt"/><rect x="608" y="34" width="320" height="176" rx="10" class="bx opt"/><text x="26.0" y="56.0" class="t tb" text-anchor="start">건물 A</text><text x="622.0" y="56.0" class="t tb" text-anchor="start">건물 B</text><line x1="130.0" y1="112.0" x2="158.0" y2="112.0" class="wire r0"/><line x1="264.0" y1="112.0" x2="298.0" y2="112.0" class="wire r0"/><line x1="740.0" y1="112.0" x2="798.0" y2="112.0" class="wire r0"/><line x1="404" y1="112" x2="634" y2="112" class="wire r1" stroke-width="5" style="stroke-width:5"/><rect x="26.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx task"/><text x="78.0" y="107.0" class="t tb keep" text-anchor="middle">tray1</text><text x="78.0" y="126.0" class="t sm" text-anchor="middle">GPU 서버</text><rect x="160.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx ctl"/><text x="212.0" y="107.0" class="t tb keep" text-anchor="middle">tor1</text><text x="212.0" y="126.0" class="t sm" text-anchor="middle">AS 65031</text><rect x="300.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx ctl"/><text x="352.0" y="107.0" class="t tb keep" text-anchor="middle">core1</text><text x="352.0" y="126.0" class="t sm" text-anchor="middle">AS 65040</text><rect x="636.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx ctl"/><text x="688.0" y="107.0" class="t tb keep" text-anchor="middle">tor2</text><text x="688.0" y="126.0" class="t sm" text-anchor="middle">AS 65032</text><rect x="800.0" y="84.0" width="104.0" height="54.0" rx="6" class="bx task"/><text x="852.0" y="107.0" class="t tb keep" text-anchor="middle">stor1</text><text x="852.0" y="126.0" class="t sm" text-anchor="middle">스토리지</text><text x="212.0" y="156.0" class="t sm tn" text-anchor="middle">lo 10.0.0.31</text><text x="352.0" y="156.0" class="t sm tn" text-anchor="middle">lo 10.0.0.41</text><text x="688.0" y="156.0" class="t sm tn" text-anchor="middle">lo 10.0.0.32</text><text x="145.0" y="180.0" class="t sm tn" text-anchor="middle">100.127.1.0/31</text><text x="282.0" y="198.0" class="t sm tn" text-anchor="middle">IPv6 link-local</text><text x="770.0" y="180.0" class="t sm tn" text-anchor="middle">100.127.2.0/31</text><line x1="145.0" y1="118.0" x2="145.0" y2="168.0" class="life"/><line x1="282.0" y1="118.0" x2="282.0" y2="186.0" class="life"/><line x1="770.0" y1="118.0" x2="770.0" y2="168.0" class="life"/><path d="M516.0,94.0 v-4 a4,4 0 0 1 8,0 v4" class="lk"/><rect x="514.0" y="94.0" width="12" height="9" rx="2" class="bar solidctl"/><text x="520.0" y="78.0" class="t sm tb" text-anchor="middle">MACsec</text><text x="520.0" y="60.0" class="t sm" text-anchor="middle">건물 간 링크</text><text x="414.0" y="132.0" class="t sm tn" text-anchor="start">Ethernet4</text><text x="626.0" y="132.0" class="t sm tn" text-anchor="end">Ethernet0</text><circle cx="520" cy="112" r="6" class="dot node"/><line x1="520.0" y1="118.0" x2="520.0" y2="162.0" class="life"/><text x="520.0" y="176.0" class="t sm" text-anchor="middle">cable.py 로</text><text x="520.0" y="192.0" class="t sm" text-anchor="middle">캡처하는 위치</text><line x1="78.0" y1="232.0" x2="852.0" y2="232.0" class="ar big" marker-end="url(#ah-nk)"/><text x="465.0" y="224.0" class="t sm hl" text-anchor="middle">checkpoint: 100.127.1.0 → 100.127.2.0, TCP 9000</text></g></svg></div><figcaption>그림 2. 시험망. 기준망의 스토리지 네트워크(N-S)를 두 건물로 분리했다. MACsec 은 건물 간 링크 하나에만 적용한다. 주소는 기준망 그대로이고, MACsec 때문에 추가되는 IP 는 없다.</figcaption></figure>
 <div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">장비</th><th scope="col">주소</th><th scope="col">역할</th></tr></thead><tbody><tr><th scope="row">tray1</th><td data-l="주소"><span>100.127.1.0/31</span></td><td data-l="역할"><span>checkpoint 송신</span></td></tr><tr><th scope="row">tor1</th><td data-l="주소"><span>lo 10.0.0.31, 서버 측 100.127.1.1/31</span></td><td data-l="역할"><span>cleartext 로 forwarding</span></td></tr><tr><th scope="row">core1</th><td data-l="주소"><span>lo 10.0.0.41, tor2 측은 IPv6 link-local</span></td><td data-l="역할"><span>Ethernet4 에서 암호화. MKA priority 10</span></td></tr><tr><th scope="row">tor2</th><td data-l="주소"><span>lo 10.0.0.32, core1 측은 IPv6 link-local</span></td><td data-l="역할"><span>Ethernet0 에서 복호화. MKA priority 20</span></td></tr><tr><th scope="row">stor1</th><td data-l="주소"><span>100.127.2.0/31</span></td><td data-l="역할"><span>checkpoint 수신</span></td></tr></tbody></table></div>
-<p><b>MACsec 은 IP 없이 동작한다.</b> key 를 협상하는 MKA(MACsec Key Agreement)는 EtherType <code class="nb" translate="no">0x888e</code>(EAPOL)의 Ethernet frame 이고, 해당 링크 밖으로 전달되지 않는다. 암호화된 frame 의 EtherType 은 <code class="nb" translate="no">0x88e5</code> 다. 따라서 unnumbered 링크에도 그대로 적용할 수 있고, IP plan 에 추가할 항목은 링크별 CKN 뿐이다.</p>
+<p><b>MACsec 은 IP 없이 동작한다.</b> key 를 협상하는 MKA(MACsec Key Agreement)는 EtherType <code class="nb" translate="no">0x888e</code>(EAPOL)의 Ethernet frame 이고, 기본 설정에서는 bridge 가 전달하지 않는 multicast 주소로 송신되므로 해당 링크 밖으로 나가지 않는다. 암호화된 frame 의 EtherType 은 <code class="nb" translate="no">0x88e5</code> 다. 따라서 unnumbered 링크에도 그대로 적용할 수 있고, IP plan 에 추가할 항목은 링크별 CKN(primary 와 fallback)뿐이다.</p>
 <p>링크 tapping 은 <code class="nb" translate="no">cable.py</code> 로 대체한다. 가상 스위치 사이의 링크는 PC 내부에 있으므로 스위치를 거치지 않고 frame 을 캡처할 수 있다. 광케이블을 tapping 한 공격자도 같은 frame 을 보게 된다.</p>
 <details class="exact fold"><summary><code class="nb" translate="no">plan.txt</code>: 기준망 표에 두 건물 사이의 포트를 추가한 것</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-plan" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-plan" translate="no"><code># switch  AS     loopback   cables to other switches  ports with an address
 switch leaf1  65011  10.0.0.11  Ethernet0,Ethernet4  Ethernet16=172.16.0.1/31   Ethernet20=172.16.0.3/31
@@ -189,17 +189,20 @@ host   stor1  storage  100.127.2.0/31    tor2:5    100.127.2.1   default
 macsec A    core1   Ethernet4                    10
 macsec B    tor2    Ethernet0                    20
 </code></pre></div></details>
-<details class="exact fold"><summary><code class="nb" translate="no">sec.sh</code>: MACsec 설정, 상태 확인, 손실 측정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-sec" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-sec" translate="no"><code>#!/bin/bash
+<details class="exact fold"><summary><code class="nb" translate="no">sec.sh</code>: MACsec 설정, 상태 확인, 트래픽 우회, 손실 측정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-sec" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-sec" translate="no"><code>#!/bin/bash
 # sec.sh: MACsec on the cable between two buildings.   (run as root, after refnet.sh ns)
 #   base                    a BGP neighbor on both cables between ToR and core; the ToRs announce their storage subnets; starts the storage server
-#   on SWITCH KEY [KEY2]    makes a profile with this key (and KEY2 as the fallback) and turns it on; prints the commands
+#   on SWITCH KEY [KEY2]    makes a profile with this key (and KEY2 as the fallback) and applies it to the port; prints the commands
 #                           A/D: the name of A with the key of D.   CIPHER=... in front: another cipher
 #   off                     MACsec off at both ends
-#   wait                    until both ends have a session
+#   wait KEY [KEY2]         until both ends use KEY and have a live peer (for KEY2 too), in a state read after this call; gives up after 120 s
+#   drain | undrain         stops the BGP session between the buildings until no route uses this cable, in both directions, or starts it again
 #   loss SECONDS            100 pings a second from tray1 to stor1
+#   saves SECONDS           tray1 keeps saving checkpoints, three at a time; prints how many were acknowledged and how many the server has
 #   count SWITCH            what the receiving end did with the frames, from the kernel, which is the chip here
 #   log SWITCH              what wpa_supplicant wrote about the keys since &quot;on&quot;
-#   db SWITCH               from the profile to the chip: one line of each table
+#   db SWITCH               from the profile to the chip: the same SA in each table
+#   stop                    stops the storage server of &quot;base&quot;
 set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
 [ ! -f keys.env ] || . ./keys.env
 L() { ./lab.sh sh &quot;$@&quot;; }
@@ -209,49 +212,81 @@ vt() { local s=$1 a=&quot;&quot;; shift; for c in &quot;$@&quot;; do a+=&quot; -
 neighbor() { L &quot;$1&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$2&#x27; asn $(asn &quot;$3&quot;) name $3 admin_status up &gt; /dev/null&quot;; }
 key() { local n=CKN_${2%/*} k=CAK_${2#*/}; echo &quot;--$1_ckn ${!n} --$1_cak ${!k}&quot;; }
 dev() { [ &quot;$1&quot; = core1 ] &amp;&amp; echo macsec_eth2 || echo macsec_eth1; }
+session() {  # SWITCH KEY KEY2 TIME: the container runs, the state is newer than TIME, the port is secured with KEY, and each key has a live peer
+  L &quot;$1&quot; &quot;docker inspect -f &#x27;runs {{.State.Running}}&#x27; macsec; echo read \$(date +%s -d \&quot;\$(sonic-db-cli STATE_DB hget &#x27;MACSEC_MKA_SESSION_TABLE|$(port $1 4)&#x27; last_updated)\&quot;); show macsec --mka $(port $1 4)&quot; |
+    awk -v a=&quot;$2&quot; -v b=&quot;$3&quot; -v t=&quot;$4&quot; &#x27;$1 == &quot;runs&quot; { r = $2 == &quot;true&quot; }   $1 == &quot;read&quot; { n = $2 &gt;= t }   /^Controlled port mode: +secured$/ { s = 1 }   /^Config status: +in-sync$/ { c = 1 }
+      $1 == a &amp;&amp; $3 == &quot;true&quot; &amp;&amp; $5 &gt;= 1 { x = 1 }   $1 == b &amp;&amp; $5 &gt;= 1 { y = 1 }   END { exit !(r &amp;&amp; n &amp;&amp; s &amp;&amp; c &amp;&amp; x &amp;&amp; (b == &quot;&quot; || y)) }&#x27;; }
+route() {  # SWITCH ADDRESS PORT: prints &quot;cable&quot; when the route uses the port, &quot;other&quot; when it does not; no answer is an error
+  local r; r=$(L &quot;$1&quot; &quot;ip route get $2 2&gt;&amp;1; true&quot;); case &quot;$r&quot; in *&quot;dev $3 &quot;*) echo cable ;; *&quot;is unreachable&quot;*|*&quot; dev &quot;*) echo other ;; *) echo &quot;$1: no answer about the route: $r&quot; &gt;&amp;2; return 1 ;; esac; }
+both_routes() { local a b; a=$(route core1 100.127.2.0 Ethernet4) &amp;&amp; b=$(route tor2 100.127.1.0 Ethernet0) &amp;&amp; echo &quot;$a $b&quot;; }
 case ${1:-} in
 base)
   neighbor tor1 Ethernet0 core1; neighbor tor2 Ethernet0 core1; neighbor core1 Ethernet0 tor1; neighbor core1 Ethernet4 tor2
   for s in tor1 tor2 core1; do L $s &quot;sudo sh -c &#x27;for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 &gt; \$f; done&#x27;&quot;; done       # a switch chip does not check source addresses
-  until [ &quot;$(vt core1 &#x27;show bgp ipv4 unicast summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do sleep 1; done
+  until [ &quot;$(vt core1 &#x27;show bgp ipv4 unicast summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do [ $SECONDS -lt 180 ]; sleep 1; done
   for s in tor1 tor2; do vt $s &#x27;configure terminal&#x27; &#x27;ip prefix-list STORAGE permit 100.127.0.0/16 ge 31 le 31&#x27; &#x27;route-map STORAGE permit 10&#x27; \
     &#x27;match ip address prefix-list STORAGE&#x27; &#x27;exit&#x27; &quot;router bgp $(asn $s)&quot; &#x27;address-family ipv4 unicast&#x27; &#x27;redistribute connected route-map STORAGE&#x27; &gt; /dev/null; done
-  until ip netns exec tray1 ping -c 1 -W 1 100.127.2.0 &gt; /dev/null; do sleep 1; done; echo &quot;tray1 reaches stor1 after $SECONDS s&quot;
-  ip netns exec stor1 ./store.py serve &gt; store.log 2&gt;&amp;1 &amp; ;;
+  until ip netns exec tray1 ping -c 1 -W 1 100.127.2.0 &gt; /dev/null; do [ $SECONDS -lt 240 ]; sleep 1; done; echo &quot;tray1 reaches stor1 after $SECONDS s&quot;
+  ip netns exec stor1 ./store.py serve &gt; run/store.log 2&gt;&amp;1 &lt; /dev/null &amp; p=$!; echo $p &gt; run/store.pid
+  until ip netns exec stor1 ss -Hltnp &#x27;sport = 9000&#x27; | grep &quot;pid=$p,&quot;; do kill -0 $p; [ $SECONDS -lt 260 ]; sleep 0.5; done ;;
 on)
   a=&quot;sudo config macsec profile add dci --priority $(port $2 5) --cipher_suite ${CIPHER:-GCM-AES-XPN-256} $(key primary $3)${4:+ $(key fallback $4)}&quot;
   b=&quot;sudo config macsec port add $(port $2 4) dci&quot;
-  echo &quot;$2# $a&quot; | sed -E &#x27;s/([0-9a-fA-F]{8})[0-9a-fA-F]{40,}/\1.../g&#x27;; echo &quot;$2# $b&quot;; L $2 &quot;date +%T &gt; /tmp/since; $a; $b&quot; ;;
-off) for s in core1 tor2; do L $s &quot;sudo config macsec port del $(port $s 4); sudo config macsec profile del dci&quot;; done ;;
-wait) until [ &quot;$(for s in core1 tor2; do L $s &#x27;show macsec --mka&#x27;; done | grep -c &#x27;active  true&#x27;)&quot; = 2 ]; do sleep 1; done; echo &quot;both ends have a session after $SECONDS s&quot; ;;
-loss) ./gap.sh &quot;$2&quot; tray1 storage 100.127.2.0 ;;
-count) L $2 &quot;ip -s macsec show $(dev $2)&quot; | awk -v s=$2 &#x27;/InPktsUnchecked/ { getline; printf &quot;%s: good %d, late but accepted %d, late and dropped %d, altered and dropped %d\n&quot;, s, $5, $4, $7, $8 }&#x27; ;;
-log) L $2 &quot;sudo awk -v t=\$(cat /tmp/since) &#x27;\$4 &gt;= t &amp;&amp; /KaY/ &amp;&amp; !/watchdog/ { \$1 = \$2 = \$3 = \&quot;\&quot;; print }&#x27; /var/log/syslog; echo end of the log&quot; ;;
+  echo &quot;$2# $a&quot; | sed -E &#x27;s/(_ckn [0-9a-f]{6})[0-9a-f]+/\1.../g; s/(_cak )[0-9a-fA-F]+/\1.../g&#x27;; echo &quot;$2# $b&quot;
+  L $2 &quot;sudo logger &#x27;sec.sh: a new profile&#x27;; $a &amp;&amp; $b&quot; ;;                                 # the key is visible in the process list of the switch: only for a test
+off) for s in core1 tor2; do L $s &quot;sudo config macsec port del $(port $s 4) &amp;&amp; sudo config macsec profile del dci&quot;; done ;;
+wait)
+  n=CKN_$2 m=CKN_${3:-}; declare -A t; for s in core1 tor2; do t[$s]=$(L $s &quot;date +%s&quot;); done
+  until session core1 &quot;${!n}&quot; &quot;${3:+${!m}}&quot; ${t[core1]} &amp;&amp; session tor2 &quot;${!n}&quot; &quot;${3:+${!m}}&quot; ${t[tor2]}; do [ $SECONDS -lt 120 ] || { echo &quot;no session with $* at both ends after $SECONDS s&quot;; exit 1; }; sleep 1; done
+  echo &quot;both ends use key $2${3:+, and $3 has a live peer,} after $SECONDS s&quot; ;;
+drain|undrain)
+  w=other; [ $1 = drain ] || w=cable; L core1 &quot;sudo config bgp $([ $1 = drain ] &amp;&amp; echo shutdown || echo startup) neighbor tor2&quot;
+  while r=$(both_routes); [ &quot;$r&quot; != &quot;$w $w&quot; ]; do [ -n &quot;$r&quot; ] &amp;&amp; [ $SECONDS -lt 60 ] || { echo &quot;routes of core1 and tor2: $r&quot;; exit 1; }; sleep 0.5; done
+  [ $1 = drain ] &amp;&amp; echo &quot;no route uses this cable, in either direction&quot; || echo &quot;the routes use this cable again, in both directions&quot; ;;
+loss) ip netns exec tray1 ./probe.py &quot;$2&quot; 100.127.1.0 100.127.2.0 ;;
+saves)
+  had=$(wc -l &lt; run/store.log)
+  for lane in 1 2 3; do ( n=${lane}0000; while [ $SECONDS -lt &quot;$2&quot; ]; do n=$((n + 1)); timeout 3 ip netns exec tray1 ./store.py save $n &gt; /dev/null 2&gt;&amp;1 &amp;&amp; echo ok || echo bad; done ) &amp; done &gt; run/saves.log; wait
+  echo &quot;checkpoints: $(grep -c ok run/saves.log) acknowledged, $(grep -c bad run/saves.log || true) without an acknowledgement in 3 s; the server has $(tail -n +$((had + 1)) run/store.log | awk &#x27;$2 == $4&#x27; | wc -l) completely&quot; ;;
+count) L $2 &quot;ip -s macsec show $(dev $2)&quot; | awk -v s=$2 &#x27;/InPktsUnchecked/ { getline; printf &quot;%s: OK %d, Delayed %d, Late %d, NotValid %d\n&quot;, s, $5, $4, $7, $8; found = 1 } END { exit !found }&#x27; ;;
+log) L $2 &quot;sudo awk &#x27;index(\$0, \&quot;sec.sh: a new profile\&quot;) { n = 0; mark = 1; next } /KaY/ &amp;&amp; !/watchdog/ { \$1 = \$2 = \$3 = \&quot;\&quot;; line[++n] = \$0 } END { for (i = 1; i &lt;= n; i++) print line[i]; print mark ? n \&quot; lines about keys since the profile was made\&quot; : \&quot;the log no longer has the mark\&quot; }&#x27; /var/log/syslog&quot; ;;
 db)
-  p=$(port $2 4); L $2 &quot;sonic-db-cli CONFIG_DB hget &#x27;PORT|$p&#x27; macsec; for t in APPL_DB:MACSEC_PORT_TABLE:$p APPL_DB:MACSEC_EGRESS_SA_TABLE:$p; do sonic-db-cli \${t%%:*} keys \&quot;\${t#*:}*\&quot;; done
-    k=\$(sonic-db-cli ASIC_DB keys &#x27;*MACSEC_SA:*&#x27; | head -1); echo \$k; sonic-db-cli ASIC_DB hget \$k SAI_MACSEC_SA_ATTR_AUTH_KEY; ip macsec show $(dev $2) | grep -m 1 &#x27; PN &#x27;&quot; ;;
+  L $2 &quot;sonic-db-cli CONFIG_DB hget &#x27;PORT|$(port $2 4)&#x27; macsec
+    sc=\$(sonic-db-cli APPL_DB keys &#x27;MACSEC_EGRESS_SC_TABLE:$(port $2 4):*&#x27;); an=\$(sonic-db-cli APPL_DB hget \$sc encoding_an); sa=\${sc/SC_TABLE/SA_TABLE}:\$an
+    id=\$(sonic-db-cli APPL_DB hget \$sa auth_key); echo \&quot;\$sa  auth_key \$id\&quot;
+    n=0; for k in \$(sonic-db-cli ASIC_DB keys &#x27;*MACSEC_SA:*&#x27;); do [ \&quot;\$(sonic-db-cli ASIC_DB hget \$k SAI_MACSEC_SA_ATTR_AUTH_KEY)\&quot; = \&quot;\$id\&quot; ] &amp;&amp; [ \&quot;\$(sonic-db-cli ASIC_DB hget \$k SAI_MACSEC_SA_ATTR_MACSEC_DIRECTION)\&quot; = SAI_MACSEC_DIRECTION_EGRESS ] &amp;&amp; echo \&quot;\${k#ASIC_STATE:}  AN \$(sonic-db-cli ASIC_DB hget \$k SAI_MACSEC_SA_ATTR_AN)\&quot; &amp;&amp; n=\$((n + 1)); done; [ \$n = 1 ] || { echo \&quot;\$n objects in ASIC_DB\&quot;; exit 1; }
+    ip macsec show $(dev $2) | awk -v an=\$an: &#x27;/TXSC/ { t = 1; print } /RXSC/ { t = 0 } t &amp;&amp; \$1 == an { print; ok = 1 } END { exit !ok }&#x27;&quot; ;;
+stop) p=$(cat run/store.pid); if grep -q store.py &quot;/proc/$p/cmdline&quot;; then kill &quot;$p&quot;; fi; rm run/store.pid ;;
 *) grep &#x27;^#  &#x27; &quot;$0&quot; | cut -c3- ;;
 esac
 </code></pre></div></details>
 <details class="exact fold"><summary><code class="nb" translate="no">keys.py</code>: CAK 와 CKN 생성</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-keys" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-keys" translate="no"><code>#!/usr/bin/env python3
-&quot;&quot;&quot;keys.py NAME...: makes a random key (CAK) and its name (CKN) for each NAME, as shell variables.
+&quot;&quot;&quot;keys.py NAME...: makes a random key (CAK) and its name (CKN) for each NAME and writes them to keys.env, which only root can read.
 SONiC wants the key in the type 7 form of Cisco: two digits, then the key XORed with a public text. That hides it from a glance, not from a reader.&quot;&quot;&quot;
+import os
 import secrets
 import sys
 
 TEXT = b&quot;dsfd;kfoA,.iyewrkldJKDHSUBsgvca69834ncxv9873254k;fg87&quot;
+if os.path.exists(&quot;keys.env&quot;):
+    sys.exit(&quot;keys.env exists already; its keys may be in use, so it stays as it is&quot;)
+lines = []
 for name in sys.argv[1:]:
     ckn, cak, start = secrets.token_hex(32), secrets.token_hex(32), secrets.randbelow(len(TEXT))
     hidden = bytes(c ^ TEXT[(start + i) % len(TEXT)] for i, c in enumerate(cak.encode()))
-    print(f&quot;CKN_{name}={ckn}\nCAK_{name}={start:02d}{hidden.hex()}&quot;)
+    lines += [f&quot;CKN_{name}={ckn}&quot;, f&quot;CAK_{name}={start:02d}{hidden.hex()}&quot;]
+    print(f&quot;{name}: key name {ckn[:6]}..., the key itself is only in keys.env&quot;)
+with os.fdopen(os.open(&quot;keys.env&quot;, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), &quot;w&quot;) as f:
+    f.write(&quot;\n&quot;.join(lines) + &quot;\n&quot;)
 </code></pre></div></details>
 <details class="exact fold"><summary><code class="nb" translate="no">cable.py</code>: 링크에서 frame 캡처, 복사, 재전송</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-cable" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-cable" translate="no"><code>#!/usr/bin/env python3
 &quot;&quot;&quot;cable.py: somebody who can reach the cable between the buildings, core1:2 - tor2:1.   (run as root on the PC)
   read SECONDS [in]  what can be read from the frames on the cable, both ways   (in: on the cable tor1 - core1 inside building A)
-  watch SECONDS      prints a line whenever another key or another key name is used on the cable
-  keep FILE          saves the next data frame from core1 to tor2
+  watch SECONDS      prints a line whenever another key, another key name or something in the clear shows up on the cable
+  keep FILE          saves the next encrypted data frame from core1 to tor2
   send FILE [flip]   sends a saved frame to tor2 again, or with one bit changed&quot;&quot;&quot;
 import collections
+import os
 import re
 import select
 import socket
@@ -261,10 +296,12 @@ import time
 
 ENDS = {&quot;core1-p2&quot;: &quot;core1 to tor2&quot;, &quot;tor2-p1&quot;: &quot;tor2 to core1&quot;}
 MACSEC, EAPOL = 0x88E5, 0x888E
+ND = {133: &quot;router solicitation&quot;, 134: &quot;router advertisement&quot;, 135: &quot;neighbor solicitation&quot;, 136: &quot;neighbor advertisement&quot;, 143: &quot;MLD report&quot;}
 
 
 def port(name):
     s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)              # 0: hears nothing before bind, or frames of other ports slip in
+    s.setsockopt(socket.SOL_SOCKET, 33, 1 &lt;&lt; 24)                         # 33: SO_RCVBUFFORCE, 16 MB, so that a burst is not lost
     s.bind((name, 3))
     return s
 
@@ -276,69 +313,88 @@ def frames(names, seconds):
             data, addr = s.recvfrom(10000)
             if addr[2] != 4:                                             # 4: a frame that goes into the switch, seen a second time
                 yield socks[s], data
+    if lost := sum(struct.unpack(&quot;II&quot;, s.getsockopt(263, 6, 8))[1] for s in socks):     # PACKET_STATISTICS
+        print(f&quot;{lost} frames were too fast for this program and are missing here&quot;)
 
 
 def read(d):
-    &quot;&quot;&quot;(kind of frame, what it says)&quot;&quot;&quot;
+    &quot;&quot;&quot;(kind of frame, number in the frame, text that can be read)&quot;&quot;&quot;
     kind = struct.unpack(&quot;!H&quot;, d[12:14])[0]
-    if kind == MACSEC:
+    text = [x.decode()[:70] for x in re.findall(rb&quot;[ -~]{20,}&quot;, d[14:])]
+    if kind == MACSEC:                                                   # flags: 0x20 with SCI, 0x08 and 0x04 encrypted, the last two bits are the AN
         flags, _, number = struct.unpack(&quot;!BBI&quot;, d[14:20])
-        return f&quot;MACsec, key {flags &amp; 3}&quot;, f&quot;number {number}, then {len(d) - 14 - (14 if flags &amp; 0x20 else 6) - 16} bytes that look random&quot;
+        return f&quot;MACsec, AN {flags &amp; 3}, {&#x27;encrypted&#x27; if flags &amp; 12 == 12 else &#x27;NOT encrypted&#x27;}&quot;, number, text
     if kind == EAPOL and d[15] == 5:
         size = struct.unpack(&quot;!H&quot;, d[20:22])[0] &amp; 0xFFF
-        return &quot;MKA&quot;, f&quot;priority {d[19]}, key name {d[50:22 + size].hex()[:16]}...&quot;
-    if kind in (0x0800, 0x86DD):
-        v4 = kind == 0x0800
-        proto, a, b = (d[23], socket.inet_ntop(2, d[26:30]), socket.inet_ntop(2, d[30:34])) if v4 else (d[20], socket.inet_ntop(10, d[22:38]), socket.inet_ntop(10, d[38:54]))
-        rest = d[14 + (d[14] &amp; 15) * 4:] if v4 else d[54:]
-        name = {0: &quot;MLD&quot;, 1: &quot;ICMP&quot;, 6: &quot;TCP&quot;, 17: &quot;UDP&quot;, 58: &quot;ICMPv6&quot;}.get(proto, str(proto))
-        if proto == 6:
-            name, rest = f&quot;TCP {min(struct.unpack(&#x27;!HH&#x27;, rest[:4]))}&quot;, rest[(rest[12] &gt;&gt; 4) * 4:]
-        text = [x.decode()[:70] for x in re.findall(rb&quot;[ -~]{12,}&quot;, rest)]
-        return f&quot;{name} {a} &gt; {b}&quot;, f&quot;\n{&#x27;&#x27;:22} &quot;.join(text[:4])
-    return {0x88CC: &quot;LLDP&quot;, 0x0806: &quot;ARP&quot;}.get(kind, f&quot;type {kind:04x}&quot;), &quot;&quot;
+        return f&quot;MKA, priority {d[19]}, CKN {d[50:22 + size].hex()[:6]}...&quot;, None, []
+    if kind == 0x0800:
+        proto, rest = d[23], d[14 + (d[14] &amp; 15) * 4:]
+        name = {1: &quot;ICMP&quot;, 6: &quot;TCP&quot;, 17: &quot;UDP&quot;}.get(proto, f&quot;IP protocol {proto}&quot;)
+        return name + (f&quot; port {min(struct.unpack(&#x27;!HH&#x27;, rest[:4]))}&quot; if proto in (6, 17) else &quot;&quot;) + f&quot;, {socket.inet_ntop(2, d[26:30])} &gt; {socket.inet_ntop(2, d[30:34])}&quot;, None, text
+    if kind == 0x86DD:
+        proto, rest = d[20], d[54:]
+        if proto == 0:                                                   # hop-by-hop options come first
+            proto, rest = rest[0], rest[8 + rest[1] * 8:]
+        if proto == 58:
+            return f&quot;ICMPv6 {ND.get(rest[0], rest[0])}&quot;, None, []
+        return f&quot;TCP port {min(struct.unpack(&#x27;!HH&#x27;, rest[:4]))}, IPv6&quot; if proto == 6 else f&quot;IPv6 protocol {proto}&quot;, None, text
+    return {0x88CC: &quot;LLDP&quot;, 0x0806: &quot;ARP&quot;}.get(kind, f&quot;type {kind:04x}&quot;), None, []
 
 
 if sys.argv[1] == &quot;read&quot;:
-    seen = collections.defaultdict(lambda: [0, &quot;&quot;])
+    start, seen = time.time(), collections.defaultdict(lambda: dict(n=0, first=None, last=0, numbers=[], readable=0, text=[]))
     ends = {&quot;tor1-p1&quot;: &quot;tor1 to core1&quot;, &quot;core1-p1&quot;: &quot;core1 to tor1&quot;} if sys.argv[3:] else ENDS
     for name, d in frames(ends, float(sys.argv[2])):
-        kind, said = read(d)
-        row = seen[ends[name], kind]
-        row[0], row[1] = row[0] + 1, said if &quot;loss&quot; in said or not row[1] else row[1]
-    for (way, kind), (n, said) in sorted(seen.items()):
-        print(f&quot;{way}  {n:5} x {kind}&quot; + (f&quot;\n{&#x27;&#x27;:22} {said}&quot; if said else &quot;&quot;))
+        kind, number, text = read(d)
+        r, now = seen[ends[name], kind], time.time() - start
+        r[&quot;n&quot;], r[&quot;last&quot;], r[&quot;first&quot;] = r[&quot;n&quot;] + 1, now, now if r[&quot;first&quot;] is None else r[&quot;first&quot;]
+        r[&quot;numbers&quot;] += [number] if number is not None else []
+        r[&quot;readable&quot;] += bool(text)
+        if text and (not r[&quot;text&quot;] or &quot;loss&quot; in str(text)):
+            r[&quot;text&quot;] = text[:4]
+    for (way, kind), r in sorted(seen.items()):
+        print(f&quot;{way}  {r[&#x27;n&#x27;]:5} x {kind}, {r[&#x27;first&#x27;]:.1f} to {r[&#x27;last&#x27;]:.1f} s&quot; + (f&quot;, PN {min(r[&#x27;numbers&#x27;])} to {max(r[&#x27;numbers&#x27;])}, {r[&#x27;readable&#x27;]} with readable text&quot; if r[&quot;numbers&quot;] else &quot;&quot;))
+        if r[&quot;text&quot;]:
+            print(f&quot;{&#x27;&#x27;:22} readable text in {r[&#x27;readable&#x27;]} of them, for example\n&quot; + &quot;\n&quot;.join(f&quot;{&#x27;&#x27;:22} {x}&quot; for x in r[&quot;text&quot;]))
 elif sys.argv[1] == &quot;watch&quot;:
-    start, key, names = time.time(), {}, {}
-    say = lambda way, what: print(f&quot;{time.strftime(&#x27;%T&#x27;)} {time.time() - start:5.1f} s  {way}  {what}&quot;, flush=True)
+    start, key, clear, names = time.time(), {}, collections.defaultdict(set), {}
+    say = lambda way, what: print(f&quot;{time.time() - start:5.1f} s  {way}  {what}&quot;, flush=True)
     for name, d in frames(ENDS, float(sys.argv[2])):
-        way, (kind, said) = ENDS[name], read(d)
-        if kind.startswith(&quot;MACsec&quot;) and key.get(way) != kind:
-            key[way] = kind
-            say(way, &quot;data under &quot; + kind.split(&quot;, &quot;)[1])
-        elif kind == &quot;MKA&quot;:
-            who = said.split(&quot;key name &quot;)[1]
-            if (way, who) not in names:
-                say(way, &quot;MKA with key name &quot; + who)
-            names[way, who] = time.time()
-        elif kind[:3] in (&quot;TCP&quot;, &quot;UDP&quot;, &quot;ICM&quot;) and key.get(way) != &quot;plain&quot;:
-            key[way] = &quot;plain&quot;
-            say(way, &quot;data in the clear&quot;)
-        for k in [k for k, seen in names.items() if time.time() - seen &gt; 6.5]:
-            say(k[0], &quot;no more MKA with key name &quot; + k[1])
+        way, kind = ENDS[name], read(d)[0]
+        if kind.startswith(&quot;MACsec&quot;):
+            if key.get(way) != kind:
+                key[way] = kind
+                say(way, kind)
+            clear[way].clear()
+        elif kind.startswith(&quot;MKA&quot;):
+            if (way, kind) not in names:
+                say(way, kind)
+            names[way, kind] = time.time()
+        elif (what := kind.split(&quot;,&quot;)[0]) not in clear[way]:
+            clear[way].add(what)
+            key[way] = None
+            say(way, f&quot;IN THE CLEAR: {what}&quot;)
+        for k in [k for k, last in names.items() if time.time() - last &gt; 6.5]:
+            say(k[0], &quot;no longer: &quot; + k[1])
             del names[k]
 elif sys.argv[1] == &quot;keep&quot;:
+    if os.path.exists(sys.argv[2]):
+        os.remove(sys.argv[2])
     for name, d in frames([&quot;core1-p2&quot;], 30):
-        if len(d) &gt; 1000:
+        if len(d) &gt; 1000 and read(d)[0].endswith(&quot;, encrypted&quot;):
             open(sys.argv[2], &quot;wb&quot;).write(d)
-            print(f&quot;kept a frame of {len(d)} bytes: {&#x27;, &#x27;.join(read(d))}&quot;)
+            print(f&quot;kept a frame of {len(d)} bytes: {read(d)[0]}, PN {read(d)[1]}&quot;)
             break
-else:
+    else:
+        sys.exit(&quot;cable.py: no encrypted data frame within 30 s, nothing kept&quot;)
+elif sys.argv[1] == &quot;send&quot;:
     d = bytearray(open(sys.argv[2], &quot;rb&quot;).read())
     if sys.argv[3:] == [&quot;flip&quot;]:
         d[600] ^= 1
     port(&quot;tor2-p1&quot;).send(bytes(d))
     print(&quot;sent it to tor2&quot; + (&quot; with one bit changed&quot; if sys.argv[3:] else &quot; again&quot;))
+else:
+    sys.exit(__doc__)
 </code></pre></div></details>
 <details class="exact fold"><summary><code class="nb" translate="no">store.py</code>: checkpoint 송수신 프로그램</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-store" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-store" translate="no"><code>#!/usr/bin/env python3
 &quot;&quot;&quot;store.py serve: a storage server like S3 without TLS: HTTP PUT on port 9000   |   store.py save STEP: a server writes a checkpoint to it&quot;&quot;&quot;
@@ -350,27 +406,58 @@ import sys
 if sys.argv[1] == &quot;serve&quot;:
     class Store(http.server.BaseHTTPRequestHandler):
         def do_PUT(self):
-            n = len(self.rfile.read(int(self.headers[&quot;Content-Length&quot;])))
-            self.send_response(200)
+            size = int(self.headers[&quot;Content-Length&quot;])
+            n = len(self.rfile.read(size))
+            print(f&quot;{self.path}: {n} of {size} bytes&quot;, flush=True)
+            self.send_response(200 if n == size else 400)
             self.send_header(&quot;Content-Length&quot;, &quot;0&quot;)
             self.end_headers()
-            print(f&quot;stored {self.path}: {n} bytes&quot;, flush=True)
     http.server.ThreadingHTTPServer((&quot;100.127.2.0&quot;, 9000), Store).serve_forever()
 step = int(sys.argv[2])
 rows = [f&quot;model study-7b, step {step}, loss {random.uniform(1.9, 2.1):.4f}&quot;] + [f&quot;layers.{i // 64}.weight[{i % 64}] = {random.gauss(0, .02):+.6f}&quot; for i in range(4096)]
 c = http.client.HTTPConnection(&quot;100.127.2.0&quot;, 9000, timeout=20)
 c.request(&quot;PUT&quot;, f&quot;/checkpoints/step-{step}&quot;, &quot;\n&quot;.join(rows))
-print(f&quot;step {step}: {c.getresponse().status}&quot;)
+status = c.getresponse().status
+print(f&quot;step {step}: {status}&quot;)
+sys.exit(status != 200)
 </code></pre></div></details>
-<details class="exact fold"><summary><code class="nb" translate="no">gap.sh</code>: 트래픽 중단 시간 측정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-gap" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-gap" translate="no"><code>#!/bin/bash
-# gap.sh SECONDS HOST FROM TO: sends about 100 pings a second and prints how many were lost and the longest time without an answer
-ip netns exec &quot;$2&quot; ping -n -D -i 0.01 -w &quot;$1&quot; -I &quot;$3&quot; &quot;$4&quot; | awk -v last=&quot;$(date +%s.%N)&quot; -v sec=&quot;$1&quot; &#x27;
-  function silence(now) { if (now - last &gt; gap) gap = now - last; last = now }
-  BEGIN { end = last + sec }
-  / time=/ { silence(substr($1, 2, length($1) - 2)); seen++; split($0, a, &quot;icmp_seq=&quot;); top = a[2] + 0 }     # -D prints the time of every answer
-  / transmitted/ { sent = end - last &gt; 0.1 ? $1 : top }                                                    # the last ping may still be on its way
-  END { silence(end); printf &quot;lost %d of %d, longest silence %.2f s\n&quot;, sent - seen, sent, (seen &lt; sent ? gap : 0) }&#x27;
-# Time comes from the clock and not from the number of lost pings: while nothing answers, ping sends about 10 % fewer of them.
+<details class="exact fold"><summary><code class="nb" translate="no">probe.py</code>: 초당 100개의 ping 으로 트래픽 중단 구간을 측정</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-probe" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-probe" translate="no"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;probe.py SECONDS SOURCE TARGET: 100 pings a second; prints how many got no answer, and when there was none for longer than 0.2 s   (run as root)&quot;&quot;&quot;
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+total, source, target = int(float(sys.argv[1]) * 100), sys.argv[2], sys.argv[3]
+assert 0 &lt; total &lt;= 60000, &quot;at most 600 seconds: the number in a ping has 16 bits&quot;
+s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+s.bind((source, 0))
+me, mark, sent, answers, start = os.getpid() &amp; 0xFFFF, os.urandom(8), 0, {}, time.monotonic()
+
+
+def ping(n):
+    c = sum(struct.unpack(&quot;!8H&quot;, struct.pack(&quot;!BBHHH&quot;, 8, 0, 0, me, n) + mark))
+    while c &gt;&gt; 16:
+        c = (c &gt;&gt; 16) + (c &amp; 0xFFFF)
+    return struct.pack(&quot;!BBHHH&quot;, 8, 0, ~c &amp; 0xFFFF, me, n) + mark
+
+
+while (now := time.monotonic() - start) &lt; total / 100 + 1:                  # one more second for the last answers
+    while sent &lt; total and now &gt;= sent / 100:
+        s.sendto(ping(sent), (target, 0))
+        sent += 1
+    if select.select([s], [], [], 0.002)[0]:
+        d = s.recv(2000)
+        kind, _, _, who, n = struct.unpack(&quot;!BBHHH&quot;, d[20:28])
+        if kind == 0 and who == me and d[28:36] == mark and n &lt; sent and d[12:16] == socket.inet_aton(target):
+            answers.setdefault(n, time.monotonic() - start)                 # a second copy of an answer does not count
+assert sent == total, f&quot;only {sent} of {total} pings were sent&quot;
+times = [0.0] + sorted(answers.values()) + ([total / 100] if total - 1 not in answers else [])
+gaps = [(b - a, a, b) for a, b in zip(times, times[1:])]
+silent = &quot; and &quot;.join(f&quot;from {a:.1f} to {b:.1f} s&quot; for g, a, b in gaps if g &gt; 0.2)
+print(f&quot;{total} pings in {total / 100:.0f} s, {total - len(answers)} without an answer; longest time without one {max(gaps)[0]:.2f} s&quot; + (f&quot;; silent {silent}&quot; if silent else &quot;&quot;))
 </code></pre></div></details>
 <details class="exact fold"><summary>직접 실행할 때: 절 사이에 필요한 명령</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-order" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-order" translate="no"><code># section 2, at the beginning
 chmod +x *.sh *.py
@@ -378,328 +465,407 @@ chmod +x *.sh *.py
 for s in core1 tor2; do ./lab.sh sh $s &#x27;sudo config feature state macsec enabled&#x27;; done
 sleep 20
 
-# before section 13: both keys again
+# section 9, before &quot;restart&quot;: both keys again; systemd forgets the starts so far
 ./sec.sh off
 ./sec.sh on core1 A B &gt; /dev/null
 ./sec.sh on tor2 A B &gt; /dev/null
-./sec.sh wait
+./sec.sh wait A B
+for s in core1 tor2; do ./lab.sh sh $s &#x27;sudo systemctl reset-failed macsec&#x27;; done
+sleep 10
+
+# section 9, before the drain
+./sec.sh wait A B
+for s in core1 tor2; do ./lab.sh sh $s &#x27;sudo systemctl reset-failed macsec&#x27;; done
+sleep 20
+
+# before section 13
+./sec.sh off
+./sec.sh on core1 A B &gt; /dev/null
+./sec.sh on tor2 A B &gt; /dev/null
+./sec.sh wait A B
 
 # the end
 ./sec.sh off
-pkill -f &#x27;store.py serve&#x27;
-for s in tor1 tor2 core1; do ./lab.sh stop $s; done
+./sec.sh stop
+rm keys.env
+./lab.sh clean
 </code></pre></div></details>
-<p>스위치는 <a href="/ko/net/sonic-lab/">SONiC 시험망</a>의 가상 스위치다. 가상 스위치에서는 Linux kernel 의 MACsec 이 ASIC 을 대신한다. 암호화와 MKA 는 실제로 동작하지만 처리량과 지연은 평가할 수 없다.</p>
+<p>스위치는 <a href="/ko/net/sonic-lab/">SONiC 시험망</a>의 가상 스위치다. 가상 스위치에서는 Linux kernel 의 MACsec 이 ASIC 을 대신한다. 암호화와 MKA 는 실제로 동작하지만 처리량과 지연은 평가할 수 없다. <b>이 스크립트의 key 취급 방식은 격리된 시험망에서만 쓴다.</b> CAK 가 명령 인자로 전달되어 스위치의 process 목록에 보이고, 가상 스위치는 SAK 가 포함된 명령을 syslog 에 남긴다.</p>
 </section>
 <section id="before" aria-labelledby="h-before"><h2 id="h-before">3. 적용 전: 링크에서 checkpoint 가 cleartext 로 노출된다</h2>
 <p>tray1 이 checkpoint 를 저장하는 동안 core1–tor2 링크를 5초 동안 캡처한다.</p>
 <pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py read 5 &amp; sleep 1; ip netns exec tray1 ./store.py save 12000; wait</b>
 step 12000: 200
-core1 to tor2     20 x TCP 9000 100.127.1.0 &gt; 100.127.2.0
-                       model study-7b, step 12000, loss 2.0923
-                       layers.0.weight[0] = +0.003195
-                       layers.0.weight[1] = -0.024854
-                       layers.0.weight[2] = +0.008401
-tor2 to core1     20 x TCP 9000 100.127.2.0 &gt; 100.127.1.0
-                       HTTP/1.0 200 OK
+core1 to tor2     20 x TCP port 9000, 100.127.1.0 &gt; 100.127.2.0, 1.0 to 1.7 s
+                       readable text in 16 of them, for example
+                       model study-7b, step 12000, loss 2.0483
+                       layers.0.weight[0] = +0.031641
+                       layers.0.weight[1] = +0.039675
+                       layers.0.weight[2] = -0.002990
+tor2 to core1      1 x ICMPv6 router advertisement, 4.3 to 4.3 s
+tor2 to core1     20 x TCP port 9000, 100.127.2.0 &gt; 100.127.1.0, 1.0 to 1.7 s
+                       readable text in 1 of them, for example
                        Server: BaseHTTP/0.6 Python/3.12.3
-                       Date: Sun, 27 Dec 2026 03:22:56 GMT
-                       Content-Length: 0</pre>
+                       Date: Thu, 31 Dec 2026 08:10:34 GMT</pre>
 <p>모델 이름, step, loss, weight 값까지 cleartext 로 보인다. 캡처는 스위치를 거치지 않으므로 스위치의 카운터나 log 에는 남지 않는다. <b>탐지에 의존하지 않고 암호화로 방지해야 한다.</b></p>
 </section>
 <section id="set" aria-labelledby="h-set"><h2 id="h-set">4. 설정: 양쪽에 같은 CAK 와 CKN 을 설정한다</h2>
 <p>먼저 key 를 생성한다. <b>CAK</b>(Connectivity Association Key)는 양쪽에 미리 설정하는 pre-shared key 이고, <b>CKN</b>(CAK Name)은 CAK 를 식별하는 이름이다. CKN 은 비밀이 아니다. 이 글에서는 네 쌍을 생성해 A, B, C, D 로 표기한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./keys.py A B C D &gt; keys.env; cut -c1-24 keys.env</b>
-CKN_A=a98914303acfba16e8
-CAK_A=450703085d00560807
-CKN_B=ea4f6116448473a7bc
-CAK_B=4252065106525b5956
-CKN_C=9b021c0f342d05e282
-CAK_C=32000a5504595a4844
-CKN_D=436cac74836355a604
-CAK_D=124e03114652540572</pre>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./keys.py A B C D &amp;&amp; ls -l keys.env</b>
+A: key name ce00bf..., the key itself is only in keys.env
+B: key name 1ccc96..., the key itself is only in keys.env
+C: key name 76e886..., the key itself is only in keys.env
+D: key name 232ce6..., the key itself is only in keys.env
+-rw------- 1 root root 832 Dec 31 08:10 keys.env</pre>
 <p>SONiC 에서는 MACsec profile 을 만들고 포트에 적용한다. core1 부터 설정한다. primary 는 A, fallback 은 B 다.</p>
 <pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh on core1 A B; sleep 25; ./lab.sh sh core1 &#x27;show macsec --mka; show interfaces status Ethernet4 | tail -1; vtysh -c &quot;show bgp ipv4 unicast summary&quot; | grep Ethernet4&#x27;; ./sec.sh loss 3</b>
-core1# sudo config macsec profile add dci --priority 10 --cipher_suite GCM-AES-XPN-256 --primary_ckn a9891430... --primary_cak 45070308... --fallback_ckn ea4f6116... --fallback_cak 42520651...
+core1# sudo config macsec profile add dci --priority 10 --cipher_suite GCM-AES-XPN-256 --primary_ckn ce00bf... --primary_cak ... --fallback_ckn 1ccc96... --fallback_cak ...
 core1# sudo config macsec port add Ethernet4 dci
 Interface    KaY         Secured    Principal CKN    Role    prim./fall. live peers    Local-KS      Keys distributed
 -----------  ----------  ---------  ---------------  ------  ------------------------  ----------  ------------------
 Ethernet4    not-active  false      -                -       0/0                       false                        0
   Ethernet4  29,30,31,32      40G   9100    N/A  fortyGigE0/4  routed      up       up     N/A         N/A
-Ethernet4       4      65032        10        10        7    0    0 00:00:58            4        7 tor2
-lost 264 of 264, longest silence 3.00 s</pre>
-<p><b>한쪽만 설정한 상태는 장애로 즉시 드러나지 않는다.</b> 링크는 up 이고 BGP 도 아직 Established 지만 packet 은 전부 drop 된다. MKA 세션이 수립되기 전까지 core1 은 MKA 이외의 frame 을 송신하지 않기 때문이다. BGP 는 hold time 이 지나야 down 되고, 그때까지 다른 스위치는 이 경로로 계속 forwarding 한다. 즉 blackhole 이 발생한다. 운영 중인 링크에 적용할 때는 먼저 트래픽을 drain 한다.</p>
+Ethernet4       4      65032        10         9        7    0    0 00:01:00            4        7 tor2
+300 pings in 3 s, 300 without an answer; longest time without one 3.00 s; silent from 0.0 to 3.0 s</pre>
+<p><b>한쪽만 설정한 상태는 장애로 즉시 드러나지 않는다.</b> 링크는 up 이고 BGP 도 아직 Established 지만 ping 은 모두 실패한다. MKA 세션이 수립되기 전까지 core1 은 MKA 이외의 frame 을 송신하지 않기 때문이다. BGP 세션은 hold time 이 만료될 때까지 유지될 수 있고, 그동안 다른 스위치는 이 경로로 계속 forwarding 한다. 즉 blackhole 이 발생한다. 운영 중인 링크에 적용할 때는 먼저 트래픽을 우회시킨다(9절의 drain 절차).</p>
 <p>tor2 에도 같은 key 를 설정한다. MKA priority 만 다르다. 손실은 초당 100개의 ping 으로 측정하고, <code class="nb" translate="no">cable.py watch</code> 는 링크에서 새로운 종류의 frame 이 보일 때마다 한 줄씩 출력한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py watch 24 &amp; ./sec.sh loss 22 &amp; sleep 5; ./sec.sh on tor2 A B; wait; sleep 15; ./lab.sh sh core1 &#x27;show macsec --mka&#x27;; ./lab.sh sh tor2 &#x27;show macsec --mka | tail -1&#x27;</b>
-03:23:32   0.5 s  tor2 to core1  data in the clear
-03:23:32   1.1 s  core1 to tor2  MKA with key name ea4f6116448473a7...
-03:23:33   1.9 s  core1 to tor2  MKA with key name a98914303acfba16...
-tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn a9891430... --primary_cak 45070308... --fallback_ckn ea4f6116... --fallback_cak 42520651...
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py watch 24 &amp; ./sec.sh loss 22 &amp; sleep 5; ./sec.sh on tor2 A B; wait; ./sec.sh wait A B; ./lab.sh sh core1 &#x27;show macsec --mka&#x27;; ./lab.sh sh tor2 &#x27;show macsec --mka | tail -1&#x27;</b>
+  0.0 s  core1 to tor2  MKA, priority 10, CKN ce00bf...
+  1.4 s  core1 to tor2  MKA, priority 10, CKN 1ccc96...
+  3.2 s  tor2 to core1  IN THE CLEAR: TCP port 179
+  4.0 s  tor2 to core1  IN THE CLEAR: LLDP
+tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn ce00bf... --primary_cak ... --fallback_ckn 1ccc96... --fallback_cak ...
 tor2# sudo config macsec port add Ethernet0 dci
-03:23:39   7.8 s  tor2 to core1  MKA with key name a98914303acfba16...
-03:23:39   8.1 s  tor2 to core1  MKA with key name ea4f6116448473a7...
-03:23:40   9.1 s  core1 to tor2  data under key 0
-03:23:43  11.3 s  tor2 to core1  data under key 0
-lost 1007 of 2078, longest silence 11.30 s
+  5.7 s  tor2 to core1  IN THE CLEAR: ICMPv6 router advertisement
+  7.1 s  tor2 to core1  MKA, priority 20, CKN ce00bf...
+  7.3 s  tor2 to core1  MKA, priority 20, CKN 1ccc96...
+ 10.1 s  core1 to tor2  MACsec, AN 0, encrypted
+ 12.2 s  tor2 to core1  MACsec, AN 0, encrypted
+2200 pings in 22 s, 1223 without an answer; longest time without one 12.23 s; silent from 0.0 to 12.2 s
+both ends use key A, and B has a live peer, after 16 s
 Interface    KaY     Secured    Principal CKN    Role     prim./fall. live peers    Local-KS      Keys distributed
 -----------  ------  ---------  ---------------  -------  ------------------------  ----------  ------------------
-Ethernet4    active  true       a98914...78fd4f  primary  1/1                       true                         2
-Ethernet0    active  true       a98914...78fd4f  primary  1/1                       false                        0</pre>
-<p>tor2 가 첫 MKA frame 을 송신한 뒤 약 1초에 core1 이 암호화된 데이터를 송신하기 시작했고, 약 4초에 양방향 통신이 복구됐다.</p>
-<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">설정</th><th scope="col">의미</th></tr></thead><tbody><tr><th scope="row">--primary_ckn, --primary_cak</th><td data-l="의미"><span>primary CKN 과 CAK. 양쪽이 같아야 한다</span></td></tr><tr><th scope="row">--fallback_ckn, --fallback_cak</th><td data-l="의미"><span>fallback CKN 과 CAK. primary 를 교체하거나 잘못 설정했을 때 세션을 유지한다 (8절)</span></td></tr><tr><th scope="row">--priority 10</th><td data-l="의미"><span>값이 작은 쪽이 key server 가 되어 SAK 를 생성한다</span></td></tr><tr><th scope="row">--cipher_suite GCM-AES-XPN-256</th><td data-l="의미"><span>key 256 bit, PN 64 bit (10절). 기본값은 GCM-AES-128</span></td></tr><tr><th scope="row">config macsec port add</th><td data-l="의미"><span>적용 즉시 포트가 차단되고, MKA 세션이 수립되면 해제된다</span></td></tr></tbody></table></div>
-<details class="exact"><summary>정확히 말하면</summary><ul><li><code translate="no">show macsec --mka</code> 의 값은 <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgrd</a> 가 20초 주기로 wpa_supplicant 에서 조회해 기록한 것이다. 설정 직후에는 이전 값이 나올 수 있어, 위의 명령에서도 기다린 뒤에 확인했다.</li><li>CAK 는 Type-7 형식으로 입력한다. 공개된 문자열과 XOR 한 obfuscation 일 뿐 암호화가 아니다. 설정 파일을 읽을 수 있으면 CAK 를 아는 것과 같다.</li><li>적용 직후에는 SAK rekey 가 한 번 더 일어날 수 있다. 이 기록에서도 첫 데이터의 key 번호는 0 이었지만 5절부터는 1 이다. rekey 로는 손실이 생기지 않는다(10절).</li><li>한쪽만 설정한 상태를 BGP 로 감지하려면 hold time 이 지나야 한다. <a href="/ko/net/bfd/">BFD</a> 를 함께 쓰면 더 빨리 감지해 우회 경로로 전환한다. 이 시험망에는 우회 경로가 없어 BFD 를 설정하지 않았다.</li><li>SONiC 은 MKA 세션이 없으면 트래픽을 차단한다(fail-close). <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS Direct Connect</a> 에서는 선택할 수 있다. must_encrypt 는 MACsec 이 실패하면 트래픽을 차단하고, should_encrypt 는 cleartext 로 계속 보낸다(fail-open). 새 연결의 기본값은 should_encrypt 다.</li></ul></details>
+Ethernet4    active  true       ce00bf...10c275  primary  1/1                       true                         1
+Ethernet0    active  true       ce00bf...10c275  primary  1/1                       false                        0</pre>
+<p>tor2 가 첫 MKA frame 을 송신한 뒤 약 3초에 core1 이 암호화된 데이터를 송신하기 시작했고, 약 5초에 양방향 통신이 복구됐다. <b>설정하지 않은 쪽은 그때까지 계속 cleartext 로 송신한다.</b> 설정하기 전의 tor2 가 보낸 BGP packet(TCP 179)과 router advertisement 가 링크에서 보인다. core1 이 수신하지 않을 뿐이다. 트래픽을 먼저 우회시켜야 하는 두 번째 이유다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">설정</th><th scope="col">의미</th></tr></thead><tbody><tr><th scope="row">--primary_ckn, --primary_cak</th><td data-l="의미"><span>primary CKN 과 CAK. 양쪽이 같아야 한다</span></td></tr><tr><th scope="row">--fallback_ckn, --fallback_cak</th><td data-l="의미"><span>fallback CKN 과 CAK. primary 를 교체하거나 잘못 설정했을 때 세션을 유지한다 (8절)</span></td></tr><tr><th scope="row">--priority 10</th><td data-l="의미"><span>값이 작은 쪽이 key server 가 되어 SAK 를 생성한다. 예외는 아래 상세 설명에 있다</span></td></tr><tr><th scope="row">--cipher_suite GCM-AES-XPN-256</th><td data-l="의미"><span>key 256 bit, PN 64 bit (10절). 기본값은 GCM-AES-128</span></td></tr><tr><th scope="row">config macsec port add</th><td data-l="의미"><span>포트가 up 이면 수 초 안에 차단되고, MKA 세션이 수립되면 해제된다</span></td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><code translate="no">show macsec --mka</code> 의 값은 <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgrd</a> 가 20초 주기로 wpa_supplicant 에서 조회해 기록한 것이다. 설정 직후에는 이전 값이 나올 수 있어, 위의 명령에서도 기다린 뒤에 확인했다.</li><li>CAK 는 Type-7 형식으로 입력한다. 공개된 문자열과 XOR 한 obfuscation 일 뿐 암호화가 아니다. 설정 파일을 읽을 수 있으면 CAK 를 아는 것과 같다.</li><li>priority 가 항상 key server 를 결정하지는 않는다. <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">설계 문서</a> 3.4.2.5절에 따르면 스위치가 지원하는 SA 수가 SC 당 4개보다 적으면 SONiC 이 priority 를 가장 높은 0 으로 덮어쓴다. 선출된 key server 는 <code translate="no">show macsec --mka Ethernet4</code> 로 확인한다(13절).</li><li>한쪽만 설정한 상태를 BGP 로 감지하려면 hold time 이 지나야 한다. <a href="/ko/net/bfd/">BFD</a> 를 함께 쓰면 더 빨리 감지해 우회 경로로 전환한다. 이 시험망에는 우회 경로가 없어 BFD 를 설정하지 않았다.</li><li>SONiC 은 MKA 세션이 없으면 트래픽을 차단한다(fail-close). <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS Direct Connect</a> 에서는 선택할 수 있다. must_encrypt 는 MACsec 이 실패하면 트래픽을 차단하고, should_encrypt 는 cleartext 로 계속 보낸다(fail-open). 새 연결의 기본값은 should_encrypt 다.</li></ul></details>
 </section>
 <section id="on" aria-labelledby="h-on"><h2 id="h-on">5. 적용 후: 같은 링크에서 보이는 정보</h2>
 <p>checkpoint 를 다시 저장하면서 같은 링크를 캡처한다.</p>
 <pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py read 5 &amp; sleep 1; ip netns exec tray1 ./store.py save 12100; wait</b>
 step 12100: 200
-core1 to tor2     20 x MACsec, key 1
-                       number 5, then 62 bytes that look random
-core1 to tor2      6 x MKA
-                       priority 10, key name a98914303acfba16...
-tor2 to core1     20 x MACsec, key 1
-                       number 6, then 62 bytes that look random
-tor2 to core1      6 x MKA
-                       priority 20, key name a98914303acfba16...</pre>
-<p>payload 와 IP 헤더는 읽을 수 없다. 보이는 것은 MAC 주소, key 번호, packet number, frame 길이뿐이다. 다만 <b>traffic analysis 는 여전히 가능하다.</b> 큰 frame 이 일정한 간격으로 집중되면 checkpoint 를 저장하는 시점을 추정할 수 있다. MKA 는 cleartext 로 교환되므로 CKN 도 노출된다. CKN 에 건물이나 고객 이름을 포함하지 않는다.</p>
+core1 to tor2     20 x MACsec, AN 0, encrypted, 1.0 to 1.7 s, PN 1198 to 1217, 0 with readable text
+core1 to tor2      2 x MKA, priority 10, CKN 1ccc96..., 1.5 to 3.5 s
+core1 to tor2      3 x MKA, priority 10, CKN ce00bf..., 0.1 to 4.1 s
+tor2 to core1     21 x MACsec, AN 0, encrypted, 1.0 to 3.8 s, PN 987 to 1007, 0 with readable text
+tor2 to core1      2 x MKA, priority 20, CKN 1ccc96..., 1.2 to 3.2 s
+tor2 to core1      2 x MKA, priority 20, CKN ce00bf..., 1.2 to 3.2 s</pre>
+<p>payload 와 IP 헤더는 읽을 수 없다. <code class="nb" translate="no">cable.py</code> 는 SecTAG 의 암호화 bit 가 설정된 것과, 20자 이상 이어지는 문자열이 없는 것을 확인했다. 보이는 것은 MAC 주소, SecTAG(key 번호 AN, packet number, 송신 포트의 식별자), frame 길이다. 다만 <b>traffic analysis 는 여전히 가능하다.</b> 큰 frame 이 일정한 간격으로 집중되면 checkpoint 를 저장하는 시점을 추정할 수 있다. MKA 는 cleartext 로 교환되므로 CKN 도 노출된다. CKN 에 건물이나 고객 이름을 포함하지 않는다.</p>
 <p>이번에는 한 hop 앞인 건물 A 내부의 tor1–core1 링크를 캡처한다.</p>
 <pre class="term" translate="no"><span class="pr">pc# </span><b>./cable.py read 5 in &amp; sleep 1; ip netns exec tray1 ./store.py save 12200; wait</b>
 step 12200: 200
-core1 to tor1      1 x ICMPv6 fe80::20da:a5ff:feb3:cb9 &gt; ff02::1
-core1 to tor1     21 x TCP 9000 100.127.2.0 &gt; 100.127.1.0
-                       HTTP/1.0 200 OK
+core1 to tor1      1 x LLDP, 4.7 to 4.7 s
+core1 to tor1     20 x TCP port 9000, 100.127.2.0 &gt; 100.127.1.0, 1.0 to 1.5 s
+                       readable text in 1 of them, for example
                        Server: BaseHTTP/0.6 Python/3.12.3
-                       Date: Sun, 27 Dec 2026 03:24:20 GMT
-                       Content-Length: 0
-tor1 to core1      1 x ICMPv6 fe80::20f9:e8ff:fe96:2d4f &gt; ff02::1
-tor1 to core1     21 x TCP 9000 100.127.1.0 &gt; 100.127.2.0
-                       model study-7b, step 12200, loss 2.0745
-                       layers.0.weight[0] = +0.006883
-                       layers.0.weight[1] = -0.008737
-                       layers.0.weight[2] = +0.013719</pre>
-<p>cleartext 다. core1 은 Ethernet4 로 송신할 때만 암호화한다. <b>MACsec 의 보호 범위는 링크 하나다.</b> 스위치에 로그인할 수 있거나 건물 내부 링크에 접근할 수 있는 공격자는 차단하지 못한다.</p>
+                       Date: Thu, 31 Dec 2026 08:11:59 GMT
+tor1 to core1     21 x TCP port 9000, 100.127.1.0 &gt; 100.127.2.0, 1.0 to 1.5 s
+                       readable text in 16 of them, for example
+                       uAmodel study-7b, step 12200, loss 2.0009
+                       layers.0.weight[0] = +0.003025
+                       layers.0.weight[1] = +0.022624
+                       layers.0.weight[2] = -0.017826</pre>
+<p>cleartext 다. core1 은 Ethernet4 로 송신할 때만 암호화한다. <b>이 구성에서 MACsec 의 보호 범위는 링크 하나다.</b> 스위치에 로그인할 수 있거나 건물 내부 링크에 접근할 수 있는 공격자는 차단하지 못한다.</p>
 </section>
 <section id="how" aria-labelledby="h-how"><h2 id="h-how">6. MKA 에서 암호화된 frame 까지</h2>
 <h3>frame 구조: SecTAG 와 ICV</h3>
-<figure class="plate"><div class="legend"><span><i class="ctl"></i>암호화</span><span><i class="node"></i>cleartext</span><span><i class="task"></i>무결성 검사</span></div><div class="fig-scroll"><svg viewBox="0 0 940 254" role="img" aria-label="MAC 주소 뒤에 SecTAG 가, 끝에 ICV 가 붙고 그 사이가 암호화된다" style="min-width:820px"><text x="20.0" y="24.0" class="t sm tb" text-anchor="start">적용 전</text><rect x="20" y="34" width="140" height="46" rx="4" class="cell b"/><text x="90.0" y="53.0" class="t sm tb" text-anchor="middle">MAC 주소</text><text x="90.0" y="69.0" class="t sm tn" text-anchor="middle">12 byte</text><rect x="163" y="34" width="70" height="46" rx="4" class="cell b"/><text x="198.0" y="53.0" class="t sm tb" text-anchor="middle">EtherType</text><text x="198.0" y="69.0" class="t sm tn" text-anchor="middle">2</text><rect x="236" y="34" width="330" height="46" rx="4" class="cell b"/><text x="401.0" y="53.0" class="t sm tb" text-anchor="middle">IP, TCP, checkpoint</text><text x="401.0" y="69.0" class="t sm tn" text-anchor="middle">모두 cleartext</text><rect x="569" y="34" width="70" height="46" rx="4" class="cell a"/><text x="604.0" y="53.0" class="t sm tb" text-anchor="middle">FCS</text><text x="604.0" y="69.0" class="t sm tn" text-anchor="middle">4</text><text x="20.0" y="114.0" class="t sm tb" text-anchor="start">적용 후</text><rect x="20" y="124" width="140" height="46" rx="4" class="cell b"/><text x="90.0" y="143.0" class="t sm tb" text-anchor="middle">MAC 주소</text><text x="90.0" y="159.0" class="t sm tn" text-anchor="middle">12 byte</text><rect x="163" y="124" width="170" height="46" rx="4" class="cell b"/><text x="248.0" y="143.0" class="t sm tb" text-anchor="middle">SecTAG</text><text x="248.0" y="159.0" class="t sm tn" text-anchor="middle">16</text><rect x="336" y="124" width="70" height="46" rx="4" class="cell c"/><text x="371.0" y="143.0" class="t sm tb" text-anchor="middle">EtherType</text><text x="371.0" y="159.0" class="t sm tn" text-anchor="middle">2</text><rect x="409" y="124" width="330" height="46" rx="4" class="cell c"/><text x="574.0" y="143.0" class="t sm tb" text-anchor="middle">IP, TCP, checkpoint</text><text x="574.0" y="159.0" class="t sm tn" text-anchor="middle">암호화</text><rect x="742" y="124" width="90" height="46" rx="4" class="cell a"/><text x="787.0" y="143.0" class="t sm tb" text-anchor="middle">ICV</text><text x="787.0" y="159.0" class="t sm tn" text-anchor="middle">16</text><rect x="835" y="124" width="60" height="46" rx="4" class="cell a"/><text x="865.0" y="143.0" class="t sm tb" text-anchor="middle">FCS</text><text x="865.0" y="159.0" class="t sm tn" text-anchor="middle">4</text><line x1="163.0" y1="172.0" x2="60.0" y2="200.0" class="life"/><line x1="333.0" y1="172.0" x2="700.0" y2="200.0" class="life"/><rect x="60" y="200" width="130" height="46" rx="4" class="cell b"/><text x="125.0" y="219.0" class="t sm tb" text-anchor="middle">EtherType 88e5</text><text x="125.0" y="235.0" class="t sm tn" text-anchor="middle">2</text><rect x="193" y="200" width="110" height="46" rx="4" class="cell b"/><text x="248.0" y="219.0" class="t sm tb" text-anchor="middle">AN</text><text x="248.0" y="235.0" class="t sm tn" text-anchor="middle">2 (SL 포함)</text><rect x="306" y="200" width="150" height="46" rx="4" class="cell b"/><text x="381.0" y="219.0" class="t sm tb" text-anchor="middle">PN</text><text x="381.0" y="235.0" class="t sm tn" text-anchor="middle">4</text><rect x="459" y="200" width="246" height="46" rx="4" class="cell b"/><text x="582.0" y="219.0" class="t sm tb" text-anchor="middle">SCI: 송신 스위치와 포트</text><text x="582.0" y="235.0" class="t sm tn" text-anchor="middle">8</text><text x="722.0" y="219.0" class="t sm tb" text-anchor="start">ICV 검사 범위:</text><text x="722.0" y="237.0" class="t sm" text-anchor="start">MAC 주소부터 데이터까지</text></svg></div><figcaption>그림 3. frame 구조의 변화. 주황색은 cleartext, 보라색은 암호화된 부분이다. SecTAG 16 byte 와 ICV 16 byte, 합계 32 byte 가 추가된다. MAC 주소와 SecTAG 는 읽을 수 있지만 변조하면 ICV 검증에 실패한다.</figcaption></figure>
-<p><b>SecTAG</b> 에는 수신 측이 복호화하는 데 필요한 정보가 들어 있다. SAK 를 구분하는 AN(association number, 0~3. 위 출력의 key), PN(packet number), 송신 측을 식별하는 SCI(secure channel identifier)다. <b>ICV</b> 는 frame 전체에 대한 AES-GCM 인증값이며, 한 bit 라도 변조되면 검증에 실패한다. PN 은 frame 마다 1씩 증가한다. <b>같은 SAK 로 같은 PN 을 재사용하면 안 된다.</b> PN 이 AES-GCM 의 IV 에 포함되고, IV 가 반복되면 frame 위조 공격이 가능해지기 때문이다. 그래서 PN 이 소진되기 전에 SAK rekey 가 끝나야 한다(10절).</p>
+<figure class="plate"><div class="legend"><span><i class="ctl"></i>암호화</span><span><i class="node"></i>cleartext</span><span><i class="task"></i>무결성 검사</span></div><div class="fig-scroll"><svg viewBox="0 0 940 254" role="img" aria-label="MAC 주소 뒤에 SecTAG 가, 끝에 ICV 가 붙고 그 사이가 암호화된다" style="min-width:820px"><text x="20.0" y="24.0" class="t sm tb" text-anchor="start">적용 전</text><rect x="20" y="34" width="140" height="46" rx="4" class="cell b"/><text x="90.0" y="53.0" class="t sm tb" text-anchor="middle">MAC 주소</text><text x="90.0" y="69.0" class="t sm tn" text-anchor="middle">12 byte</text><rect x="163" y="34" width="70" height="46" rx="4" class="cell b"/><text x="198.0" y="53.0" class="t sm tb" text-anchor="middle">EtherType</text><text x="198.0" y="69.0" class="t sm tn" text-anchor="middle">2</text><rect x="236" y="34" width="330" height="46" rx="4" class="cell b"/><text x="401.0" y="53.0" class="t sm tb" text-anchor="middle">IP, TCP, checkpoint</text><text x="401.0" y="69.0" class="t sm tn" text-anchor="middle">모두 cleartext</text><rect x="569" y="34" width="70" height="46" rx="4" class="cell a"/><text x="604.0" y="53.0" class="t sm tb" text-anchor="middle">FCS</text><text x="604.0" y="69.0" class="t sm tn" text-anchor="middle">4</text><text x="20.0" y="114.0" class="t sm tb" text-anchor="start">적용 후</text><rect x="20" y="124" width="140" height="46" rx="4" class="cell b"/><text x="90.0" y="143.0" class="t sm tb" text-anchor="middle">MAC 주소</text><text x="90.0" y="159.0" class="t sm tn" text-anchor="middle">12 byte</text><rect x="163" y="124" width="170" height="46" rx="4" class="cell b"/><text x="248.0" y="143.0" class="t sm tb" text-anchor="middle">SecTAG</text><text x="248.0" y="159.0" class="t sm tn" text-anchor="middle">16</text><rect x="336" y="124" width="70" height="46" rx="4" class="cell c"/><text x="371.0" y="143.0" class="t sm tb" text-anchor="middle">EtherType</text><text x="371.0" y="159.0" class="t sm tn" text-anchor="middle">2</text><rect x="409" y="124" width="330" height="46" rx="4" class="cell c"/><text x="574.0" y="143.0" class="t sm tb" text-anchor="middle">IP, TCP, checkpoint</text><text x="574.0" y="159.0" class="t sm tn" text-anchor="middle">암호화</text><rect x="742" y="124" width="90" height="46" rx="4" class="cell a"/><text x="787.0" y="143.0" class="t sm tb" text-anchor="middle">ICV</text><text x="787.0" y="159.0" class="t sm tn" text-anchor="middle">16</text><rect x="835" y="124" width="60" height="46" rx="4" class="cell a"/><text x="865.0" y="143.0" class="t sm tb" text-anchor="middle">FCS</text><text x="865.0" y="159.0" class="t sm tn" text-anchor="middle">4</text><line x1="163.0" y1="172.0" x2="60.0" y2="200.0" class="life"/><line x1="333.0" y1="172.0" x2="700.0" y2="200.0" class="life"/><rect x="60" y="200" width="130" height="46" rx="4" class="cell b"/><text x="125.0" y="219.0" class="t sm tb" text-anchor="middle">EtherType 88e5</text><text x="125.0" y="235.0" class="t sm tn" text-anchor="middle">2</text><rect x="193" y="200" width="110" height="46" rx="4" class="cell b"/><text x="248.0" y="219.0" class="t sm tb" text-anchor="middle">TCI·AN, SL</text><text x="248.0" y="235.0" class="t sm tn" text-anchor="middle">1 + 1</text><rect x="306" y="200" width="150" height="46" rx="4" class="cell b"/><text x="381.0" y="219.0" class="t sm tb" text-anchor="middle">PN</text><text x="381.0" y="235.0" class="t sm tn" text-anchor="middle">4</text><rect x="459" y="200" width="246" height="46" rx="4" class="cell b"/><text x="582.0" y="219.0" class="t sm tb" text-anchor="middle">SCI: 송신 스위치와 포트</text><text x="582.0" y="235.0" class="t sm tn" text-anchor="middle">8</text><text x="722.0" y="219.0" class="t sm tb" text-anchor="start">ICV 검사 범위:</text><text x="722.0" y="237.0" class="t sm" text-anchor="start">MAC 주소부터 데이터까지</text></svg></div><figcaption>그림 3. frame 구조의 변화. 주황색은 cleartext, 보라색은 암호화된 부분이다. SecTAG 16 byte 와 ICV 16 byte, 합계 32 byte 가 추가된다. PN 이 64 bit 인 XPN 에서는 하위 32 bit 만 전송한다. MAC 주소와 SecTAG 는 읽을 수 있지만 변조하면 ICV 검증에 실패한다.</figcaption></figure>
+<p><b>SecTAG</b> 에는 수신 측이 복호화하는 데 필요한 정보가 들어 있다. SAK 를 구분하는 AN(association number, 0~3. 위 출력의 key), PN(packet number), 송신 측을 식별하는 SCI(secure channel identifier)다. <b>ICV</b> 는 MAC 주소부터 데이터까지를 검사하는 AES-GCM 인증값이며, 이 범위에서 한 bit 라도 변조되면 검증에 실패한다. PN 은 송신 측마다 frame 하나에 1씩 증가한다. <b>송신 측은 같은 SAK 로 같은 PN 을 두 번 쓰면 안 된다.</b> AES-GCM 의 IV 가 송신 측의 식별자와 PN 으로 만들어지고, 같은 key 에서 IV 가 반복되면 frame 위조 공격이 가능해지기 때문이다. 두 방향은 식별자가 달라 PN 이 같아도 된다. 그래서 PN 이 소진되기 전에 SAK rekey 가 끝나야 한다(10절).</p>
 <h3>설정에서 첫 암호화 frame 까지</h3>
 <figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 518" role="img" aria-label="CONFIG_DB 에서 macsecmgrd 로, MKA 로 peer 를 인증하고, core1 이 SAK 를 배포하고, orchagent 가 ASIC 에 설정한다" style="min-width:820px"><defs><marker id="ah-q" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="128.0" y="20.0" class="t tb keep" text-anchor="middle">CONFIG_DB</text><text x="128.0" y="38.0" class="tm keep" text-anchor="middle">core1</text><line x1="128" y1="46" x2="128" y2="510" class="life"/><text x="292.0" y="20.0" class="t tb keep" text-anchor="middle">macsecmgrd</text><text x="292.0" y="38.0" class="tm keep" text-anchor="middle">wpa_supplicant</text><line x1="292" y1="46" x2="292" y2="510" class="life"/><text x="476.0" y="20.0" class="t tb keep" text-anchor="middle">orchagent</text><text x="476.0" y="38.0" class="tm keep" text-anchor="middle">SAI, ASIC</text><line x1="476" y1="46" x2="476" y2="510" class="life"/><text x="812.0" y="20.0" class="t tb keep" text-anchor="middle">tor2</text><text x="812.0" y="38.0" class="tm keep" text-anchor="middle">core1 과 동일</text><line x1="812" y1="46" x2="812" y2="510" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">설정 적용: 포트를 차단한다</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">1</text><line x1="132.0" y1="111.0" x2="288.0" y2="111.0" class="ar" marker-end="url(#ah-q)"/><text x="210.0" y="104.0" class="t" text-anchor="middle">profile, port</text><text x="210.0" y="126.0" class="tm sm" text-anchor="middle">CKN, CAK</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">2</text><line x1="296.0" y1="157.0" x2="472.0" y2="157.0" class="ar" marker-end="url(#ah-q)"/><text x="384.0" y="150.0" class="t" text-anchor="middle">MACSEC_PORT</text><text x="384.0" y="172.0" class="tm sm" text-anchor="middle">MKA 만 허용</text><rect x="8" y="180" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="194.0" class="t tb sm keep" text-anchor="start">MKA: CAK 가 같은 peer 인지 확인한다. cleartext 이지만 ICV 로 인증한다</text><text x="14.0" y="233.0" class="t tn" text-anchor="start">3</text><line x1="296.0" y1="229.0" x2="808.0" y2="229.0" class="ar" marker-end="url(#ah-q)"/><rect x="481.9" y="211.0" width="140.2" height="14" class="bg"/><text x="552.0" y="222.0" class="t" text-anchor="middle">MKA: CKN, priority 10</text><rect x="527.8" y="233.0" width="48.4" height="14" class="bg"/><text x="552.0" y="244.0" class="tm sm" text-anchor="middle">2초 주기</text><text x="14.0" y="279.0" class="t tn" text-anchor="start">4</text><line x1="808.0" y1="275.0" x2="296.0" y2="275.0" class="ar" marker-end="url(#ah-q)"/><rect x="481.9" y="257.0" width="140.2" height="14" class="bg"/><text x="552.0" y="268.0" class="t" text-anchor="middle">MKA: CKN, priority 20</text><rect x="438.9" y="279.0" width="226.2" height="14" class="bg"/><text x="552.0" y="290.0" class="tm sm" text-anchor="middle">MKA 에 서로의 식별자가 들어 있다 = live peer</text><rect x="8" y="298" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="312.0" class="t tb sm keep" text-anchor="start">key server 선출: priority 값이 작은 core1 이 SAK 를 생성해 배포한다</text><text x="14.0" y="351.0" class="t tn" text-anchor="start">5</text><line x1="296.0" y1="347.0" x2="808.0" y2="347.0" class="ar" marker-end="url(#ah-q)"/><rect x="476.8" y="329.0" width="150.4" height="14" class="bg"/><text x="552.0" y="340.0" class="t" text-anchor="middle">MKA: SAK (KEK 로 암호화)</text><text x="14.0" y="397.0" class="t tn" text-anchor="start">6</text><line x1="296.0" y1="393.0" x2="472.0" y2="393.0" class="ar" marker-end="url(#ah-q)"/><text x="384.0" y="386.0" class="t" text-anchor="middle">SAK, AN 0</text><text x="384.0" y="408.0" class="tm sm" text-anchor="middle">ingress 먼저, egress 나중</text><text x="14.0" y="443.0" class="t tn" text-anchor="start">7</text><line x1="808.0" y1="439.0" x2="296.0" y2="439.0" class="ar" marker-end="url(#ah-q)"/><rect x="462.8" y="421.0" width="178.4" height="14" class="bg"/><text x="552.0" y="432.0" class="t" text-anchor="middle">MKA: 이 SAK 로 수신할 준비 완료</text><text x="14.0" y="489.0" class="t tn" text-anchor="start">8</text><line x1="480.0" y1="485.0" x2="808.0" y2="485.0" class="ar" marker-end="url(#ah-q)"/><rect x="579.2" y="467.0" width="129.6" height="14" class="bg"/><text x="644.0" y="478.0" class="t" text-anchor="middle">SAK 로 암호화한 데이터</text></svg></div><figcaption>그림 4. 설정에서 첫 암호화 frame 까지. 운영자가 설정한 CAK 로는 데이터를 암호화하지 않는다. CAK 에서 파생한 key 로 peer 를 인증하고 SAK 를 배포하며, 데이터는 SAK 로 암호화한다.</figcaption></figure>
-<p><b>CAK 로 데이터를 직접 암호화하지 않는다.</b> CAK 는 long-term key 다. CAK 에서 파생한 key 로 peer 를 인증하고 SAK 를 배포한다. 데이터는 SAK 로 암호화하고, SAK 는 자주 교체한다. 그래서 SAK 하나가 노출되어도 그 SAK 를 쓴 구간의 데이터만 영향을 받는다. 두 스위치가 같은 SAK 를 쓰는지 core1 에서 확인한다. 위쪽이 egress, 아래쪽이 ingress 다.</p>
+<p><b>CAK 로 데이터를 직접 암호화하지 않는다.</b> CAK 는 long-term key 다. CAK 에서 파생한 key 로 peer 를 인증하고 SAK 를 배포한다. 데이터는 SAK 로 암호화하고, SAK 는 CAK 와 별도로 교체한다. 그래서 SAK 하나가 노출되어도 그 SAK 를 쓴 구간의 데이터만 영향을 받는다. 두 스위치가 같은 SAK 를 쓰는지 core1 에서 확인한다. 위쪽이 egress, 아래쪽이 ingress 다.</p>
 <pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;show macsec Ethernet4 | grep -E &quot;suite|encrypt |replay|encoding|sak|salt|CURRENT&quot;&#x27;</b>
 cipher_suite           GCM-AES-XPN-256
 enable_encrypt         true
 enable_replay_protect  false
 replay_window          0
-	encoding_an  1
-		sak                                    1F8E4E87CE61AC43A9F0A90318D14ACD95C83CCC2A9B840BB0B8F8C53CE077ED
-		salt                                   866CB848FA2C8E2600E0317D
-		SAI_MACSEC_SA_ATTR_CURRENT_XPN         48
-		sak                                      1F8E4E87CE61AC43A9F0A90318D14ACD95C83CCC2A9B840BB0B8F8C53CE077ED
-		salt                                     866CB848FA2C8E2600E0317D
-		SAI_MACSEC_SA_ATTR_CURRENT_XPN           48</pre>
+	encoding_an  0
+		sak                                    E198A8906E09551C79E154FB1A8497C8C50FC451262D8CE35ADFB33CBF2C9361
+		salt                                   8B6EA212B34006E0785E75F2
+		SAI_MACSEC_SA_ATTR_CURRENT_XPN         1241
+		sak                                      E198A8906E09551C79E154FB1A8497C8C50FC451262D8CE35ADFB33CBF2C9361
+		salt                                     8B6EA212B34006E0785E75F2
+		SAI_MACSEC_SA_ATTR_CURRENT_XPN           1028</pre>
 <p><b><code class="nb" translate="no">show macsec</code> 에는 SAK 가 그대로 출력된다.</b> CAK 는 출력되지 않지만 SAK 는 출력된다. 이 출력을 장애 티켓에 첨부하면, 그 SAK 로 암호화한 트래픽을 캡처해 둔 사람이 복호화할 수 있다. 첨부하기 전에 <code class="nb" translate="no">sak</code> 줄을 삭제한다.</p>
 <p>SONiC 내부에서는 profile 이 다음 순서로 ASIC 에 반영된다. <code class="nb" translate="no">sec.sh db</code> 는 단계마다 한 줄씩 출력한다.</p>
 <pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh db core1</b>
 dci
-MACSEC_PORT_TABLE:Ethernet4
-MACSEC_EGRESS_SA_TABLE:Ethernet4:22daa5b30cb90001:1
-ASIC_STATE:SAI_OBJECT_TYPE_MACSEC_SA:oid:0x5c0000000005f7
-A376987AD49BA53FC8AA5955BDC14AD6
-        1: PN 48,SSCI 00000002 state on, key a376987ad49ba53fc8aa5955bdc14ad6</pre>
-<ol class="steps"><li>CONFIG_DB: 포트에 profile <code class="nb" translate="no">dci</code> 가 적용됐다.</li><li>APPL_DB: 포트와 AN 1 의 egress SA 가 생성됐다. SA(secure association)는 SAK 하나와 그 PN 을 묶은 것이다.</li><li>ASIC_DB: SA 가 SAI 객체로 생성됐다. 다음 줄은 그 객체의 authentication key 다.</li><li>kernel: 마지막 줄이 실제로 암호화하는 data plane 이다. 가상 스위치에서는 Linux kernel, 실제 스위치에서는 ASIC 이다. 앞 단계와 같은 값이 보인다.</li></ol>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>포트마다 wpa_supplicant 가 하나씩 실행되고, 그 안의 KaY(MAC Security Key Agreement Entity)가 MKA 를 처리한다. <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">설계 문서</a>에 따르면 하나가 비정상 종료되어도 영향을 그 포트로 제한하기 위한 구조다. macsecmgrd 는 설정을 전달하고 상태를 수집한다.</li><li>MKA hello 는 2초 주기이고, 6초 동안 수신하지 못하면 peer 를 제거한다. SAK 는 CAK 에서 파생한 KEK 로 암호화해 전달하고, MKA frame 에는 역시 CAK 에서 파생한 ICK 로 계산한 ICV 를 붙인다.</li><li>PN 과 IV: 이 시험의 XPN cipher 에서 kernel 은 SSCI 4 byte 와 PN 8 byte 를 salt 와 XOR 해 IV 를 만든다(<a href="https://github.com/torvalds/linux/blob/master/drivers/net/macsec.c" target="_blank" rel="noopener">소스</a>의 macsec_fill_iv_xpn). 32 bit PN cipher 의 IV 는 SCI 8 byte 와 PN 4 byte 다. <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf" target="_blank" rel="noopener">NIST SP 800-38D</a> 8절에 따르면 같은 key 로 IV 가 한 번이라도 반복되면 위조 공격에 취약해질 수 있다.</li><li>그림 3의 SCI(8 byte)는 생략할 수 있지만 SONiC 의 기본값은 포함이다. 생략하면 overhead 는 24 byte 다.</li><li>pre-shared CAK 방식에는 공개키 교환이 없다. <a href="https://blogs.cisco.com/security/post-quantum-macsec-in-cisco-switches" target="_blank" rel="noopener">Cisco 의 글</a>에 따르면 양쪽에 256 bit entropy 의 PSK 를 설정하고 AES-256 계열을 쓰면 MACsec 을 quantum-secure 로 구성할 수 있다. 802.1X EAP-TLS 로 key 를 생성하는 방식에는 공개키 교환이 있으므로, 사용하는 EAP-TLS 구현이 post-quantum key 교환을 지원하는지 따로 확인해야 한다.</li></ul></details>
+MACSEC_EGRESS_SA_TABLE:Ethernet4:2208e6c8dfb30001:0  auth_key D28F90ADA93B15879A35FE8ACAE47102
+SAI_OBJECT_TYPE_MACSEC_SA:oid:0x5c0000000005f4  AN 0
+    TXSC: 2208e6c8dfb30001 on SA 0
+        0: PN 1241,SSCI 00000002 state on, key d28f90ada93b15879a35fe8acae47102</pre>
+<ol class="steps"><li>CONFIG_DB: 포트에 profile <code class="nb" translate="no">dci</code> 가 적용됐다.</li><li>APPL_DB: 현재 송신에 쓰는 AN 0 의 egress SA 다. SA(secure association)는 SAK 하나와 그 PN 을 묶은 것이다. auth_key 는 ICV 계산에 쓰는 값으로 SAK 에서 파생된다.</li><li>ASIC_DB: 같은 auth_key 를 가진 egress SA 의 SAI 객체다.</li><li>kernel: 실제로 암호화하는 data plane 이다. 가상 스위치에서는 Linux kernel, 실제 스위치에서는 ASIC 이다. 여기의 key 는 SAK 가 아니라 key identifier 이고, 가상 스위치는 이 자리에 auth_key 를 넣는다.</li></ol>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>포트마다 wpa_supplicant 가 하나씩 실행되고, 그 안의 KaY(MAC Security Key Agreement Entity)가 MKA 를 처리한다. <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">설계 문서</a>에 따르면 하나가 비정상 종료되어도 영향을 그 포트로 제한하기 위한 구조다. macsecmgrd 는 설정을 전달하고 상태를 수집하며, 컨테이너 하나가 모든 MACsec 포트를 관리한다.</li><li>MKA hello 는 2초 주기이고, peer 의 유효 시간은 6초다. 그 안에 새 hello 를 수신하지 못한 peer 는 timer 가 제거한다. SAK 는 CAK 에서 파생한 KEK 로 암호화해 전달하고, MKA frame 에는 역시 CAK 에서 파생한 ICK 로 계산한 ICV 를 붙인다.</li><li>PN 과 IV: 이 시험의 XPN cipher 에서 kernel 은 SSCI 4 byte 와 PN 8 byte 를 salt 와 XOR 해 IV 를 만든다(<a href="https://github.com/torvalds/linux/blob/master/drivers/net/macsec.c" target="_blank" rel="noopener">소스</a>의 macsec_fill_iv_xpn). SecTAG 로는 PN 64 bit 가운데 하위 32 bit 만 전송하고 상위 32 bit 는 수신 측이 복원한다. 32 bit PN cipher 의 IV 는 SCI 8 byte 와 PN 4 byte 다. <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf" target="_blank" rel="noopener">NIST SP 800-38D</a> 8절에 따르면 같은 key 로 IV 가 한 번이라도 반복되면 위조 공격에 취약해질 수 있다.</li><li>그림 3의 SCI(8 byte)는 생략할 수 있지만 SONiC 의 기본값은 포함이다. 생략하면 overhead 는 24 byte 다.</li><li>MACsec 에는 암호화 없이 무결성만 검사하는 mode 와, 앞부분의 30 또는 50 byte 를 cleartext 로 두는 confidentiality offset 도 있다(<a href="https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/offset-edit-security-macsec-mx-series.html" target="_blank" rel="noopener">Junos 의 예</a>). 중간 장비가 IP 헤더를 읽어야 할 때 쓴다. SONiC 의 profile 에는 <code translate="no">policy</code>(security 와 integrity_only)가 있고 기본값은 security 다. 이 글의 frame 구조는 offset 이 없는 security 의 경우다.</li><li>pre-shared CAK 방식에는 공개키 교환이 없다. <a href="https://blogs.cisco.com/security/post-quantum-macsec-in-cisco-switches" target="_blank" rel="noopener">Cisco 의 글</a>에 따르면 양쪽에 256 bit entropy 의 PSK 를 설정하고 AES-256 계열을 쓰면 MACsec 을 quantum-secure 로 구성할 수 있다. 802.1X EAP-TLS 로 key 를 생성하는 방식에는 공개키 교환이 있으므로, 사용하는 EAP-TLS 구현이 post-quantum key 교환을 지원하는지 따로 확인해야 한다.</li></ul></details>
 </section>
 <section id="forge" aria-labelledby="h-forge"><h2 id="h-forge">7. replay 와 변조: 복호화 없이 가능한 공격</h2>
 <p>공격자는 복호화하지 못해도 frame 을 캡처해 재전송하거나(replay) 일부를 변조할 수 있다. <code class="nb" translate="no">cable.py keep</code> 으로 암호화된 frame 하나를 캡처한 뒤, 그대로 한 번, 한 bit 를 변조해 한 번 tor2 로 송신한다. 매번 tor2 의 카운터를 확인한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>( sleep 1; ip netns exec tray1 ./store.py save 12300 ) &amp; ./cable.py keep frame.bin; wait; ./sec.sh count tor2; ./cable.py send frame.bin; ./sec.sh count tor2; ./cable.py send frame.bin flip; ./sec.sh count tor2</b>
-kept a frame of 9046 bytes: MACsec, key 1, number 51, then 9002 bytes that look random
+<pre class="term" translate="no"><span class="pr">pc# </span><b>( sleep 1; ip netns exec tray1 ./store.py save 12300 ) &amp; ./cable.py keep frame.bin &amp;&amp; wait &amp;&amp; ./sec.sh count tor2 &amp;&amp; ./cable.py send frame.bin &amp;&amp; ./sec.sh count tor2 &amp;&amp; ./cable.py send frame.bin flip &amp;&amp; ./sec.sh count tor2</b>
+kept a frame of 9046 bytes: MACsec, AN 0, encrypted, PN 1244
 step 12300: 200
-tor2: good 1143, late but accepted 0, late and dropped 0, altered and dropped 0
+tor2: OK 1048, Delayed 0, Late 0, NotValid 0
 sent it to tor2 again
-tor2: good 1144, late but accepted 1, late and dropped 0, altered and dropped 0
+tor2: OK 1049, Delayed 1, Late 0, NotValid 0
 sent it to tor2 with one bit changed
-tor2: good 1144, late but accepted 1, late and dropped 0, altered and dropped 1</pre>
-<p><b>변조한 frame 은 drop 됐다.</b> ICV 검증에 실패했기 때문이다. 반면 <b>replay 한 frame 은 정상으로 수신됐다.</b> 이미 사용된 PN 이라는 사실은 카운터에 기록됐지만 차단되지는 않았다. SONiC 에서는 replay protection 이 기본으로 비활성화되어 있다. tor2 에서 이 기능을 활성화하고 다시 송신한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo ip link set macsec_eth1 type macsec replay on window 0&#x27;; ./cable.py send frame.bin; ./sec.sh count tor2</b>
+tor2: OK 1050, Delayed 1, Late 0, NotValid 1</pre>
+<p><b>변조한 frame 은 drop 됐다.</b> ICV 검증에 실패했기 때문이다. 반면 <b>replay 한 frame 은 정상으로 수신됐다.</b> PN 이 다음에 올 값보다 작다는 사실은 카운터(Delayed)에 기록됐지만 차단되지는 않았다. SONiC 에서는 replay protection 이 기본으로 비활성화되어 있다. tor2 에서 이 기능을 활성화하고 다시 송신한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo ip link set macsec_eth1 type macsec replay on window 0&#x27; &amp;&amp; ./cable.py send frame.bin &amp;&amp; ./sec.sh count tor2</b>
 sent it to tor2 again
-tor2: good 1144, late but accepted 1, late and dropped 1, altered and dropped 1</pre>
-<p>이번에는 drop 됐다. TCP 와 RoCE 는 sequence number 로 중복 packet 을 구별하지만 모든 프로토콜이 그런 것은 아니다. 그래서 replay protection 을 활성화하기를 권한다. replay window 는 PN 을 붙인 뒤 frame 순서가 바뀔 수 있는 범위만큼만 필요하다. 이 시험의 링크에서는 순서가 바뀌지 않아 0 으로 충분했다. 장비가 암호화한 뒤 priority 별 queue 를 거치는지는 장비 문서에서 확인한다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>SONiC 의 profile 에는 <code class="nb" translate="no">enable_replay_protect</code> 와 <code class="nb" translate="no">replay_window</code> 가 있다. 이 시험에서는 값이 ASIC_DB 까지 반영됐지만 가상 스위치가 kernel 에 적용하지 않아 <code class="nb" translate="no">ip link</code> 로 직접 활성화했다. 실제 스위치에서는 profile 에서 설정한다.</li><li>확인한 카운터는 kernel 의 InPktsOK, InPktsDelayed, InPktsLate, InPktsNotValid 다.</li></ul></details>
+tor2: OK 1050, Delayed 1, Late 1, NotValid 1</pre>
+<p>이번에는 drop 됐다. TCP 와 RoCE 의 RC(reliable connection)는 sequence number 로 중복 packet 을 구별하지만 RoCE 의 UD 를 비롯해 그렇지 않은 프로토콜도 있다. 그래서 replay protection 을 활성화하기를 권한다. replay window 는 PN 을 붙인 뒤 frame 순서가 바뀔 수 있는 범위만큼만 필요하다. window 안의 PN 은 중복이라도 통과하므로 필요 이상으로 늘리지 않는다. 이 시험의 링크에서는 순서가 바뀌지 않아 0 으로 충분했다. 장비가 암호화한 뒤 priority 별 queue 를 거치는지는 장비 문서에서 확인한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>SONiC 의 profile 에는 <code class="nb" translate="no">enable_replay_protect</code> 와 <code class="nb" translate="no">replay_window</code> 가 있다. 이 시험에서는 값이 ASIC_DB 까지 반영됐지만 가상 스위치가 kernel 에 적용하지 않아 <code class="nb" translate="no">ip link</code> 로 직접 활성화했다. 실제 스위치에서는 profile 에서 설정한다.</li><li>출력의 OK, Delayed, Late, NotValid 는 kernel 의 카운터 InPktsOK, InPktsDelayed, InPktsLate, InPktsNotValid 다. Delayed 와 Late 는 PN 이 허용 하한보다 작은 frame 의 수이고, 중복된 frame 과 순서가 바뀐 frame 을 구별하지 않는다. OK 는 같은 시간에 도착한 다른 정상 frame 때문에도 증가한다.</li></ul></details>
 </section>
 <section id="rotate" aria-labelledby="h-rotate"><h2 id="h-rotate">8. CAK rotation: fallback CAK 로 손실 없이 교체한다</h2>
-<p>CAK 는 long-term key 이므로 key 관리 정책에 따라 교체해야 한다. 문제는 링크 양쪽을 동시에 교체할 수 없다는 점이다. 한쪽만 새 CAK 를 쓰는 동안에는 primary 세션이 수립되지 않는다. <b>fallback CAK</b> 가 이 구간의 세션을 유지한다. 평상시에도 primary 와 fallback 의 MKA 세션이 함께 유지되고, primary 세션이 down 되면 fallback 세션이 사용 중인 SAK 를 이어받는다. 트래픽을 전송하면서 A 를 C 로 교체한다. core1 을 먼저, 약 20초 뒤에 tor2 를 교체한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>. ./keys.env; ./cable.py watch 85 &amp; ./sec.sh loss 83 &amp; sleep 5; ./lab.sh sh core1 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot;; sleep 20; ./lab.sh sh tor2 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot;; wait</b>
-03:24:29   0.0 s  core1 to tor2  data under key 1
-03:24:29   0.0 s  tor2 to core1  data under key 1
-03:24:29   0.2 s  core1 to tor2  MKA with key name a98914303acfba16...
-03:24:29   0.2 s  core1 to tor2  MKA with key name ea4f6116448473a7...
-03:24:30   0.3 s  tor2 to core1  MKA with key name a98914303acfba16...
-03:24:30   0.3 s  tor2 to core1  MKA with key name ea4f6116448473a7...
+<p>CAK 는 long-term key 이므로 key 관리 정책에 따라 교체해야 한다. 문제는 링크 양쪽을 동시에 교체할 수 없다는 점이다. 한쪽만 새 CAK 를 쓰는 동안에는 primary 세션이 수립되지 않는다. <b>fallback CAK</b> 가 이 구간의 세션을 유지한다. 평상시에도 primary 와 fallback 의 MKA 세션이 함께 유지되고, primary 세션이 down 되면 fallback 세션이 사용 중인 SAK 를 이어받는다. 그래서 교체하기 전에 <b>양쪽에서 fallback 의 live peer 가 있는지 확인한다.</b> <code class="nb" translate="no">update_cak</code> 명령은 이를 검사하지 않는다. 확인되면 트래픽을 전송하면서 primary 를 A 에서 C 로 교체한다. core1 을 먼저, 약 20초 뒤에 tor2 를 교체한다. 양쪽이 C 를 쓰는 것을 확인한 다음 fallback 도 B 에서 D 로 교체한다. fallback CAK 도 long-term key 이기 때문이다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait A B &amp;&amp; . ./keys.env &amp;&amp; { ./cable.py watch 185 &amp; ./sec.sh loss 183 &amp; sleep 5; ./lab.sh sh core1 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot; &amp;&amp; ./sec.sh wait B &amp;&amp; ./lab.sh sh tor2 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot; &amp;&amp; ./sec.sh wait C B &amp;&amp; ./lab.sh sh core1 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_B --new_ckn $CKN_D --new_cak $CAK_D&quot; &amp;&amp; ./sec.sh wait C &amp;&amp; ./lab.sh sh tor2 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_B --new_ckn $CKN_D --new_cak $CAK_D&quot; &amp;&amp; ./sec.sh wait C D &amp;&amp; wait; }</b>
+both ends use key A, and B has a live peer, after 21 s
+  0.0 s  core1 to tor2  MACsec, AN 0, encrypted
+  0.0 s  tor2 to core1  MACsec, AN 0, encrypted
+  0.5 s  core1 to tor2  MKA, priority 10, CKN ce00bf...
+  1.6 s  tor2 to core1  MKA, priority 20, CKN ce00bf...
+  1.6 s  tor2 to core1  MKA, priority 20, CKN 1ccc96...
+  1.8 s  core1 to tor2  MKA, priority 10, CKN 1ccc96...
 Desired MACsec profile updated; runtime CAK/CKN rotation is best-effort per port and may retry after WPA command failure.
-03:24:51  21.9 s  core1 to tor2  MKA with key name 9b021c0f342d05e2...
+ 19.7 s  core1 to tor2  MKA, priority 10, CKN 76e886...
+ 23.0 s  core1 to tor2  no longer: MKA, priority 10, CKN ce00bf...
+ 29.9 s  core1 to tor2  MACsec, AN 1, encrypted
+ 30.7 s  tor2 to core1  MACsec, AN 1, encrypted
+both ends use key B after 30 s
 Desired MACsec profile updated; runtime CAK/CKN rotation is best-effort per port and may retry after WPA command failure.
-03:24:56  26.7 s  core1 to tor2  no more MKA with key name a98914303acfba16...
-03:25:02  32.3 s  core1 to tor2  data under key 2
-03:25:03  33.3 s  tor2 to core1  data under key 2
-03:25:07  38.0 s  tor2 to core1  MKA with key name 9b021c0f342d05e2...
-03:25:12  42.8 s  tor2 to core1  no more MKA with key name a98914303acfba16...
-03:25:20  50.3 s  core1 to tor2  data under key 3
-03:25:21  51.3 s  tor2 to core1  data under key 3
-lost 0 of 8301, longest silence 0.00 s</pre>
-<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 242" role="img" aria-label="core1 이 A 를 제거하고 C 를 쓰기 시작하고, tor2 가 뒤따른다. B 는 계속 유지된다" style="min-width:820px"><line x1="214.0" y1="26" x2="214.0" y2="214" class="life"/><text x="214.0" y="232.0" class="t sm tn" text-anchor="middle">0</text><line x1="295.2" y1="26" x2="295.2" y2="214" class="life"/><text x="295.2" y="232.0" class="t sm tn" text-anchor="middle">10</text><line x1="376.4" y1="26" x2="376.4" y2="214" class="life"/><text x="376.4" y="232.0" class="t sm tn" text-anchor="middle">20</text><line x1="457.5" y1="26" x2="457.5" y2="214" class="life"/><text x="457.5" y="232.0" class="t sm tn" text-anchor="middle">30</text><line x1="538.7" y1="26" x2="538.7" y2="214" class="life"/><text x="538.7" y="232.0" class="t sm tn" text-anchor="middle">40</text><line x1="619.9" y1="26" x2="619.9" y2="214" class="life"/><text x="619.9" y="232.0" class="t sm tn" text-anchor="middle">50</text><line x1="701.1" y1="26" x2="701.1" y2="214" class="life"/><text x="701.1" y="232.0" class="t sm tn" text-anchor="middle">60</text><line x1="782.2" y1="26" x2="782.2" y2="214" class="life"/><text x="782.2" y="232.0" class="t sm tn" text-anchor="middle">70</text><line x1="863.4" y1="26" x2="863.4" y2="214" class="life"/><text x="863.4" y="232.0" class="t sm tn" text-anchor="middle">80</text><text x="20.0" y="42.0" class="t sm tb" text-anchor="start">core1 의 CKN</text><rect x="214.0" y="30.0" width="216.7" height="16.0" rx="3" class="bar solidtask"/><text x="222.0" y="42.0" class="t sm tb onfill2" text-anchor="start">기존 CAK A</text><rect x="214.0" y="49.0" width="690.0" height="16.0" rx="3" class="bar grey"/><text x="222.0" y="61.0" class="t sm tb " text-anchor="start">fallback B</text><rect x="391.8" y="68.0" width="512.2" height="16.0" rx="3" class="bar solidctl"/><text x="399.8" y="80.0" class="t sm tb onfill2" text-anchor="start">새 CAK C</text><text x="20.0" y="111.0" class="t sm tb" text-anchor="start">tor2 의 CKN</text><rect x="214.0" y="99.0" width="347.4" height="16.0" rx="3" class="bar solidtask"/><text x="222.0" y="111.0" class="t sm tb onfill2" text-anchor="start">기존 CAK A</text><rect x="214.0" y="118.0" width="690.0" height="16.0" rx="3" class="bar grey"/><text x="222.0" y="130.0" class="t sm tb " text-anchor="start">fallback B</text><rect x="522.5" y="137.0" width="381.5" height="16.0" rx="3" class="bar solidctl"/><text x="530.5" y="149.0" class="t sm tb onfill2" text-anchor="start">새 CAK C</text><text x="20.0" y="182.0" class="t sm tb" text-anchor="start">데이터의 AN</text><rect x="214.0" y="168.0" width="260.2" height="22.0" rx="3" class="cell c"/><text x="345.1" y="183.0" class="t sm tb" text-anchor="middle">1</text><rect x="476.2" y="168.0" width="144.1" height="22.0" rx="3" class="cell c"/><text x="549.3" y="183.0" class="t sm tb" text-anchor="middle">2</text><rect x="622.3" y="168.0" width="279.7" height="22.0" rx="3" class="cell c"/><text x="763.2" y="183.0" class="t sm tb" text-anchor="middle">3</text><text x="20.0" y="232.0" class="t sm" text-anchor="start">측정 시작 후 경과 시간 (초)</text></svg></div><figcaption>그림 5. 트래픽 전송 중에 CAK 를 A 에서 C 로 교체한 기록(측정). core1 을 먼저, 약 20초 뒤에 tor2 를 교체했다. 그 사이에는 fallback B 의 세션이 링크를 유지한다. SAK 는 두 번 교체됐고, packet 8,301개 중 손실은 없었다.</figcaption></figure>
-<p><b>8,301개 중 손실은 0 이다.</b> 다만 명령이 완료된 시점과 실제로 적용된 시점은 다르다. core1 에서는 측정을 시작하고 5초 뒤에 명령을 실행했지만, 링크에서 새 CKN 이 관측된 것은 측정 시작 22초 뒤다. 명령 출력에도 best-effort 로 표시되며, 실패하면 20초 주기의 점검에서 재시도한다. 따라서 다음 링크를 작업하기 전에 양쪽의 <code class="nb" translate="no">show macsec --mka</code> 에서 새 CKN 을 확인한다.</p>
+ 55.5 s  tor2 to core1  MKA, priority 20, CKN 76e886...
+ 60.4 s  tor2 to core1  no longer: MKA, priority 20, CKN ce00bf...
+ 67.9 s  core1 to tor2  MACsec, AN 2, encrypted
+ 68.6 s  tor2 to core1  MACsec, AN 2, encrypted
+both ends use key C, and B has a live peer, after 41 s
+Desired MACsec profile updated; runtime CAK/CKN rotation is best-effort per port and may retry after WPA command failure.
+ 98.3 s  core1 to tor2  MKA, priority 10, CKN 232ce6...
+both ends use key C after 22 s
+Desired MACsec profile updated; runtime CAK/CKN rotation is best-effort per port and may retry after WPA command failure.
+104.5 s  core1 to tor2  no longer: MKA, priority 10, CKN 1ccc96...
+115.7 s  tor2 to core1  MKA, priority 20, CKN 232ce6...
+120.5 s  tor2 to core1  no longer: MKA, priority 20, CKN 1ccc96...
+both ends use key C, and D has a live peer, after 37 s
+18300 pings in 183 s, 0 without an answer; longest time without one 0.02 s</pre>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 280" role="img" aria-label="core1 과 tor2 가 차례로 A 대신 C 를 쓰고, 그동안 B 는 유지된다. 그 뒤 B 가 D 로 바뀐다" style="min-width:820px"><line x1="214.0" y1="26" x2="214.0" y2="252" class="life"/><text x="214.0" y="270.0" class="t sm tn" text-anchor="middle">0</text><line x1="312.6" y1="26" x2="312.6" y2="252" class="life"/><text x="312.6" y="270.0" class="t sm tn" text-anchor="middle">20</text><line x1="411.1" y1="26" x2="411.1" y2="252" class="life"/><text x="411.1" y="270.0" class="t sm tn" text-anchor="middle">40</text><line x1="509.7" y1="26" x2="509.7" y2="252" class="life"/><text x="509.7" y="270.0" class="t sm tn" text-anchor="middle">60</text><line x1="608.3" y1="26" x2="608.3" y2="252" class="life"/><text x="608.3" y="270.0" class="t sm tn" text-anchor="middle">80</text><line x1="706.9" y1="26" x2="706.9" y2="252" class="life"/><text x="706.9" y="270.0" class="t sm tn" text-anchor="middle">100</text><line x1="805.4" y1="26" x2="805.4" y2="252" class="life"/><text x="805.4" y="270.0" class="t sm tn" text-anchor="middle">120</text><line x1="904.0" y1="26" x2="904.0" y2="252" class="life"/><text x="904.0" y="270.0" class="t sm tn" text-anchor="middle">140</text><text x="20.0" y="42.0" class="t sm tb" text-anchor="start">core1 의 CKN</text><rect x="214.0" y="30.0" width="113.4" height="16.0" rx="3" class="bar solidtask"/><text x="222.0" y="42.0" class="t sm tb onfill2" text-anchor="start">기존 primary A</text><rect x="311.1" y="49.0" width="592.9" height="16.0" rx="3" class="bar solidctl"/><text x="319.1" y="61.0" class="t sm tb onfill2" text-anchor="start">새 primary C</text><rect x="214.0" y="68.0" width="515.0" height="16.0" rx="3" class="bar grey"/><text x="222.0" y="80.0" class="t sm tb " text-anchor="start">기존 fallback B</text><rect x="698.5" y="87.0" width="205.5" height="16.0" rx="3" class="bar grey"/><text x="706.5" y="99.0" class="t sm tb " text-anchor="start">새 fallback D</text><text x="20.0" y="130.0" class="t sm tb" text-anchor="start">tor2 의 CKN</text><rect x="214.0" y="118.0" width="297.7" height="16.0" rx="3" class="bar solidtask"/><text x="222.0" y="130.0" class="t sm tb onfill2" text-anchor="start">기존 primary A</text><rect x="487.5" y="137.0" width="416.5" height="16.0" rx="3" class="bar solidctl"/><text x="495.5" y="149.0" class="t sm tb onfill2" text-anchor="start">새 primary C</text><rect x="214.0" y="156.0" width="593.9" height="16.0" rx="3" class="bar grey"/><text x="222.0" y="168.0" class="t sm tb " text-anchor="start">기존 fallback B</text><rect x="784.2" y="175.0" width="119.8" height="16.0" rx="3" class="bar grey"/><text x="792.2" y="187.0" class="t sm tb " text-anchor="start">새 fallback D</text><text x="20.0" y="220.0" class="t sm tb" text-anchor="start">데이터의 AN</text><rect x="214.0" y="206.0" width="145.4" height="22.0" rx="3" class="cell c"/><text x="287.7" y="221.0" class="t sm tb" text-anchor="middle">0</text><rect x="361.4" y="206.0" width="185.3" height="22.0" rx="3" class="cell c"/><text x="455.0" y="221.0" class="t sm tb" text-anchor="middle">1</text><rect x="548.7" y="206.0" width="353.3" height="22.0" rx="3" class="cell c"/><text x="726.3" y="221.0" class="t sm tb" text-anchor="middle">2</text><text x="20.0" y="270.0" class="t sm" text-anchor="start">측정 시작 후 경과 시간 (초)</text></svg></div><figcaption>그림 5. 트래픽 전송 중에 primary 를 A 에서 C 로, 이어서 fallback 을 B 에서 D 로 교체한 기록(측정). 막대는 링크에서 그 CKN 의 MKA 가 보인 구간이다. primary 를 교체하는 명령은 core1 에서 먼저, 약 20초 뒤에 tor2 에서 실행했다. 데이터의 AN 은 두 번 바뀌었고, ping 18,300개 중 손실은 없었다.</figcaption></figure>
+<p><b>18,300개 중 손실은 0 이다.</b> 다만 명령이 완료된 시점과 실제로 적용된 시점은 다르다. core1 에서는 측정을 시작하고 5초 뒤에 명령을 실행했지만, 링크에서 새 CKN 이 관측된 것은 측정 시작 20초 뒤다. 명령 출력에도 best-effort 로 표시되며, 실패하면 20초 주기의 점검에서 재시도한다. 그래서 단계마다 <code class="nb" translate="no">sec.sh wait</code> 으로 양쪽의 CKN 과 live peer 를 확인한 뒤 다음 단계로 넘어갔다. fallback 을 교체할 때는 데이터의 AN 이 바뀌지 않았다.</p>
 <p>fallback CAK 가 없는 경우의 동작을 확인한다. primary 로 A 만 설정하고 <code class="nb" translate="no">update_cak</code> 을 실행한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 A &gt; /dev/null; ./sec.sh wait; . ./keys.env; ./lab.sh sh core1 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot;; ./sec.sh loss 40 &amp; sleep 3; ./sec.sh off; ./sec.sh on core1 C &gt; /dev/null; ./sec.sh on tor2 C &gt; /dev/null; wait</b>
-both ends have a session after 13 s
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 A &gt; /dev/null; ./sec.sh wait A; . ./keys.env; ./lab.sh sh core1 &quot;sudo config macsec profile update_cak dci --old_ckn $CKN_A --new_ckn $CKN_C --new_cak $CAK_C&quot;; ./cable.py watch 30 &amp; ./sec.sh loss 28 &amp; sleep 3; ./sec.sh off; ./sec.sh on core1 C &gt; /dev/null; ./sec.sh on tor2 C &gt; /dev/null; wait</b>
+both ends use key A after 10 s
 Usage: config macsec profile update_cak [OPTIONS] &lt;profile_name&gt;
 Try &#x27;config macsec profile update_cak -h&#x27; for help.
 
 Error: profile dci has no fallback CA; create a new profile to replace a primary-only configuration
-lost 720 of 3922, longest silence 6.69 s</pre>
-<p>명령이 거부된다. 교체하려면 MACsec 을 해제하고 새 profile 로 다시 설정해야 한다. 스크립트로 양쪽을 연속으로 설정했는데도 <b>6.7초</b> 동안 트래픽이 중단됐다. 스위치 두 대에 차례로 로그인해 작업하면 더 길어진다. <b>fallback CAK 는 최초 구축 때부터 설정해 둔다.</b></p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>fallback CAK 와 update_cak 은 2026년 10월에 merge 된 <a href="https://github.com/sonic-net/SONiC/pull/2495" target="_blank" rel="noopener">설계</a>의 기능이다. SAK 가 두 번 교체된 것도 설계대로다. fallback 세션이 이어받은 뒤 한 번, 새 CAK 의 primary 세션이 수립된 뒤 한 번 rekey 한다.</li><li>계획된 rotation 을 위한 기능이며, <b>유출된 CAK 를 즉시 차단하는 수단은 아니다.</b> 이 시험에서는 core1 이 새 CAK 로 MKA 를 시작한 뒤에도 기존 SAK 로 10초 동안 더 암호화했다. 유출이 의심되면 트래픽이 중단되더라도 포트를 shutdown 하고 새 key 로 다시 설정한다.</li><li>모든 CAK 에서 같은 스위치가 key server 로 선출되어야 한다. SONiC 은 포트에 priority 하나를 공통으로 적용하므로 이 조건이 충족된다. 다른 벤더의 스위치와 연동할 때는 이 조건을 확인한다.</li></ul></details>
+  0.0 s  core1 to tor2  MACsec, AN 0, encrypted
+  0.0 s  tor2 to core1  MACsec, AN 0, encrypted
+  0.9 s  tor2 to core1  MKA, priority 20, CKN ce00bf...
+  1.9 s  core1 to tor2  MKA, priority 10, CKN ce00bf...
+  3.8 s  core1 to tor2  IN THE CLEAR: ICMP
+  4.9 s  tor2 to core1  IN THE CLEAR: ICMP
+  5.6 s  tor2 to core1  IN THE CLEAR: ICMPv6 router advertisement
+  7.5 s  core1 to tor2  MKA, priority 10, CKN 76e886...
+  8.4 s  tor2 to core1  MKA, priority 20, CKN 76e886...
+  8.4 s  core1 to tor2  no longer: MKA, priority 10, CKN ce00bf...
+  9.5 s  tor2 to core1  no longer: MKA, priority 20, CKN ce00bf...
+ 11.6 s  core1 to tor2  MACsec, AN 0, encrypted
+ 13.6 s  tor2 to core1  MACsec, AN 0, encrypted
+2800 pings in 28 s, 833 without an answer; longest time without one 7.11 s; silent from 3.7 to 4.9 s and from 6.5 to 13.7 s</pre>
+<p>명령이 거부된다. 교체하려면 MACsec 을 해제하고 새 profile 로 다시 설정해야 한다. 그 과정에서 두 가지 문제가 발생했다. 첫째, 트래픽이 두 번, <b>1.2초와 7.2초</b> 중단됐다. 둘째, <b>그 사이에는 ping 이 cleartext 로 통과했다.</b> MACsec 을 해제한 포트는 트래픽을 차단하지 않기 때문이다. 처음의 중단은 core1 만 해제되어 tor2 가 cleartext 를 drop 한 구간이고, 양쪽이 모두 해제되자 통신이 재개됐다. 스위치 두 대에 차례로 로그인해 작업하면 두 구간 모두 더 길어진다. <b>fallback CAK 는 최초 구축 때부터 설정하고, fallback 이 없는 링크는 9절의 drain 절차로 교체한다.</b></p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>fallback CAK 와 SAK 의 승계는 2026년 10월에 merge 된 <a href="https://github.com/sonic-net/SONiC/pull/2495" target="_blank" rel="noopener">wpa_supplicant 의 설계</a>에 있다. <code translate="no">update_cak</code> 은 <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-macsec/cli/config/plugins/macsec.py" target="_blank" rel="noopener">202611 의 CLI</a> 에 있고(<a href="https://github.com/sonic-net/sonic-buildimage/pull/29102" target="_blank" rel="noopener">PR 29102</a>), 관리 상태와 교체 절차의 <a href="https://github.com/sonic-net/SONiC/pull/2545" target="_blank" rel="noopener">설계 문서</a>는 아직 merge 되지 않았다. 이 설계 문서에서는 사용할 수 있는 fallback 을 준비하는 책임이 운영자에게 있고 무중단을 보장하지는 않는다고 설명한다. 링크에서 AN 이 두 번 바뀐 것은 fallback 이 이어받은 뒤 한 번, 새 primary 가 수립된 뒤 한 번 rekey 하는 설계와 일치한다.</li><li>계획된 rotation 을 위한 기능이며, <b>유출된 CAK 를 즉시 차단하는 수단은 아니다.</b> 이 시험에서는 core1 이 새 CKN 으로 MKA 를 시작하고 10초가 지나서야 데이터의 AN 이 바뀌었다. 그때까지는 기존 SAK 로 암호화한 것으로 해석한다. 유출이 의심되면 트래픽을 우회시키고 포트를 shutdown 한 뒤 새 key 로 다시 설정한다.</li><li>모든 CAK 에서 같은 스위치가 key server 로 선출되어야 한다. SONiC 은 포트에 priority 하나를 공통으로 적용하므로 이 조건이 충족된다. 다른 벤더의 스위치와 연동할 때는 이 조건을 확인한다.</li></ul></details>
 </section>
 <section id="fail" aria-labelledby="h-fail"><h2 id="h-fail">9. 장애: 트래픽 중단과 cleartext 유출</h2>
 <h3>CAK 불일치</h3>
 <p>tor2 에 CKN 은 A, CAK 는 D 인 profile 을 설정한다. CAK 를 잘못 입력한 경우다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 A/D; sleep 25; ./lab.sh sh tor2 &#x27;show macsec --mka&#x27;; ./sec.sh log tor2</b>
-tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn a9891430... --primary_cak 124e0311...
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 A/D; sleep 25; ./sec.sh loss 3; ./lab.sh sh tor2 &#x27;show macsec --mka&#x27;; ./sec.sh log tor2</b>
+tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn ce00bf... --primary_cak ...
 tor2# sudo config macsec port add Ethernet0 dci
+300 pings in 3 s, 300 without an answer; longest time without one 3.00 s; silent from 0.0 to 3.0 s
 Interface    KaY     Secured    Principal CKN    Role    prim./fall. live peers    Local-KS      Keys distributed
 -----------  ------  ---------  ---------------  ------  ------------------------  ----------  ------------------
 Ethernet0    active  false      -                -       0/-                       false                        0
-   03:26:57.892059 tor2 WARNING macsec#wpa_supplicant[180]: KaY: Computed ICV is not equal to Received ICV
-end of the log</pre>
-<p>MKA 세션이 수립되지 않고, log 에 ICV 불일치가 한 줄 기록된다. 이번에는 CKN 까지 다른 D 를 설정한다. 다른 링크의 key 를 잘못 설정한 경우다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 D; sleep 25; ./lab.sh sh tor2 &#x27;show macsec --mka&#x27;; ./sec.sh log tor2; ./cable.py read 4</b>
-tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn 436cac74... --primary_cak 124e0311...
+   08:16:26.906024 tor2 WARNING macsec#wpa_supplicant[208]: KaY: Computed ICV is not equal to Received ICV
+1 lines about keys since the profile was made</pre>
+<p>MKA 세션이 수립되지 않고, log 에 ICV 불일치가 기록된다. 이번에는 CKN 까지 다른 D 를 설정한다. 다른 링크의 key 를 잘못 설정한 경우다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A &gt; /dev/null; ./sec.sh on tor2 D; sleep 25; ./sec.sh loss 3; ./lab.sh sh tor2 &#x27;show macsec --mka&#x27;; ./sec.sh log tor2; ./cable.py read 4</b>
+tor2# sudo config macsec profile add dci --priority 20 --cipher_suite GCM-AES-XPN-256 --primary_ckn 232ce6... --primary_cak ...
 tor2# sudo config macsec port add Ethernet0 dci
+300 pings in 3 s, 300 without an answer; longest time without one 3.00 s; silent from 0.0 to 3.0 s
 Interface    KaY     Secured    Principal CKN    Role    prim./fall. live peers    Local-KS      Keys distributed
 -----------  ------  ---------  ---------------  ------  ------------------------  ----------  ------------------
 Ethernet0    active  false      -                -       0/-                       false                        0
-end of the log
-core1 to tor2      2 x MKA
-                       priority 10, key name a98914303acfba16...
-tor2 to core1      2 x MKA
-                       priority 20, key name 436cac74836355a6...</pre>
-<p><code class="nb" translate="no">show macsec --mka</code> 의 출력은 앞과 같은데 <b>log 에는 기록이 없다.</b> 설정에 없는 CKN 의 MKA frame 은 기록 없이 drop 되기 때문이다. 이때는 링크에서 양쪽이 송신하는 CKN 을 비교한다. 스위치에서는 <code class="nb" translate="no">tcpdump</code> 로 peer 의 MKA frame 을 확인한다(13절).</p>
-<h3>컨테이너 정상 재시작: checkpoint 가 cleartext 로 송신된다</h3>
-<p>primary 와 fallback 을 모두 설정한 정상 상태로 되돌리고, tray1 이 checkpoint 를 계속 저장하게 한다. 그동안 core1 에서 macsec 컨테이너를 재시작한다. 컨테이너 재시작은 upgrade 나 장애 조치 중에 할 수 있는 작업이다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; ./sec.sh on core1 A B &gt; /dev/null; ./sec.sh on tor2 A B &gt; /dev/null; ./sec.sh wait; ( for i in $(seq 20); do timeout 2 ip netns exec tray1 ./store.py save 1240$((i % 10)); sleep 0.3; done &gt; /dev/null 2&gt;&amp;1 ) &amp; ./cable.py read 20 &amp; sleep 3; ./lab.sh sh core1 &quot;sudo systemctl restart macsec&quot;; wait</b>
-both ends have a session after 23 s
-core1 to tor2     70 x MACsec, key 0
-                       number 1, then 118 bytes that look random
-core1 to tor2     92 x MACsec, key 1
-                       number 3, then 62 bytes that look random
-core1 to tor2     13 x MKA
-                       priority 10, key name a98914303acfba16...
-core1 to tor2      7 x TCP 9000 100.127.1.0 &gt; 100.127.2.0
-                       layers.8.weight[49] = -0.018571
-                       layers.8.weight[50] = -0.012626
-                       layers.8.weight[51] = +0.012828
-                       layers.8.weight[52] = -0.022900
-tor2 to core1     65 x MACsec, key 0
-                       number 1, then 118 bytes that look random
-tor2 to core1     92 x MACsec, key 1
-                       number 3, then 62 bytes that look random
-tor2 to core1     20 x MKA
-                       priority 20, key name a98914303acfba16...</pre>
-<p><b>checkpoint 의 weight 가 cleartext 로 송신됐다.</b> TCP packet 7개다. macsecmgrd 는 정상 종료할 때 포트의 MACsec 설정을 해제하고, 세션이 없으면 트래픽을 차단하는 규칙도 함께 삭제한다. 링크는 up 이고 BGP 도 아직 Established 이므로 core1 은 같은 포트로 계속 forwarding 한다. 즉 이 구간은 fail-open 이다. tor2 는 cleartext frame 을 수신하지 않으므로 이 packet 은 목적지에 도착하지 않는다. 그래서 운영자에게는 짧은 packet 손실로만 보인다.</p>
-<p>재시작하기 전에 <b>포트를 shutdown 하고, 재시작이 끝난 뒤 startup 하면</b> 방지할 수 있다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait; ( for i in $(seq 20); do timeout 2 ip netns exec tray1 ./store.py save 1250$((i % 10)); sleep 0.3; done &gt; /dev/null 2&gt;&amp;1 ) &amp; ./cable.py read 40 &amp; sleep 3; ./lab.sh sh core1 &quot;sudo config interface shutdown Ethernet4; sudo systemctl restart macsec; sudo config interface startup Ethernet4&quot;; wait</b>
-both ends have a session after 5 s
-core1 to tor2      1 x ICMPv6 :: &gt; ff02::1:ff29:102
-core1 to tor2      5 x ICMPv6 fe80::20da:a5ff:feb3:cb9 &gt; ff02::1
-core1 to tor2      1 x ICMPv6 fe80::20da:a5ff:feb3:cb9 &gt; ff02::1:ff1f:54d6
-core1 to tor2      1 x LLDP
-core1 to tor2    280 x MACsec, key 0
-                       number 256, then 62 bytes that look random
-core1 to tor2     34 x MKA
-                       priority 10, key name ea4f6116448473a7...
-core1 to tor2      2 x MLD :: &gt; ff02::16
-core1 to tor2      3 x MLD fe80::20da:a5ff:feb3:cb9 &gt; ff02::16
-core1 to tor2      4 x MLD fe80::5054:ff:fe29:102 &gt; ff02::16
-tor2 to core1    277 x MACsec, key 0
-                       number 249, then 62 bytes that look random
-tor2 to core1     42 x MKA
-                       priority 20, key name a98914303acfba16...</pre>
-<p>이번에는 checkpoint 가 송신되지 않았다. cleartext 로 송신된 것은 링크가 up 될 때 스위치가 보내는 IPv6 neighbor discovery 와 LLDP 같은 control plane 메시지뿐이다.</p>
+0 lines about keys since the profile was made
+core1 to tor2      2 x MKA, priority 10, CKN ce00bf..., 0.7 to 2.7 s
+tor2 to core1      2 x MKA, priority 20, CKN 232ce6..., 1.4 to 3.4 s</pre>
+<p><code class="nb" translate="no">show macsec --mka</code> 의 출력은 앞과 같은데 <b>log 에는 기록이 없다.</b> 설정에 없는 CKN 의 MKA frame 은 ICV 를 검사하기 전에 drop 되고, 이 사실은 debug level 로만 기록되기 때문이다. 이때는 링크에서 양쪽이 송신하는 CKN 을 비교한다. 스위치에서는 <code class="nb" translate="no">tcpdump</code> 로 peer 의 MKA frame 을 확인한다(13절).</p>
+<h3>컨테이너 재시작: checkpoint 가 cleartext 로 송신된다</h3>
+<p>primary 와 fallback 을 모두 설정한 정상 상태로 되돌리고, tray1 이 checkpoint 를 세 개씩 동시에, 계속 저장하게 한다. 그동안 core1 에서 macsec 컨테이너를 재시작한다. upgrade 나 장애 조치 중에 할 수 있는 작업이다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh saves 20 &amp; ./cable.py read 20 &amp; sleep 3; ./lab.sh sh core1 &#x27;sudo systemctl restart macsec&#x27; &amp;&amp; wait</b>
+core1 to tor2      1 x ICMPv6 router advertisement, 6.8 to 6.8 s
+core1 to tor2    840 x MACsec, AN 0, encrypted, 0.0 to 20.0 s, PN 1 to 430, 0 with readable text
+core1 to tor2      7 x MKA, priority 10, CKN 1ccc96..., 1.8 to 19.8 s
+core1 to tor2      7 x MKA, priority 10, CKN ce00bf..., 2.0 to 18.7 s
+core1 to tor2      5 x TCP port 179, IPv6, 5.8 to 9.0 s
+core1 to tor2     20 x TCP port 9000, 100.127.1.0 &gt; 100.127.2.0, 5.6 to 11.0 s
+                       readable text in 10 of them, for example
+                       layers.4.weight[24] = +0.010939
+                       layers.4.weight[25] = +0.003443
+                       layers.4.weight[26] = -0.010052
+                       layers.4.weight[27] = -0.009056
+tor2 to core1    827 x MACsec, AN 0, encrypted, 0.0 to 20.0 s, PN 1 to 424, 0 with readable text
+tor2 to core1     10 x MKA, priority 20, CKN 1ccc96..., 1.0 to 19.1 s
+tor2 to core1     12 x MKA, priority 20, CKN ce00bf..., 1.0 to 19.0 s
+checkpoints: 37 acknowledged, 9 without an acknowledgement in 3 s; the server has 40 completely</pre>
+<p><b>checkpoint 의 weight 가 cleartext 로 송신됐다.</b> checkpoint 의 TCP packet 20개가 cleartext 였고, 이 가운데 10개에서 문자열을 읽을 수 있었다. macsecmgrd 는 정상 종료할 때 컨테이너가 관리하는 <b>모든 포트의</b> MACsec 설정을 해제하고, 세션이 없으면 트래픽을 차단하는 규칙도 함께 삭제한다. 링크는 up 이고 BGP 세션도 hold time 이 만료되기 전에는 유지되므로, core1 이 같은 포트로 계속 forwarding 한 것으로 해석한다. 즉 이 구간은 fail-open 이다. tor2 는 MACsec 이 활성화되어 있어 cleartext frame 을 수신하지 않는다. 그래서 3초 안에 응답을 받지 못한 저장 요청도 9번 있었고, 운영자에게는 짧은 중단으로만 보인다.</p>
+<p>양쪽의 컨테이너를 동시에 재시작하면 더 위험하다. 두 건물의 스위치에 같은 작업을 자동으로 배포하는 경우다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait A B; ./sec.sh saves 40 &amp; ./cable.py read 40 &amp; sleep 3; for s in core1 tor2; do ./lab.sh sh $s &#x27;sudo systemctl restart macsec&#x27; &amp; done; wait</b>
+both ends use key A, and B has a live peer, after 12 s
+checkpoints: 115 acknowledged, 7 without an acknowledgement in 3 s; the server has 119 completely
+core1 to tor2   2212 x MACsec, AN 0, encrypted, 0.0 to 39.8 s, PN 1 to 1835, 0 with readable text
+core1 to tor2     17 x MKA, priority 10, CKN 1ccc96..., 0.8 to 38.3 s
+core1 to tor2     17 x MKA, priority 10, CKN ce00bf..., 1.7 to 38.4 s
+core1 to tor2    298 x TCP port 9000, 100.127.1.0 &gt; 100.127.2.0, 5.1 to 10.5 s
+                       readable text in 241 of them, for example
+                       model study-7b, step 20011, loss 1.9935
+                       layers.0.weight[0] = +0.015058
+                       layers.0.weight[1] = +0.037484
+                       layers.0.weight[2] = -0.026648
+tor2 to core1      1 x ICMP, 10.0.0.32 &gt; 100.127.1.0, 6.9 to 6.9 s
+                       readable text in 1 of them, for example
+                       layers.30.weight[6] = -0.003370
+                       layers.30.weight[7] = -0.010439
+                       layers.30.weight[8] = +0.014864
+                       layers.30.weight[9] = -0.010931
+tor2 to core1   2157 x MACsec, AN 0, encrypted, 0.0 to 39.8 s, PN 1 to 1789, 0 with readable text
+tor2 to core1     17 x MKA, priority 20, CKN 1ccc96..., 0.1 to 39.5 s
+tor2 to core1     18 x MKA, priority 20, CKN ce00bf..., 0.1 to 39.5 s
+tor2 to core1    285 x TCP port 9000, 100.127.2.0 &gt; 100.127.1.0, 6.3 to 10.5 s
+                       readable text in 14 of them, for example
+                       Server: BaseHTTP/0.6 Python/3.12.3
+                       Date: Thu, 31 Dec 2026 08:18:41 GMT</pre>
+<p><b>이번에는 통신이 cleartext 로 이어졌다.</b> 약 5초 동안 checkpoint 의 packet 298개와 stor1 의 응답 285개가 링크에서 cleartext 로 관측됐다. 저장 요청은 115번 응답을 받았고, 7번은 3초 안에 응답을 받지 못했다. 양쪽 모두 cleartext 를 수신하므로 트래픽 카운터나 애플리케이션으로는 유출을 알 수 없다.</p>
+<h3>port shutdown 만으로는 충분하지 않다</h3>
+<p>포트를 shutdown 한 상태에서 컨테이너를 재시작하고, 끝난 뒤 startup 한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait A B; ./sec.sh saves 40 &amp; ./cable.py read 40 &amp; sleep 3; ./lab.sh sh core1 &#x27;sudo config interface shutdown Ethernet4 &amp;&amp; sudo systemctl restart macsec &amp;&amp; sudo config interface startup Ethernet4&#x27; &amp;&amp; wait</b>
+both ends use key A, and B has a live peer, after 13 s
+core1 to tor2      9 x ICMPv6 MLD report, 7.3 to 9.1 s
+core1 to tor2      3 x ICMPv6 neighbor solicitation, 7.3 to 11.5 s
+core1 to tor2      5 x ICMPv6 router advertisement, 7.3 to 10.5 s
+core1 to tor2      1 x LLDP, 7.3 to 7.3 s
+core1 to tor2    765 x MACsec, AN 0, encrypted, 0.0 to 27.6 s, PN 1 to 2103, 0 with readable text
+core1 to tor2    991 x MACsec, AN 1, encrypted, 27.7 to 40.1 s, PN 1 to 991, 0 with readable text
+core1 to tor2     16 x MKA, priority 10, CKN 1ccc96..., 2.0 to 39.7 s
+core1 to tor2     16 x MKA, priority 10, CKN ce00bf..., 0.1 to 39.7 s
+tor2 to core1    776 x MACsec, AN 0, encrypted, 0.0 to 27.9 s, PN 1 to 2050, 0 with readable text
+tor2 to core1    930 x MACsec, AN 1, encrypted, 28.0 to 40.0 s, PN 1 to 930, 0 with readable text
+tor2 to core1     20 x MKA, priority 20, CKN 1ccc96..., 1.2 to 39.7 s
+tor2 to core1     20 x MKA, priority 20, CKN ce00bf..., 1.2 to 39.7 s
+checkpoints: 81 acknowledged, 18 without an acknowledgement in 3 s; the server has 84 completely</pre>
+<p>checkpoint 는 송신되지 않았지만, <b>startup 뒤 약 4초 동안 포트는 cleartext 로 송신했다.</b> MKA 를 제외하면 router advertisement 와 LLDP 같은 control plane frame 18개다. macsecmgrd 는 포트가 up 된 것을 확인한 뒤에야 MACsec 과 차단 규칙을 설정하기 때문이다. 사용자 데이터가 없었던 것은 포트가 down 되면서 BGP 경로가 삭제됐고, tor2 가 cleartext 를 수신하지 않아 BGP 가 다시 연결되지 않았기 때문으로 해석한다. static route 나 VLAN 을 쓰는 링크, 또는 양쪽을 함께 작업하는 경우에는 이 구간에 사용자 트래픽이 송신될 수 있다(내 해석).</p>
+<h3>권장 절차: 트래픽을 우회시킨 뒤에 작업한다</h3>
+<ol class="steps"><li>이 컨테이너가 관리하는 모든 MACsec 링크에서 BGP neighbor 를 shutdown 하고, 경로가 삭제된 것을 확인한다.</li><li>컨테이너를 재시작하거나 profile 을 교체한다.</li><li><b>양쪽에서</b> 의도한 CKN 의 세션이 secured 이고 live peer 가 있는지 확인한다.</li><li>BGP neighbor 를 startup 한다. 확인에 실패하면 링크를 우회 상태로 둔다.</li></ol>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh saves 90 &amp; ./cable.py read 90 &amp; sleep 3; ./sec.sh drain &amp;&amp; ./lab.sh sh core1 &#x27;sudo systemctl restart macsec&#x27; &amp;&amp; ./sec.sh wait A B &amp;&amp; ./sec.sh undrain &amp;&amp; wait</b>
+Shutting down BGP session with neighbor Ethernet4...
+no route uses this cable, in either direction
+both ends use key A, and B has a live peer, after 30 s
+Starting up BGP session with neighbor Ethernet4...
+the routes use this cable again, in both directions
+checkpoints: 208 acknowledged, 37 without an acknowledgement in 3 s; the server has 210 completely
+core1 to tor2   4065 x MACsec, AN 0, encrypted, 16.3 to 90.0 s, PN 1 to 4065, 0 with readable text
+core1 to tor2    348 x MACsec, AN 1, encrypted, 0.0 to 6.1 s, PN 1045 to 1392, 0 with readable text
+core1 to tor2     42 x MKA, priority 10, CKN 1ccc96..., 1.2 to 89.5 s
+core1 to tor2     42 x MKA, priority 10, CKN ce00bf..., 1.2 to 88.2 s
+tor2 to core1   3994 x MACsec, AN 0, encrypted, 18.3 to 90.0 s, PN 1 to 3994, 0 with readable text
+tor2 to core1    343 x MACsec, AN 1, encrypted, 0.0 to 7.3 s, PN 986 to 1328, 0 with readable text
+tor2 to core1     44 x MKA, priority 20, CKN 1ccc96..., 1.2 to 89.4 s
+tor2 to core1     46 x MKA, priority 20, CKN ce00bf..., 1.2 to 89.4 s</pre>
+<p><b>cleartext 로 송신된 사용자 데이터는 0개다.</b> MKA 를 제외하면 이번 기록에는 cleartext frame 이 없다. 다만 MACsec 이 해제되는 구간은 이 절차에서도 생기므로 control plane frame 은 cleartext 로 송신될 수 있다. 앞서 같은 절차를 실행했을 때는 router advertisement 1개가 보였다. 이 시험망에는 우회 경로가 없어 작업하는 동안 저장이 중단됐지만, 건물 간 링크가 여러 개이고 용량에 여유가 있으면 ECMP 의 나머지 링크로 전환된다. <b>재부팅 뒤에도 같은 구간이 생긴다.</b> 포트가 up 된 다음에 MACsec 이 설정되는 순서가 같기 때문이다(소스를 근거로 한 내 해석). 양쪽 스위치를 함께 재부팅할 때는 MACsec 을 확인하기 전까지 BGP 를 shutdown 상태로 둔다. 재부팅한 스위치는 저장된 설정으로 시작하므로, 재부팅하기 전에 shutdown 을 <code class="nb" translate="no">config save</code> 로 저장하고 확인이 끝나면 startup 한 뒤 다시 저장한다.</p>
 <h3>컨테이너 비정상 종료: 유출은 없지만 상태 표시가 실제와 다르다</h3>
 <p>이번에는 tor2 의 macsec 컨테이너를 SIGKILL 로 강제 종료한다. 설정을 해제하지 못하고 종료되는 경우다. 26초 뒤에 양쪽의 상태를 확인한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait; ./cable.py watch 72 &amp; ./sec.sh loss 70 &amp; sleep 3; ./lab.sh sh tor2 &quot;docker kill -s KILL macsec; sleep 26; docker ps -a --format &#x27;{{.Names}} {{.Status}}&#x27; | grep macsec; show macsec --mka&quot;; ./lab.sh sh core1 &#x27;show macsec --mka | tail -1&#x27;; wait</b>
-both ends have a session after 2 s
-03:29:44   0.0 s  core1 to tor2  data under key 0
-03:29:44   0.0 s  tor2 to core1  data under key 0
-03:29:44   0.3 s  tor2 to core1  MKA with key name a98914303acfba16...
-03:29:44   0.3 s  tor2 to core1  MKA with key name ea4f6116448473a7...
-03:29:45   0.6 s  core1 to tor2  MKA with key name ea4f6116448473a7...
-03:29:46   1.6 s  core1 to tor2  MKA with key name a98914303acfba16...
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh wait A B; ./cable.py watch 72 &amp; ./sec.sh loss 70 &amp; sleep 3; ./lab.sh sh tor2 &quot;docker kill -s KILL macsec; sleep 26; docker ps -a --format &#x27;{{.Names}} {{.Status}}&#x27; | grep macsec; show macsec --mka&quot;; ./lab.sh sh core1 &#x27;show macsec --mka | tail -1&#x27;; wait</b>
+both ends use key A, and B has a live peer, after 9 s
+  0.0 s  core1 to tor2  MACsec, AN 0, encrypted
+  0.0 s  tor2 to core1  MACsec, AN 0, encrypted
+  0.5 s  tor2 to core1  MKA, priority 20, CKN ce00bf...
+  0.5 s  tor2 to core1  MKA, priority 20, CKN 1ccc96...
+  0.6 s  core1 to tor2  MKA, priority 10, CKN 1ccc96...
+  1.4 s  core1 to tor2  MKA, priority 10, CKN ce00bf...
 macsec
-03:29:53   8.8 s  tor2 to core1  no more MKA with key name a98914303acfba16...
-03:29:53   8.8 s  tor2 to core1  no more MKA with key name ea4f6116448473a7...
+  9.0 s  tor2 to core1  no longer: MKA, priority 20, CKN ce00bf...
+  9.0 s  tor2 to core1  no longer: MKA, priority 20, CKN 1ccc96...
 macsec Exited (137) 26 seconds ago
 Interface    KaY     Secured    Principal CKN    Role     prim./fall. live peers    Local-KS      Keys distributed
 -----------  ------  ---------  ---------------  -------  ------------------------  ----------  ------------------
-Ethernet0    active  true       a98914...78fd4f  primary  1/1                       false                        0
-Ethernet4    active  false      a98914...78fd4f  primary  0/0                       false                        1
-03:30:25  41.2 s  tor2 to core1  MKA with key name ea4f6116448473a7...
-03:30:25  41.2 s  tor2 to core1  MKA with key name a98914303acfba16...
-03:30:26  41.7 s  core1 to tor2  data under key 1
-03:30:28  44.0 s  tor2 to core1  data under key 1
-lost 3094 of 6660, longest silence 34.36 s</pre>
-<p>cleartext 는 송신되지 않았다. data plane 에 마지막 설정이 그대로 남아 있기 때문이다. core1 은 6초 동안 MKA frame 을 수신하지 못하자 포트를 차단했다. 26초 시점에 tor2 의 컨테이너는 아직 종료 상태인데 <code class="nb" translate="no">show macsec</code> 에는 <b>active, true, 1/1</b> 로 표시된다. 상태를 갱신하는 프로세스가 종료됐기 때문이다. 그 뒤 systemd 가 컨테이너를 재시작하고 나서야 통신이 복구됐다. 트래픽 중단 시간은 <b>34초</b>다. 한쪽의 상태만으로 판단하지 말고, 양쪽을 비교하고 컨테이너가 실행 중인지 확인한다.</p>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:32.6em"><colgroup><col style="--w:8.7em"><col style="--w:5.8em"><col style="--w:8.9em"><col style="--w:9.1em"></colgroup><thead><tr><th scope="col">장애</th><th scope="col">트래픽</th><th scope="col">cleartext</th><th scope="col">상태 표시</th></tr></thead><tbody><tr><th scope="row">한쪽만 설정</th><td data-l="트래픽"><span>중단</span></td><td data-l="cleartext"><span>없음</span></td><td data-l="상태 표시"><span>false, 0/0</span></td></tr><tr><th scope="row">CAK 또는 CKN 불일치</th><td data-l="트래픽"><span>중단</span></td><td data-l="cleartext"><span>없음</span></td><td data-l="상태 표시"><span>false, 0/-</span></td></tr><tr><th scope="row">정상 재시작</th><td data-l="트래픽"><span>일시 중단</span></td><td data-l="cleartext"><span><b>사용자 데이터</b></span></td><td data-l="상태 표시"><span>삭제 후 복구</span></td></tr><tr><th scope="row">shutdown 후 재시작</th><td data-l="트래픽"><span>일시 중단</span></td><td data-l="cleartext"><span>ND, LLDP 만</span></td><td data-l="상태 표시"><span>삭제 후 복구</span></td></tr><tr><th scope="row">비정상 종료</th><td data-l="트래픽"><span>34초 중단</span></td><td data-l="cleartext"><span>없음</span></td><td data-l="상태 표시"><span><b>마지막 값 유지</b></span></td></tr></tbody></table></div>
-<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgrd 소스</a>에서 확인한 순서다. 종료할 때 모든 포트의 MACsec 을 해제하고, orchagent 는 해제 요청을 받으면 ASIC 의 차단 규칙까지 삭제한다. 실제 ASIC 에도 같은 SAI 호출이 전달되지만, 실제 스위치에서 cleartext 가 송신되는지는 확인하지 못했다. 내가 찾은 범위에서 이 동작을 다룬 이슈는 없었다. 도입하기 전에 대상 장비에서 시험하기를 권한다.</li><li>비정상 종료 뒤 세션이 복구되지 않는 결함이 <a href="https://github.com/sonic-net/sonic-swss/issues/4571" target="_blank" rel="noopener">보고된 적이 있다</a>. 이 build 에서는 복구됐다. systemd 는 20분에 3번까지만 다시 시작하므로, 짧은 시간에 여러 번 재시작하면 컨테이너가 시작되지 않는다. 그때는 <code translate="no">systemctl reset-failed macsec</code> 뒤에 시작한다.</li><li>설정에 없는 CKN 의 MKA frame 이 log 와 카운터 어디에도 기록되지 않는 문제는 <a href="https://github.com/sonic-net/sonic-wpa-supplicant/issues/117" target="_blank" rel="noopener">이슈</a>로 등록되어 있고 아직 해결되지 않았다.</li></ul></details>
+Ethernet0    active  true       ce00bf...10c275  primary  1/1                       false                        0
+Ethernet4    active  false      1ccc96...92bc2d  fallback  0/0                       false                        1
+ 39.7 s  tor2 to core1  MKA, priority 20, CKN ce00bf...
+ 41.1 s  tor2 to core1  MKA, priority 20, CKN 1ccc96...
+ 43.5 s  core1 to tor2  MACsec, AN 1, encrypted
+ 45.6 s  tor2 to core1  MACsec, AN 1, encrypted
+7000 pings in 70 s, 3499 without an answer; longest time without one 35.00 s; silent from 10.6 to 45.6 s</pre>
+<p>cleartext 는 송신되지 않았다. data plane 에 마지막 설정이 그대로 남아 있기 때문이다. core1 은 tor2 의 MKA 를 더 수신하지 못하자 포트를 차단했다. ping 은 측정 시작 11초부터 중단됐다. 강제 종료하고 26초가 지난 시점에 tor2 의 컨테이너는 아직 종료 상태인데 <code class="nb" translate="no">show macsec</code> 에는 <b>active, true, 1/1</b> 로 표시된다. 상태를 갱신하는 process 가 종료됐기 때문이다. 그 뒤 systemd 가 컨테이너를 재시작하고 나서야 통신이 복구됐다. 트래픽 중단 시간은 <b>35초</b>다. 한쪽의 상태만으로 판단하지 말고, 양쪽을 비교하고 컨테이너가 실행 중인지 확인한다.</p>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:37.3em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:9.7em"><col style="--w:9.1em"></colgroup><thead><tr><th scope="col">장애</th><th scope="col">트래픽</th><th scope="col">cleartext</th><th scope="col">상태 표시</th></tr></thead><tbody><tr><th scope="row">한쪽만 설정</th><td data-l="트래픽"><span>중단</span></td><td data-l="cleartext"><span>설정하지 않은 쪽에서 송신</span></td><td data-l="상태 표시"><span>false, 0/0</span></td></tr><tr><th scope="row">CAK 또는 CKN 불일치 (primary 만 설정)</th><td data-l="트래픽"><span>중단</span></td><td data-l="cleartext"><span>없음</span></td><td data-l="상태 표시"><span>false, 0/-</span></td></tr><tr><th scope="row">한쪽 재시작</th><td data-l="트래픽"><span>일시 중단</span></td><td data-l="cleartext"><span><b>사용자 데이터</b></span></td><td data-l="상태 표시"><span>삭제 후 복구</span></td></tr><tr><th scope="row">양쪽 동시 재시작</th><td data-l="트래픽"><span>대부분 유지</span></td><td data-l="cleartext"><span><b>양방향 사용자 데이터</b></span></td><td data-l="상태 표시"><span>삭제 후 복구</span></td></tr><tr><th scope="row">shutdown 후 재시작</th><td data-l="트래픽"><span>일시 중단</span></td><td data-l="cleartext"><span>startup 직후의 control plane</span></td><td data-l="상태 표시"><span>삭제 후 복구</span></td></tr><tr><th scope="row">drain 후 재시작</th><td data-l="트래픽"><span>중단 (시험망에 우회 경로 없음)</span></td><td data-l="cleartext"><span>control plane 만</span></td><td data-l="상태 표시"><span>삭제 후 복구</span></td></tr><tr><th scope="row">비정상 종료</th><td data-l="트래픽"><span>35초 중단</span></td><td data-l="cleartext"><span>없음</span></td><td data-l="상태 표시"><span><b>마지막 값 유지</b></span></td></tr></tbody></table></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgrd</a> 와 <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/macsecorch.cpp" target="_blank" rel="noopener">orchagent</a> 소스에서 확인한 내용이다. macsecmgrd 는 종료할 때 모든 포트의 MACsec 을 해제하고, orchagent 는 해제 요청을 받으면 ASIC 의 차단 규칙까지 삭제한다. 설정은 STATE_DB 에서 포트의 <code translate="no">netdev_oper_status</code> 가 up 이 된 뒤에 시작한다. 같은 포트에 다른 profile 을 바로 적용해도 내부에서 먼저 해제하므로 같은 구간이 생긴다. 실제 ASIC 에도 같은 SAI 호출이 전달되지만, 실제 스위치에서 cleartext 가 송신되는지는 확인하지 못했다. 내가 찾은 범위에서 이 동작을 다룬 이슈는 없었다. 도입하기 전에 대상 장비에서 시험하기를 권한다.</li><li>비정상 종료 뒤 세션이 복구되지 않는 결함이 <a href="https://github.com/sonic-net/sonic-swss/issues/4571" target="_blank" rel="noopener">보고된 적이 있다</a>. 이 build 에서는 복구됐다. <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/files/build_templates/per_namespace/macsec.service.j2" target="_blank" rel="noopener">macsec 서비스의 설정</a>은 20분 안의 시작을 3번까지만 허용하고, 수동 시작도 횟수에 포함된다. 짧은 시간에 여러 번 재시작해 컨테이너가 시작되지 않으면 원인을 확인한 뒤 <code translate="no">sudo systemctl reset-failed macsec</code> 으로 횟수를 초기화하고 시작한다. 이 시험에서도 연속된 재시작 앞에서 초기화했다.</li><li>설정에 없는 CKN 의 MKA frame 을 기본 log level 과 카운터에서 확인할 수 없는 문제는 <a href="https://github.com/sonic-net/sonic-wpa-supplicant/issues/118" target="_blank" rel="noopener">이슈 118</a>로 등록되어 있고, 개선하는 <a href="https://github.com/sonic-net/sonic-wpa-supplicant/pull/117" target="_blank" rel="noopener">PR 117</a> 은 아직 merge 되지 않았다(2026년 12월 30일).</li><li>fast reboot 과 warm reboot 는 시험하지 않았다. MKA peer 의 유효 시간은 6초인데 <a href="/ko/net/switch-maintenance/">두 방식 모두 control plane 이 그보다 오래 중지된다</a>. 따라서 반대편 스위치가 포트를 차단할 것으로 예상한다(내 판단). <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">MACsec 설계 문서</a>에는 fast reboot 과 warm reboot 에 대한 설명이 없다. 이 작업 전에도 트래픽을 우회시킨다.</li></ul></details>
 </section>
 <section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">10. 실제 규모: PN 소진, overhead, 링크 수</h2>
 <h3>32 bit PN 은 고속 링크에서 몇 초 만에 소진된다</h3>
-<p>같은 SAK 로 같은 PN 을 다시 쓸 수 없으므로, PN 이 소진되기 전에 SAK rekey 가 끝나야 한다. 초기 802.1AE 의 PN 은 32 bit, 약 43억 개다. 10G 에서는 충분했지만 고속 링크에서는 그렇지 않다.</p>
+<p>송신 측은 같은 SAK 로 같은 PN 을 다시 쓸 수 없으므로, PN 이 소진되기 전에 SAK rekey 가 끝나야 한다. 초기 802.1AE 의 PN 은 32 bit, 약 43억 개다. 10G 에서는 충분했지만 고속 링크에서는 그렇지 않다.</p>
 <figure class="plate"><div class="legend"><span><i class="node"></i>64 byte frame</span><span><i class="ctl"></i>4 KB RoCE</span></div><div class="fig-scroll"><svg viewBox="0 0 940 244" role="img" aria-label="800G 와 1.6T 에서는 64 byte frame 의 PN 소진 시간이 6초보다 짧다" style="min-width:820px"><line x1="196.0" y1="30" x2="196.0" y2="196" class="life"/><text x="196.0" y="214.0" class="t sm tn" text-anchor="middle">1</text><line x1="408.1" y1="30" x2="408.1" y2="196" class="life"/><text x="408.1" y="214.0" class="t sm tn" text-anchor="middle">10</text><line x1="620.1" y1="30" x2="620.1" y2="196" class="life"/><text x="620.1" y="214.0" class="t sm tn" text-anchor="middle">100</text><line x1="832.2" y1="30" x2="832.2" y2="196" class="life"/><text x="832.2" y="214.0" class="t sm tn" text-anchor="middle">1,000</text><line x1="361.0" y1="22" x2="361.0" y2="200" class="gone" stroke-width="2"/><text x="367.0" y="24.0" class="t sm tb" text-anchor="start">SAK 생성 최소 간격 6초</text><text x="20.0" y="56.0" class="t tb" text-anchor="start">100G</text><rect x="196.0" y="36.0" width="339.4" height="13.0" rx="2" class="bar solid"/><text x="541.4" y="47.0" class="t sm tn" text-anchor="start">39.9</text><rect x="196.0" y="52.0" width="670.2" height="13.0" rx="2" class="bar solidctl"/><text x="872.2" y="63.0" class="t sm tn" text-anchor="start">1,447</text><text x="20.0" y="98.0" class="t tb" text-anchor="start">400G</text><rect x="196.0" y="78.0" width="211.7" height="13.0" rx="2" class="bar solid"/><text x="413.7" y="89.0" class="t sm tn" text-anchor="start">10.0</text><rect x="196.0" y="94.0" width="542.5" height="13.0" rx="2" class="bar solidctl"/><text x="744.5" y="105.0" class="t sm tn" text-anchor="start">362</text><text x="20.0" y="140.0" class="t tb" text-anchor="start">800G</text><rect x="196.0" y="120.0" width="147.9" height="13.0" rx="2" class="bar solid"/><text x="337.9" y="131.0" class="t sm tn onfill" text-anchor="end">5.0</text><rect x="196.0" y="136.0" width="478.7" height="13.0" rx="2" class="bar solidctl"/><text x="680.7" y="147.0" class="t sm tn" text-anchor="start">181</text><text x="20.0" y="182.0" class="t tb" text-anchor="start">1.6T</text><rect x="196.0" y="162.0" width="84.1" height="13.0" rx="2" class="bar solid"/><text x="286.1" y="173.0" class="t sm tn" text-anchor="start">2.5</text><rect x="196.0" y="178.0" width="414.8" height="13.0" rx="2" class="bar solidctl"/><text x="616.8" y="189.0" class="t sm tn" text-anchor="start">90.4</text><text x="546.0" y="234.0" class="t sm" text-anchor="middle">32 bit PN 이 소진되는 시간 (초, log scale)</text></svg></div><figcaption>그림 6. 32 bit PN 이 소진되는 시간(계산). 800G 에서 64 byte frame 이 계속되면 5초 만에 소진된다. SONiC 의 MKA 는 SAK 생성 간격이 6초 이상이므로 rekey 가 PN 소진보다 늦다. PN 이 64 bit 인 XPN 은 이 그림의 범위를 크게 벗어난다.</figcaption></figure>
 <p>rekey 자체는 트래픽을 중단시키지 않는다. 다음 SAK 를 준비하는 동안 기존 SAK 를 계속 쓰기 때문이다. 30초 주기(<code class="nb" translate="no">--rekey_period 30</code>)로 설정해 확인한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; for s in core1 tor2; do CIPHER=&#x27;GCM-AES-256 --rekey_period 30&#x27; ./sec.sh on $s A &gt; /dev/null; done; ./sec.sh wait; ./cable.py watch 72 &amp; ./sec.sh loss 70; wait</b>
-both ends have a session after 24 s
-03:31:25   0.0 s  core1 to tor2  data under key 0
-03:31:25   0.0 s  tor2 to core1  data under key 0
-03:31:26   0.5 s  core1 to tor2  MKA with key name a98914303acfba16...
-03:31:27   1.5 s  tor2 to core1  MKA with key name a98914303acfba16...
-03:31:42  16.5 s  core1 to tor2  data under key 1
-03:31:43  17.6 s  tor2 to core1  data under key 1
-03:32:16  50.6 s  core1 to tor2  data under key 2
-03:32:17  51.6 s  tor2 to core1  data under key 2
-lost 0 of 7001, longest silence 0.00 s</pre>
-<p>문제는 새 SAK 가 제때 배포되지 않는 경우다. 32 bit PN cipher 에서 PN 을 소진 200개 전의 값으로 설정한다.</p>
-<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh loss 40 &amp; sleep 3; ./lab.sh sh core1 &#x27;set -- $(ip macsec show macsec_eth2 | grep TXSC); sudo ip macsec set macsec_eth2 tx sa $5 pn 4294967095 on; sleep 4; ip macsec show macsec_eth2 | grep -A1 TXSC; sleep 15; ip macsec show macsec_eth2 | grep -A1 TXSC&#x27;; wait</b>
-    TXSC: 22daa5b30cb90001 on SA 2
-        2: PN 0, state off, key 0458cacc586682fb61437991792c3fa0
-    TXSC: 22daa5b30cb90001 on SA 3
-        3: PN 1004, state on, key 7c4159481010ace88051ffc1d27cc874
-lost 634 of 3934, longest silence 7.03 s</pre>
-<p>PN 이 소진되자 AN 2 의 SA 가 off 가 됐다. PN 을 재사용하지 않고 송신을 중단한 것이다. 새 SAK 가 배포될 때까지 <b>7.0초</b> 동안 트래픽이 중단됐다. 800G 에서는 이 상황이 정상 운영 중에도 발생할 수 있다. 64 byte frame 이면 5초 만에 PN 이 소진되는데, SONiC 의 MKA 는 새 SAK 를 배포한 뒤 6초 안에는 다음 SAK 를 생성하지 않는다. <b>그래서 100G 이상에서는 XPN(extended packet numbering) cipher 를 쓴다.</b> PN 이 64 bit 여서 400G 에서도 천 년 넘게 소진되지 않는다. AWS 도 100G 와 400G 회선에서는 XPN 만 지원한다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; for s in core1 tor2; do CIPHER=&#x27;GCM-AES-256 --rekey_period 30&#x27; ./sec.sh on $s A &gt; /dev/null; done; ./sec.sh wait A; ./cable.py watch 72 &amp; ./sec.sh loss 70; wait</b>
+both ends use key A after 24 s
+  0.0 s  core1 to tor2  MACsec, AN 0, encrypted
+  0.0 s  tor2 to core1  MACsec, AN 0, encrypted
+  0.4 s  tor2 to core1  MKA, priority 20, CKN ce00bf...
+  1.4 s  core1 to tor2  MKA, priority 10, CKN ce00bf...
+ 17.4 s  core1 to tor2  MACsec, AN 1, encrypted
+ 18.5 s  tor2 to core1  MACsec, AN 1, encrypted
+ 51.5 s  core1 to tor2  MACsec, AN 2, encrypted
+ 52.5 s  tor2 to core1  MACsec, AN 2, encrypted
+7000 pings in 70 s, 0 without an answer; longest time without one 0.02 s</pre>
+<p>문제는 새 SAK 가 제때 배포되지 않는 경우다. 주기적 rekey 가 없는 기본 설정(<code class="nb" translate="no">rekey_period</code> 0)과 32 bit PN cipher 로 다시 설정하고, core1 의 PN 을 소진 200개 전의 값으로 바꾼다.</p>
+<pre class="term" translate="no"><span class="pr">pc# </span><b>./sec.sh off; for s in core1 tor2; do CIPHER=GCM-AES-256 ./sec.sh on $s A &gt; /dev/null; done; ./sec.sh wait A; sleep 20; ./sec.sh loss 40 &amp; sleep 3; ./lab.sh sh core1 &#x27;set -- $(ip macsec show macsec_eth2 | grep TXSC); sudo ip macsec set macsec_eth2 tx sa $5 pn 4294967095 on; sleep 4; ip macsec show macsec_eth2 | grep -A1 TXSC; sleep 15; ip macsec show macsec_eth2 | grep -A1 TXSC; sudo tail -n 300 /var/log/syslog | grep exhaustion&#x27;; wait</b>
+both ends use key A after 22 s
+    TXSC: 2208e6c8dfb30001 on SA 0
+        0: PN 0, state off, key de495935b9850c451d86224d2b0dad94
+    TXSC: 2208e6c8dfb30001 on SA 1
+        1: PN 1045, state on, key f34f8f387030b1b122e4e4aec908675f
+2026 Dec 31 08:26:15.737882 core1 WARNING macsec#wpa_supplicant[137]: KaY: My OLPN exhaustion
+4000 pings in 40 s, 661 without an answer; longest time without one 6.62 s; silent from 5.6 to 12.2 s</pre>
+<p>PN 이 소진되자 AN 0 의 SA 가 off 가 됐다. PN 을 재사용하지 않고 송신을 중단한 것이다. KaY 는 log 에 기록된 것처럼 PN 소진을 감지해 새 SAK 를 배포했지만, 그때까지 <b>6.6초</b> 동안 트래픽이 중단됐다. 계산으로는 800G 에서 이 상황이 정상 운영 중에도 발생할 수 있다. 64 byte frame 이면 5초 만에 PN 이 소진되는데, SONiC 의 MKA 는 새 SAK 를 배포한 뒤 6초 안에는 다음 SAK 를 생성하지 않는다. <b>그래서 100G 이상에서는 XPN(extended packet numbering) cipher 를 쓴다.</b> PN 이 64 bit 여서 400G 에서도 천 년 넘게 소진되지 않는다. AWS 도 100G 와 400G 회선에서는 XPN 만 지원한다.</p>
 <h3>frame 당 32 byte overhead</h3>
-<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">frame</th><th scope="col">링크 점유</th><th scope="col">감소율</th></tr></thead><tbody><tr><th scope="row">64 byte (ACK, CNP)</th><td data-l="링크 점유"><span>84 → 116 byte</span></td><td data-l="감소율"><span>27.6%</span></td></tr><tr><th scope="row">1,518 byte</th><td data-l="링크 점유"><span>1,538 → 1,570 byte</span></td><td data-l="감소율"><span>2.0%</span></td></tr><tr><th scope="row">4,158 byte (4 KB RoCE)</th><td data-l="링크 점유"><span>4,178 → 4,210 byte</span></td><td data-l="감소율"><span>0.8%</span></td></tr></tbody></table></div>
-<p>RoCE data packet 과 checkpoint 를 저장하는 TCP segment 는 큰 frame 이므로, 이런 트래픽이 대부분인 링크는 1% 정도로 산정하면 된다(내 판단). 더 중요한 것은 MTU 다. <b>MACsec 링크의 port MTU 에 32 byte 의 여유가 있어야 한다.</b> 여유가 없으면 작은 packet 은 통과하고 큰 packet 만 drop 된다.</p>
+<div class="tbl-scroll pin"><table class="stk"><thead><tr><th scope="col">frame</th><th scope="col">링크 점유</th><th scope="col">감소율</th></tr></thead><tbody><tr><th scope="row">64 byte (최소 frame)</th><td data-l="링크 점유"><span>84 → 116 byte</span></td><td data-l="감소율"><span>27.6%</span></td></tr><tr><th scope="row">78 byte (RoCEv2 CNP)</th><td data-l="링크 점유"><span>98 → 130 byte</span></td><td data-l="감소율"><span>24.6%</span></td></tr><tr><th scope="row">1,518 byte</th><td data-l="링크 점유"><span>1,538 → 1,570 byte</span></td><td data-l="감소율"><span>2.0%</span></td></tr><tr><th scope="row">4,158 byte (4 KB RoCE)</th><td data-l="링크 점유"><span>4,178 → 4,210 byte</span></td><td data-l="감소율"><span>0.8%</span></td></tr></tbody></table></div>
+<p>RoCE data packet 과 checkpoint 를 저장하는 TCP segment 는 큰 frame 이므로, 이런 트래픽이 대부분인 링크는 1% 정도로 산정하면 된다(내 판단). 더 중요한 것은 MTU 다. <b>링크 양쪽의 포트는 IP MTU 보다 32 byte 더 큰 frame 을 처리할 수 있어야 한다.</b> 처리하지 못하면 작은 packet 은 통과하고 큰 packet 만 drop 된다. SONiC 의 routed 포트에서 <code class="nb" translate="no">config interface mtu</code> 는 IP MTU 다. 이 시험망처럼 서버의 MTU 가 9,000 이고 스위치가 9,100 이면 여유가 있다. SONiC 202611 은 MACsec 을 적용한 포트의 최대 frame 크기에 32 byte 를 더해 ASIC 에 설정한다. hardware 의 한도 때문에 그만큼 늘릴 수 없으면 MACsec 링크의 MTU 를 32 byte 줄이고, 서버가 보내는 packet 의 크기도 여기에 맞춘다.</p>
 <h3>MACsec 링크와 CAK 의 수</h3>
-<p>이 시리즈의 기준 시스템은 GPU 576개, leaf 32대, spine 12대이고 leaf–spine 링크는 1,152개다. 이 클러스터를 rack 네 개씩 두 건물로 나누고 spine 도 6대씩 배치하면 <b>절반인 576개가 건물 간 링크가 된다.</b> MACsec 포트는 leaf 마다 18개, spine 마다 48개다. fallback 을 포함해 CAK/CKN 1,152쌍이 필요하다. 수동으로 관리할 수 있는 규모가 아니다. 링크별 CAK 생성, 양쪽 배포, 주기적 rotation 을 자동화해야 한다.</p>
+<p>이 시리즈의 기준 시스템은 GPU 576개, leaf 32대, spine 12대이고 leaf–spine 링크는 1,152개다. leaf 와 spine 은 서로 독립된 plane 두 개로 나뉜다. 이 클러스터를 두 건물로 나누고 plane 마다 건물별로 leaf 8대와 spine 3대씩 배치하면 <b>절반인 576개가 건물 간 링크가 된다.</b> MACsec 포트는 leaf 마다 18개, spine 마다 48개다. fallback 을 포함해 CAK/CKN 1,152쌍이 필요하다. 수동으로 관리할 수 있는 규모가 아니다. 링크별 CAK 생성, 양쪽 배포, 주기적 rotation 을 자동화해야 한다.</p>
 <h3>PFC 를 쓰는 링크</h3>
-<p><b>PFC frame 은 기본으로 암호화하지 않는다.</b> 링크에 접근할 수 있는 공격자는 위조한 PFC frame 으로 트래픽을 중단시킬 수 있다. <code class="nb" translate="no">pfc_encryption_mode</code> 를 <code class="nb" translate="no">strict_encrypt</code> 로 설정하면 암호화된 PFC frame 만 수신한다. 암호화 지연만큼 headroom 도 더 필요하다. SONiC 설계 문서의 요구사항은 추가 지연 1 µs 이하이고, 400G 에서 1 µs 는 50 KB 다.</p>
+<p><b>PFC frame 은 기본으로 암호화하지 않는다.</b> 링크에 접근할 수 있는 공격자는 위조한 PFC frame 으로 트래픽을 중단시킬 수 있다. SONiC 설계 문서의 <code class="nb" translate="no">pfc_encryption_mode</code> 는 세 가지다. <code class="nb" translate="no">bypass</code>(기본값)는 PFC 를 cleartext 로 송신하고, <code class="nb" translate="no">encrypt</code> 는 암호화해 송신한다. 두 mode 는 cleartext PFC 와 암호화된 PFC 를 모두 수신한다. <code class="nb" translate="no">strict_encrypt</code> 는 암호화된 PFC 만 수신한다. <code class="nb" translate="no">strict_encrypt</code> 는 양쪽이 모두 암호화한 PFC 를 송신하는 것을 확인한 뒤에 쓴다. 한쪽만 먼저 strict 가 되면 peer 의 cleartext PFC 를 무시하므로 lossless 동작이 보장되지 않는다(내 해석).</p>
+<p>암호화 지연만큼 headroom 도 더 필요하다. 설계 문서의 요구사항은 data frame 의 추가 지연 1 µs 이하이고, 400G 에서 1 µs 는 50 KB 다. PFC frame 도 암호화하면 PFC 가 도착하는 시간도 늘어나므로, 같은 한도를 양방향에 적용하면 최대 2 µs, 100 KB 다(계산).</p>
 <p>그보다 먼저, 건물 간 장거리 링크에는 PFC 에 의존하는 트래픽을 보내지 않도록 설계한다. 이유는 <a href="/ko/net/pfc/">PFC 글</a>에 있다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>계산: 64 byte frame 은 MACsec 32 byte, preamble 과 IFG 20 byte 를 더해 링크에서 116 byte 를 차지한다. 400G 에서 초당 4.3억 개이고, 2³²개를 소진하는 데 10.0초가 걸린다. MKA 는 PN 의 75%를 소진한 7.5초에 다음 SAK 를 요청한다.</li><li>6초 제한은 <a href="https://github.com/sonic-net/sonic-wpa-supplicant/blob/202611/src/pae/ieee802_1x_kay.c" target="_blank" rel="noopener">wpa_supplicant 의 KaY 소스</a>에 있다. 앞의 SAK 를 배포한 뒤 MKA_LIFE_TIME(6초)이 지나지 않았으면 새 SAK 생성을 미룬다.</li><li><code translate="no">--rekey_period 30</code> 에서 실제 간격은 34초였다. 기본값 0 이면 시간 기준의 rekey 는 없고 PN 이 75%에 이르렀을 때만 rekey 한다. XPN 에서는 사실상 일어나지 않으므로 주기를 지정한다. <a href="https://cloudswit.ch/implementation/macsec-configuration-on-sonic-switch/" target="_blank" rel="noopener">한 설정 가이드</a>의 예시 값은 28,800초(8시간)다.</li><li>포트마다 wpa_supplicant 가 하나씩 실행되고, <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">설계 문서</a>의 추정은 프로세스당 3~5 MB 다. 포트 48개면 144~240 MB 다. MACsec 을 구현하는 위치는 스위치 ASIC 과 gearbox(같은 문서), 광 모듈과 전용 장비(<a href="https://blogs.cisco.com/news/the-ai-era-demands-more-than-speed-building-secure-intelligent-networks-from-silicon-to-optics" target="_blank" rel="noopener">예</a>)로 나뉜다. 장비를 선정할 때 지원 여부와 line rate 처리 여부를 확인한다.</li><li>가상 스위치에서는 9,100 byte 의 IP packet 이 그대로 통과했다. SONiC 의 <a href="https://github.com/sonic-net/sonic-mgmt/pull/24406" target="_blank" rel="noopener">시험 구성</a>에서는 32 byte 를 고려해 port MTU 를 9,068 로 낮춘다.</li></ul></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>계산: 64 byte frame 은 MACsec 32 byte, preamble 과 IFG 20 byte 를 더해 링크에서 116 byte 를 차지한다. 400G 에서 초당 4.3억 개이고, 2³²개를 소진하는 데 10.0초가 걸린다. 75%는 7.5초에 소진된다. KaY 는 hello 주기(2초)마다 앞 주기에 읽은 PN 을 75%와 비교하므로 실제 요청은 이보다 늦다.</li><li>6초 제한은 <a href="https://github.com/sonic-net/sonic-wpa-supplicant/blob/202611/src/pae/ieee802_1x_kay.c" target="_blank" rel="noopener">wpa_supplicant 의 KaY 소스</a>에 있다. 앞의 SAK 를 배포한 뒤 MKA_LIFE_TIME(6초)이 지나지 않았으면 새 SAK 생성을 미룬다.</li><li><code translate="no">--rekey_period 30</code> 에서 실제 간격은 34초였다. 기본값 0 이면 주기적인 rekey 는 없고, PN 이 75%를 넘거나 peer 나 CAK 가 바뀌는 것 같은 원인이 있을 때 rekey 한다. XPN 에서는 PN 때문에 rekey 할 일이 사실상 없으므로 주기를 지정한다. <a href="https://cloudswit.ch/implementation/macsec-configuration-on-sonic-switch/" target="_blank" rel="noopener">한 설정 가이드</a>의 예시 값은 28,800초(8시간)다.</li><li>포트마다 wpa_supplicant 가 하나씩 실행된다. <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">설계 문서</a>의 시험에서는 interface 20개일 때 프로세스당 3~5 MB 였다. 이 값을 포트 48개에 적용하면 144~240 MB 다(외삽). MACsec 을 구현하는 위치는 스위치 ASIC 과 gearbox(같은 문서), 광 모듈과 전용 장비(<a href="https://blogs.cisco.com/news/the-ai-era-demands-more-than-speed-building-secure-intelligent-networks-from-silicon-to-optics" target="_blank" rel="noopener">예</a>)로 나뉜다. 장비를 선정할 때 지원 여부와 line rate 처리 여부를 확인한다.</li><li>7절에서 저장한 frame 은 9,046 byte 다. Ethernet 헤더 14 byte 와 MACsec 32 byte 를 빼면 서버 MTU 와 같은 9,000 byte 의 IP packet 이다. 이보다 큰 packet 은 시험하지 않았다. SONiC 의 <a href="https://github.com/sonic-net/sonic-mgmt/pull/24406" target="_blank" rel="noopener">시험 구성 제안</a>에서는 32 byte 를 고려해 port MTU 를 9,068 로 낮춘다.</li><li>PFC 의 암호화 mode 를 모든 플랫폼이 지원하지는 않는다. 202611 의 <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/macsecorch.cpp" target="_blank" rel="noopener">orchagent</a> 는 gearbox(PHY)에서 MACsec 을 처리하는 포트에만 PFC 규칙을 설정한다. mode 는 ACL table 을 만들 때 읽으므로, 서비스 중에 바꾼 값이 언제 적용되는지도 확인되지 않았다. 도입하기 전에 대상 장비에서 mode 의 적용 시점과 암호화된 PFC 의 송신과 수신을 확인한다.</li></ul></details>
 </section>
 <section id="use" aria-labelledby="h-use"><h2 id="h-use">11. 권장 설정</h2>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:30.7em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:12.3em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">근거</th></tr></thead><tbody><tr><th scope="row">적용 구간</th><td data-l="값"><span>물리적으로 통제할 수 없는 링크부터</span></td><td data-l="근거"><span>스위치 안에서는 cleartext 다 (5절)</span></td></tr><tr><th scope="row">cipher</th><td data-l="값"><span>GCM-AES-XPN-256</span></td><td data-l="근거"><span>32 bit PN 은 고속 링크에서 몇 초 만에 소진된다 (10절)</span></td></tr><tr><th scope="row">CAK</th><td data-l="값"><span>링크마다 다른 primary 와 fallback</span></td><td data-l="근거"><span>유출되어도 영향이 링크 하나로 제한되고, 손실 없이 rotation 할 수 있다 (8절)</span></td></tr><tr><th scope="row">CKN</th><td data-l="값"><span>의미 없는 임의의 값</span></td><td data-l="근거"><span>MKA 에서 cleartext 로 노출된다 (5절)</span></td></tr><tr><th scope="row">priority</th><td data-l="값"><span>한쪽 10, 다른 쪽 20</span></td><td data-l="근거"><span>SAK 를 생성할 key server 를 고정한다 (6절)</span></td></tr><tr><th scope="row">rekey_period</th><td data-l="값"><span>예: 28800</span></td><td data-l="근거"><span>XPN 에서는 PN 기준의 rekey 가 일어나지 않는다 (10절)</span></td></tr><tr><th scope="row">replay protection</th><td data-l="값"><span>활성화. window 는 작게</span></td><td data-l="근거"><span>기본값은 off 이고, replay 한 frame 을 수신한다 (7절)</span></td></tr><tr><th scope="row">컨테이너 재시작</th><td data-l="값"><span>포트를 shutdown 한 뒤에</span></td><td data-l="근거"><span>트래픽이 cleartext 로 송신된다 (9절)</span></td></tr><tr><th scope="row">checkpoint</th><td data-l="값"><span>TLS 를 함께 적용한다</span></td><td data-l="근거"><span>링크에서 유출되거나 스위치 안에서 노출되어도 읽을 수 없다</span></td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:33.4em"><colgroup><col style="--w:8.7em"><col style="--w:11.3em"><col style="--w:13.4em"></colgroup><thead><tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">근거</th></tr></thead><tbody><tr><th scope="row">적용 구간</th><td data-l="값"><span>물리적으로 통제할 수 없는 링크부터</span></td><td data-l="근거"><span>스위치 안에서는 cleartext 다 (5절)</span></td></tr><tr><th scope="row">cipher</th><td data-l="값"><span>GCM-AES-XPN-256</span></td><td data-l="근거"><span>32 bit PN 은 고속 링크에서 몇 초 만에 소진된다 (10절)</span></td></tr><tr><th scope="row">CAK</th><td data-l="값"><span>링크마다 다른 primary 와 fallback. 교체 전에 양쪽의 live peer 확인</span></td><td data-l="근거"><span>유출되어도 영향이 링크 하나로 제한된다. 시험한 rotation 에서는 손실이 없었다 (8절)</span></td></tr><tr><th scope="row">CKN</th><td data-l="값"><span>의미 없는 임의의 값</span></td><td data-l="근거"><span>MKA 에서 cleartext 로 노출된다 (5절)</span></td></tr><tr><th scope="row">priority</th><td data-l="값"><span>한쪽 10, 다른 쪽 20. 선출 결과를 확인</span></td><td data-l="근거"><span>원하는 쪽이 key server 로 선출되게 한다. 예외가 있다 (4절)</span></td></tr><tr><th scope="row">rekey_period</th><td data-l="값"><span>예: 28800</span></td><td data-l="근거"><span>XPN 에서는 PN 기준의 rekey 가 일어나지 않는다 (10절)</span></td></tr><tr><th scope="row">replay protection</th><td data-l="값"><span>활성화. window 는 작게</span></td><td data-l="근거"><span>기본값은 off 이고, replay 한 frame 을 수신한다 (7절)</span></td></tr><tr><th scope="row">컨테이너 재시작, profile 교체</th><td data-l="값"><span>BGP 로 트래픽을 우회시킨 뒤에. 양쪽을 동시에 하지 않는다</span></td><td data-l="근거"><span>트래픽이 cleartext 로 송신된다 (9절)</span></td></tr><tr><th scope="row">설정 저장</th><td data-l="값"><span>교체를 확인한 뒤 양쪽에서 <code translate="no">config save</code></span></td><td data-l="근거"><span>저장하지 않으면 재부팅 뒤에 이전 CAK 로 되돌아간다</span></td></tr><tr><th scope="row">checkpoint</th><td data-l="값"><span>TLS 를 함께 적용한다</span></td><td data-l="근거"><span>링크에서 유출되거나 스위치 안에서 노출되어도 읽을 수 없다</span></td></tr></tbody></table></div>
 </section>
 <section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">12. 장애 증상과 조치</h2>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:30.4em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:11.9em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">링크와 BGP 는 정상인데 packet 이 drop 된다</th><td data-l="원인"><span>한쪽만 설정했거나 MKA 세션이 없다</span></td><td data-l="조치"><span>양쪽에서 <code translate="no">show macsec --mka</code> 의 live peers 를 확인한다 (4절)</span></td></tr><tr><th scope="row">세션이 없고 log 에 Computed ICV 가 있다</th><td data-l="원인"><span>CKN 은 같고 CAK 가 다르다</span></td><td data-l="조치"><span>CAK 를 다시 설정한다 (9절)</span></td></tr><tr><th scope="row">세션이 없고 log 도 없다</th><td data-l="원인"><span>CKN 이 다르거나 MKA frame 이 수신되지 않는다</span></td><td data-l="조치"><span><code translate="no">tcpdump</code> 로 peer 가 보낸 CKN 을 확인한다 (13절)</span></td></tr><tr><th scope="row"><code translate="no">show macsec</code> 은 true 인데 packet 이 drop 된다</th><td data-l="원인"><span>컨테이너가 종료되어 마지막 값이 남았다</span></td><td data-l="조치"><span><code translate="no">docker ps</code> 를 확인하고 peer 의 출력과 비교한다 (9절)</span></td></tr><tr><th scope="row">CAK 를 교체했는데 이전 CKN 이 보인다</th><td data-l="원인"><span>재시도 중이거나 상태가 아직 갱신되지 않았다</span></td><td data-l="조치"><span>20초 넘게 기다린 뒤 다시 확인한다. 그대로면 양쪽의 CAK 를 비교한다 (8절)</span></td></tr><tr><th scope="row">일정한 간격으로 트래픽이 짧게 중단된다</th><td data-l="원인"><span>32 bit PN 이 소진된다</span></td><td data-l="조치"><span>XPN cipher 로 변경한다 (10절)</span></td></tr><tr><th scope="row">큰 packet 만 drop 된다</th><td data-l="원인"><span>MTU 에 32 byte 의 여유가 없다</span></td><td data-l="조치"><span>port MTU 를 늘리거나 IP MTU 를 줄인다 (10절)</span></td></tr><tr><th scope="row">재시작한 뒤 컨테이너가 시작되지 않는다</th><td data-l="원인"><span>systemd 의 재시작 한도를 넘었다</span></td><td data-l="조치"><span><code translate="no">systemctl reset-failed macsec</code> 뒤에 시작한다 (9절)</span></td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">조치</th></tr></thead><tbody><tr><th scope="row">링크와 BGP 는 정상인데 packet 이 drop 된다</th><td data-l="원인"><span>한쪽만 설정했거나 MKA 세션이 없다</span></td><td data-l="조치"><span>양쪽에서 <code translate="no">show macsec --mka</code> 의 live peers 를 확인한다 (4절)</span></td></tr><tr><th scope="row">세션이 없고 log 에 Computed ICV 가 있다</th><td data-l="원인"><span>CKN 은 같고 CAK 가 다를 가능성이 크다</span></td><td data-l="조치"><span>CAK 를 다시 설정한다 (9절)</span></td></tr><tr><th scope="row">세션이 없고 log 도 없다</th><td data-l="원인"><span>CKN 이 다르거나 MKA frame 이 수신되지 않는다</span></td><td data-l="조치"><span><code translate="no">tcpdump</code> 로 peer 가 보낸 CKN 을 확인한다 (13절)</span></td></tr><tr><th scope="row"><code translate="no">show macsec</code> 은 true 인데 packet 이 drop 된다</th><td data-l="원인"><span>컨테이너가 종료되어 마지막 값이 남았다</span></td><td data-l="조치"><span><code translate="no">docker ps</code> 로 컨테이너를 확인하고 peer 의 출력과 비교한다 (9절)</span></td></tr><tr><th scope="row">CAK 를 교체했는데 이전 CKN 이 보인다</th><td data-l="원인"><span>재시도 중이거나 상태가 아직 갱신되지 않았다</span></td><td data-l="조치"><span>20초 넘게 기다린 뒤 다시 확인한다. 그대로면 양쪽의 CAK 를 비교한다 (8절)</span></td></tr><tr><th scope="row">일정한 간격으로 트래픽이 짧게 중단된다</th><td data-l="원인"><span>32 bit PN 이 소진된다</span></td><td data-l="조치"><span>XPN cipher 로 변경한다 (10절)</span></td></tr><tr><th scope="row">큰 packet 만 drop 된다</th><td data-l="원인"><span>포트가 32 byte 더 큰 frame 을 처리하지 못한다</span></td><td data-l="조치"><span>hardware 가 허용하면 최대 frame 크기를 늘린다. 아니면 링크의 MTU 와 서버의 packet 크기를 32 byte 줄인다 (10절)</span></td></tr><tr><th scope="row">재시작한 뒤 컨테이너가 시작되지 않는다</th><td data-l="원인"><span>20분 안의 시작 횟수가 systemd 의 한도 3번을 넘었다</span></td><td data-l="조치"><span>원인을 확인한 뒤 <code translate="no">sudo systemctl reset-failed macsec</code> 을 실행하고 시작한다 (9절)</span></td></tr></tbody></table></div>
 </section>
 <section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">13. 주요 명령어</h2>
-<p>명령 10개를 모두 실행해 확인했다. <code class="nb" translate="no">./cable.py</code> 는 시험용 PC 에서, 나머지는 스위치에서 실행한다. <code class="nb" translate="no">ip macsec</code> 은 가상 스위치에만 있다. 실제 스위치에서는 <code class="nb" translate="no">show macsec</code> 의 카운터를 확인한다.</p>
-<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령어</th><th scope="col">확인하는 내용</th></tr></thead><tbody><tr><td translate="no">show macsec --mka</td><td>포트별 MKA 세션 상태, live peer 수, key server 여부</td></tr><tr><td translate="no">show macsec --profile</td><td>profile 설정값. CAK 는 출력되지 않는다</td></tr><tr><td translate="no">show macsec Ethernet4</td><td>포트의 cipher suite, AN, PN, 카운터. SAK 가 그대로 출력된다</td></tr><tr><td translate="no">show feature status macsec</td><td>macsec feature 의 활성화 여부</td></tr><tr><td translate="no">docker ps --filter name=<wbr>macsec --format &#x27;{{.Names}} {{.Status}}&#x27;</td><td>컨테이너의 실제 실행 여부. show macsec 에는 마지막 값이 남을 수 있다</td></tr><tr><td translate="no">sudo timeout 6 tcpdump -Q in -c 1 -ni Ethernet4 -xx ether proto 0x888e 2&gt;/dev/<wbr>null</td><td>peer 가 보낸 MKA frame. CKN 을 비교할 때 쓴다</td></tr><tr><td translate="no">sudo grep -c &#x27;Computed ICV is not equal&#x27; /var/<wbr>log/<wbr>syslog</td><td>CKN 은 같고 CAK 가 다른 MKA 의 수신 횟수</td></tr><tr><td translate="no">ip -s macsec show macsec_eth2 | grep -A1 InPktsOK | head -2</td><td>가상 스위치의 kernel 카운터: 정상, replay, 변조</td></tr><tr><td translate="no">sonic-db-cli APPL_DB keys &#x27;MACSEC_*&#x27;</td><td>orchagent 에 전달된 MACsec table</td></tr><tr><td translate="no">./cable.<wbr>py read 3</td><td>링크에서 cleartext 로 보이는 정보</td></tr></tbody></table></div>
+<p>명령 12개를 모두 실행해 확인했다. <code class="nb" translate="no">./cable.py</code> 는 시험용 PC 에서, 나머지는 스위치에서 실행한다. <code class="nb" translate="no">ip macsec</code> 은 Linux kernel 의 MACsec 장치를 조회하는 명령이다. ASIC 이 MACsec 을 처리하는 스위치에는 이런 장치가 없을 수 있으므로 <code class="nb" translate="no">show macsec</code> 의 카운터를 확인한다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령어</th><th scope="col">확인하는 내용</th></tr></thead><tbody><tr><td translate="no">show macsec --mka</td><td>포트별 MKA 세션 상태, live peer 수, key server 여부</td></tr><tr><td translate="no">show macsec --profile</td><td>profile 설정값. CAK 는 출력되지 않는다</td></tr><tr><td translate="no">show macsec Ethernet4</td><td>포트의 cipher suite, AN, PN, 카운터. SAK 가 그대로 출력된다</td></tr><tr><td translate="no">show feature status macsec</td><td>macsec feature 의 활성화 여부</td></tr><tr><td translate="no">docker ps --filter name=<wbr>macsec --format &#x27;{{.Names}} {{.Status}}&#x27;</td><td>컨테이너의 실제 실행 여부. show macsec 에는 마지막 값이 남을 수 있다</td></tr><tr><td translate="no">show macsec --mka Ethernet4</td><td>CKN 전체, CKN 마다의 live peer 수, 선출된 key server</td></tr><tr><td translate="no">sudo timeout 6 tcpdump -Q in -ni Ethernet4 -xx ether proto 0x888e || true</td><td>peer 가 보낸 MKA frame. fallback 이 있으면 CKN 마다 따로 송신된다</td></tr><tr><td translate="no">sudo grep &#x27;Computed ICV is not equal&#x27; /var/<wbr>log/<wbr>syslog | tail -1</td><td>가장 최근에 ICV 검증에 실패한 MKA. 로그에는 포트가 없으므로 시각을 확인하고, 방금 생긴 것이면 CAK 불일치를 의심한다</td></tr><tr><td translate="no">ip -s macsec show macsec_eth2 | grep -A1 InPktsOK | head -2</td><td>가상 스위치의 kernel 카운터: 정상, replay, 변조</td></tr><tr><td translate="no">systemctl show macsec -p NRestarts,<wbr>Result</td><td>systemd 가 재시작한 횟수와 마지막 결과</td></tr><tr><td translate="no">sonic-db-cli APPL_DB keys &#x27;MACSEC_*&#x27;</td><td>orchagent 에 전달된 MACsec table</td></tr><tr><td translate="no">./cable.<wbr>py read 3</td><td>링크에서 cleartext 로 보이는 정보</td></tr></tbody></table></div>
 </section>
 <section id="open" aria-labelledby="h-open"><h2 id="h-open">14. 확인하지 못한 것</h2>
-<ul><li>실제 ASIC. 재시작할 때 cleartext 가 송신되는지, 암호화로 추가되는 지연이 얼마인지, line rate 로 처리하는지는 실제 스위치에서 확인해야 한다.</li><li>다른 벤더와의 연동. 양쪽 모두 같은 SONiC 이었다.</li><li>PFC 의 두 암호화 mode. 가상 스위치에는 PFC 가 없어 설계 문서의 내용을 인용했다.</li><li>LAG member 포트에 적용하는 구성, 802.1X 로 CAK 를 배포하는 방식.</li><li>MTU 부족에 따른 손실. 가상 스위치에서는 재현되지 않았다.</li><li>실제 규모. 10절의 시간, 비율, 링크 수는 계산값이다.</li></ul>
+<ul><li>실제 ASIC. 재시작이나 포트 startup 때 cleartext 가 송신되는지, 암호화로 추가되는 지연이 얼마인지, line rate 로 처리하는지는 실제 스위치에서 확인해야 한다.</li><li>다른 벤더와의 연동. 양쪽 모두 같은 SONiC 이었다.</li><li>PFC 의 세 가지 암호화 mode(bypass, encrypt, strict_encrypt). 가상 스위치에는 PFC 가 없어 설계 문서와 소스의 내용을 인용했다.</li><li>LAG member 포트에 적용하는 구성, 802.1X 로 CAK 를 배포하는 방식.</li><li>9,000 byte 보다 큰 IP packet 과 MTU 부족에 따른 손실.</li><li>MACsec 을 적용한 포트 여러 개를 한 컨테이너가 관리하는 경우. 재시작이 모든 포트에 영향을 준다는 것은 소스를 근거로 한 내용이다.</li><li>fast reboot, warm reboot, 양쪽 스위치의 동시 재부팅, 트래픽을 우회시킨 상태에서의 profile 교체.</li><li>MACsec 링크를 지나는 PTP. 암호화 처리 시간이 frame 마다 다르면 timestamp 의 정확도가 낮아질 수 있다. 같은 링크로 시각을 분배하려면 장비가 MACsec 포트에서 PTP hardware timestamp 를 지원하는지 확인해야 한다(내 판단).</li><li>실제 규모. 10절의 시간, 비율, 링크 수는 계산값이다.</li></ul>
 </section>
-<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>적용 사례: <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">Azure encryption overview</a> · <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">Google Cloud: encryption in transit</a> · <a href="https://nvidianews.nvidia.com/news/nvidia-introduces-spectrum-xgs-ethernet-to-connect-distributed-data-centers-into-giga-scale-ai-super-factories" target="_blank" rel="noopener">NVIDIA Spectrum-XGS (2025)</a> · <a href="https://www.coreweave.com/blog/coreweave-builds-the-first-global-backbone-network-purpose-built-for-ai" target="_blank" rel="noopener">CoreWeave backbone (2026)</a> · <a href="https://www.coreweave.com/blog/what-we-shipped-in-2026-ai-storage-and-networking-that-keeps-compute-fed" target="_blank" rel="noopener">CoreWeave: 2026 in review</a> · <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS Direct Connect: MACsec</a></span><span>비교와 한계: <a href="https://www.ieee802.org/1/files/public/docs2026/new-wang-inter-datacenter-sec-0126-v02.pdf" target="_blank" rel="noopener">IEEE 802.1 contribution: inter-DC link security (2026)</a> · <a href="https://semiengineering.com/securing-terabit-ethernet-for-ai-where-macsec-ipsec-and-uet-tss-each-fit-and-why-you-need-more-than-one/" target="_blank" rel="noopener">MACsec, IPsec and UET TSS (2026)</a> · <a href="https://blogs.cisco.com/security/post-quantum-macsec-in-cisco-switches" target="_blank" rel="noopener">Cisco: post-quantum MACsec</a> · <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf" target="_blank" rel="noopener">NIST SP 800-38D (GCM)</a> · <a href="https://blogs.cisco.com/news/the-ai-era-demands-more-than-speed-building-secure-intelligent-networks-from-silicon-to-optics" target="_blank" rel="noopener">Cisco: from silicon to optics (2026)</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">MACsec design</a> · <a href="https://github.com/sonic-net/SONiC/pull/2495" target="_blank" rel="noopener">fallback CAK (PR 2495)</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgr.cpp (202611)</a> · <a href="https://github.com/sonic-net/sonic-wpa-supplicant/blob/202611/src/pae/ieee802_1x_kay.c" target="_blank" rel="noopener">ieee802_1x_kay.c (202611)</a> · <a href="https://cloudswit.ch/implementation/macsec-configuration-on-sonic-switch/" target="_blank" rel="noopener">configuration guide</a></span><span>알려진 이슈: <a href="https://github.com/sonic-net/sonic-swss/issues/4571" target="_blank" rel="noopener">swss 4571</a> · <a href="https://github.com/sonic-net/sonic-wpa-supplicant/issues/117" target="_blank" rel="noopener">wpa-supplicant 117</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/24406" target="_blank" rel="noopener">sonic-mgmt PR 24406</a></span><span>관련 글: <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> · <a href="/ko/net/lldp/">LLDP</a> · <a href="/ko/net/bgp/">BGP</a> · <a href="/ko/net/pfc/">PFC</a> · <a href="/ko/net/ptp/">PTP</a> · <a href="/ko/net/sonic-lab/">SONiC 시험망 구성</a></span><span>시험 환경: 2026-12-26, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, kernel 6.12). 암호화는 Linux kernel 의 MACsec 이 처리했다. 스위치를 새로 생성한 뒤 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다. 출력에 나오는 key 는 이 시험에서만 쓴 값이다.</span><span>문서와 소스는 2026년 12월 26일에 원문을 내려받아 확인했다.</span></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>적용 사례: <a href="https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview" target="_blank" rel="noopener">Azure encryption overview</a> · <a href="https://cloud.google.com/docs/security/encryption-in-transit" target="_blank" rel="noopener">Google Cloud: encryption in transit</a> · <a href="https://nvidianews.nvidia.com/news/nvidia-introduces-spectrum-xgs-ethernet-to-connect-distributed-data-centers-into-giga-scale-ai-super-factories" target="_blank" rel="noopener">NVIDIA Spectrum-XGS (2025)</a> · <a href="https://www.coreweave.com/blog/coreweave-builds-the-first-global-backbone-network-purpose-built-for-ai" target="_blank" rel="noopener">CoreWeave backbone (2026)</a> · <a href="https://www.coreweave.com/blog/what-we-shipped-in-2026-ai-storage-and-networking-that-keeps-compute-fed" target="_blank" rel="noopener">CoreWeave: 2026 in review</a> · <a href="https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html" target="_blank" rel="noopener">AWS Direct Connect: MACsec</a></span><span>비교와 한계: <a href="https://www.ieee802.org/1/files/public/docs2026/new-wang-inter-datacenter-sec-0126-v02.pdf" target="_blank" rel="noopener">IEEE 802.1 contribution: inter-DC link security (2026)</a> · <a href="https://semiengineering.com/securing-terabit-ethernet-for-ai-where-macsec-ipsec-and-uet-tss-each-fit-and-why-you-need-more-than-one/" target="_blank" rel="noopener">MACsec, IPsec and UET TSS (2026)</a> · <a href="https://blogs.cisco.com/security/post-quantum-macsec-in-cisco-switches" target="_blank" rel="noopener">Cisco: post-quantum MACsec</a> · <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf" target="_blank" rel="noopener">NIST SP 800-38D (GCM)</a> · <a href="https://cloud.google.com/blog/products/identity-security/announcing-psp-security-protocol-is-now-open-source" target="_blank" rel="noopener">Google: PSP</a> · <a href="https://www.juniper.net/documentation/us/en/software/junos/security-services/topics/topic-map/understanding_media_access_control_security_wan.html" target="_blank" rel="noopener">Junos: MACsec over WAN</a> · <a href="https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/offset-edit-security-macsec-mx-series.html" target="_blank" rel="noopener">Junos: confidentiality offset</a> · <a href="https://1.ieee802.org/security/802-1ae/" target="_blank" rel="noopener">IEEE 802.1AE</a> · <a href="https://blogs.cisco.com/news/the-ai-era-demands-more-than-speed-building-secure-intelligent-networks-from-silicon-to-optics" target="_blank" rel="noopener">Cisco: from silicon to optics (2026)</a></span><span>SONiC: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/macsec/MACsec_hld.md" target="_blank" rel="noopener">MACsec design</a> · <a href="https://github.com/sonic-net/SONiC/pull/2495" target="_blank" rel="noopener">fallback CAK (PR 2495)</a> · <a href="https://github.com/sonic-net/SONiC/pull/2545" target="_blank" rel="noopener">MKA state and key rotation (PR 2545)</a> · <a href="https://github.com/sonic-net/sonic-buildimage/pull/29102" target="_blank" rel="noopener">update_cak (PR 29102)</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/cfgmgr/macsecmgr.cpp" target="_blank" rel="noopener">macsecmgr.cpp (202611)</a> · <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/macsecorch.cpp" target="_blank" rel="noopener">macsecorch.cpp (202611)</a> · <a href="https://github.com/sonic-net/sonic-wpa-supplicant/blob/202611/src/pae/ieee802_1x_kay.c" target="_blank" rel="noopener">ieee802_1x_kay.c (202611)</a> · <a href="https://cloudswit.ch/implementation/macsec-configuration-on-sonic-switch/" target="_blank" rel="noopener">configuration guide</a></span><span>알려진 이슈: <a href="https://github.com/sonic-net/sonic-swss/issues/4571" target="_blank" rel="noopener">swss 4571</a> · <a href="https://github.com/sonic-net/sonic-wpa-supplicant/issues/118" target="_blank" rel="noopener">wpa-supplicant 118</a> · <a href="https://github.com/sonic-net/sonic-wpa-supplicant/pull/117" target="_blank" rel="noopener">wpa-supplicant PR 117</a> · <a href="https://github.com/sonic-net/sonic-mgmt/pull/24406" target="_blank" rel="noopener">sonic-mgmt PR 24406</a></span><span>관련 글: <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> · <a href="/ko/net/lldp/">LLDP</a> · <a href="/ko/net/bgp/">BGP</a> · <a href="/ko/net/pfc/">PFC</a> · <a href="/ko/net/ptp/">PTP</a> · <a href="/ko/net/sonic-lab/">SONiC 시험망 구성</a></span><span>시험 환경: 2026-12-31, 기준망의 가상 스위치(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, kernel 6.12). 암호화는 Linux kernel 의 MACsec 이 처리했다. 스위치를 새로 생성한 뒤 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다. 출력에 나오는 key 는 이 시험에서만 쓴 값이다.</span><span>문서와 소스는 2026년 12월 26일부터 31일 사이에 원문을 내려받아 확인했다.</span></div></section>
 </div>
 <script>
 (function(){

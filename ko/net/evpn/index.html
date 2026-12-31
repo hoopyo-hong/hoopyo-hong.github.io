@@ -141,28 +141,28 @@ figcaption,.note{overflow-wrap:anywhere}
 <h1>VXLAN⁠·EVPN: L3 fabric 위의 L2 확장</h1>
 <p class="lede"><a href="/ko/net/ip-plan/">기준망 글</a>에서 해결하지 않고 남겨 둔 문제가 있다. tray1 과 tray2 의 관리망 주소는 같은 서브넷에 있는데, 연결된 ToR 이 달라서 서로 통신하지 못한다. NVIDIA 의 설계에서는 이런 서브넷 하나를 랙 8대, 서버 144대가 공유한다. 이 글에서는 AI 데이터센터에서 VXLAN 과 EVPN 을 쓰는 이유와 적용하는 망, 적용하지 않는 망을 먼저 정리한다. 그다음 기준망에 설정을 추가해 두 서버를 연결하고, packet 구조와 MTU, ECN, 장애를 차례로 확인한다. <span class="jsonly">오른쪽 아래 <b>외우기</b>를 켜면 그림⁠·표⁠·핵심 숫자의 값이 가려진다. 가린 곳을 누르면 하나씩, 블록에서 Enter 를 누르면 블록 전체가 보인다.</span></p>
 <div class="qbox"><span class="q">핵심 세 가지</span><ol class="keep3">
-<li>VXLAN 은 서버의 Ethernet frame 전체를 IP packet 으로 캡슐화해 원격 ToR 까지 전달하는 방식이고, EVPN 은 서버의 MAC⁠·IP 주소와 그 서버가 연결된 ToR 의 주소(VTEP)를 BGP 로 광고하는 방식이다. IP 주소를 새로 할당할 필요는 없다. ToR 의 loopback 을 그대로 쓴다.</li>
-<li>NVIDIA 의 설계에서는 관리망과 storage 가 있는 N-S 망에 쓴다. GPU 망에는 테넌트가 여럿일 때만 쓰고, 그때도 서브넷을 확장하지 않고 라우팅만 하는 방식(type-5)을 쓴다. 테넌트가 하나인 학습 클러스터의 GPU 망에는 필요 없다고 판단한다.</li>
-<li>ping 이 성공해도 정상이라고 판단할 수 없다. MTU 에 헤더 50 byte 의 여유가 없으면 큰 packet 만 drop 되고, 설정 순서가 바뀌면 SONiC 의 MAC table 에는 remote MAC 이 있는데 ASIC 에는 없을 수 있다. 두 가지를 따로 확인해야 한다.</li>
+<li>VXLAN 은 서버의 Ethernet frame 을 IP packet 으로 캡슐화해 원격 ToR 까지 전달하는 방식이고, EVPN 은 서버의 MAC⁠·IP 주소와 그 서버가 연결된 ToR 의 주소(VTEP)를 BGP 로 광고하는 방식이다. IP 주소를 새로 할당할 필요는 없다. ToR 의 loopback 을 그대로 쓴다.</li>
+<li>NVIDIA 의 설계에서는 관리망과 storage 가 있는 N-S 망에 쓴다. 이 글에서 확인한 설계 가운데 GPU 망에 쓰는 것은 모두 테넌트가 여럿인 경우다. 이때는 서브넷을 확장하지 않고 라우팅만 하는 방식(type-5)이 주로 권장된다. 테넌트가 하나인 학습 클러스터의 GPU 망에는 필요 없다고 판단한다.</li>
+<li>ping 이 성공해도 정상이라고 판단할 수 없다. MTU 에 헤더 50 byte 의 여유가 없으면 큰 packet 만 drop 되고, 설정 순서가 바뀌면 SONiC 의 MAC table 에는 remote MAC 이 있는데 ASIC_DB 에는 해당 항목이 없을 수 있다. 두 가지를 따로 확인해야 한다.</li>
 </ol></div></header>
-<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">50 byte</b><span>VXLAN 이 packet 마다 추가하는 헤더</span></div><div><b class="k">0개</b><span>새로 할당해야 하는 IP 주소</span></div><div><b class="k">0 byte</b><span>MTU 가 부족할 때 TCP 로 보낸 1 MB 가운데 도착한 양. 연결은 정상이다</span></div><div><b class="k">3.3초</b><span>운영 중인 BGP 세션에 EVPN 을 추가할 때 storage 의 트래픽 중단 시간</span></div><div><b class="k">0.3초</b><span>서버의 케이블을 다른 ToR 로 옮겼을 때의 트래픽 중단 시간</span></div><div><b class="k">172초</b><span>링크는 up 인데 통신이 안 될 때 원격 서버의 MAC 이 삭제되기까지의 소요 시간</span></div></div>
+<div class="strip" role="group" aria-label="핵심 숫자"><div><b class="k">50 byte</b><span>VXLAN 이 packet 마다 추가하는 헤더 (IPv4 underlay)</span></div><div><b class="k">0개</b><span>새로 할당해야 하는 IP 주소</span></div><div><b class="k">0 byte</b><span>MTU 가 부족할 때 TCP 로 보낸 1 MB 가운데 도착한 양. 연결은 정상이다</span></div><div><b class="k">3.3초</b><span>운영 중인 BGP 세션에 EVPN 을 추가할 때 storage 의 트래픽 중단 시간</span></div><div><b class="k">0.3초</b><span>서버의 케이블을 다른 ToR 로 옮겼을 때의 트래픽 중단 시간</span></div><div><b class="k">175초</b><span>링크는 up 인데 통신이 안 될 때 원격 서버의 MAC 이 삭제되기까지의 소요 시간</span></div></div>
 <nav aria-label="이 글의 절"><ul><li><a href="#why">쓰는 이유</a></li><li><a href="#start">초기 상태: 주소</a></li><li><a href="#on">추가할 설정</a></li><li><a href="#state">설정 후 상태</a></li><li><a href="#wire">packet, MTU, ECN</a></li><li><a href="#order">활성화 순서</a></li><li><a href="#harm">ping 으로 진단할 수 없는 장애</a></li><li><a href="#move">서버 이동과 주소 중복</a></li><li><a href="#scale">실제 규모</a></li><li><a href="#use">권장 설정</a></li><li><a href="#faults">장애와 조치</a></li><li><a href="#cmds">주요 명령어</a></li><li><a href="#open">확인하지 못한 것</a></li></ul></nav>
 <section id="why" aria-labelledby="h-why"><h2 id="h-why">1. AI 데이터센터에서 EVPN-VXLAN 을 쓰는 이유</h2>
 <p>leaf–spine 이나 ToR–core 구조의 L3 fabric 에서 L2 domain 은 ToR 한 대를 넘지 않는다. core 는 IP 로만 forwarding 하므로 서버의 MAC 주소를 목적지로 하는 frame 은 다른 ToR 에 도달하지 못한다. 서브넷 하나를 여러 랙에서 쓰려면 이 frame 을 IP packet 으로 캡슐화해 목적지 ToR 까지 전달해야 하고, 어느 MAC 이 어느 ToR 에 있는지도 ToR 사이에 공유되어야 한다.</p>
 <p>data plane 의 캡슐화가 <b>VXLAN</b>(Virtual eXtensible LAN), control plane 의 MAC⁠·IP 정보 교환이 <b>EVPN</b>(Ethernet VPN)이다. 캡슐화와 decap 을 하는 지점이 VTEP(VXLAN tunnel endpoint)이고, 이 글에서는 ToR 이 VTEP 이다. 서버에는 아무 설정도 추가하지 않는다.</p>
 <h3>AI 데이터센터에서 해결하는 문제 두 가지</h3>
-<p><b>첫째, 서브넷 하나가 여러 랙에 걸친다.</b> GPU 망은 링크마다 /31 서브넷이라 어느 ToR 에 연결되어 있든 라우팅만 하면 된다. 관리망(in-band)은 다르다. <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">NVIDIA Mission Control 의 설계</a>에서는 GB300 랙 8대의 서버 144대가 /24 하나를 공유한다. ToR 은 랙마다 있으므로 같은 서브넷이 ToR 여러 대에 걸친다. 같은 서브넷의 서버는 라우터를 거치지 않고 ARP 로 목적지 서버의 MAC 을 찾는데, ARP request 는 broadcast 라 ToR 을 넘지 못한다.</p>
-<p><b>둘째, 스위치 한 대를 여러 네트워크가 공유한다.</b> NVIDIA 의 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 설계</a>에서는 관리망과 storage 를 같은 스위치에 연결한다. 클라우드에서는 테넌트까지 추가된다. 네트워크 사이는 격리되어야 하고, 테넌트 사이에 IP 주소가 겹칠 수도 있다. ToR 안에서는 VRF 로 분리하면 되지만, ToR 사이에서는 같은 링크를 공유한다. VXLAN 헤더에는 어느 네트워크의 packet 인지를 나타내는 24 bit 식별자(VNI)가 있어서, 중간 스위치에 별도 설정을 하지 않아도 네트워크 수천 개의 packet 을 전달할 수 있다.</p>
+<p><b>첫째, 서브넷 하나가 여러 랙에 걸친다.</b> 기준망의 GPU 망은 링크마다 /31 서브넷이라 어느 leaf 에 연결되어 있든 라우팅만 하면 된다. 관리망(in-band)은 다르다. <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">NVIDIA Mission Control 의 설계</a>에서는 GB300 랙 8대의 서버 144대가 /24 하나를 공유한다. 이 서버들은 ToR 한 쌍에 모두 연결할 수 없으므로 같은 서브넷이 ToR 여러 대에 걸친다. ToR 의 수는 랙과 스위치의 배선에 따라 다르다. 같은 서브넷의 서버는 라우터를 거치지 않고 ARP 로 목적지 서버의 MAC 을 찾는데, 첫 ARP request 는 broadcast 라 라우팅만 하는 ToR 을 넘지 못한다.</p>
+<p><b>둘째, 스위치 한 대를 여러 네트워크가 공유한다.</b> NVIDIA 의 <a href="https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/network-logical-architecture" target="_blank" rel="noopener">GB300 설계</a>에서는 관리망과 storage 를 같은 스위치에 연결한다. 클라우드에서는 테넌트까지 추가된다. 네트워크 사이는 격리되어야 하고, 테넌트 사이에 IP 주소가 겹칠 수도 있다. ToR 안에서는 VRF 로 분리하면 되지만, ToR 사이에서는 같은 링크를 공유한다. VXLAN 헤더에는 어느 네트워크의 packet 인지를 나타내는 24 bit 식별자(VNI)가 있어서, 중간 스위치에 네트워크별 설정을 하지 않아도 여러 네트워크의 packet 을 같은 링크로 전달할 수 있다.</p>
 <p>이 글에서는 첫째 문제를 다룬다. 둘째 문제는 다음 글(테넌트 VRF)에서 같은 기준망으로 시험한다.</p>
 <h3>다른 방법과 비교</h3>
 <div class="tbl-scroll pin"><table class="stk" style="--tw:31.9em"><colgroup><col style="--w:8.7em"><col style="--w:9.7em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">방법</th><th scope="col">필요한 것</th><th scope="col">단점</th></tr></thead><tbody><tr><th scope="row">VLAN 을 core 까지 확장</th><td data-l="필요한 것">모든 스위치에 같은 VLAN</td><td data-l="단점">broadcast 가 망 전체로 flooding 되고, core 가 모든 서버의 MAC 을 학습해야 한다. loop 를 방지하기 위해 링크 일부가 차단된다(STP)</td></tr><tr><th scope="row">네트워크마다 별도의 링크나 subinterface (VRF-lite)</th><td data-l="필요한 것">네트워크 수 × 링크 수만큼의 인터페이스와 BGP 세션</td><td data-l="단점">네트워크를 분리할 수 있지만 서브넷을 다른 랙으로 확장하지는 못한다. 네트워크를 추가할 때마다 모든 스위치의 설정을 바꿔야 한다</td></tr><tr><th scope="row">VXLAN 만 사용</th><td data-l="필요한 것">core 의 IP multicast</td><td data-l="단점">MAC 의 위치를 광고하는 control plane 이 없다. unknown MAC 은 모든 VTEP 으로 flooding 하고 응답 packet 으로 학습한다(flood and learn)</td></tr><tr><th scope="row">VXLAN + EVPN</th><td data-l="필요한 것">기존 BGP 세션에 address family 하나를 추가</td><td data-l="단점">packet 마다 50 byte 추가. MTU 와 설정 순서에 주의해야 한다(5절, 7절)</td></tr></tbody></table></div>
 <p>EVPN 을 함께 쓰는 이유는 표의 셋째 행에 있다. data plane 에서 MAC 을 학습하는 방식에서는 unknown MAC 이 많을수록 flooding 이 늘어난다. EVPN 을 쓰면 MAC 의 위치를 BGP 로 미리 광고하고, 장애가 발생하거나 서버를 옮겼을 때도 BGP 로 갱신한다.</p>
 <h3>최신 AI 데이터센터의 적용 사례</h3>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:39.9em"><colgroup><col style="--w:9.0em"><col style="--w:9.7em"><col style="--w:7.6em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">설계</th><th scope="col">적용한 망</th><th scope="col">VTEP</th><th scope="col">방식</th></tr></thead><tbody><tr><th scope="row">NVIDIA Mission Control (GB200⁠·GB300)</th><td data-l="적용한 망">N-S: 관리망, storage</td><td data-l="VTEP">ToR</td><td data-l="방식">EVPN-VXLAN. 관리망은 서브넷을 여러 랙으로 확장한다. 서버는 ToR 두 대에 연결한다(EVPN multihoming)</td></tr><tr><th scope="row">NVIDIA DGX SuperPOD (Vera Rubin NVL72)</th><td data-l="적용한 망">N-S: 관리망과 storage 가 스위치를 공유한다</td><td data-l="VTEP">leaf</td><td data-l="방식">두 망을 VNI 로 분리한다</td></tr><tr><th scope="row">OCP 의 AI 학습망 설계 (SONiC, 2026)</th><td data-l="적용한 망">GPU 망을 포함한 전체, 멀티테넌트</td><td data-l="VTEP">leaf</td><td data-l="방식">테넌트마다 VRF 를 둔다. Tomahawk 5 스위치에서는 라우팅용 VNI(L3VNI)만 쓴다</td></tr><tr><th scope="row">Juniper 의 멀티테넌트 GPU 망 (2025)</th><td data-l="적용한 망">GPU 망, 멀티테넌트</td><td data-l="VTEP">leaf</td><td data-l="방식">서브넷을 확장하지 않는 type-5 를 권장한다</td></tr><tr><th scope="row">CoreWeave, NVIDIA Infra Controller</th><td data-l="적용한 망">임대 서버의 네트워크</td><td data-l="VTEP">서버 안의 DPU</td><td data-l="방식">ToR 은 IP forwarding 만 한다. 테넌트가 바뀌어도 ToR 의 설정은 바꾸지 않는다</td></tr><tr><th scope="row">Alibaba NetPila (2026)</th><td data-l="적용한 망">컨테이너 네트워크</td><td data-l="VTEP">없음</td><td data-l="방식">컨테이너가 10만 개를 넘으면서 VXLAN 을 제거하고, 필요한 정보를 IPv6 주소에 포함했다</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:39.9em"><colgroup><col style="--w:9.0em"><col style="--w:9.7em"><col style="--w:7.6em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">설계</th><th scope="col">적용한 망</th><th scope="col">VTEP</th><th scope="col">방식</th></tr></thead><tbody><tr><th scope="row">NVIDIA Mission Control (GB200⁠·GB300)</th><td data-l="적용한 망">N-S: 관리망, storage</td><td data-l="VTEP">ToR</td><td data-l="방식">EVPN-VXLAN. 관리망은 서브넷을 여러 랙으로 확장한다. 서버는 ToR 두 대에 연결한다(EVPN multihoming)</td></tr><tr><th scope="row">NVIDIA DGX SuperPOD (Vera Rubin NVL72)</th><td data-l="적용한 망">N-S: 관리망과 storage 가 스위치를 공유한다</td><td data-l="VTEP">leaf</td><td data-l="방식">두 망을 VNI 로 분리한다</td></tr><tr><th scope="row">OCP 의 AI 학습망 설계 (SONiC, 2026)</th><td data-l="적용한 망">GPU 망을 포함한 전체, 멀티테넌트</td><td data-l="VTEP">leaf</td><td data-l="방식">VPC 마다 VRF 를 둔다. Tomahawk 5 스위치에서는 라우팅용 VNI(L3VNI)만 쓴다. in-band 관리망은 테넌트의 overlay 와 분리한다</td></tr><tr><th scope="row">Juniper 의 멀티테넌트 GPU 망 (2025)</th><td data-l="적용한 망">GPU 망, 멀티테넌트</td><td data-l="VTEP">leaf</td><td data-l="방식">서브넷을 확장하지 않는 type-5 를 권장한다. VLAN 이 필요한 GPUaaS 용으로는 MAC-VRF 를 쓰는 방식도 제시한다</td></tr><tr><th scope="row">CoreWeave, NVIDIA Infra Controller</th><td data-l="적용한 망">임대 서버의 네트워크</td><td data-l="VTEP">서버 안의 DPU</td><td data-l="방식">ToR 은 IP forwarding 만 한다. 테넌트가 바뀌어도 ToR 의 설정은 바꾸지 않는다</td></tr><tr><th scope="row">Alibaba NetPila (2026)</th><td data-l="적용한 망">컨테이너 네트워크</td><td data-l="VTEP">없음</td><td data-l="방식">컨테이너가 10만 개를 넘으면서 VXLAN 을 제거하고, 필요한 정보를 IPv6 주소에 포함했다</td></tr></tbody></table></div>
 <p>정리하면 다음 세 가지다.</p>
 <ul>
 <li><b>N-S 망</b>에서는 ToR 이 VTEP 인 EVPN-VXLAN 이 NVIDIA 의 참조 설계다. 이 글의 구성이 여기에 해당한다.</li>
-<li><b>GPU 망</b>에는 테넌트가 여럿일 때만 쓴다. 그때도 서브넷을 여러 랙으로 확장하지 않고 라우팅만 한다. 테넌트가 하나인 학습 클러스터에서는 격리할 대상이 없으므로, 모든 packet 에 50 byte 를 추가할 이유가 없다.</li>
+<li><b>GPU 망</b>에 쓰는 설계로 이 글에서 확인한 것은 모두 멀티테넌트용이다. OCP 와 Juniper 의 권장 구성은 서브넷을 여러 랙으로 확장하지 않고 라우팅만 한다. Juniper 문서에는 L2 를 확장하는 구성도 있다. 테넌트가 하나인 학습 클러스터에서는 격리할 테넌트가 없으므로, 모든 packet 에 50 byte 를 추가할 이유가 없다고 판단한다.</li>
 <li><b>서버 단위로 임대하는 클라우드</b>에서는 VTEP 을 스위치에서 서버의 DPU 로 옮기고, 규모가 더 커지면 캡슐화 자체를 제거하기도 한다.</li>
 </ul>
 <details class="exact"><summary>정확히 말하면</summary><ul><li>근거: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">Mission Control 의 N-S 설계</a>(dgxnet 은 GB300 랙 8대마다 /24, GB200 랙 4대마다 /25)와 <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">설정 예</a>, <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">DGX SuperPOD 참조 설계</a>의 Tenant Access Network, <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP 참조 설계</a> 7.1절, <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_for_multitenancy_implementation_options.html" target="_blank" rel="noopener">Juniper 의 멀티테넌트 설계</a> 표 7, <a href="https://docs.coreweave.com/products/networking/nimbus" target="_blank" rel="noopener">CoreWeave Nimbus</a>, <a href="https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/network-isolation" target="_blank" rel="noopener">NVIDIA Infra Controller</a>. <a href="https://conferences.sigcomm.org/sigcomm/2026/program/papers/" target="_blank" rel="noopener">Alibaba NetPila</a> 는 SIGCOMM 2026 의 초록만 읽었다.</li><li>관리망을 /31 로 분할하지 않고 큰 서브넷으로 두는 이유는 문서에 없다. 내 해석은 다음과 같다. OS 를 설치할 때 쓰는 DHCP 가 broadcast 로 시작하고, 서버의 포트 두 개를 bond 로 구성해 ToR 두 대에 연결하며, 서버를 다른 랙으로 옮겨도 주소가 그대로여야 운영이 단순하다.</li><li>“테넌트가 하나이면 필요 없다”는 것도 내 판단이다. NVIDIA 는 관리망과 storage 에는 테넌트가 하나인 경우에도 EVPN 을 쓴다. 내가 읽은 OpenAI⁠·Microsoft 의 MRC 논문과 Microsoft 의 Fairwater 글에는 GPU 망에 VXLAN 을 쓴다는 설명이 없지만, 쓰지 않는다는 설명도 없다.</li><li>표의 첫째와 셋째 방법의 단점은 <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348</a> 3절과 4.2절에, EVPN 의 장점은 <a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365</a> 4절에 설명되어 있다. multicast 없이 remote VTEP 을 직접 설정하는 VXLAN 도 있지만, MAC 을 data plane 에서 학습하는 것은 같다. VLAN ID 는 12 bit 라 4,094개까지, VNI 는 24 bit 라 약 1,677만 개까지 쓸 수 있다.</li></ul></details>
@@ -180,79 +180,101 @@ tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    no: From 100.1
 tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody answers the ARP request
 tray2 storage  100.127.1.2    -&gt; stor1 storage  100.127.2.0    yes, through 1 switch
 tray1 storage  100.127.1.0    -&gt; stor1 storage  100.127.2.0    yes, through 3 switches</pre></div>
-<p>storage 는 링크마다 서브넷이 달라서 BGP 만으로 해결됐다. 관리망은 여전히 통신이 되지 않는다. tray1 이 ARP request 로 192.168.1.12 의 MAC 을 찾는데, 이 request 가 tor1 을 넘지 못한다. 라우팅으로는 해결할 수 없다. <b>tray1 은 192.168.1.12 로 가는 packet 을 gateway 로 보내지도 않는다.</b></p>
+<p>storage 는 링크마다 서브넷이 달라서 BGP 만으로 해결됐다. 관리망은 여전히 통신이 되지 않는다. tray1 이 ARP request 로 192.168.1.12 의 MAC 을 찾는데, 이 request 가 tor1 을 넘지 못한다. 두 ToR 이 같은 /24 를 BGP 로 광고하는 것으로는 해결되지 않는다. <b>tray1 은 192.168.1.12 로 가는 packet 을 gateway 로 보내지도 않는다.</b> IP 통신만 필요하다면 ToR 이 ARP 에 대신 응답하고(proxy ARP) 서버마다 /32 경로를 광고하는 방법도 있다(<a href="https://www.rfc-editor.org/rfc/rfc1027" target="_blank" rel="noopener">RFC 1027</a>). 이 글에서는 L2 자체를 확장한다.</p>
 <p>서브넷 밖에서 들어오는 통신도 일부는 실패한다. core1 이 받은 경로를 확인하고, stor1 에서 두 tray 로 ping 을 보냈다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;vtysh -c &quot;show ip bgp 192.168.1.0/24&quot; | grep -E &quot;available|from|localpref&quot;&#x27;
 for t in 192.168.1.11 192.168.1.12; do echo &quot;stor1 -&gt; $t: $(ip netns exec stor1 ping -c 4 -i 0.3 -W 1 -q $t | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done</b>
 Paths: (2 available, best #1, table default)
-    fe80::20b3:59ff:fe39:a150 from Ethernet4 (10.0.0.32)
-    fe80::2096:38ff:fed9:3d0a from Ethernet0 (10.0.0.31)
+    fe80::2073:54ff:fe88:6d05 from Ethernet0 (10.0.0.31)
+    fe80::2047:8eff:fe6d:2660 from Ethernet4 (10.0.0.32)
 stor1 -&gt; 192.168.1.11: 100% packet loss
 stor1 -&gt; 192.168.1.12: 0% packet loss</pre></div>
 <p>두 ToR 이 모두 192.168.1.0/24 를 광고하므로 core1 에는 경로가 두 개다. 하지만 서버는 그중 한쪽에만 있다. stor1 은 tor2 에 연결되어 있고, tor2 는 직접 연결된 VLAN 101 에서만 tray1 을 찾으므로 도달하지 못한다. <b>서브넷이 ToR 별로 분리된 상태에서 BGP 로 광고하면, packet 이 도착한 ToR 에 연결된 서버에만 도달한다.</b></p>
 </section>
 <section id="on" aria-labelledby="h-on"><h2 id="h-on">3. 추가할 설정</h2>
-<p>이 글에서 쓰는 파일은 세 개다.</p>
+<p>이 글에서 쓰는 파일은 세 개다. PC 에는 Python 3.12 이상이 필요하다.</p>
 <details class="exact fold"><summary><code class="nb" translate="no">evpn.sh</code>: 스위치를 설정하고 장애를 재현한다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-evpn-sh" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-evpn-sh" translate="no"><code>cat &gt; evpn.sh &lt;&lt;&#x27;END_OF_EVPN&#x27;
 #!/bin/bash
 # evpn.sh: one subnet across two ToRs with VXLAN and EVPN.   (run as root, after refnet.sh ns)
 #   underlay            a BGP neighbor on both cables between ToR and core; every switch announces its loopback, the ToRs also their storage subnets
 #   vtep SWITCH         the VXLAN endpoint on the loopback, and VLAN 101 = VNI 101
 #   overlay             EVPN on the same BGP sessions
-#   ready               waits until each ToR knows the other as a VXLAN endpoint
+#   ready               waits until each ToR has the loopback of the other as a VXLAN endpoint of VNI 101
 #   mtu BYTES           the MTU of the VXLAN device in the kernel of both ToRs
-#   asic SWITCH         what SONiC handed to the switch chip: tunnels to other VTEPs, MAC addresses behind them
+#   asic SWITCH         what ASIC_DB holds: VXLAN tunnels to other VTEPs, MAC addresses behind them
 #   keep                from now on FRR keeps a configuration file of its own; saves everything
 #   reload SWITCH       config save and config reload
+#   gone SWITCH HOST    waits until SWITCH has no remote MAC address of HOST any more, and prints the time
 #   move tor1|tor2 [cable|quiet]   tray2 appears on the other ToR; without a third word it announces itself; cable: it does not, but its old port goes down; quiet: neither
-#   copy ip|mac|off     a second server, on tor1, with the address of tray2; mac: with its MAC address too
+#   copy ip|mac|off     a second server, on tor1:5, with the address of tray2; mac: with its MAC address too
 #   mute|unmute A:P     nothing passes on the cable of port A:P, but the link stays up
 #   mark on|off         VXLAN packets from tor1 are marked &quot;congestion experienced&quot; on their way to core1
-set -eu; cd &quot;$(dirname &quot;$0&quot;)&quot;
-VLAN=101 VNI=101
+set -euo pipefail; cd &quot;$(dirname &quot;$0&quot;)&quot;
+VLAN=101 VNI=101 TORS=&quot;tor1 tor2&quot;
+die() { echo &quot;$*&quot; &gt;&amp;2; exit 1; }
 L() { ./lab.sh sh &quot;$@&quot;; }
 asn() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $3 }&#x27; plan.txt; }
 lo() { awk -v s=&quot;$1&quot; &#x27;$1 == &quot;switch&quot; &amp;&amp; $2 == s { print $4 }&#x27; plan.txt; }
-far() { grep -w &quot;$1&quot; run/wires | tail -1 | tr &#x27; &#x27; &#x27;\n&#x27; | grep -vx &quot;$1&quot;; }
-norpf() { L &quot;$1&quot; &quot;sudo sh -c &#x27;for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 &gt; \$f; done&#x27;&quot;; }          # a switch chip does not check source addresses
+far() { awk -v p=&quot;$1&quot; &#x27;$1 == p { print $2 } $2 == p { print $1 }&#x27; run/wires; }
+mac() { ip netns exec &quot;$1&quot; cat /sys/class/net/inband/address; }
+within() { local t=$SECONDS end=$1 what=$2; shift 2; until &quot;$@&quot;; do ((SECONDS - t &lt; end)) || die &quot;not after $end s: $what&quot;; sleep 1; done; }
+norpf() { L &quot;$1&quot; &quot;sudo sh -c &#x27;cd /proc/sys/net/ipv4/conf; for i in *; do case \$i in eth0 | docker0 | lo) ;; *) echo 0 &gt; \$i/rp_filter ;; esac; done&#x27;&quot;; }     # the kernel forwards here, over paths that differ by direction
 vt() { local s=$1 a=&quot;&quot;; shift; for c in &quot;$@&quot;; do a+=&quot; -c &#x27;$c&#x27;&quot;; done; L &quot;$s&quot; &quot;vtysh$a&quot;; }
 neighbor() { L &quot;$1&quot; &quot;sonic-db-cli CONFIG_DB HSET &#x27;BGP_NEIGHBOR|$2&#x27; asn $(asn &quot;$3&quot;) name $3 admin_status up &gt; /dev/null&quot;; }
+sessions() { [ &quot;$(vt core1 &#x27;show bgp ipv4 unicast summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; }
+route() { L &quot;$1&quot; &quot;ip route get $2&quot; | grep -q &quot;via .* dev Ethernet0&quot;; }                                   # a route over the uplink, not the management port
+knows() { vt &quot;$1&quot; &quot;show evpn vni $VNI&quot; | grep -q &quot;^ *$(lo &quot;$2&quot;) flood: HER&quot;; }
+evpn_up() { [ &quot;$(vt core1 &#x27;show bgp l2vpn evpn summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; }
 case ${1:-} in
 underlay)
   neighbor tor1 Ethernet0 core1; neighbor tor2 Ethernet0 core1; neighbor core1 Ethernet0 tor1; neighbor core1 Ethernet4 tor2
-  for s in tor1 tor2 core1; do norpf $s; done
-  until [ &quot;$(vt core1 &#x27;show bgp ipv4 unicast summary json&#x27; | grep -c &#x27;&quot;state&quot;:&quot;Established&quot;&#x27;)&quot; = 2 ]; do sleep 1; done
-  for s in tor1 tor2; do vt $s &#x27;configure terminal&#x27; &#x27;ip prefix-list STORAGE permit 100.127.0.0/16 ge 31 le 31&#x27; &#x27;route-map STORAGE permit 10&#x27; \
+  for s in $TORS core1; do norpf $s; done
+  within 180 &quot;two BGP sessions on core1&quot; sessions
+  for s in $TORS; do vt $s &#x27;configure terminal&#x27; &#x27;ip prefix-list STORAGE permit 100.127.0.0/16 ge 31 le 31&#x27; &#x27;route-map STORAGE permit 10&#x27; \
     &#x27;match ip address prefix-list STORAGE&#x27; &#x27;exit&#x27; &quot;router bgp $(asn $s)&quot; &#x27;address-family ipv4 unicast&#x27; &#x27;redistribute connected route-map STORAGE&#x27; &gt; /dev/null; done
-  until [ &quot;$(L tor1 &#x27;ip route show 100.127.2.0/31 | wc -l&#x27;)&quot; = 1 ]; do sleep 1; done ;;
+  within 60 &quot;tor1 has a route to the storage of tor2&quot; route tor1 100.127.2.0; within 60 &quot;tor2 has a route to the VTEP of tor1&quot; route tor2 &quot;$(lo tor1)&quot; ;;
 vtep)
   L &quot;$2&quot; &quot;sudo config vxlan add vtep $(lo &quot;$2&quot;) &amp;&amp; sudo config vxlan evpn_nvo add nvo vtep &amp;&amp; sudo config vxlan map add vtep $VLAN $VNI&quot; ;;
 overlay)
   vt core1 &#x27;configure terminal&#x27; &quot;router bgp $(asn core1)&quot; &#x27;address-family l2vpn evpn&#x27; &#x27;neighbor Ethernet0 activate&#x27; &#x27;neighbor Ethernet4 activate&#x27; &gt; /dev/null
-  for s in tor1 tor2; do vt $s &#x27;configure terminal&#x27; &quot;router bgp $(asn $s)&quot; &#x27;address-family l2vpn evpn&#x27; &#x27;neighbor Ethernet0 activate&#x27; &#x27;advertise-all-vni&#x27; &gt; /dev/null; done ;;
+  for s in $TORS; do vt $s &#x27;configure terminal&#x27; &quot;router bgp $(asn $s)&quot; &#x27;address-family l2vpn evpn&#x27; &#x27;neighbor Ethernet0 activate&#x27; &#x27;advertise-all-vni&#x27; &gt; /dev/null; done ;;
 ready)
-  for s in tor1 tor2; do until vt $s &quot;show evpn vni $VNI&quot; | grep -q &#x27;flood: HER&#x27;; do sleep 1; done; done; sleep 3 ;;
+  within 120 &quot;two EVPN sessions on core1&quot; evpn_up; within 90 &quot;tor1 knows tor2&quot; knows tor1 tor2; within 90 &quot;tor2 knows tor1&quot; knows tor2 tor1; sleep 3 ;;
 mtu)
-  for s in tor1 tor2; do L $s &quot;sudo ip link set vtep-$VLAN mtu $2&quot;; done ;;
+  for s in $TORS; do L $s &quot;sudo ip link set vtep-$VLAN mtu $2&quot;; done ;;
 asic)
-  L &quot;$2&quot; &#x27;n=0; for k in $(sonic-db-cli ASIC_DB KEYS &quot;ASIC_STATE:SAI_OBJECT_TYPE_TUNNEL:*&quot;); do ip=$(sonic-db-cli ASIC_DB HGET &quot;$k&quot; SAI_TUNNEL_ATTR_ENCAP_DST_IP); [ -n &quot;$ip&quot; ] &amp;&amp; { n=$((n+1)); d=&quot;$d $ip&quot;; }; done; echo &quot;tunnels to other VTEPs: $n$d&quot;
-    n=0; for k in $(sonic-db-cli ASIC_DB KEYS &quot;ASIC_STATE:SAI_OBJECT_TYPE_FDB_ENTRY:*&quot;); do ip=$(sonic-db-cli ASIC_DB HGET &quot;$k&quot; SAI_FDB_ENTRY_ATTR_ENDPOINT_IP); [ -n &quot;$ip&quot; ] &amp;&amp; [ &quot;$ip&quot; != &quot;::&quot; ] &amp;&amp; { n=$((n+1)); m=&quot;$m $(echo &quot;$k&quot; | grep -oiE &quot;([0-9a-f]{2}:){5}[0-9a-f]{2}&quot;) behind $ip&quot;; }; done; echo &quot;remote MAC addresses:   $n$m&quot;&#x27; ;;
-keep)
-  for s in tor1 tor2 core1; do L $s &quot;sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; docker_routing_config_mode split &gt; /dev/null; vtysh -c &#x27;write memory&#x27; &gt; /dev/null; sudo config save -y &gt; /dev/null&quot;; done ;;
+  L &quot;$2&quot; &#x27;set -e; D=&quot;sonic-db-cli ASIC_DB&quot;; T=ASIC_STATE:SAI_OBJECT_TYPE_; [ -n &quot;$($D KEYS &quot;${T}SWITCH:*&quot;)&quot; ] || { echo &quot;ASIC_DB does not answer&quot; &gt;&amp;2; exit 1; }
+    n=0 d=; for k in $($D KEYS &quot;${T}TUNNEL:*&quot;); do [ &quot;$($D HGET &quot;$k&quot; SAI_TUNNEL_ATTR_TYPE)&quot; = SAI_TUNNEL_TYPE_VXLAN ] || continue
+      ip=$($D HGET &quot;$k&quot; SAI_TUNNEL_ATTR_ENCAP_DST_IP); case $ip in &quot;&quot; | 0.0.0.0 | ::) ;; *) n=$((n+1)); d=&quot;$d $ip&quot; ;; esac; done; echo &quot;tunnels to other VTEPs: $n$d&quot;
+    n=0 m=; for k in $($D KEYS &quot;${T}FDB_ENTRY:*&quot;); do ip=$($D HGET &quot;$k&quot; SAI_FDB_ENTRY_ATTR_ENDPOINT_IP)
+      case $ip in &quot;&quot; | 0.0.0.0 | ::) ;; *) n=$((n+1)); m=&quot;$m $(echo &quot;$k&quot; | grep -oiE &quot;([0-9a-f]{2}:){5}[0-9a-f]{2}&quot;) behind $ip&quot; ;; esac; done; echo &quot;remote MAC addresses:   $n$m&quot;&#x27; ;;
+keep)                                                                      # the mode whose files &quot;write memory&quot; writes now
+  for s in $TORS core1; do L $s &quot;set -e; mode=split; f=bgpd.conf; if docker exec bgp grep -q &#x27;^service integrated-vtysh-config&#x27; /etc/frr/vtysh.conf; then mode=split-unified; f=frr.conf; fi
+    vtysh -c &#x27;write memory&#x27; &gt; /dev/null; docker exec bgp grep -q &#x27;address-family l2vpn evpn&#x27; /etc/frr/\$f || { echo \&quot;$s: no EVPN in /etc/frr/\$f\&quot; &gt;&amp;2; exit 1; }
+    sonic-db-cli CONFIG_DB HSET &#x27;DEVICE_METADATA|localhost&#x27; docker_routing_config_mode \$mode &gt; /dev/null; sudo config save -y &gt; /dev/null; echo \&quot;$s: \$mode, /etc/frr/\$f\&quot;&quot;; done ;;
 reload)
-  L &quot;$2&quot; &quot;sudo config save -y &gt; /dev/null; rm -f reload.done; nohup sh -c &#x27;sudo config reload -y -f; touch reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;
-  sleep 5; until timeout 10 ./lab.sh sh &quot;$2&quot; test -e reload.done 2&gt; /dev/null; do sleep 2; done; sleep 30; norpf &quot;$2&quot; ;;
+  L &quot;$2&quot; &quot;set -e; sudo config save -y &gt; /dev/null; rm -f reload.done; nohup sh -c &#x27;sudo config reload -y -f; echo \$? &gt; reload.done&#x27; &gt; reload.log 2&gt;&amp;1 &lt; /dev/null &amp;&quot;
+  t=$SECONDS; sleep 5; until rc=$(timeout 10 ./lab.sh sh &quot;$2&quot; cat reload.done 2&gt; /dev/null) &amp;&amp; [ -n &quot;$rc&quot; ]; do ((SECONDS - t &lt; 300)) || die &quot;$2 does not come back&quot;; sleep 2; done
+  [ &quot;$rc&quot; = 0 ] || die &quot;config reload on $2 ended with $rc&quot;; sleep 30; norpf &quot;$2&quot; ;;
+gone)
+  t=$SECONDS m=$(mac &quot;$3&quot;); while :; do x=$(vt &quot;$2&quot; &quot;show evpn mac vni $VNI&quot;) &amp;&amp; grep -q &quot;^MAC &quot; &lt;&lt;&lt; &quot;$x&quot; || die &quot;$2 gives no MAC table&quot;
+    grep -q &quot;^$m remote&quot; &lt;&lt;&lt; &quot;$x&quot; || break; ((SECONDS - t &lt; 300)) || die &quot;$2 still has $m&quot;; sleep 1; done; echo &quot;$2 has no remote MAC of $3 after $((SECONDS - t)) s&quot; ;;
 move)
-  to=$2; from=$([ &quot;$to&quot; = tor1 ] &amp;&amp; echo tor2:3 || echo tor1:5); new=$([ &quot;$to&quot; = tor1 ] &amp;&amp; echo tor1:5 || echo tor2:3)
+  case $2 in tor1) from=tor2:3 new=tor1:5 ;; tor2) from=tor1:5 new=tor2:3 ;; *) die &quot;move tor1 or move tor2&quot; ;; esac
+  [ &quot;$(far $from)&quot; = tray2:3 ] || die &quot;tray2 is not on $from&quot;; [ -z &quot;$(far $new)&quot; ] || die &quot;$new is taken by $(far $new)&quot;
   L tor1 &quot;show vlan brief | grep -q Ethernet16 || sudo config vlan member add -u $VLAN Ethernet16&quot;
   [ &quot;${3:-}&quot; != cable ] || ./lab.sh cut $from one &gt; /dev/null
-  tc filter del dev ${from/:/-p} ingress; ./lab.sh wire tray2:3 $new &gt; /dev/null; [ -n &quot;${3:-}&quot; ] || ./server.py announce tray2
+  ./lab.sh wire tray2:3 $new &gt; /dev/null; [ -n &quot;${3:-}&quot; ] || ./server.py announce tray2
   [ &quot;${3:-}&quot; != cable ] || { sleep 20; ./lab.sh join $from one &gt; /dev/null; } ;;
 copy)
-  ip netns del copy 2&gt; /dev/null || true; ip link del copy-p1 2&gt; /dev/null || true; tc filter del dev tor1-p5 ingress 2&gt; /dev/null || true; [ &quot;$2&quot; != off ] || exit 0
+  case $2 in ip | mac | off) ;; *) die &quot;copy ip, copy mac or copy off&quot; ;; esac
+  case $(far tor1:5) in &quot;&quot; | copy:1) ;; *) die &quot;tor1:5 is taken by $(far tor1:5)&quot; ;; esac
+  if [ -e /sys/class/net/copy-p1 ]; then [ &quot;$(cat /sys/class/net/copy-p1/ifalias)&quot; = sonic-lab ] || die &quot;copy-p1 is not a part of this lab&quot;
+    tc qdisc del dev tor1-p5 clsact 2&gt; /dev/null || true; sed -i &#x27;/^copy:1 /d&#x27; run/wires; ip netns del copy; fi        # copy-p1 goes with its other end
+  [ &quot;$2&quot; != off ] || exit 0
   L tor1 &quot;show vlan brief | grep -q Ethernet16 || sudo config vlan member add -u $VLAN Ethernet16&quot;
-  ip netns add copy; ip link add copy-p1 mtu 9216 type veth peer name inband netns copy; ip link set copy-p1 up
-  [ &quot;$2&quot; = ip ] || ip -n copy link set inband address &quot;$(ip netns exec tray2 cat /sys/class/net/inband/address)&quot;
+  ip netns add copy; ip link add copy-p1 mtu 9216 type veth peer name inband netns copy; ip link set copy-p1 alias sonic-lab up
+  [ &quot;$2&quot; = ip ] || ip -n copy link set inband address &quot;$(mac tray2)&quot;
   ip -n copy link set inband mtu 9000 up; ip -n copy addr add 192.168.1.12/24 dev inband; ./lab.sh wire copy:1 tor1:5 &gt; /dev/null ;;
 mute)
   for x in &quot;$2&quot; &quot;$(far &quot;$2&quot;)&quot;; do tc filter add dev &quot;${x/:/-p}&quot; ingress pref 10 matchall action drop; done ;;
@@ -267,14 +289,15 @@ esac
 END_OF_EVPN
 </code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">server.py</code>: 서버에서 packet 을 보내고 트래픽 중단 시간을 측정한다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-server-py" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-server-py" translate="no"><code>cat &gt; server.py &lt;&lt;&#x27;END_OF_SERVER&#x27;
 #!/usr/bin/env python3
-&quot;&quot;&quot;server.py: small programs on the servers of the lab.   (run as root)
-  gap SECONDS HOST FROM TO   a ping every 10 ms; how many are lost and the longest time without an answer
+&quot;&quot;&quot;server.py: small programs on the servers of the lab.   (run as root, Python 3.12 or later)
+  gap SECONDS HOST FROM TO   a ping every 10 ms; how many get no answer, and the longest time between two answers
   tcp BYTES                  sends BYTES from tray1 to tray2 over one TCP connection, for at most 8 s
-  flows N                    N UDP flows from tray1 to tray2, one packet each
+  flows N                    N UDP flows from tray1 to tray2, two packets each
   ecn TOS                    one UDP packet from tray1 to tray2 with this TOS byte
   announce HOST              HOST tells its subnet where its address is now (gratuitous ARP)&quot;&quot;&quot;
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -296,33 +319,49 @@ def udp(port, tos=0):
     return s
 
 
+def receive(size, ready):
+    &quot;&quot;&quot;tray2: counts what arrives, until all of it is there, the other end closes, or 8 s are over.&quot;&quot;&quot;
+    enter(&quot;tray2&quot;)
+    s = socket.create_server((B, 5001))
+    s.settimeout(8)
+    os.write(ready, b&quot;.&quot;)
+    c, begin, got = s.accept()[0], time.time(), 0
+    while got &lt; size and time.time() &lt; begin + 8:
+        c.settimeout(max(begin + 8 - time.time(), 0.01))
+        try:
+            x = c.recv(1 &lt;&lt; 20)
+        except TimeoutError:
+            break
+        if not x:
+            break
+        got += len(x)
+    print(f&quot;{got} of {size} bytes arrived within {time.time() - begin:.1f} s&quot;, flush=True)
+
+
 cmd, a = (sys.argv[1], sys.argv[2:]) if len(sys.argv) &gt; 2 else (&quot;&quot;, [])
 if cmd == &quot;gap&quot;:
     begin = time.time()
-    p = subprocess.run([&quot;ip&quot;, &quot;netns&quot;, &quot;exec&quot;, a[1], &quot;timeout&quot;, &quot;-s&quot;, &quot;INT&quot;, a[0], &quot;ping&quot;, &quot;-n&quot;, &quot;-D&quot;, &quot;-i&quot;, &quot;0.01&quot;, &quot;-I&quot;, a[2], a[3]], capture_output=True, text=True).stdout
-    t = [float(x) for x in re.findall(r&quot;^\[([0-9.]+)\].* time=&quot;, p, re.M)]
-    sent, t = int(re.search(r&quot;(\d+) packets transmitted&quot;, p)[1]), [begin] + t + [time.time()]
-    gap = max(y - x for x, y in zip(t, t[1:]))
-    lost = sent + 2 - len(t) if gap &gt; 0.1 or sent + 2 - len(t) &gt; 1 else 0     # the last ping may still be on its way
-    print(f&quot;lost {lost} of {sent}, longest silence {gap if lost else 0:.2f} s&quot;)
+    p = subprocess.run([&quot;ip&quot;, &quot;netns&quot;, &quot;exec&quot;, a[1], &quot;ping&quot;, &quot;-n&quot;, &quot;-D&quot;, &quot;-i&quot;, &quot;0.01&quot;, &quot;-c&quot;, str(int(float(a[0]) * 100)), &quot;-W&quot;, &quot;1&quot;, &quot;-I&quot;, a[2], a[3]], capture_output=True, text=True)
+    m = re.search(r&quot;(\d+) packets transmitted&quot;, p.stdout) or sys.exit(f&quot;ping did not run: {p.stderr or p.stdout}&quot;)
+    seen = {int(n): float(t) for t, n in reversed(re.findall(r&quot;^\[([0-9.]+)\].* icmp_seq=(\d+) .*time=&quot;, p.stdout, re.M))}   # duplicates count once
+    t = [begin] + sorted(seen.values())
+    print(f&quot;{int(m[1]) - len(seen)} of {m[1]} without an answer, longest gap {max([y - x for x, y in zip(t, t[1:])] or [time.time() - begin]):.2f} s&quot;)
 elif cmd == &quot;tcp&quot;:
-    size = int(a[0])
-    ear, mouth = os.pipe()
-    if os.fork() == 0:
-        enter(&quot;tray2&quot;)
-        s = socket.create_server((B, 5001))
-        os.write(mouth, b&quot;.&quot;)
-        s.settimeout(8)
-        c, got, end = s.accept()[0], 0, time.time() + 8
-        while got &lt; size and time.time() &lt; end:
-            c.settimeout(max(end - time.time(), 0.01))
-            try:
-                got += len(c.recv(1 &lt;&lt; 20))
-            except TimeoutError:
-                break
-        print(f&quot;{got} of {size} bytes arrived within {time.time() - end + 8:.1f} s&quot;, flush=True)
-        os._exit(0)
-    os.read(ear, 1)
+    size, (ear, mouth) = int(a[0]), os.pipe()
+    child = os.fork()
+    if child == 0:
+        os.close(ear)
+        try:
+            receive(size, mouth)
+            os._exit(0)
+        except Exception as e:
+            print(f&quot;tray2: {e!r}&quot;, file=sys.stderr, flush=True)
+            os._exit(1)
+    os.close(mouth)
+    if not select.select([ear], [], [], 5)[0] or not os.read(ear, 1):
+        os.kill(child, 9)
+        os.waitpid(child, 0)
+        sys.exit(&quot;tray2 does not listen&quot;)
     enter(&quot;tray1&quot;)
     s = socket.create_connection((B, 5001), 5)
     print(&quot;connected&quot;, flush=True)
@@ -333,20 +372,23 @@ elif cmd == &quot;tcp&quot;:
             data = data[s.send(data):]
         except BlockingIOError:
             time.sleep(0.01)
-    os.wait()
+        except OSError:                                                      # tray2 has closed the connection
+            break
+    sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
 elif cmd == &quot;flows&quot;:
     enter(&quot;tray1&quot;)
-    for i in range(int(a[0])):
-        udp(40001 + i).send(b&quot;x&quot; * 64)
+    socks = [udp(40001 + i) for i in range(int(a[0]))]
+    for s in socks * 2:
+        s.send(b&quot;x&quot; * 64)
 elif cmd == &quot;ecn&quot;:
     enter(&quot;tray1&quot;)
     udp(40000, int(a[0], 0)).send(b&quot;x&quot; * 64)
 elif cmd == &quot;announce&quot;:
-    ip = subprocess.run([&quot;ip&quot;, &quot;-n&quot;, a[0], &quot;-br&quot;, &quot;addr&quot;, &quot;show&quot;, &quot;inband&quot;], capture_output=True, text=True).stdout.split()[2].split(&quot;/&quot;)[0]
-    mac = bytes.fromhex(re.search(r&quot;link/ether (\S+)&quot;, subprocess.run([&quot;ip&quot;, &quot;-n&quot;, a[0], &quot;link&quot;, &quot;show&quot;, &quot;inband&quot;], capture_output=True, text=True).stdout)[1].replace(&quot;:&quot;, &quot;&quot;))
+    ip = subprocess.run([&quot;ip&quot;, &quot;-n&quot;, a[0], &quot;-br&quot;, &quot;addr&quot;, &quot;show&quot;, &quot;inband&quot;], capture_output=True, text=True, check=True).stdout.split()[2].split(&quot;/&quot;)[0]
     enter(a[0])
     s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
     s.bind((&quot;inband&quot;, 0))
+    mac = s.getsockname()[4]
     s.send(b&quot;\xff&quot; * 6 + mac + bytes.fromhex(&quot;08060001080006040001&quot;) + mac + socket.inet_aton(ip) + bytes(6) + socket.inet_aton(ip))
 else:
     print(__doc__)
@@ -354,7 +396,7 @@ END_OF_SERVER
 </code></pre></div></details><details class="exact fold"><summary><code class="nb" translate="no">evpnmsg.py</code>: BGP 메시지와 VXLAN packet 을 캡처해서 해석한다</summary><div class="filebox"><button type="button" class="copy jsonly" data-copy="f-evpnmsg-py" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-evpnmsg-py" translate="no"><code>cat &gt; evpnmsg.py &lt;&lt;&#x27;END_OF_EVPNMSG&#x27;
 #!/usr/bin/env python3
 &quot;&quot;&quot;evpnmsg.py: what the devices at these cable ends (A:P) send.   (run as root)
-  evpnmsg.py bgp SECONDS PORT...    the BGP messages with their EVPN routes, and when the first and the last ping answer passes
+  evpnmsg.py bgp SECONDS PORT...    the BGP messages with their EVPN routes, and when the storage network gets answers to its pings
   evpnmsg.py data SECONDS PORT...   ARP and ping packets of the servers; if they are inside VXLAN, the outer header comes first
   evpnmsg.py udp SECONDS PORT...    the same for their UDP packets
 Times count from the moment written to run/t0, or else from the first packet.&quot;&quot;&quot;
@@ -366,7 +408,7 @@ import sys
 import time
 
 mode, sec, ports = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
-begin, rows, streams, pings = time.time(), [], {}, {}
+begin, rows, streams, pings = time.time(), [], {}, {}                        # streams: connection -&gt; bytes not read yet, next TCP sequence, segments that came early
 mac = lambda b: &quot;:&quot;.join(f&quot;{x:02x}&quot; for x in b)
 ip = socket.inet_ntoa
 be = lambda b: int.from_bytes(b, &quot;big&quot;)
@@ -430,25 +472,32 @@ def update(m):
 
 
 def bgp(t, p, f):
-    size = be(f[18:20])
-    tcp = f[54:54 + size]
-    body, seq, key = tcp[(tcp[12] &gt;&gt; 4) * 4:], be(tcp[4:8]), (p, tcp[:4])
-    if 179 not in (be(tcp[:2]), be(tcp[2:4])) or not body:
+    tcp = f[54:54 + be(f[18:20])]
+    body, seq, key = tcp[(tcp[12] &gt;&gt; 4) * 4:], be(tcp[4:8]), (p, f[22:54], tcp[:4])
+    if 179 not in (be(tcp[:2]), be(tcp[2:4])):
         return
-    buf, nxt = streams.get(key, (b&quot;&quot;, seq))
-    if seq != nxt:                                                           # sent again
+    if tcp[13] &amp; 2:                                                          # SYN: a new connection
+        streams[key] = [b&quot;&quot;, (seq + 1) &amp; 0xffffffff, {}]
+    if not body:
         return
-    buf += body
-    while len(buf) &gt; 18 and len(buf) &gt;= be(buf[16:18]):
-        n, kind, m = be(buf[16:18]), buf[18], buf[19:be(buf[16:18])]
-        buf = buf[n:]
+    st = streams.setdefault(key, [b&quot;&quot;, seq, {}])
+    st[2][seq] = body
+    while more := [n for n in st[2] if (st[1] - n) &amp; 0xffffffff &lt; 1 &lt;&lt; 31]:  # segments that begin at or before the next byte: in order, or sent again
+        x = st[2].pop(more[0])[(st[1] - more[0]) &amp; 0xffffffff:]
+        st[0], st[1] = st[0] + x, (st[1] + len(x)) &amp; 0xffffffff
+    while len(st[0]) &gt; 18 and len(st[0]) &gt;= be(st[0][16:18]):
+        if st[0][:16] != b&quot;\xff&quot; * 16 or be(st[0][16:18]) &lt; 19:
+            rows.append((t, p, &quot;bytes that are not a BGP message (the capture began inside a message?)&quot;))
+            st[0] = b&quot;&quot;
+            break
+        n, kind, m = be(st[0][16:18]), st[0][18], st[0][19:be(st[0][16:18])]
+        st[0] = st[0][n:]
         if kind == 1:
             rows.append((t, p, &quot;OPEN, &quot; + (&quot;with&quot; if bytes.fromhex(&quot;010400190046&quot;) in m else &quot;without&quot;) + &quot; EVPN&quot;))
         elif kind == 3:
             rows.append((t, p, f&quot;NOTIFICATION {m[0]}/{m[1]}&quot;))
         elif kind == 2:
             rows.extend((t, p, &quot;UPDATE &quot; + x) for x in update(m))
-    streams[key] = (buf, (seq + len(body)) &amp; 0xffffffff)
 
 
 socks = {}
@@ -469,13 +518,14 @@ while time.time() &lt; begin + sec:
                 rows.append((t, socks[s], x))
         elif be(f[12:14]) == 0x86dd and f[20] == 6:
             bgp(t, socks[s], f)
-        elif (data(f) or &quot;&quot;).find(&quot;ping answer&quot;) &gt;= 0:
+        elif &quot;ping answer 100.127.&quot; in (data(f) or &quot;&quot;):
             was = pings.get(socks[s], 0)
             if t - was &gt; 0.2:
-                rows += [(was, socks[s], &quot;ping answers stop&quot;)] * (was &gt; 0) + [(t, socks[s], &quot;ping answers start&quot;)]
+                rows += [(was, socks[s], &quot;storage answers stop&quot;)] * (was &gt; 0) + [(t, socks[s], &quot;storage answers start&quot;)]
             pings[socks[s]] = t
-rows += [(t, p, &quot;ping answers stop&quot;) for p, t in pings.items() if t &lt; begin + sec - 0.5]
-rows.sort()
+rows += [(t, p, &quot;storage answers stop&quot;) for p, t in pings.items() if t &lt; begin + sec - 0.5]
+rows += [(time.time(), k[0], f&quot;{len(st[2])} segments of a BGP connection were not seen in order&quot;) for k, st in streams.items() if st[2]]
+rows.sort(key=lambda r: r[0])
 t0 = float(open(&quot;run/t0&quot;).read()) if os.path.exists(&quot;run/t0&quot;) and os.path.getmtime(&quot;run/t0&quot;) &gt; begin else rows[0][0] if rows else 0
 for t, p, what in rows:
     print(f&quot;{t - t0:7.3f}  {p:8} {what}&quot;)
@@ -483,7 +533,7 @@ END_OF_EVPNMSG
 </code></pre></div></details>
 <div class="filebox"><button type="button" class="copy jsonly" data-copy="f-chmod" data-ok="복사됨" data-sel="선택됨 — Ctrl+C">복사</button><pre class="code" id="f-chmod" translate="no"><code>chmod +x evpn.sh server.py evpnmsg.py
 </code></pre></div>
-<p>먼저 ToR 에 세 가지를 설정한다. VTEP 은 캡슐화할 때 source IP 로 쓸 주소이고, map 은 VLAN 101 을 VNI 101 에 매핑하는 설정이다. NVO 는 remote VTEP 을 EVPN 으로 학습하게 하는 설정이다. VLAN 과 VNI 에 같은 값을 쓴 것은 NVIDIA 의 <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">설정 예</a>를 따른 것이다.</p>
+<p>먼저 ToR 에 세 가지를 설정한다. VTEP 은 캡슐화할 때 source IP 로 쓸 주소이고, map 은 VLAN 101 을 VNI 101 에 매핑하는 설정이다. NVO 는 EVPN 으로 찾은 remote VTEP 과의 tunnel 에 이 VTEP 을 source 로 쓰도록 지정하는 설정이다. remote VTEP 을 찾는 것은 BGP EVPN 이다. VLAN 과 VNI 에 같은 값을 쓴 것은 NVIDIA 의 <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">설정 예</a>를 따른 것이다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;sudo config vxlan add vtep 10.0.0.31; sudo config vxlan evpn_nvo add nvo vtep; sudo config vxlan map add vtep 101 101&#x27;
 ./lab.sh sh tor1 &#x27;show vxlan interface; show vxlan vlanvnimap&#x27;</b>
 VTEP Information:
@@ -502,13 +552,13 @@ tray1 inband   192.168.1.11   -&gt; tray2 inband   192.168.1.12   no: nobody ans
 <p>두 ToR 에 모두 설정했지만 아직 통신이 되지 않는다. 두 VTEP 이 서로의 주소를 학습하지 못했기 때문이다. 마지막으로 기존 BGP 세션에 EVPN 을 활성화한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh overlay; ./evpn.sh ready; ip netns exec tray1 ping -c 3 192.168.1.12</b>
 PING 192.168.1.12 (192.168.1.12) 56(84) bytes of data.
-64 bytes from 192.168.1.12: icmp_seq=1 ttl=64 time=10.4 ms
-64 bytes from 192.168.1.12: icmp_seq=2 ttl=64 time=2.84 ms
-64 bytes from 192.168.1.12: icmp_seq=3 ttl=64 time=2.15 ms
+64 bytes from 192.168.1.12: icmp_seq=1 ttl=64 time=12.8 ms
+64 bytes from 192.168.1.12: icmp_seq=2 ttl=64 time=2.53 ms
+64 bytes from 192.168.1.12: icmp_seq=3 ttl=64 time=6.17 ms
 
 --- 192.168.1.12 ping statistics ---
 3 packets transmitted, 3 received, 0% packet loss, time 2003ms
-rtt min/avg/max/mdev = 2.145/5.124/10.392/3.735 ms
+rtt min/avg/max/mdev = 2.531/7.166/12.795/4.248 ms
 <span class="pr">pc# </span><b>for s in tor1 core1; do echo &quot;== $s&quot;; ./lab.sh sh $s &#x27;vtysh -c &quot;show running-config&quot; | grep -A5 &quot;family l2vpn&quot;&#x27;; done</b>
 == tor1
  address-family l2vpn evpn
@@ -524,12 +574,12 @@ exit
  exit-address-family
 exit
 !</pre></div>
-<p>이제 통신이 된다. ToR 의 설정은 두 줄이다. <code class="nb" translate="no">activate</code> 는 이 neighbor 와 EVPN 경로를 교환하게 하고, <code class="nb" translate="no">advertise-all-vni</code> 는 스위치에 설정된 VNI 를 모두 광고하게 한다. <b>core1 에는 VLAN 도 VNI 도 설정하지 않았다.</b> core1 은 EVPN 경로를 다른 ToR 로 전달하기만 한다.</p>
-<p>ping 의 ttl 은 64 그대로다. 중간에 라우팅되지 않았다는 뜻이다. 실제로는 스위치 세 대를 거쳤지만 서버에서는 같은 L2 segment 에 있는 것으로 보인다. 서브넷 밖에서 들어오는 통신도 정상이다.</p>
+<p>이제 통신이 된다. ToR 의 설정은 두 줄이다. <code class="nb" translate="no">activate</code> 는 이 neighbor 와 EVPN 경로를 교환하게 하고, <code class="nb" translate="no">advertise-all-vni</code> 는 스위치에 설정되어 동작 중인 VNI 를 모두 광고하게 한다. <b>core1 에는 VLAN 도 VNI 도 설정하지 않았다.</b> core1 은 EVPN 경로를 다른 ToR 로 전달하기만 한다.</p>
+<p>ping 에 표시된 ttl 은 tray2 가 보낸 reply 의 값이고, 64 그대로다. inner packet 이 중간에 라우팅되지 않았다는 뜻이다. 이를 캡슐화한 outer packet 은 스위치 세 대를 거치며 라우팅됐지만, 서버에서는 같은 L2 segment 에 있는 것으로 보인다. 서브넷 밖에서 들어오는 통신도 정상이다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for t in 192.168.1.11 192.168.1.12; do echo &quot;stor1 -&gt; $t: $(ip netns exec stor1 ping -c 4 -i 0.3 -W 1 -q $t | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done</b>
 stor1 -&gt; 192.168.1.11: 0% packet loss
 stor1 -&gt; 192.168.1.12: 0% packet loss</pre></div>
-<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations">NVIDIA 의 설정</a>에서는 EVPN 용 BGP 세션을 loopback 사이에 별도로 수립한다. 스위치 사이의 세션(underlay)과 분리하면 한쪽 설정을 바꿀 때 다른 쪽 세션이 down 되지 않는다. 여기서는 구성을 단순하게 하려고 세션 하나를 공유한다. 이 방식의 문제는 6절에서 시험한다.</li><li><code class="nb" translate="no">evpn.sh</code> 는 스위치에서 <code class="nb" translate="no">rp_filter</code> 를 비활성화한다. 시험 환경의 스위치에서는 Linux kernel 이 packet 을 forwarding 하기 때문에 필요한 설정이다. kernel 의 기능이므로 ASIC 이 forwarding 하는 packet 에는 적용되지 않는다.</li><li>SONiC 의 VTEP 과 map 은 CONFIG_DB 에 저장된다. BGP 의 EVPN 설정은 vtysh 로 입력했으므로 CONFIG_DB 에 없고, 재시작하면 유지되지 않는다(7절).</li></ul></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations">NVIDIA 의 설정</a>에서는 EVPN 용 BGP 세션을 loopback 사이에 별도로 수립한다. 스위치 사이의 세션(underlay)과 분리하면 한쪽 설정을 바꿀 때 다른 쪽 세션이 down 되지 않는다. 여기서는 구성을 단순하게 하려고 세션 하나를 공유한다. 이 방식의 문제는 6절에서 시험한다.</li><li><code class="nb" translate="no">evpn.sh</code> 는 스위치의 <code class="nb" translate="no">rp_filter</code> 를 관리 포트를 제외하고 비활성화한다. 시험 환경의 스위치에서는 Linux kernel 이 packet 을 forwarding 하고, 가는 경로와 돌아오는 경로가 다를 수 있기 때문이다. ASIC 이 forwarding 하는 packet 에는 적용되지 않는 kernel 의 기능이므로 실제 스위치에서 그대로 따라 할 설정은 아니다.</li><li>SONiC 의 VTEP 과 map 은 CONFIG_DB 에 저장된다. BGP 의 EVPN 설정은 vtysh 로 입력했으므로 CONFIG_DB 에 없고, 재시작하면 유지되지 않는다(7절).</li></ul></details>
 </section>
 <section id="state" aria-labelledby="h-state"><h2 id="h-state">4. 설정 후 상태: VTEP, EVPN 경로, MAC table</h2>
 <p>tor1 에서 VNI 101 의 상태를 확인한다. remote VTEP 이 하나 생겼다.</p>
@@ -540,9 +590,9 @@ VNI: 101
  Bridge: Bridge
  Tenant VRF: default
  VxLAN interface: vtep-101
- VxLAN ifIndex: 49
+ VxLAN ifIndex: 81
  SVI interface: Vlan101
- SVI ifIndex: 48
+ SVI ifIndex: 80
  Local VTEP IP: 10.0.0.31
  Mcast group: 0.0.0.0
  Remote VTEPs for this VNI:
@@ -554,13 +604,13 @@ VNI: 101
 <p><code class="nb" translate="no">Remote VTEPs</code> 의 10.0.0.32 가 EVPN 으로 학습한 tor2 다. HER(head-end replication)는 broadcast 를 이 VTEP 으로 복제해서 보낸다는 뜻이다. tor1 이 tor2 에서 받은 경로는 다음과 같다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn&quot; | awk &quot;/Distinguisher: 10.0.0.32/,0&quot;&#x27;</b>
 Route Distinguisher: 10.0.0.32:2
- *&gt;  [2]:[0]:[48]:[76:60:d5:bf:1b:5b]
+ *&gt;  [2]:[0]:[48]:[aa:ca:87:39:8f:1e]
                     10.0.0.32                              0 65040 65032 i
                     RT:65032:101 ET:8
- *&gt;  [2]:[0]:[48]:[76:60:d5:bf:1b:5b]:[32]:[192.168.1.12]
+ *&gt;  [2]:[0]:[48]:[aa:ca:87:39:8f:1e]:[32]:[192.168.1.12]
                     10.0.0.32                              0 65040 65032 i
                     RT:65032:101 ET:8
- *&gt;  [2]:[0]:[48]:[76:60:d5:bf:1b:5b]:[128]:[fe80::7460:d5ff:febf:1b5b]
+ *&gt;  [2]:[0]:[48]:[aa:ca:87:39:8f:1e]:[128]:[fe80::a8ca:87ff:fe39:8f1e]
                     10.0.0.32                              0 65040 65032 i
                     RT:65032:101 ET:8
  *&gt;  [3]:[0]:[32]:[10.0.0.32]
@@ -575,40 +625,42 @@ Displayed 8 out of 8 total prefixes</pre></div>
 Number of MACs (local and remote) known for this VNI: 2
 Flags: N=sync-neighs, I=local-inactive, P=peer-active, X=peer-proxy
 MAC               Type   Flags Intf/Remote ES/VTEP                     VLAN  Seq #&#x27;s
-76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/0
-26:07:84:c8:0c:12 local        Ethernet8                               101   0/0
+aa:ca:87:39:8f:1e remote       10.0.0.32                                     0/0
+8a:86:f3:e4:45:36 local        Ethernet8                               101   0/0
 <span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;show mac | tail -1; ip -br neigh | grep -c 192.168.1; ip route show 10.0.0.31; ip route show 10.0.0.32&#x27;</b>
 Total number of entries 0
 0
-10.0.0.31 nhid 109 via inet6 fe80::2096:38ff:fed9:3d0a dev Ethernet0 proto bgp src 10.0.0.41 metric 20
-10.0.0.32 nhid 111 via inet6 fe80::20b3:59ff:fe39:a150 dev Ethernet4 proto bgp src 10.0.0.41 metric 20</pre></div>
-<p>core1 의 출력은 차례로 MAC table 의 항목 수, 192.168.1.x 의 neighbor 수, ToR 의 loopback 으로 가는 경로 두 개다. <b>서버 수와 무관하게 core 에는 ToR 마다 /32 경로 하나만 있으면 된다.</b> VLAN 을 core 까지 확장하는 방법과 가장 크게 다른 점이다.</p>
+10.0.0.31 nhid 106 via inet6 fe80::2073:54ff:fe88:6d05 dev Ethernet0 proto bgp src 10.0.0.41 metric 20
+10.0.0.32 nhid 108 via inet6 fe80::2047:8eff:fe6d:2660 dev Ethernet4 proto bgp src 10.0.0.41 metric 20</pre></div>
+<p>core1 의 출력은 차례로 MAC table 의 항목 수, 192.168.1.x 의 neighbor 수, ToR 의 loopback 으로 가는 경로 두 개다. <b>VXLAN packet 을 전달하는 데에는 서버 수와 무관하게 ToR 마다 /32 경로 하나면 된다.</b> VLAN 을 core 까지 확장하는 방법과 가장 크게 다른 점이다. 다만 core1 의 bgpd 는 EVPN 경로를 받아 다른 ToR 로 전달하므로, control plane 의 경로 수는 서버 수에 따라 늘어난다.</p>
 <details class="exact"><summary>정확히 말하면</summary><ul><li>FRR 이 RT 의 AS 번호를 무시하는 것은 <a href="https://docs.frrouting.org/en/latest/evpn.html" target="_blank" rel="noopener">FRR 문서</a>의 wildcard route target(<code class="nb" translate="no">*:VNI</code>) 설명과 일치한다. 이 비교 방식은 표준이 아니라 FRR 의 기능이므로, 다른 벤더의 스위치와 함께 쓰면 RT 를 수동으로 맞춰야 할 수 있다. 수동으로 설정한 RT 는 정확히 일치해야 한다(7절).</li><li>경로 4개 가운데 type-2 는 3개다. MAC 만 광고하는 것, IPv4 주소를 함께 광고하는 것, IPv6 link-local 주소를 함께 광고하는 것이다.</li><li>출력의 <code class="nb" translate="no">ET:8</code> 은 캡슐화 방식이 VXLAN 이라는 뜻이다.</li></ul></details>
 </section>
 <section id="wire" aria-labelledby="h-wire"><h2 id="h-wire">5. packet, MTU, ECN</h2>
-<p>두 서버의 ARP table 을 비우고 ping 을 한 번 보내면서, 두 서버와 두 ToR 이 송신하는 packet 을 캡처했다. 대괄호 안이 ToR 이 추가한 outer 헤더다. <code class="nb" translate="no">tor1:1</code> 은 tor1 의 첫 번째 포트(Ethernet0)를 뜻한다.</p>
+<p>두 서버의 ARP table 을 비우고 ping 을 한 번 보내면서, 두 서버와 두 ToR 이 송신하는 packet 을 캡처했다. 대괄호 안이 ToR 이 추가한 outer 헤더다. 크기는 캡처한 값이라 Ethernet 의 FCS 와 padding 은 포함되지 않는다. <code class="nb" translate="no">tor1:1</code> 은 tor1 의 첫 번째 포트(Ethernet0)를 뜻한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for h in tray1 tray2; do ip -n $h neigh flush dev inband; done; python3 evpnmsg.py data 4 tray1:3 tor1:1 tray2:3 tor2:1 &amp;
 sleep 1; ip netns exec tray1 ping -c 1 192.168.1.12 &gt; /dev/null; wait</b>
   0.000  tray1:3  ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
-  0.001  tor1:1   [10.0.0.31:36449 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 92 bytes] ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
-  0.001  tray2:3  ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
-  0.002  tor2:1   [10.0.0.32:38819 -&gt; 10.0.0.31, TOS 0x00, VNI 101, 92 bytes] ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
+  0.000  tor1:1   [10.0.0.31:48760 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 92 bytes] ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
+  0.002  tray2:3  ARP 192.168.1.12 is at aa:ca:87:39:8f:1e, to 8a:86:f3:e4:45:36, 42 bytes
+  0.003  tor2:1   [10.0.0.32:40348 -&gt; 10.0.0.31, TOS 0x00, VNI 101, 92 bytes] ARP 192.168.1.12 is at aa:ca:87:39:8f:1e, to 8a:86:f3:e4:45:36, 42 bytes
   0.003  tray1:3  ping request 192.168.1.11 -&gt; 192.168.1.12, 98 bytes
-  0.003  tor1:1   [10.0.0.31:36993 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 148 bytes] ping request 192.168.1.11 -&gt; 192.168.1.12, 98 bytes
-  0.004  tray2:3  ping answer 192.168.1.12 -&gt; 192.168.1.11, 98 bytes
-  0.004  tor2:1   [10.0.0.32:46248 -&gt; 10.0.0.31, TOS 0x00, VNI 101, 148 bytes] ping answer 192.168.1.12 -&gt; 192.168.1.11, 98 bytes</pre></div>
+  0.004  tor1:1   [10.0.0.31:36117 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 148 bytes] ping request 192.168.1.11 -&gt; 192.168.1.12, 98 bytes
+  0.005  tray2:3  ping answer 192.168.1.12 -&gt; 192.168.1.11, 98 bytes
+  0.005  tor2:1   [10.0.0.32:34555 -&gt; 10.0.0.31, TOS 0x00, VNI 101, 148 bytes] ping answer 192.168.1.12 -&gt; 192.168.1.11, 98 bytes</pre></div>
 <figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 258" role="img" aria-label="tor1 이 frame 앞에 Ethernet, IP, UDP, VXLAN 헤더 50 byte 를 추가하고 tor2 가 제거한다" style="min-width:780px"><defs><marker id="ah-w" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><line x1="122.0" y1="30.0" x2="216.0" y2="30.0" class="ar" marker-end="url(#ah-w)"/><line x1="322.0" y1="30.0" x2="416.0" y2="30.0" class="ar big" marker-end="url(#ah-w)"/><line x1="522.0" y1="30.0" x2="616.0" y2="30.0" class="ar big" marker-end="url(#ah-w)"/><line x1="722.0" y1="30.0" x2="816.0" y2="30.0" class="ar" marker-end="url(#ah-w)"/><rect x="20.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx node"/><text x="70.0" y="35.0" class="t tb keep" text-anchor="middle">tray1</text><rect x="220.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx ctl"/><text x="270.0" y="35.0" class="t tb keep" text-anchor="middle">tor1</text><rect x="420.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx task"/><text x="470.0" y="35.0" class="t tb keep" text-anchor="middle">core1</text><rect x="620.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx ctl"/><text x="670.0" y="35.0" class="t tb keep" text-anchor="middle">tor2</text><rect x="820.0" y="10.0" width="100.0" height="40.0" rx="6" class="bx node"/><text x="870.0" y="35.0" class="t tb keep" text-anchor="middle">tray2</text><rect x="142.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="170.0" y="100.0" class="tm sm tn" text-anchor="middle">98 byte</text><rect x="326.0" y="62" width="30" height="20" rx="3" class="cell c"/><rect x="358.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="370.0" y="100.0" class="tm sm tn" text-anchor="middle">148 byte</text><rect x="526.0" y="62" width="30" height="20" rx="3" class="cell c"/><rect x="558.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="570.0" y="100.0" class="tm sm tn" text-anchor="middle">148 byte</text><rect x="742.0" y="62" width="56" height="20" rx="3" class="cell b"/><text x="770.0" y="100.0" class="tm sm tn" text-anchor="middle">98 byte</text><text x="270.0" y="122.0" class="t sm" text-anchor="middle">encap</text><text x="670.0" y="122.0" class="t sm" text-anchor="middle">decap</text><text x="470.0" y="122.0" class="t sm" text-anchor="middle">outer IP 만 본다</text><rect x="27.0" y="172" width="130" height="76" rx="4" class="cell c"/><text x="92.0" y="191.0" class="t tb sm keep" text-anchor="middle">Ethernet  14</text><text x="92.0" y="213.0" class="t sm tn" text-anchor="middle">다음 스위치까지</text><rect x="161.0" y="172" width="130" height="76" rx="4" class="cell c"/><text x="226.0" y="191.0" class="t tb sm keep" text-anchor="middle">IP  20</text><text x="226.0" y="213.0" class="t sm tn" text-anchor="middle">10.0.0.31</text><text x="226.0" y="232.0" class="t sm tn" text-anchor="middle">→ 10.0.0.32</text><rect x="295.0" y="172" width="136" height="76" rx="4" class="cell c"/><text x="363.0" y="191.0" class="t tb sm keep" text-anchor="middle">UDP  8</text><text x="363.0" y="213.0" class="t sm tn" text-anchor="middle">source: flow 마다</text><text x="363.0" y="232.0" class="t sm tn" text-anchor="middle">→ 4789</text><rect x="435.0" y="172" width="96" height="76" rx="4" class="cell c"/><text x="483.0" y="191.0" class="t tb sm keep" text-anchor="middle">VXLAN  8</text><text x="483.0" y="213.0" class="t sm tn" text-anchor="middle">VNI 101</text><rect x="543.0" y="172" width="130" height="76" rx="4" class="cell b"/><text x="608.0" y="191.0" class="t tb sm keep" text-anchor="middle">Ethernet  14</text><text x="608.0" y="213.0" class="t sm tn" text-anchor="middle">tray1 MAC</text><text x="608.0" y="232.0" class="t sm tn" text-anchor="middle">→ tray2 MAC</text><rect x="677.0" y="172" width="136" height="76" rx="4" class="cell b"/><text x="745.0" y="191.0" class="t tb sm keep" text-anchor="middle">IP  20</text><text x="745.0" y="213.0" class="t sm tn" text-anchor="middle">192.168.1.11</text><text x="745.0" y="232.0" class="t sm tn" text-anchor="middle">→ 192.168.1.12</text><rect x="817.0" y="172" width="96" height="76" rx="4" class="cell b"/><text x="865.0" y="191.0" class="t tb sm keep" text-anchor="middle">ping  64</text><text x="865.0" y="213.0" class="t sm tn" text-anchor="middle">데이터</text><path d="M 27.0 164 L 27.0 158 L 531.0 158 L 531.0 164" class="ar"/><text x="279.0" y="150.0" class="t tb sm" text-anchor="middle">tor1 이 추가한 outer 헤더 50 byte</text><path d="M 543.0 164 L 543.0 158 L 913.0 158 L 913.0 164" class="ar"/><text x="728.0" y="150.0" class="t tb sm" text-anchor="middle">tray1 이 보낸 frame 그대로</text></svg></div><figcaption>그림 2. ping packet 하나의 전달 과정. ToR 이 서버의 Ethernet frame 전체를 IP packet 으로 캡슐화한다. core1 은 inner packet 을 참조하지 않는다. 숫자의 단위는 byte 다.</figcaption></figure>
-<p>42 byte 의 ARP 는 92 byte 로, 98 byte 의 ping 은 148 byte 로 송신됐다. 어느 packet 이든 <b>50 byte</b> 가 늘어난다. broadcast 로 보낸 ARP 는 ToR 사이에서 10.0.0.32 를 목적지로 하는 일반 unicast packet 이 됐다. VTEP 이 열 대라면 tor1 은 같은 ARP 를 아홉 개로 복제해서 보낸다. core 는 broadcast 를 처리할 필요가 없다.</p>
+<p>42 byte 의 ARP 는 92 byte 로, 98 byte 의 ping 은 148 byte 로 송신됐다. VLAN tag 가 없는 frame 과 IPv4 underlay 에서는 packet 마다 <b>50 byte</b> 가 늘어난다. 원래 frame 의 FCS 는 제외되고 ToR 이 새로 계산한다. broadcast 로 보낸 ARP 는 ToR 사이에서 10.0.0.32 를 목적지로 하는 일반 unicast packet 이 됐다. VTEP 이 열 대라면 tor1 은 같은 ARP 를 아홉 개로 복제해서 보낸다. core 는 broadcast 를 처리할 필요가 없다.</p>
 <h3>ECMP: flow 는 UDP source port 로 구분한다</h3>
-<p>core 에서 보이는 outer IP 는 항상 tor1 과 tor2 의 loopback 이다. IP 만으로 hash 를 계산하면 모든 트래픽이 링크 하나로 집중된다. 그래서 VTEP 은 inner 헤더의 hash 값을 outer UDP 의 source port 로 쓴다. 서버에서 flow 여섯 개를 보내 확인했다.</p>
-<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 evpnmsg.py udp 3 tor1:1 &amp; sleep 1; ./server.py flows 6; wait</b>
-  0.000  tor1:1   [10.0.0.31:40519 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40001 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.000  tor1:1   [10.0.0.31:44855 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40002 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.000  tor1:1   [10.0.0.31:45471 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40003 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.000  tor1:1   [10.0.0.31:45777 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40004 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.000  tor1:1   [10.0.0.31:35509 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40005 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.000  tor1:1   [10.0.0.31:42784 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40006 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes</pre></div>
-<p>flow 마다 source port 가 다르다. 스위치의 ECMP hash 에 source port 가 포함되어야 flow 가 여러 링크로 분산된다. packet spraying 처럼 hash 를 쓰지 않는 방식에는 해당하지 않는다.</p>
+<p>core 에서 보이는 outer IP 는 항상 tor1 과 tor2 의 loopback 이다. outer IP 만으로 hash 를 계산하면 두 ToR 사이의 트래픽이 모두 링크 하나로 집중된다. 그래서 VTEP 은 inner 헤더의 hash 값을 outer UDP 의 source port 로 쓴다. 서버에서 flow 네 개를 packet 두 개씩 보내 확인했다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>python3 evpnmsg.py udp 3 tor1:1 &amp; sleep 1; ./server.py flows 4; wait</b>
+  0.000  tor1:1   [10.0.0.31:44249 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40001 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:40287 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40002 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:44731 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40003 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:37625 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40004 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:44249 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40001 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:40287 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40002 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:44731 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40003 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
+  0.000  tor1:1   [10.0.0.31:37625 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40004 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes</pre></div>
+<p>source port 는 flow 마다 다르고, 같은 flow 의 두 packet 에서는 같다. outer 헤더로 ECMP hash 를 계산하는 스위치에서는, 두 VTEP 사이의 packet 이 IPv4 주소와 목적지 port 가 모두 같으므로 source port 가 hash 에 포함되어야 flow 가 여러 링크로 분산된다. inner 헤더까지 읽어 hash 에 쓸 수 있는 스위치도 있다(<a href="https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-3/Routing/Equal-Cost-Multipath-Load-Sharing/" target="_blank" rel="noopener">Cumulus Linux 문서</a>). 시험망의 ToR 에는 uplink 가 하나뿐이라 실제 분산은 측정하지 않았다.</p>
 <h3>MTU: ping 과 TCP 연결은 되는데 데이터가 전송되지 않는다</h3>
 <p>서버의 MTU 는 9000이다. 크기를 바꿔 가며 ping 을 보내고, TCP 로 100 byte 와 1 MB 를 보냈다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for n in 1504 1505 4028 9000; do echo &quot;IP packet of $n bytes: $(ip netns exec tray1 ping -M do -c 3 -i 0.3 -W 1 -q -s $((n - 28)) 192.168.1.12 | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done</b>
@@ -625,7 +677,7 @@ connected
 vtep-101: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500
 Interface MTU
 Ethernet0 9100</pre></div>
-<p>1504 byte 까지만 통과한다. TCP 는 연결이 수립되고 100 byte 도 도착하지만, 1 MB 는 8초 동안 <b>1 byte 도</b> 도착하지 않았다. 원인은 tor1 의 kernel 에 있는 VXLAN netdev <code class="nb" translate="no">vtep-101</code> 의 MTU 가 1500으로 설정된 것이다. tor1 은 packet 을 fragment 하지 않았고, 서버에 통지하지도 않았다. 같은 서브넷 안의 통신이라, 중간에 MTU 를 통지할 라우터가 없다. MTU 를 9050으로 올리면 모두 통과한다.</p>
+<p>1504 byte 까지만 통과한다. TCP 는 연결이 수립되고 100 byte 도 도착하지만, 1 MB 는 8초 동안 <b>1 byte 도</b> 도착하지 않았다. 원인은 tor1 의 kernel 에 있는 VXLAN netdev <code class="nb" translate="no">vtep-101</code> 의 MTU 가 1500으로 설정된 것이다. packet 은 VXLAN 으로 캡슐화되기 전에 bridge 에서 <code class="nb" translate="no">vtep-101</code> 로 나가는 단계에서 drop 됐고, 이 단계에는 서버에 MTU 를 통지하는 기능이 없다. 물리 포트의 MTU 는 이미 9100이므로 포트의 MTU 를 올려도 해결되지 않는다. <code class="nb" translate="no">vtep-101</code> 의 MTU 를 9050으로 올리면 모두 통과한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh mtu 9050
 for n in 1504 1505 4028 9000; do echo &quot;IP packet of $n bytes: $(ip netns exec tray1 ping -M do -c 3 -i 0.3 -W 1 -q -s $((n - 28)) 192.168.1.12 | grep -o &quot;[0-9]*% packet loss&quot;)&quot;; done
 ./server.py tcp 1000000</b>
@@ -634,58 +686,56 @@ IP packet of 1505 bytes: 0% packet loss
 IP packet of 4028 bytes: 0% packet loss
 IP packet of 9000 bytes: 0% packet loss
 connected
-1000000 of 1000000 bytes arrived within 1.2 s</pre></div>
-<p>실제 스위치에서는 물리 포트의 MTU 때문에 같은 문제가 생길 수 있다. SONiC 의 기본값 9100에서 50을 빼면 서버가 쓸 수 있는 크기는 9050이다. 서버의 MTU 9000은 문제가 없지만, <b>9100으로 올리면 큰 packet 만 drop 된다</b>(계산). 서브넷을 새로 만들 때는 9000 byte 의 ping 까지 확인해야 한다.</p>
+1000000 of 1000000 bytes arrived within 1.3 s</pre></div>
+<p>이와 별도로 underlay 의 경로에 있는 모든 포트의 MTU 도 50 byte 커야 한다. 실제 스위치에서는 이 값 때문에 같은 증상이 생길 수 있다. SONiC 의 기본값 9100에서 50을 빼면 서버가 쓸 수 있는 크기는 9050이다. 서버의 MTU 9000은 문제가 없지만, <b>9100으로 올리면 큰 packet 만 drop 된다</b>(계산). 서브넷을 새로 만들 때는 9000 byte 의 ping 까지 확인해야 한다.</p>
 <h3>ECN: outer 헤더 CE 마킹의 서버 전달 여부</h3>
-<p>storage 와 GPU 망의 RDMA 는 ECN 으로 전송 속도를 조절한다. 혼잡이 발생한 스위치는 packet 에 CE 를 마킹하는데, 캡슐화된 packet 에서는 outer 헤더에만 마킹할 수 있다. 이 마킹이 서버까지 전달되지 않으면 송신 측은 속도를 줄이지 않는다. core1 의 마킹을 모사해 outer 헤더에 CE 를 설정하고 확인했다. <code class="nb" translate="no">TOS</code> 의 마지막 두 bit 가 ECN 이고, 0x02 는 ECN 지원(ECT), 0x03 은 혼잡 발생(CE)을 뜻한다.</p>
-<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for m in off on; do [ $m = off ] || ./evpn.sh mark on; for tos in 0x02 0x00; do echo &quot;mark $m, server sends TOS $tos&quot;
+<p>RoCEv2 의 혼잡 제어인 DCQCN 은 ECN 으로 전송 속도를 조절한다. 수신 측 NIC 가 CE 를 확인하고 송신 측에 CNP 를 보내는 방식이다. 혼잡이 발생한 스위치는 packet 에 CE 를 마킹하는데, 캡슐화된 packet 에서는 outer 헤더에만 마킹할 수 있다. 이 마킹이 서버까지 전달되지 않으면 수신 측은 CNP 를 보내지 않는다. 여기서는 UDP packet 으로 tunnel 의 ECN 처리만 확인했고, CNP 나 전송 속도는 시험하지 않았다. core1 의 마킹을 모사해 outer 헤더에 CE 를 설정하고 확인했다. <code class="nb" translate="no">TOS</code> 의 앞쪽 여섯 bit 가 DSCP, 마지막 두 bit 가 ECN 이다. 서버가 보낸 0x6a 는 DSCP 26 에 ECN 지원(ECT)을, 0x68 은 DSCP 26 에 ECN 미지원을 뜻한다. 마지막 두 bit 가 모두 1이면 혼잡 발생(CE)이다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for m in off on; do [ $m = off ] || ./evpn.sh mark on; for tos in 0x6a 0x68; do echo &quot;mark $m, server sends TOS $tos&quot;
   python3 evpnmsg.py udp 3 tor1:1 core1:2 tor2:3 &amp; sleep 1; ./server.py ecn $tos; wait; done; done; ./evpn.sh mark off</b>
-mark off, server sends TOS 0x02
-  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
-  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
-  0.002  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
-mark off, server sends TOS 0x00
-  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.001  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-mark on, server sends TOS 0x02
-  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
-  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x03, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x02, 106 bytes
-  0.001  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x03, 106 bytes
-mark on, server sends TOS 0x00
-  0.000  tor1:1   [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes
-  0.001  core1:2  [10.0.0.31:44394 -&gt; 10.0.0.32, TOS 0x03, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x00, 106 bytes</pre></div>
-<p>위의 두 번은 마킹이 없을 때, 아래 두 번은 마킹이 있을 때의 결과다. 셋째 결과에서 inner 헤더의 0x02 가 tray2 에 도착할 때는 0x03 으로 바뀌었다. tor2 가 decap 하면서 outer 헤더의 CE 를 inner 헤더로 복사한 것이다. 넷째 packet 은 도착하지 않았다. ECN 을 지원하지 않는 packet 에 CE 가 마킹되면 혼잡을 통지할 방법이 없으므로, <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">표준</a>에는 drop 하도록 되어 있다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>50 byte 는 Ethernet 14, IPv4 20, UDP 8, VXLAN 8 이다. underlay 가 IPv6 이면 70 byte 다. MTU 에는 Ethernet 헤더가 포함되지 않으므로, inner IP packet 9000 byte 는 outer IP packet 9050 byte 가 된다(inner Ethernet 14 + VXLAN 8 + UDP 8 + IP 20).</li><li>1500이 아니라 1504 byte 까지 통과한 것은 kernel 이 VLAN tag 4 byte 만큼 여유를 두기 때문으로 보인다. 확인하지는 않았다.</li><li>fragmentation 을 하지 않는 것과 source port 를 inner 헤더로 계산하는 것은 <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348</a> 4.3절과 5절, ECN 은 <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">RFC 6040</a> 4.2절에 있다. RFC 에서는 source port 로 49152–65535 를 권장하지만 Linux kernel 은 별도의 범위에서 선택한다. <a href="https://github.com/sonic-net/sonic-buildimage/issues/28143" target="_blank" rel="noopener">sonic-buildimage #28143</a> 에는 source port 가 달라도 VXLAN packet 이 ECMP 의 한 포트로만 나간 Broadcom 스위치의 사례가 있다.</li><li>이 절에서는 모든 packet 을 Linux kernel 이 처리했다. 실제 스위치에서는 ASIC 이 처리하므로, source port 와 ECN 은 해당 장비에서 다시 확인해야 한다. 이 시험 환경에서 DSCP 는 outer 헤더로 복사되지 않았다. 스위치가 outer 헤더로 QoS queue 를 정한다면 DSCP 도 확인해야 한다.</li></ul></details>
+mark off, server sends TOS 0x6a
+  0.000  tor1:1   [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x6a, 106 bytes
+  0.003  core1:2  [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x6a, 106 bytes
+  0.004  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x6a, 106 bytes
+mark off, server sends TOS 0x68
+  0.000  tor1:1   [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x68, 106 bytes
+  0.001  core1:2  [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x68, 106 bytes
+  0.001  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x68, 106 bytes
+mark on, server sends TOS 0x6a
+  0.000  tor1:1   [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x02, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x6a, 106 bytes
+  0.001  core1:2  [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x03, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x6a, 106 bytes
+  0.002  tor2:3   UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x6b, 106 bytes
+mark on, server sends TOS 0x68
+  0.000  tor1:1   [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x68, 106 bytes
+  0.001  core1:2  [10.0.0.31:33519 -&gt; 10.0.0.32, TOS 0x03, VNI 101, 156 bytes] UDP 192.168.1.11:40000 -&gt; 192.168.1.12:4791, TOS 0x68, 106 bytes</pre></div>
+<p>위의 두 번은 마킹이 없을 때, 아래 두 번은 마킹이 있을 때의 결과다. 셋째 결과에서 inner 헤더의 0x6a 가 tray2 에 도착할 때는 0x6b 로 바뀌었다. tor2 가 decap 하면서 outer 헤더의 CE 를 inner 헤더로 복사한 것이다. 넷째 packet 은 도착하지 않았다. ECN 을 지원하지 않는 packet 에 CE 마킹이 있는 것은 정상적인 스위치에서는 생기지 않는 조합이다. <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">표준</a>에는 이런 packet 을 drop 하도록 되어 있고, kernel 도 그렇게 동작했다. <b>DSCP 는 outer 헤더로 복사되지 않았다.</b> inner 의 DSCP 는 26인데 outer 는 0이다. 스위치가 outer 헤더의 DSCP 로 queue 를 정한다면 RDMA packet 은 PFC 와 ECN 을 설정한 lossless queue 가 아니라 기본 queue 로 들어간다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>50 byte 는 Ethernet 14, IPv4 20, UDP 8, VXLAN 8 이다. underlay 가 IPv6 이면 70 byte 이고, VLAN tag 가 있으면 4 byte 가 더해진다. MTU 에는 Ethernet 헤더가 포함되지 않으므로, inner IP packet 9000 byte 는 outer IP packet 9050 byte 가 된다(inner Ethernet 14 + VXLAN 8 + UDP 8 + IP 20).</li><li>1500이 아니라 1504 byte 까지 통과한 이유는 kernel 의 <a href="https://github.com/torvalds/linux/blob/v6.12/include/linux/netdevice.h" target="_blank" rel="noopener">소스</a>에 있다. bridge 는 frame 의 크기를 MTU + Ethernet 헤더 14 + VLAN tag 4 와 비교하므로, tag 가 없는 frame 에서는 4 byte 가 남는다. 이와 달리 underlay 의 MTU 가 부족할 때는 VXLAN tunnel 이 ICMP 를 생성해 서버에 통지할 수 있다(<a href="https://github.com/torvalds/linux/blob/v6.12/net/ipv4/ip_tunnel_core.c" target="_blank" rel="noopener">소스</a>). 이 경우는 시험하지 않았다.</li><li>fragmentation 을 하지 않는 것과 source port 를 inner 헤더로 계산하는 것은 <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348</a> 4.3절과 5절, ECN 은 <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">RFC 6040</a> 4.2절에 있다. RFC 에서는 source port 로 49152–65535 를 권장하지만 Linux kernel 은 별도의 범위에서 선택한다. <a href="https://github.com/sonic-net/sonic-buildimage/issues/28143" target="_blank" rel="noopener">sonic-buildimage #28143</a> 에는 source port 가 달라도 VXLAN packet 이 ECMP 의 한 포트로만 나간 Broadcom 스위치의 사례가 있다.</li><li>이 절에서는 모든 packet 을 Linux kernel 이 처리했다. 실제 스위치에서는 ASIC 이 처리하므로 source port, ECN, DSCP 의 처리는 해당 장비에서 다시 확인해야 한다. SAI 에는 tunnel 의 DSCP 를 inner 헤더에서 복사할지(uniform), 고정값을 쓸지(pipe) 정하는 속성이 있다. SONiC 202611 의 <a href="https://github.com/sonic-net/sonic-swss/blob/202611/orchagent/vxlanorch.cpp" target="_blank" rel="noopener">orchagent</a> 는 이 속성을 지정하지 않으므로 SAI 의 기본값인 uniform 이 적용된다.</li></ul></details>
 </section>
 <section id="order" aria-labelledby="h-order"><h2 id="h-order">6. EVPN 활성화 순서와 SONiC 내부 동작</h2>
 <p>EVPN 을 비활성화했다가 운영 중인 BGP 세션에 다시 활성화했다. 그동안 tor1 과 core1 사이의 BGP 메시지를 캡처하고, 같은 링크를 지나는 tray1 과 stor1 사이의 storage 트래픽을 10 ms 마다 확인했다. storage 는 EVPN 을 쓰지 않는 네트워크다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65031&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;no neighbor Ethernet0 activate&quot;&#x27;; sleep 15
 python3 evpnmsg.py bgp 14 tor1:1 core1:1 &gt; run/start &amp; ./server.py gap 13 tray1 100.127.1.0 100.127.2.0 &amp;
 sleep 3; date +%s.%N &gt; run/t0; ./lab.sh sh tor1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65031&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;neighbor Ethernet0 activate&quot;&#x27;; wait; grep -vE &quot;path (65040 65031|65031 65040)&quot; run/start     # without the routes that go back to where they came from</b>
-lost 297 of 1270, longest silence 3.28 s
- -2.925  core1:1  ping answers start
-  0.746  tor1:1   NOTIFICATION 6/6
-  0.746  tor1:1   NOTIFICATION 6/6
-  0.815  core1:1  ping answers stop
-  2.759  core1:1  OPEN, with EVPN
-  2.760  tor1:1   OPEN, with EVPN
-  2.761  tor1:1   OPEN, with EVPN
-  2.761  tor1:1   NOTIFICATION 6/7
-  2.762  core1:1  OPEN, with EVPN
-  2.762  core1:1  NOTIFICATION 6/7
-  3.913  tor1:1   UPDATE end of the EVPN routes
-  3.913  tor1:1   UPDATE type-2 26:07:84:c8:0c:12 (MAC only), VNI 101, next hop 10.0.0.31, RT 65031:101, AS path 65031
-  3.913  tor1:1   UPDATE type-2 26:07:84:c8:0c:12 192.168.1.11, VNI 101, next hop 10.0.0.31, RT 65031:101, AS path 65031
-  3.913  tor1:1   UPDATE type-3 VTEP 10.0.0.31, next hop 10.0.0.31, RT 65031:101, AS path 65031
-  3.964  core1:1  UPDATE end of the EVPN routes
-  3.964  core1:1  UPDATE type-2 76:60:d5:bf:1b:5b (MAC only), VNI 101, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
-  3.964  core1:1  UPDATE type-2 76:60:d5:bf:1b:5b 192.168.1.12, VNI 101, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
-  3.964  core1:1  UPDATE type-3 VTEP 10.0.0.32, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
-  4.099  core1:1  ping answers start
- 10.025  core1:1  ping answers stop</pre></div>
-<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 426" role="img" aria-label="NOTIFICATION 으로 세션이 종료되고, OPEN 에서 EVPN 을 협상한 뒤 type-3 와 type-2 경로를 교환한다" style="min-width:780px"><defs><marker id="ah-s" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="250.0" y="20.0" class="t tb keep" text-anchor="middle">tor1</text><text x="250.0" y="38.0" class="tm keep" text-anchor="middle">AS 65031</text><line x1="250" y1="46" x2="250" y2="418" class="life"/><text x="570.0" y="20.0" class="t tb keep" text-anchor="middle">core1</text><text x="570.0" y="38.0" class="tm keep" text-anchor="middle">AS 65040</text><line x1="570" y1="46" x2="570" y2="418" class="life"/><text x="838.0" y="20.0" class="t tb keep" text-anchor="middle">storage 트래픽</text><text x="838.0" y="38.0" class="tm keep" text-anchor="middle">tray1 ↔ stor1</text><line x1="838" y1="46" x2="838" y2="418" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 세션을 종료한다: address family 는 세션을 수립할 때 협상한다</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0.75 s</text><line x1="254.0" y1="111.0" x2="566.0" y2="111.0" class="ar" marker-end="url(#ah-s)"/><rect x="347.2" y="93.0" width="125.5" height="14" class="bg"/><text x="410.0" y="104.0" class="t" text-anchor="middle">NOTIFICATION 6/6</text><rect x="330.8" y="115.0" width="158.4" height="14" class="bg"/><text x="410.0" y="126.0" class="tm sm" text-anchor="middle">Other Configuration Change</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">0.81 s</text><rect x="752.0" y="137.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="838.0" y="153.0" class="t" text-anchor="middle">중단</text><text x="838.0" y="169.0" class="tm sm" text-anchor="middle">storage 경로도 삭제된다</text><rect x="8" y="180" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="194.0" class="t tb sm keep" text-anchor="start">2. 세션을 다시 수립한다</text><text x="14.0" y="233.0" class="t tn" text-anchor="start">2.76 s</text><line x1="254.0" y1="229.0" x2="566.0" y2="229.0" class="ar" marker-end="url(#ah-s)"/><rect x="347.1" y="211.0" width="125.8" height="14" class="bg"/><text x="410.0" y="222.0" class="t" text-anchor="middle">OPEN: IPv4 와 EVPN</text><rect x="333.6" y="233.0" width="152.8" height="14" class="bg"/><text x="410.0" y="244.0" class="tm sm" text-anchor="middle">core1 도 같은 OPEN 을 보낸다</text><rect x="8" y="252" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="266.0" class="t tb sm keep" text-anchor="start">3. EVPN 경로를 교환한다</text><text x="14.0" y="305.0" class="t tn" text-anchor="start">3.91 s</text><line x1="254.0" y1="301.0" x2="566.0" y2="301.0" class="ar" marker-end="url(#ah-s)"/><rect x="337.6" y="283.0" width="144.9" height="14" class="bg"/><text x="410.0" y="294.0" class="t" text-anchor="middle">tor1 의 type-3 와 type-2</text><rect x="355.1" y="305.0" width="109.8" height="14" class="bg"/><text x="410.0" y="316.0" class="tm sm" text-anchor="middle">next hop 10.0.0.31</text><text x="14.0" y="351.0" class="t tn" text-anchor="start">3.96 s</text><line x1="566.0" y1="347.0" x2="254.0" y2="347.0" class="ar" marker-end="url(#ah-s)"/><rect x="337.6" y="329.0" width="144.9" height="14" class="bg"/><text x="410.0" y="340.0" class="t" text-anchor="middle">tor2 의 type-3 와 type-2</text><rect x="331.9" y="351.0" width="156.2" height="14" class="bg"/><text x="410.0" y="362.0" class="tm sm" text-anchor="middle">next hop 은 10.0.0.32 그대로</text><text x="14.0" y="397.0" class="t tn" text-anchor="start">4.10 s</text><rect x="752.0" y="373.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="838.0" y="397.0" class="t" text-anchor="middle">복구</text></svg></div><figcaption>그림 3. 운영 중인 BGP 세션에 EVPN 을 추가할 때의 순서. 링크에서 캡처한 기록이고, 시간은 명령을 실행한 시점부터 계산했다.</figcaption></figure>
-<p>storage 트래픽이 3.3초 동안 중단됐다. BGP 에서 사용할 address family 는 세션을 수립할 때 <a href="https://www.rfc-editor.org/rfc/rfc4760" target="_blank" rel="noopener">OPEN 메시지로 협상</a>한다. 그래서 address family 를 추가하면 세션을 종료하고 다시 수립하며, 그동안 IPv4 경로도 함께 삭제된다. <b>운영 중인 망에 EVPN 을 추가하는 작업은 maintenance window 에 해야 한다.</b> 망을 구축할 때 활성화해 두면 이 작업이 필요 없다. NVIDIA 의 설정처럼 EVPN 용 세션을 loopback 사이에 별도로 수립하면 IPv4 세션을 유지할 수 있을 것으로 보지만, 시험하지는 않았다.</p>
+293 of 1300 without an answer, longest gap 3.29 s
+ -2.958  core1:1  storage answers start
+  0.692  tor1:1   NOTIFICATION 6/6
+  0.692  tor1:1   NOTIFICATION 6/6
+  0.758  core1:1  storage answers stop
+  2.707  core1:1  OPEN, with EVPN
+  2.708  tor1:1   OPEN, with EVPN
+  2.708  tor1:1   OPEN, with EVPN
+  2.709  tor1:1   NOTIFICATION 6/7
+  3.860  tor1:1   UPDATE type-2 8a:86:f3:e4:45:36 (MAC only), VNI 101, next hop 10.0.0.31, RT 65031:101, AS path 65031
+  3.860  tor1:1   UPDATE type-2 8a:86:f3:e4:45:36 192.168.1.11, VNI 101, next hop 10.0.0.31, RT 65031:101, AS path 65031
+  3.860  tor1:1   UPDATE type-3 VTEP 10.0.0.31, next hop 10.0.0.31, RT 65031:101, AS path 65031
+  3.860  tor1:1   UPDATE end of the EVPN routes
+  3.910  core1:1  UPDATE type-2 aa:ca:87:39:8f:1e (MAC only), VNI 101, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
+  3.910  core1:1  UPDATE type-2 aa:ca:87:39:8f:1e 192.168.1.12, VNI 101, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
+  3.910  core1:1  UPDATE type-3 VTEP 10.0.0.32, next hop 10.0.0.32, RT 65032:101, AS path 65040 65032
+  3.910  core1:1  UPDATE end of the EVPN routes
+  4.047  core1:1  storage answers start
+ 10.364  core1:1  storage answers stop</pre></div>
+<figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 426" role="img" aria-label="NOTIFICATION 으로 세션이 종료되고, OPEN 에서 EVPN 을 협상한 뒤 type-3 와 type-2 경로를 교환한다" style="min-width:780px"><defs><marker id="ah-s" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><text x="250.0" y="20.0" class="t tb keep" text-anchor="middle">tor1</text><text x="250.0" y="38.0" class="tm keep" text-anchor="middle">AS 65031</text><line x1="250" y1="46" x2="250" y2="418" class="life"/><text x="570.0" y="20.0" class="t tb keep" text-anchor="middle">core1</text><text x="570.0" y="38.0" class="tm keep" text-anchor="middle">AS 65040</text><line x1="570" y1="46" x2="570" y2="418" class="life"/><text x="838.0" y="20.0" class="t tb keep" text-anchor="middle">storage 트래픽</text><text x="838.0" y="38.0" class="tm keep" text-anchor="middle">tray1 ↔ stor1</text><line x1="838" y1="46" x2="838" y2="418" class="life"/><rect x="8" y="62" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="76.0" class="t tb sm keep" text-anchor="start">1. 세션을 종료한다: address family 는 세션을 수립할 때 협상한다</text><text x="14.0" y="115.0" class="t tn" text-anchor="start">0.69 s</text><line x1="254.0" y1="111.0" x2="566.0" y2="111.0" class="ar" marker-end="url(#ah-s)"/><rect x="347.2" y="93.0" width="125.5" height="14" class="bg"/><text x="410.0" y="104.0" class="t" text-anchor="middle">NOTIFICATION 6/6</text><rect x="330.8" y="115.0" width="158.4" height="14" class="bg"/><text x="410.0" y="126.0" class="tm sm" text-anchor="middle">Other Configuration Change</text><text x="14.0" y="161.0" class="t tn" text-anchor="start">0.76 s</text><rect x="752.0" y="137.0" width="172.0" height="40.0" rx="6" class="bx node"/><text x="838.0" y="153.0" class="t" text-anchor="middle">중단</text><text x="838.0" y="169.0" class="tm sm" text-anchor="middle">storage 경로도 삭제된다</text><rect x="8" y="180" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="194.0" class="t tb sm keep" text-anchor="start">2. 세션을 다시 수립한다</text><text x="14.0" y="233.0" class="t tn" text-anchor="start">2.71 s</text><line x1="254.0" y1="229.0" x2="566.0" y2="229.0" class="ar" marker-end="url(#ah-s)"/><rect x="347.1" y="211.0" width="125.8" height="14" class="bg"/><text x="410.0" y="222.0" class="t" text-anchor="middle">OPEN: IPv4 와 EVPN</text><rect x="333.6" y="233.0" width="152.8" height="14" class="bg"/><text x="410.0" y="244.0" class="tm sm" text-anchor="middle">core1 도 같은 OPEN 을 보낸다</text><rect x="8" y="252" width="924" height="20" rx="4" class="bx inner"/><text x="16.0" y="266.0" class="t tb sm keep" text-anchor="start">3. EVPN 경로를 교환한다</text><text x="14.0" y="305.0" class="t tn" text-anchor="start">3.86 s</text><line x1="254.0" y1="301.0" x2="566.0" y2="301.0" class="ar" marker-end="url(#ah-s)"/><rect x="337.6" y="283.0" width="144.9" height="14" class="bg"/><text x="410.0" y="294.0" class="t" text-anchor="middle">tor1 의 type-3 와 type-2</text><rect x="355.1" y="305.0" width="109.8" height="14" class="bg"/><text x="410.0" y="316.0" class="tm sm" text-anchor="middle">next hop 10.0.0.31</text><text x="14.0" y="351.0" class="t tn" text-anchor="start">3.91 s</text><line x1="566.0" y1="347.0" x2="254.0" y2="347.0" class="ar" marker-end="url(#ah-s)"/><rect x="337.6" y="329.0" width="144.9" height="14" class="bg"/><text x="410.0" y="340.0" class="t" text-anchor="middle">tor2 의 type-3 와 type-2</text><rect x="331.9" y="351.0" width="156.2" height="14" class="bg"/><text x="410.0" y="362.0" class="tm sm" text-anchor="middle">next hop 은 10.0.0.32 그대로</text><text x="14.0" y="397.0" class="t tn" text-anchor="start">4.05 s</text><rect x="752.0" y="373.0" width="172.0" height="40.0" rx="6" class="bx ctl"/><text x="838.0" y="397.0" class="t" text-anchor="middle">복구</text></svg></div><figcaption>그림 3. 운영 중인 BGP 세션에 EVPN 을 추가할 때의 순서. 링크에서 캡처한 기록이고, 시간은 명령을 실행한 시점부터 계산했다.</figcaption></figure>
+<p>storage 트래픽이 3.3초 동안 중단됐다. BGP 에서 사용할 address family 는 세션을 수립할 때 <a href="https://www.rfc-editor.org/rfc/rfc4760" target="_blank" rel="noopener">OPEN 메시지로 협상</a>한다. FRR 은 address family 가 추가되면 세션을 종료하고 다시 수립하며, graceful restart 를 설정하지 않은 이 구성에서는 그동안 이 세션의 IPv4 경로도 쓰지 못한다. 기준망의 ToR 에는 uplink 가 하나뿐이라 storage 의 경로가 모두 없어졌다. uplink 가 여럿이면 세션 하나씩 순서대로 추가해 다른 uplink 로 트래픽을 유지할 수 있다(시험하지 않았다). 어느 경우든 <b>운영 중인 망에 EVPN 을 추가하는 작업은 maintenance window 에 하는 것이 안전하다.</b> 망을 구축할 때 활성화해 두면 이 작업이 필요 없다. NVIDIA 의 설정처럼 EVPN 용 세션을 loopback 사이에 별도로 수립하면 IPv4 세션을 유지할 수 있을 것으로 보지만, 시험하지는 않았다.</p>
 <p>캡처한 메시지에서 next hop 은 바뀌지 않았다. core1 이 tor2 의 경로를 tor1 에 광고하면서 AS path 에는 65040을 추가했지만, next hop 은 10.0.0.32 그대로 두었다. 일반 eBGP 에서는 경로를 광고하는 라우터가 next hop 을 자신의 주소로 바꾼다. EVPN 에서는 바꾸면 안 된다(7절).</p>
 <h3>받은 경로가 ASIC 에 반영되기까지</h3>
 <p>SONiC 명령의 출력과 APPL_DB, ASIC_DB 의 값이다.</p>
@@ -700,20 +750,20 @@ Total count : 1
 +---------+-------------------+--------------+-------+---------+
 | VLAN    | MAC               | RemoteVTEP   |   VNI | Type    |
 +=========+===================+==============+=======+=========+
-| Vlan101 | 76:60:d5:bf:1b:5b | 10.0.0.32    |   101 | dynamic |
+| Vlan101 | aa:ca:87:39:8f:1e | 10.0.0.32    |   101 | dynamic |
 +---------+-------------------+--------------+-------+---------+
 Total count : 1
 <span class="pr">pc# </span><b>./lab.sh sh tor1 &#x27;for k in $(sonic-db-cli APPL_DB KEYS &quot;VXLAN_[RF]*&quot;); do echo $k; sonic-db-cli APPL_DB HGETALL $k; done&#x27;
 ./evpn.sh asic tor1</b>
-VXLAN_FDB_TABLE:Vlan101:76:60:d5:bf:1b:5b
-{&#x27;remote_vtep&#x27;: &#x27;10.0.0.32&#x27;, &#x27;type&#x27;: &#x27;dynamic&#x27;, &#x27;vni&#x27;: &#x27;101&#x27;}
 VXLAN_REMOTE_VNI_TABLE:Vlan101:10.0.0.32
 {&#x27;vni&#x27;: &#x27;101&#x27;}
+VXLAN_FDB_TABLE:Vlan101:aa:ca:87:39:8f:1e
+{&#x27;remote_vtep&#x27;: &#x27;10.0.0.32&#x27;, &#x27;type&#x27;: &#x27;dynamic&#x27;, &#x27;vni&#x27;: &#x27;101&#x27;}
 tunnels to other VTEPs: 1 10.0.0.32
-remote MAC addresses:   1 76:60:D5:BF:1B:5B behind 10.0.0.32</pre></div>
+remote MAC addresses:   1 AA:CA:87:39:8F:1E behind 10.0.0.32</pre></div>
 <figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 292" role="img" aria-label="bgpd, zebra, kernel, fdbsyncd, orchagent 를 거쳐 ASIC 에 tunnel 과 remote MAC 이 설정된다" style="min-width:780px"><defs><marker id="ah-i" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="8.0" y="8.0" width="924.0" height="178.0" rx="6" class="bx inner"/><text x="20.0" y="28.0" class="t sm keep" text-anchor="start">tor1 의 CPU</text><rect x="22.0" y="52.0" width="140.0" height="60.0" rx="6" class="bx ctl"/><text x="92.0" y="77.0" class="t tb keep" text-anchor="middle">bgpd</text><text x="92.0" y="98.0" class="t sm tn" text-anchor="middle">type-2, type-3</text><rect x="192.0" y="52.0" width="140.0" height="60.0" rx="6" class="bx ctl"/><text x="262.0" y="77.0" class="t tb keep" text-anchor="middle">zebra</text><text x="262.0" y="98.0" class="t sm tn" text-anchor="middle">VNI 101 의 경로</text><rect x="362.0" y="52.0" width="140.0" height="60.0" rx="6" class="bx node"/><text x="432.0" y="77.0" class="t tb keep" text-anchor="middle">Linux kernel</text><text x="432.0" y="98.0" class="t sm tn" text-anchor="middle">vtep-101</text><rect x="541.0" y="52.0" width="150.0" height="60.0" rx="6" class="bx ctl"/><text x="616.0" y="77.0" class="t tb keep" text-anchor="middle">fdbsyncd</text><text x="616.0" y="98.0" class="t sm tn" text-anchor="middle">APPL_DB</text><rect x="730.0" y="52.0" width="176.0" height="60.0" rx="6" class="bx ctl"/><text x="818.0" y="77.0" class="t tb keep" text-anchor="middle">orchagent, syncd</text><text x="818.0" y="98.0" class="t sm tn" text-anchor="middle">ASIC_DB</text><line x1="164.0" y1="82.0" x2="189.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><line x1="334.0" y1="82.0" x2="359.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><line x1="504.0" y1="82.0" x2="538.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><line x1="693.0" y1="82.0" x2="727.0" y2="82.0" class="ar" marker-end="url(#ah-i)"/><rect x="376.0" y="136.0" width="364.0" height="40.0" rx="6" class="bx none2"/><text x="558.0" y="161.0" class="t sm" text-anchor="middle">NVO 가 없으면 다음 단계로 전달되지 않는다 (7절)</text><path d="M 710 136 L 710 88" class="ar dash" marker-end="url(#ah-i)"/><rect x="8.0" y="232.0" width="924.0" height="52.0" rx="6" class="bx task"/><text x="20.0" y="263.0" class="t tb keep" text-anchor="start">ASIC</text><path d="M 818 112 L 818 228" class="ar" marker-end="url(#ah-i)"/><text x="806.0" y="214.0" class="t sm" text-anchor="end">tunnel 10.0.0.32, remote MAC</text><text x="470.0" y="263.0" class="t sm" text-anchor="middle">실제 스위치에서는 ASIC 이 packet 을 forwarding 한다. 시험 환경의 스위치에서는 kernel 이 한다</text></svg></div><figcaption>그림 4. EVPN 으로 받은 경로가 ASIC 에 반영되기까지. 스위치에 직접 연결된 서버의 MAC 은 반대 방향으로 전달되어 type-2 경로가 된다.</figcaption></figure>
-<p>APPL_DB 의 두 항목이 type-3 와 type-2 에 해당한다. orchagent 는 이 항목을 읽어 ASIC 에 tunnel 하나와 remote MAC 하나를 생성한다. ASIC 에 전달된 값은 ASIC_DB 에 있고, <code class="nb" translate="no">evpn.sh asic</code> 으로 그 개수를 확인할 수 있다. <b>vtysh 와 <code class="nb" translate="no">show vxlan</code> 의 출력은 중간 단계의 정보다. ASIC 까지 전달됐는지는 ASIC_DB 에서 확인해야 한다.</b></p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li><code class="nb" translate="no">show vxlan remotevtep</code> 에 <code class="nb" translate="no">oper_down</code> 으로 나오는 것은 가상 스위치의 한계다. tunnel 의 상태를 통지하는 ASIC 이 없어서 초깃값이 그대로 남는다. 통신은 정상이다.</li><li>그림 4의 과정은 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">SONiC 의 EVPN 설계 문서</a>와 이 이미지의 소스에서 확인했다. 2026년 11월에 MAC 을 kernel 대신 fpmsyncd 로 전달하는 방식이 추가됐지만 이 이미지의 기본값은 kernel 이다.</li><li>캡처 결과에서 <code class="nb" translate="no">(MAC only)</code> 는 MAC 만 광고하는 type-2 다. IPv6 link-local 주소의 type-2 와, core1 이 경로를 보낸 ToR 에 다시 보내는 UPDATE 는 표시하지 않았다. OPEN 이 여러 번 나온 것은 양쪽에서 동시에 TCP 연결을 시도했기 때문이고, 중복된 연결은 NOTIFICATION 6/7(connection collision)로 종료했다. 6/6 은 tor1 이 실제로 두 번 보냈다. 이유는 확인하지 않았다. 마지막 줄은 시험이 끝나 ping 을 멈춘 것이다.</li></ul></details>
+<p>APPL_DB 의 두 항목이 type-3 와 type-2 에 해당한다. orchagent 는 이 항목을 읽어 tunnel 하나와 remote MAC 하나를 생성하도록 syncd 에 요청한다. 요청한 값은 ASIC_DB 에 있고, <code class="nb" translate="no">evpn.sh asic</code> 으로 그 개수를 확인할 수 있다. <code class="nb" translate="no">show vxlan remotevtep</code> 은 STATE_DB, <code class="nb" translate="no">show vxlan remotemac</code> 은 APPL_DB 의 값을 출력한다. <b>ASIC_DB 도 ASIC 에서 읽은 값이 아니라 SONiC 이 ASIC 에 요청한 상태다.</b> 실제 스위치에서는 syncd 의 오류 로그와 실제 트래픽까지 확인해야 한다. ASIC 에 따라서는 remote VTEP 마다 tunnel 을 만들지 않고 하나를 공유하므로, 이때는 <code class="nb" translate="no">remotevtep</code> 이 비어 있어도 정상일 수 있다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li><code class="nb" translate="no">show vxlan remotevtep</code> 에 <code class="nb" translate="no">oper_down</code> 으로 나오는 것은 가상 스위치의 한계다. tunnel 의 상태를 통지하는 ASIC 이 없어서 초깃값이 그대로 남는다. 통신은 정상이다.</li><li>그림 4의 과정은 <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">SONiC 의 EVPN 설계 문서</a>와 이 이미지의 소스에서 확인했다. 2026년 11월에 MAC 을 kernel 대신 fpmsyncd 로 전달하는 방식이 추가됐지만 이 이미지의 기본값은 kernel 이다.</li><li>캡처 결과에서 <code class="nb" translate="no">(MAC only)</code> 는 MAC 만 광고하는 type-2 다. IPv6 link-local 주소의 type-2 와, core1 이 경로를 보낸 ToR 에 다시 보내는 UPDATE 는 표시하지 않았다. OPEN 이 여러 번 나온 것은 양쪽에서 동시에 TCP 연결을 시도했기 때문이고, 중복된 연결은 NOTIFICATION 6/7(connection collision)로 종료했다. 6/6 은 tor1 이 실제로 두 번 보냈다. FRR 10.7.1 의 <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgpd.c" target="_blank" rel="noopener">소스</a>에서도 address family 를 추가하는 함수(peer_activate_af)가 이 통지를 두 번 호출한다. 마지막 줄은 시험이 끝나 ping 을 멈춘 것이다.</li></ul></details>
 </section>
 <section id="harm" aria-labelledby="h-harm"><h2 id="h-harm">7. ping 이나 show 명령어 하나로 진단할 수 없는 장애</h2>
 <h3>설정 순서: MAC 은 보이는데 ASIC 에는 없다</h3>
@@ -733,57 +783,65 @@ Total count : 0
 +---------+-------------------+--------------+-------+---------+
 | VLAN    | MAC               | RemoteVTEP   |   VNI | Type    |
 +=========+===================+==============+=======+=========+
-| Vlan101 | 26:07:84:c8:0c:12 | 10.0.0.31    |   101 | dynamic |
+| Vlan101 | 8a:86:f3:e4:45:36 | 10.0.0.31    |   101 | dynamic |
 +---------+-------------------+--------------+-------+---------+
 Total count : 1</pre></div>
-<p>ping 은 손실 없이 성공한다. 그런데 ASIC 에 전달된 tunnel 과 MAC 은 0개다. 통신이 되는 것은 시험 환경의 스위치에서 kernel 이 packet 을 forwarding 하기 때문이다. <b>ASIC 이 forwarding 하는 실제 스위치라면 이 상태에서 통신이 되지 않을 것이다.</b> 두 명령의 출력을 비교하면 이 장애를 찾을 수 있다. <code class="nb" translate="no">remotemac</code> 에는 remote MAC 이 있는데 <code class="nb" translate="no">remotevtep</code> 은 비어 있다.</p>
-<p>EVPN 경로를 다시 받으면 해결된다.</p>
+<p>ping 은 손실 없이 성공한다. 그런데 ASIC_DB 에 있는 tunnel 과 MAC 은 0개다. 통신이 되는 것은 시험 환경의 스위치에서 kernel 이 packet 을 forwarding 하기 때문이다. <b>ASIC 이 forwarding 하는 실제 스위치라면 이 상태에서 통신이 되지 않을 것으로 보인다.</b> remote VTEP 마다 tunnel 을 만드는 스위치에서는 두 명령의 출력을 비교하면 이 장애를 찾을 수 있다. <code class="nb" translate="no">remotemac</code> 에는 remote MAC 이 있는데 <code class="nb" translate="no">remotevtep</code> 은 비어 있다.</p>
+<p>EVPN 경로를 다시 받으면 해결된다. 아래 명령은 EVPN 을 쓰는 BGP 세션을 모두 끊었다가 다시 수립하므로 같은 세션의 IPv4 경로도 중단된다. 운영 중인 망에서는 우회 경로를 확인하고 neighbor 를 지정해 하나씩 실행한다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;vtysh -c &quot;clear bgp l2vpn evpn *&quot;&#x27;; sleep 15; ./evpn.sh asic tor2</b>
 tunnels to other VTEPs: 1 10.0.0.31
-remote MAC addresses:   1 26:07:84:C8:0C:12 behind 10.0.0.31</pre></div>
+remote MAC addresses:   1 8A:86:F3:E4:45:36 behind 10.0.0.31</pre></div>
 <h3>config reload: vtysh 로 입력한 설정이 유지되지 않는다</h3>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh reload tor2; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor2 &#x27;show vxlan vlanvnimap | grep Vlan; vtysh -c &quot;show running-config&quot; | grep -c &quot;family l2vpn&quot;&#x27;</b>
 100% packet loss
 | Vlan101 |   101 |
 0</pre></div>
-<p>CONFIG_DB 에 있는 map 은 유지됐지만, FRR 에만 있던 EVPN 설정은 모두 삭제됐다(0행). SONiC 이 시작할 때 CONFIG_DB 를 읽어 FRR 의 설정을 새로 생성하기 때문이다. FRR 이 별도의 설정 파일을 쓰도록 split mode 로 바꾸고 저장하면 reload 뒤에도 유지된다.</p>
+<p>CONFIG_DB 에 있는 map 은 유지됐지만, FRR 에만 있던 EVPN 설정은 모두 삭제됐다(0행). SONiC 이 시작할 때 CONFIG_DB 를 읽어 FRR 의 설정을 새로 생성하기 때문이다. FRR 이 별도의 설정 파일을 쓰도록 <code translate="no">docker_routing_config_mode</code> 를 바꾸고 저장하면 reload 뒤에도 유지된다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh underlay; ./evpn.sh overlay; ./evpn.sh ready; ./evpn.sh keep
 ./evpn.sh reload tor2; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./evpn.sh asic tor2; ./lab.sh sh tor2 &#x27;ip link show vtep-101 | grep -o &quot;mtu [0-9]*&quot;&#x27;</b>
+tor1: split, /etc/frr/bgpd.conf
+tor2: split, /etc/frr/bgpd.conf
+core1: split, /etc/frr/bgpd.conf
 0% packet loss
 tunnels to other VTEPs: 1 10.0.0.31
-remote MAC addresses:   1 26:07:84:C8:0C:12 behind 10.0.0.31
+remote MAC addresses:   1 8A:86:F3:E4:45:36 behind 10.0.0.31
 mtu 1500</pre></div>
-<p>통신은 되지만 <code class="nb" translate="no">vtep-101</code> 의 MTU 는 1500으로 되돌아갔다. 이 시험 환경에서는 <code class="nb" translate="no">./evpn.sh mtu 9050</code> 을 다시 실행해야 한다. 재시작한 뒤에 작은 ping 과 큰 ping 을 모두 확인해야 하는 이유다.</p>
+<p><b>이 mode 를 잘못 선택하면 BGP 설정이 모두 삭제된다.</b> split 은 daemon 마다 별도의 파일(bgpd.conf, zebra.conf)을, split-unified 는 frr.conf 하나를 쓰고, 컨테이너가 시작할 때 다른 쪽의 파일을 <a href="https://github.com/sonic-net/sonic-buildimage/blob/202611/dockers/docker-fpm-frr/docker_init.sh" target="_blank" rel="noopener">삭제한다</a>. <code class="nb" translate="no">write memory</code> 는 현재 mode 의 형식으로 저장하므로, frr.conf 를 쓰는 스위치에서 저장한 뒤 split 으로 바꾸면 다음에 시작할 때 저장한 설정이 없어진다. 그래서 <code class="nb" translate="no">evpn.sh keep</code> 은 현재 쓰는 형식을 확인해 같은 형식의 mode 를 선택하고, 저장한 파일에 EVPN 설정이 있는지 확인한다. 이 이미지에서는 split 이 선택됐다. 두 mode 에서는 시작할 때 CONFIG_DB 로 FRR 설정을 생성하지 않는다. 실행 중에는 bgpcfgd 가 CONFIG_DB 의 변경을 여전히 FRR 에 적용할 수 있어 두 곳의 설정이 어긋날 수 있으므로, 설정을 CONFIG_DB 로 관리하는 망에서는 이 방법을 쓰지 않는다.</p>
+<p>통신은 되지만 <code class="nb" translate="no">vtep-101</code> 의 MTU 는 1500으로 되돌아갔다. 9000 byte 의 ping 은 실패하고, <code class="nb" translate="no">./evpn.sh mtu 9050</code> 을 다시 실행하면 성공한다. 재시작한 뒤에 작은 ping 과 큰 ping 을 모두 확인해야 하는 이유다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>ip netns exec tray1 ping -M do -c 3 -i 0.3 -W 1 -q -s 8972 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./evpn.sh mtu 9050; ip netns exec tray1 ping -M do -c 3 -i 0.3 -W 1 -q -s 8972 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;</b>
+100% packet loss
+0% packet loss</pre></div>
 <h3>core 에서 next hop 을 바꾼 경우</h3>
 <p>core1 에 <code class="nb" translate="no">next-hop-self</code> 를 설정했다. EVPN 이 아닌 BGP 에서 next hop 을 자신의 주소로 바꿀 때 쓰는 설정이다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65040&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;neighbor Ethernet4 next-hop-self force&quot; -c &quot;neighbor Ethernet0 next-hop-self force&quot;&#x27;; sleep 5
 ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet0&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot; | grep 10.0.0&#x27;</b>
 100% packet loss
-Ethernet0       4      65040        81        84       42    0    0 00:03:19            3        7 core1
-76:60:d5:bf:1b:5b remote       10.0.0.41                                     0/0
+Ethernet0       4      65040        81        81       40    0    0 00:03:26            3        7 core1
+aa:ca:87:39:8f:1e remote       10.0.0.41                                     0/0
 <span class="pr">pc# </span><b>for h in tray1 tray2; do ip -n $h neigh flush dev inband; done; python3 evpnmsg.py data 1.8 tray1:3 tor1:1 tray2:3 tor2:1 core1:1 &amp;
 sleep 1; ip netns exec tray1 ping -c 1 -W 1 192.168.1.12 &gt; /dev/null; wait</b>
   0.000  tray1:3  ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
-  0.001  tor1:1   [10.0.0.31:36449 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 92 bytes] ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
-  0.003  tray2:3  ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
-  0.003  tor2:1   [10.0.0.32:38819 -&gt; 10.0.0.41, TOS 0x00, VNI 101, 92 bytes] ARP 192.168.1.12 is at 76:60:d5:bf:1b:5b, to 26:07:84:c8:0c:12, 42 bytes
-  1.003  tray1:3  ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes</pre></div>
+  0.001  tor1:1   [10.0.0.31:48760 -&gt; 10.0.0.32, TOS 0x00, VNI 101, 92 bytes] ARP who has 192.168.1.12? tell 192.168.1.11, to everyone, 42 bytes
+  0.002  tray2:3  ARP 192.168.1.12 is at aa:ca:87:39:8f:1e, to 8a:86:f3:e4:45:36, 42 bytes
+  0.002  tor2:1   [10.0.0.32:40348 -&gt; 10.0.0.41, TOS 0x00, VNI 101, 92 bytes] ARP 192.168.1.12 is at aa:ca:87:39:8f:1e, to 8a:86:f3:e4:45:36, 42 bytes</pre></div>
 <figure class="plate"><div class="fig-scroll"><svg viewBox="0 0 940 290" role="img" aria-label="ARP request 는 tray2 에 도착하지만 reply 는 core1 에서 drop 된다" style="min-width:780px"><defs><marker id="ah-h" viewBox="0 0 10 8" markerWidth="9" markerHeight="7" refX="9" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" class="ahf"/></marker></defs><rect x="370.0" y="40.0" width="200.0" height="54.0" rx="6" class="bx task"/><text x="470.0" y="60.0" class="t tb keep" text-anchor="middle">core1</text><text x="470.0" y="78.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.41</text><rect x="40.0" y="150.0" width="260.0" height="54.0" rx="6" class="bx ctl"/><text x="170.0" y="170.0" class="t tb keep" text-anchor="middle">tor1</text><text x="170.0" y="188.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.31</text><rect x="640.0" y="150.0" width="260.0" height="54.0" rx="6" class="bx ctl"/><text x="770.0" y="170.0" class="t tb keep" text-anchor="middle">tor2</text><text x="770.0" y="188.0" class="tm sm tn" text-anchor="middle">lo 10.0.0.32</text><rect x="90.0" y="246.0" width="160.0" height="34.0" rx="6" class="bx node"/><text x="170.0" y="268.0" class="t sm tn" text-anchor="middle">tray1  192.168.1.11</text><rect x="690.0" y="246.0" width="160.0" height="34.0" rx="6" class="bx node"/><text x="770.0" y="268.0" class="t sm tn" text-anchor="middle">tray2  192.168.1.12</text><path d="M 130 246 L 130 208" class="ar" marker-end="url(#ah-h)"/><path d="M 200 150 L 366 74" class="ar big" marker-end="url(#ah-h)"/><path d="M 574 58 L 720 146" class="ar big" marker-end="url(#ah-h)"/><path d="M 730 204 L 730 242" class="ar" marker-end="url(#ah-h)"/><path d="M 810 246 L 810 208" class="ar dash" marker-end="url(#ah-h)"/><path d="M 672 150 L 560 98" class="ar dash big" marker-end="url(#ah-h)"/><text x="520.0" y="116.0" class="t tb hl" text-anchor="middle">✕</text><text x="24.0" y="92.0" class="t tb sm" text-anchor="start">① ARP request (.12)</text><text x="24.0" y="110.0" class="t sm" text-anchor="start">tor1 이 학습한 모든 VTEP 으로</text><text x="916.0" y="92.0" class="t tb sm" text-anchor="end">② tray2 까지 도착한다</text><text x="470.0" y="136.0" class="t tb sm hl" text-anchor="middle">③ reply 는 10.0.0.41 로 가서 drop 된다</text></svg></div><figcaption>그림 5. core1 이 next hop 을 자신의 주소로 바꾼 경우. tor2 는 tray1 의 MAC 이 10.0.0.41 에 있는 것으로 학습하고 ARP reply 를 이 주소로 캡슐화한다. core1 은 VTEP 이 아니다.</figcaption></figure>
-<p>BGP 는 정상이고 EVPN 경로도 받고 있는데 통신은 전혀 되지 않는다. tray2 의 MAC 이 10.0.0.32 가 아니라 <b>10.0.0.41</b> 에 있는 것으로 나온다. MAC table 에서 VTEP 의 주소가 core 나 spine 의 loopback 이면 이 장애다.</p>
+<p>BGP 는 정상이고 EVPN 경로도 받고 있는데 통신은 전혀 되지 않는다. tray2 의 MAC 이 10.0.0.32 가 아니라 <b>10.0.0.41</b> 에 있는 것으로 나온다. MAC table 에서 VTEP 의 주소가 core 나 spine 의 loopback 이면 이 장애다. 설정을 삭제하면 복구된다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh core1 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65040&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;no neighbor Ethernet4 next-hop-self force&quot; -c &quot;no neighbor Ethernet0 next-hop-self force&quot;&#x27;; sleep 6; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;</b>
+0% packet loss</pre></div>
 <h3>route target 이나 VNI 가 맞지 않는다</h3>
 <p>tor2 에만 RT 를 수동으로 설정했다. 자동으로 생성되는 값과 같은 65032:101 이다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65032&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;vni 101&quot; -c &quot;route-target import 65032:101&quot; -c &quot;route-target export 65032:101&quot;&#x27;; sleep 6
 ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; for s in tor1 tor2; do echo &quot;== $s&quot;; ./lab.sh sh $s &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet0; vtysh -c &quot;show evpn mac vni 101&quot; | grep 10.0.0 || echo &quot;no remote MAC&quot;&#x27;; done</b>
 100% packet loss
 == tor1
-Ethernet0       4      65040        85        86       45    0    0 00:03:38            3        7 core1
-76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/0
+Ethernet0       4      65040        85        83       43    0    0 00:03:46            3        7 core1
+aa:ca:87:39:8f:1e remote       10.0.0.32                                     0/0
 == tor2
-Ethernet0       4      65040        23        24       12    0    0 00:00:53            4        7 core1
+Ethernet0       4      65040        22        19       12    0    0 00:00:51            4        7 core1
 no remote MAC
 <span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;vtysh -c &quot;configure terminal&quot; -c &quot;router bgp 65032&quot; -c &quot;address-family l2vpn evpn&quot; -c &quot;vni 101&quot; -c &quot;no route-target import 65032:101&quot; -c &quot;no route-target export 65032:101&quot; -c &quot;exit&quot; -c &quot;no vni 101&quot;&#x27;; sleep 6; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;</b>
 0% packet loss</pre></div>
-<p>값은 같은데 통신이 중단됐다. 수동으로 설정하면 비교 방법이 바뀌기 때문이다. tor2 는 RT 가 정확히 65032:101 인 경로만 import 하므로, tor1 이 보낸 65031:101 은 import 되지 않는다. tor2 의 BGP table 에는 경로가 4개 있지만 MAC table 에는 tray1 이 없다. tor1 의 출력만 보면 정상이다. <b>RT 는 모든 ToR 에서 자동으로 두거나, 모두 같은 값으로 설정한다.</b> VNI 가 다른 경우도 비슷하다.</p>
+<p>값은 같은데 통신이 중단됐다. 수동으로 설정하면 비교 방법이 바뀌기 때문이다. tor2 는 RT 가 정확히 65032:101 인 경로만 import 하므로, tor1 이 보낸 65031:101 은 import 되지 않는다. <code class="nb" translate="no">summary</code> 에는 core1 에서 받은 경로가 4개로 나오지만 MAC table 에는 tray1 이 없다. 경로를 받은 것과 VNI 로 import 한 것은 다르다. tor1 의 출력만 보면 정상이다. <b>RT 는 같은 VNI 를 쓰는 모든 ToR 에서 자동으로 두거나, 모두 같은 값으로 설정한다.</b> 다른 VNI 와 같은 값을 쓰면 서로 분리해야 할 네트워크가 연결될 수 있다. FRR 의 자동 import 는 AS 를 제외하고 뒤의 VNI 번호만 비교하므로, 수동 RT 의 뒤 번호도 다른 VNI 와 겹치지 않아야 한다. VNI 가 다른 경우도 비슷하다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo config vxlan map del vtep 101 101; sudo config vxlan map add vtep 101 102&#x27;; sleep 8
 ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor2 &#x27;vtysh -c &quot;show evpn vni&quot;&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn&quot; | awk &quot;/Distinguisher: 10.0.0.32/,0&quot; | grep RT | sort | uniq -c&#x27;</b>
 100% packet loss
@@ -791,88 +849,100 @@ VNI        Type VxLAN IF              # MACs   # ARPs   # Remote VTEPs  Tenant V
 102        L2   vtep-101              1        1        0               default         101        Bridge
       3                     RT:65032:102 ET:8</pre></div>
 <p>tor1 은 경로를 받았지만 RT 가 <code class="nb" translate="no">65032:102</code> 라서 어느 VNI 로도 import 하지 못한다. RT 의 뒤쪽 값으로 VNI 가 다른 것을 확인할 수 있다.</p>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./lab.sh sh tor2 &#x27;sudo config vxlan map del vtep 101 102; sudo config vxlan map add vtep 101 101&#x27;; ./evpn.sh ready; ./evpn.sh mtu 9050; ip netns exec tray1 ping -M do -c 3 -i 0.3 -W 1 -q -s 8972 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;</b>
+0% packet loss</pre></div>
 <h3>링크는 up 인데 packet 이 forwarding 되지 않는다</h3>
-<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh mute tor2:1; SECONDS=0; sleep 60; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet0&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot; | grep 10.0.0&#x27;
-while ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot; | grep -q 10.0.0&#x27;; do sleep 1; done; echo &quot;tor1 gives up tray2 after $SECONDS s&quot;; ./evpn.sh unmute tor2:1</b>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh mute tor2:1; SECONDS=0; sleep 60; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;; ./lab.sh sh core1 &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet4&#x27;; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot; | grep 10.0.0&#x27;
+./evpn.sh gone tor1 tray2; echo &quot;$SECONDS s after the failure&quot;; ./lab.sh sh core1 &#x27;vtysh -c &quot;show bgp l2vpn evpn summary&quot; | grep Ethernet4&#x27;
+./evpn.sh unmute tor2:1; ./evpn.sh ready; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;</b>
 100% packet loss
-Ethernet0       4      65040        93        94       57    0    0 00:05:13            3        7 core1
-76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/0
-tor1 gives up tray2 after 172 s</pre></div>
-<p>장애가 발생하고 1분이 지나도 BGP 세션은 유지되고, MAC table 에는 tray2 가 그대로 있다. 삭제되기까지 172초가 걸렸다. 이 시험 환경의 BGP 는 hold time 이 기본값인 180초이기 때문이다. BFD 를 쓰면 이 시간을 줄일 수 있다.</p>
+Ethernet4       4      65032       107       110       41    0    0 00:02:21            3        7 tor2
+aa:ca:87:39:8f:1e remote       10.0.0.32                                     0/0
+tor1 has no remote MAC of tray2 after 112 s
+175 s after the failure
+Ethernet4       4      65032       107       113        0    0    0 00:00:03      Connect        0 tor2
+0% packet loss</pre></div>
+<p>통신이 중단된 링크는 tor2 와 core1 사이에 있다. 장애가 발생하고 1분이 지나도 core1 에서 tor2 와의 세션(Ethernet4)은 유지되고, tor1 의 MAC table 에는 tray2 가 그대로 있다. 삭제되기까지 175초가 걸렸고, 이때 core1 의 세션도 종료됐다. 이 시험 환경의 BGP 는 hold time 이 기본값인 180초이기 때문이다. BFD 를 쓰면 이 시간을 줄일 수 있다.</p>
 <p><a href="/ko/net/bfd/">BFD 글</a>의 설정(BGP 3/9, BFD 300 ms × 3)을 ToR 과 core 사이의 세션에 적용하면 된다. 그 글에서는 같은 종류의 장애를 약 1초 만에 감지했다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>NVO 의 순서 문제는 <a href="https://github.com/sonic-net/sonic-buildimage/issues/14949" target="_blank" rel="noopener">sonic-buildimage #14949</a>(2023년부터 open)에 통신 장애로 보고되어 있고, <a href="https://github.com/sonic-net/sonic-swss/pull/5063" target="_blank" rel="noopener">수정 PR</a> 은 2026-12-25 현재 merge 되지 않았다. 실제 스위치에서 통신이 중단되는 것은 확인하지 못했다.</li><li>EVPN 경로의 next hop 은 VTEP 의 주소여야 한다(<a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365</a> 5.1.3절). FRR 10.7.1 은 기본 설정에서 EVPN 경로의 next hop 을 바꾸지 않는다. next hop 이 바뀐 이 시험에서도 ARP request 는 tray2 까지 도착했다. broadcast 는 next hop 이 아니라 type-3 경로에 포함된 주소로 보내기 때문이다.</li><li>172초는 한 번 측정한 값이다. hold time 180초는 마지막 KEEPALIVE 를 받은 시점부터 계산하므로, KEEPALIVE 간격이 기본값인 60초이면 120–180초 사이가 된다.</li><li>시험이 끝날 때마다 원래 설정으로 되돌렸다. <code class="nb" translate="no">next-hop-self</code> 는 같은 명령 앞에 <code class="nb" translate="no">no</code> 를 붙여 삭제한다. map 은 <code translate="no">config vxlan map del vtep 101 102</code> 와 <code translate="no">config vxlan map add vtep 101 101</code> 로 되돌린다. 이때 <code class="nb" translate="no">vtep-101</code> 이 다시 생성되므로 <code class="nb" translate="no">./evpn.sh mtu 9050</code> 도 다시 실행한다.</li></ul></details>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>NVO 의 순서 문제는 <a href="https://github.com/sonic-net/sonic-buildimage/issues/14949" target="_blank" rel="noopener">sonic-buildimage #14949</a>(2023년부터 open)에 통신 장애로 보고되어 있고, <a href="https://github.com/sonic-net/sonic-swss/pull/5063" target="_blank" rel="noopener">수정 PR</a> 은 2026-12-25 현재 merge 되지 않았다. 실제 스위치에서 통신이 중단되는 것은 확인하지 못했다.</li><li>EVPN 경로의 next hop 은 VTEP 의 주소여야 한다(<a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365</a> 5.1.3절). FRR 10.7.1 은 기본 설정에서 EVPN 경로의 next hop 을 바꾸지 않는다. 일반 eBGP 에서는 바꾸는 것이 기본이므로, 다른 스위치 OS 를 core 로 쓰면 EVPN 경로의 next hop 을 유지하는 설정이 필요한지 확인한다. next hop 이 바뀐 이 시험에서도 ARP request 는 tray2 까지 도착했다. broadcast 는 next hop 이 아니라 type-3 경로에 포함된 주소로 보내기 때문이다.</li><li>175초는 한 번 측정한 값이고, 경로가 withdraw 되고 1초 간격으로 조회하는 시간이 포함된다. hold time 180초는 마지막 KEEPALIVE 나 UPDATE 를 받은 시점부터 계산하므로, KEEPALIVE 간격이 기본값인 60초이면 남은 시간은 대략 120–180초가 된다.</li><li>VLAN 과 VNI 의 map 을 삭제했다가 다시 추가하면 <code class="nb" translate="no">vtep-101</code> 이 새로 생성되므로 <code class="nb" translate="no">./evpn.sh mtu 9050</code> 도 다시 실행한다.</li></ul></details>
 </section>
 <section id="move" aria-labelledby="h-move"><h2 id="h-move">8. MAC mobility 와 주소 중복</h2>
 <p>이 구조에서는 서버를 다른 랙으로 옮겨도 주소를 바꿀 필요가 없다. ping 을 10 ms 마다 보내면서 tray2 를 tor1 로 옮겼다가 되돌렸다.</p>
 <div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>(sleep 3; ./evpn.sh move tor1 cable) &amp; ./server.py gap 15 tray1 192.168.1.11 192.168.1.12
 ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot;&#x27; | grep &quot;$(ip netns exec tray2 cat /sys/class/net/inband/address)&quot;; wait</b>
-lost 30 of 1411, longest silence 0.34 s
-76:60:d5:bf:1b:5b local        Ethernet16                              101   0/0
+4 of 1500 without an answer, longest gap 0.05 s
+aa:ca:87:39:8f:1e local        Ethernet16                              101   1/0
 <span class="pr">pc# </span><b>(sleep 3; ./evpn.sh move tor2) &amp; ./server.py gap 15 tray1 192.168.1.11 192.168.1.12
 ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101&quot;&#x27; | grep &quot;$(ip netns exec tray2 cat /sys/class/net/inband/address)&quot;</b>
-lost 24 of 1462, longest silence 0.28 s
-76:60:d5:bf:1b:5b remote       10.0.0.32                                     0/1</pre></div>
-<p>첫째는 케이블을 분리해 옮긴 경우다. 서버는 gratuitous ARP(자신의 IP 와 MAC 을 통지하는 ARP)를 보내지 않았다. 원래 포트가 down 되자 tor2 가 tray2 의 type-2 경로를 withdraw 했고, tor1 은 목적지 MAC 이 unknown 이 된 packet 을 VLAN 101 의 모든 포트로 flooding 했다. 새 포트에 연결된 tray2 가 ping 에 응답하자 tor1 이 MAC 을 학습했다.</p>
+25 of 1500 without an answer, longest gap 0.29 s
+aa:ca:87:39:8f:1e remote       10.0.0.32                                     1/2</pre></div>
+<p>첫째는 케이블을 분리해 옮긴 경우다. 서버는 gratuitous ARP(자신의 IP 와 MAC 을 통지하는 ARP)를 보내지 않았다. 원래 포트가 down 되면 tor2 는 tray2 의 type-2 경로를 withdraw 하고, tor1 은 목적지 MAC 이 unknown 이 된 packet 을 VLAN 101 의 모든 포트로 flooding 한다. 새 포트에 연결된 tray2 가 응답하면 tor1 이 MAC 을 학습한다. 측정한 시간과 마지막의 MAC table 은 이 순서와 일치하지만, 경로와 packet 을 하나씩 캡처해 확인하지는 않았다.</p>
 <p>둘째는 원래 포트가 up 인 상태에서 서버만 옮긴 경우다. 대신 옮긴 서버가 gratuitous ARP 를 한 번 보냈다. 새 ToR 은 이 ARP 로 MAC 을 학습해 type-2 경로를 광고하는데, 이전 ToR 에 같은 MAC 이 남아 있으므로 sequence number 를 1 올린다. sequence number 가 큰 쪽이 최신이므로 이전 ToR 은 그 MAC 을 삭제한다. MAC table 의 마지막 열이 sequence number(local/remote)다.</p>
 <p>원래 포트가 down 되지 않고 서버가 gratuitous ARP 도 보내지 않는 이동을 여섯 번 시험했다.</p>
-<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>for t in tor1 tor2 tor1 tor2 tor1 tor2; do (sleep 3; ./evpn.sh move $t quiet) &amp; ./server.py gap 30 tray1 192.168.1.11 192.168.1.12; wait; sleep 20; done</b>
-lost 128 of 2787, longest silence 1.42 s
-lost 122 of 2954, longest silence 1.34 s
-lost 95 of 2773, longest silence 1.05 s
-lost 122 of 2957, longest silence 1.35 s
-lost 128 of 2788, longest silence 1.42 s
-lost 144 of 2951, longest silence 1.60 s</pre></div>
-<p>이번에는 1.1–1.6초였고, 한 시간 전에 같은 스크립트로 시험했을 때는 1.5–11.3초였다. 스위치는 서버가 보낸 packet 으로만 위치를 학습하므로, <b>서버가 packet 을 보낼 때까지</b> 이전 ToR 로 계속 보낸다. 그래서 트래픽 중단 시간이 일정하지 않다. 예비 시험의 캡처에서는 여섯 번 모두 tray2 가 ARP(ARP table 을 갱신하는 request, 또는 tray1 의 request 에 대한 reply)를 보낸 뒤에 통신이 복구됐다. 서버를 옮기는 절차에는 gratuitous ARP 를 보내는 단계를 추가해야 한다.</p>
-<div class="tbl-scroll pin"><table><thead><tr><th scope="col">원래 포트</th><th scope="col">gratuitous ARP</th><th scope="col" class="r">중단 시간</th></tr></thead><tbody><tr><th scope="row">down</th><td>없음</td><td class="r">0.3초</td></tr><tr><th scope="row">up</th><td>보냄</td><td class="r">0.3초</td></tr><tr><th scope="row">up</th><td>없음</td><td class="r">1.1–11.3초</td></tr></tbody></table></div>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>sleep 160     # five moves within 180 s would count as a duplicate address
+for t in tor1 tor2 tor1 tor2 tor1 tor2; do (sleep 3; ./evpn.sh move $t quiet) &amp; ./server.py gap 30 tray1 192.168.1.11 192.168.1.12; wait; sleep 20; done</b>
+108 of 3000 without an answer, longest gap 1.22 s
+118 of 3000 without an answer, longest gap 1.34 s
+112 of 3000 without an answer, longest gap 1.25 s
+112 of 3000 without an answer, longest gap 1.25 s
+260 of 3000 without an answer, longest gap 2.91 s
+441 of 3000 without an answer, longest gap 4.96 s</pre></div>
+<p>이번에는 1.2–5.0초였고, 같은 시험을 앞서 한 번 실행했을 때는 1.2–1.7초였다. 스위치는 서버가 보낸 packet 으로만 위치를 학습하므로, <b>서버가 packet 을 보낼 때까지</b> 이전 ToR 로 계속 보낸다. 그래서 트래픽 중단 시간이 일정하지 않다. 별도의 예비 시험에서 캡처했을 때는 여섯 번 모두 tray2 가 ARP(ARP table 을 갱신하는 request, 또는 tray1 의 request 에 대한 reply)를 보낸 뒤에 통신이 복구됐다. 서버를 옮기는 절차에는 gratuitous ARP 를 보내는 단계를 추가해야 한다.</p>
+<div class="tbl-scroll pin"><table><thead><tr><th scope="col">원래 포트</th><th scope="col">gratuitous ARP</th><th scope="col" class="r">중단 시간</th></tr></thead><tbody><tr><th scope="row">down</th><td>없음</td><td class="r">0.1초</td></tr><tr><th scope="row">up</th><td>보냄</td><td class="r">0.3초</td></tr><tr><th scope="row">up</th><td>없음</td><td class="r">1.2–5.0초</td></tr></tbody></table></div>
 <h3>IP 나 MAC 이 중복될 때</h3>
 <p>tor1 에 서버를 하나 더 연결하고 tray2 와 같은 IP 를 할당했다. MAC 은 다르다. 그다음에는 MAC 도 같게 설정했다.</p>
-<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh copy ip; for i in 1 2 3; do ./server.py announce copy; ./server.py announce tray2; sleep 1; done; ip -n tray1 neigh flush dev inband; ip netns exec tray1 ping -c 2 -W 1 -q 192.168.1.12 &gt; /dev/null
-for h in tray2 copy; do echo &quot;$h $(ip netns exec $h cat /sys/class/net/inband/address)&quot;; done; ip -n tray1 neigh show 192.168.1.12; ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101 duplicate&quot;&#x27;</b>
-tray2 76:60:d5:bf:1b:5b
-copy 3a:cc:83:4f:4a:3b
-192.168.1.12 dev inband lladdr 3a:cc:83:4f:4a:3b REACHABLE
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh copy ip; for i in 1 2 3 4; do ./server.py announce copy; sleep 1; ./server.py announce tray2; sleep 1; done; ip -n tray1 neigh flush dev inband; ip netns exec tray1 ping -c 2 -W 1 -q 192.168.1.12 &gt; /dev/null
+for h in tray2 copy; do echo &quot;$h $(ip netns exec $h cat /sys/class/net/inband/address)&quot;; done; ip -n tray1 neigh show 192.168.1.12
+for s in tor1 tor2; do echo &quot;== $s&quot;; ./lab.sh sh $s &#x27;vtysh -c &quot;show evpn mac vni 101 duplicate&quot; -c &quot;show evpn arp-cache vni 101 duplicate&quot;; sudo grep -h &quot;detected as duplicate&quot; /var/log/frr/zebra.log | tail -1&#x27;; done</b>
+tray2 aa:ca:87:39:8f:1e
+copy fa:1d:ff:d0:40:4e
+192.168.1.12 dev inband lladdr fa:1d:ff:d0:40:4e REACHABLE
+== tor1
+== tor2
 <span class="pr">pc# </span><b>./evpn.sh copy mac; for i in 1 2 3 4; do ./server.py announce copy; sleep 1; ./server.py announce tray2; sleep 1; done; sleep 3
 ./lab.sh sh tor1 &#x27;vtysh -c &quot;show evpn mac vni 101 duplicate&quot;&#x27;; ./lab.sh sh tor1 &#x27;sudo grep -h &quot;detected as duplicate&quot; /var/log/frr/zebra.log | tail -1 | grep -o &quot;VNI.*&quot;&#x27;</b>
 Number of MACs (local and remote) known for this VNI: 1
 MAC               Type   Flags Intf/Remote ES/VTEP                     VLAN
-76:60:d5:bf:1b:5b remote       10.0.0.32                                     14/15
-VNI 101: MAC 76:60:d5:bf:1b:5b IP fe80::7460:d5ff:febf:1b5b detected as duplicate during local update, inherit duplicate from MAC</pre></div>
+aa:ca:87:39:8f:1e local        Ethernet16                              101   17/16
+VNI 101: MAC aa:ca:87:39:8f:1e IP fe80::a8ca:87ff:fe39:8f1e detected as duplicate during local update, inherit duplicate from MAC</pre></div>
 <p>IP 만 같을 때 tray1 은 같은 ToR 에 있는 서버의 MAC 을 학습해 tray2 가 아닌 서버와 통신했다. <b>EVPN 은 IP 중복을 보고하지 않았다.</b> MAC 까지 같으면 MAC 이 두 ToR 사이를 계속 이동하는 것으로 보이고, 180초 안에 5번 이동하면 중복으로 판정한다. 기본 설정에서는 로그만 남기고 차단하지 않는다. 그래서 중복은 IP 를 할당하는 시스템에서 방지해야 한다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>sequence number 를 올리는 방법과 중복 판정 기준(180초, 5번)은 <a href="https://www.rfc-editor.org/rfc/rfc7432" target="_blank" rel="noopener">RFC 7432</a> 7.7절과 15절에 있다. RFC 에는 중복으로 판정한 MAC 을 더 광고하지 않도록 되어 있지만, FRR 은 <code translate="no">dup-addr-detection freeze</code> 를 설정해야 그렇게 동작한다.</li><li>gratuitous ARP 없이 옮긴 시험 여섯 번은 앞의 시험이 끝나고 160초를 기다린 뒤 시작했다. 앞 시험의 이동이 중복 판정 기준(180초 안에 5회)에 합산되는 것을 줄이기 위해서다. 마지막 시험은 <code class="nb" translate="no">./evpn.sh copy off</code> 로 끝내고, 두 ToR 에서 <code translate="no">clear evpn dup-addr vni all</code> 로 중복 판정을 해제한다.</li><li>tray1 이 어느 MAC 을 학습하는지는 ARP reply 가 도착하는 순서로 정해진다. 여기서는 같은 ToR 에 있는 서버의 reply 가 먼저 도착했다.</li><li>실제 GB300 랙에서는 서버의 포트 두 개를 ToR 두 대에 연결한다. 그러면 한쪽 ToR 이나 링크에 장애가 발생해도 서버의 위치가 바뀌지 않는다. EVPN multihoming 글에서 다룬다.</li></ul></details>
+<div class="lab"><pre class="term" translate="no"><span class="pr">pc# </span><b>./evpn.sh copy off; ./server.py announce tray2; sleep 3; for s in tor1 tor2; do ./lab.sh sh $s &#x27;vtysh -c &quot;clear evpn dup-addr vni all&quot;&#x27;; done; sleep 10; ip netns exec tray1 ping -c 4 -i 0.3 -W 1 -q 192.168.1.12 | grep -o &#x27;[0-9]*% packet loss&#x27;</b>
+0% packet loss</pre></div>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>sequence number 를 올리는 방법과 중복 판정 기준(180초, 5번)은 <a href="https://www.rfc-editor.org/rfc/rfc7432" target="_blank" rel="noopener">RFC 7432</a> 7.7절과 15절에 있다. RFC 에는 중복으로 판정한 MAC 의 경로를 더 광고하지도 처리하지도 않도록 되어 있지만, FRR 은 <code>dup-addr-detection freeze</code> 뒤에 <code>permanent</code> 나 시간(30~3600초)을 지정해야 광고와 설치를 중단한다. 시간을 지정하면 그 뒤에 자동으로 해제된다.</li><li>gratuitous ARP 없이 옮기는 시험 전에 160초를 기다린 것은 앞 시험의 이동이 중복 판정 기준(180초 안에 5회)에 합산되는 것을 줄이기 위해서다. 중복 시험이 끝나면 복제한 서버를 제거하고, 두 ToR 에서 중복 판정을 해제한다. 운영 중인 망에서는 <code class="nb" translate="no">vni all</code> 대신 해당 VNI 와 MAC 을 지정한다.</li><li>tray1 이 어느 MAC 을 학습하는지는 ARP reply 가 도착하는 순서로 정해진다. tray1 의 ARP table 에 남은 것은 같은 ToR 에 있는 서버의 MAC 이다.</li><li>실제 GB300 랙에서는 서버의 포트 두 개를 ToR 두 대에 연결한다. 그러면 한쪽 ToR 이나 링크에 장애가 발생해도 서버의 위치가 바뀌지 않는다. EVPN multihoming 글에서 다룬다.</li></ul></details>
 </section>
 <section id="scale" aria-labelledby="h-scale"><h2 id="h-scale">9. 실제 규모의 경로 수와 BUM 복제</h2>
-<p>GB300 NVL72 랙 8대(GPU 576개)에는 서버가 144대 있고, 모두 관리망의 /24 하나를 공유한다. 서버마다 type-2 경로가 3개라면 432개, 여기에 ToR 마다 type-3 경로 하나가 추가된다. BGP 에는 부담이 되지 않는 수다. core 에는 여전히 ToR 의 loopback 경로만 있으면 된다.</p>
+<p>GB300 NVL72 랙 8대(GPU 576개)에는 서버가 144대 있고, 모두 관리망의 /24 하나를 공유한다. 서버가 ToR 한 대에만 연결되고 서버마다 type-2 경로가 3개라면 432개, 여기에 ToR 마다 type-3 경로 하나가 추가된다. 서버를 ToR 두 대에 연결하는 EVPN multihoming 에서는 type-1, type-4 경로가 추가되고 같은 MAC 을 두 ToR 이 광고하기도 하므로 더 많다. 그래도 BGP 에 부담이 되는 수는 아니라고 판단한다. 이 경로는 core 의 bgpd 도 모두 받지만, core 가 packet 을 전달하는 데에는 ToR 의 loopback 경로만 있으면 된다.</p>
 <p>늘어나는 것은 broadcast 의 복제 수다. ToR 은 broadcast 하나를 같은 VNI 를 쓰는 다른 VTEP 의 수만큼 복제해서 uplink 로 보낸다. NVIDIA 의 차세대 설계(Vera Rubin NVL72 SuperPOD)에 있는 leaf 의 수로 계산하면 다음과 같다.</p>
 <div class="tbl-scroll pin"><table><thead><tr><th scope="col">GPU</th><th scope="col" class="r">VTEP(leaf)의 수</th><th scope="col" class="r">복제 수</th></tr></thead><tbody><tr><th scope="row">1,008</th><td class="r">12</td><td class="r">11</td></tr><tr><th scope="row">3,024</th><td class="r">30</td><td class="r">29</td></tr><tr><th scope="row">6,048</th><td class="r">56</td><td class="r">55</td></tr></tbody></table></div>
 <p>정상적인 ARP 와 DHCP 는 양이 적어 부담이 작지만(내 판단), 장애가 발생한 서버가 broadcast 를 계속 보내면 트래픽이 복제 수만큼 늘어난다. 그래서 두 가지를 함께 적용한다. <b>서브넷은 필요한 랙까지만 확장하고</b>(NVIDIA 는 랙 8대마다 하나), 서버 포트에는 storm control 로 broadcast 의 상한을 설정한다. NVIDIA 의 설정에서는 ToR 이 이미 학습한 주소의 ARP request 에 대신 응답하는 기능(ARP suppression)도 활성화한다.</p>
 <h3>RDMA 의 overhead</h3>
 <p>storage 의 RDMA 를 VXLAN 으로 캡슐화하면 packet 마다 50 byte 가 추가된다. 링크 속도가 같다면 전송할 수 있는 데이터가 그만큼 줄어든다.</p>
 <div class="tbl-scroll pin"><table><thead><tr><th scope="col">RDMA MTU</th><th scope="col" class="r">전송 크기</th><th scope="col" class="r">감소율</th></tr></thead><tbody><tr><th scope="row">4,096 byte</th><td class="r">4,178 → 4,228 byte</td><td class="r">1.2 %</td></tr><tr><th scope="row">1,024 byte</th><td class="r">1,106 → 1,156 byte</td><td class="r">4.3 %</td></tr></tbody></table></div>
-<p>RDMA MTU 를 4096으로 쓰면 약 1 %다. 대역폭보다 5절의 ECN 과 source port 가 더 중요하다. ASIC 이 이 두 가지를 제대로 처리하지 못하면 혼잡 제어와 ECMP 가 동작하지 않는다.</p>
-<details class="exact"><summary>정확히 말하면</summary><ul><li>랙 8대마다 /24 하나는 <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">Mission Control 의 설계</a>, leaf 의 수는 <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">SuperPOD 참조 설계</a> 표 4의 값이다. compute leaf, storage leaf, management leaf 를 더했고, 관리망의 VNI 가 모든 leaf 에 있다고 가정한 <b>상한</b>이다. 서브넷을 랙 8대까지만 확장하면 실제 수는 이보다 적다.</li><li><a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">SONiC 의 설계 문서</a>에서 목표로 한 규모는 remote VTEP 512대, L2 VNI 4,000개다. 실제 한도는 플랫폼마다 다르다고 적혀 있다.</li><li>SONiC 202611 에는 ARP suppression 을 활성화하는 명령이 없다(<a href="https://github.com/sonic-net/sonic-swss/issues/2181" target="_blank" rel="noopener">sonic-swss #2181</a>). 설계 문서에는 있는 기능이다.</li><li>전송 크기에는 Ethernet 헤더, FCS, preamble, inter-frame gap(모두 더해 38 byte), IP 20, UDP 8, RDMA 헤더 12, ICRC 4 를 포함했다. underlay 가 IPv6 이면 추가되는 크기는 70 byte 다.</li></ul></details>
+<p>RDMA MTU 를 4096으로 쓰면 약 1 %다. 대역폭보다 5절의 세 가지가 더 중요하다. <b>ECN</b> 은 decap 할 때 inner 헤더로 복사되어야 혼잡 제어가 동작하고, <b>DSCP</b> 는 encap 할 때 outer 헤더로 복사하거나 알맞은 값을 지정해야 중간 스위치가 packet 을 lossless queue 로 분류할 수 있으며, <b>source port</b> 는 flow 마다 달라야 outer 헤더를 쓰는 ECMP 에서 분산된다. 셋 다 ASIC 과 설정에 따라 다르므로 장비에서 확인한다.</p>
+<details class="exact"><summary>정확히 말하면</summary><ul><li>랙 8대마다 /24 하나는 <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">Mission Control 의 설계</a>, leaf 의 수는 <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">SuperPOD 참조 설계</a> 표 4의 값이다. compute leaf, storage leaf, management leaf 를 더했고, 관리망의 VNI 가 모든 leaf 에 있다고 가정한 <b>상한</b>이다. 서브넷을 랙 8대까지만 확장하면 실제 수는 이보다 적다.</li><li><a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">SONiC 의 설계 문서</a>에서 목표로 한 규모는 remote VTEP 512대, L2 VNI 4,000개다. 실제 한도는 플랫폼마다 다르다고 적혀 있다.</li><li>SONiC 202611 에는 ARP suppression 을 활성화하는 명령이 없다(<a href="https://github.com/sonic-net/sonic-swss/issues/2181" target="_blank" rel="noopener">sonic-swss #2181</a>). 설계 문서에는 있는 기능이다.</li><li>전송 크기에는 Ethernet 헤더, FCS, preamble, inter-frame gap(모두 더해 38 byte), IP 20, UDP 8, RDMA 의 기본 헤더(BTH) 12, ICRC 4 를 포함했다. RDMA Write 의 첫 packet 처럼 헤더가 더 붙는 packet 도 있다. underlay 가 IPv6 이면 추가되는 크기는 70 byte 다.</li></ul></details>
 </section>
 <section id="use" aria-labelledby="h-use"><h2 id="h-use">10. AI 데이터센터의 권장 설정</h2>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:31.1em"><colgroup><col style="--w:8.7em"><col style="--w:11.6em"><col style="--w:10.7em"></colgroup><thead><tr><th scope="col">설정</th><th scope="col">권장값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">VTEP 의 주소</th><td data-l="권장값">ToR 의 loopback /32. 주소를 새로 할당하지 않는다</td><td data-l="이유">uplink 하나가 down 되어도 VTEP 에 도달할 수 있다</td></tr><tr><th scope="row">VNI 할당</th><td data-l="권장값">L2 VNI 는 VLAN ID 와 같게, L3VNI 는 다른 범위로</td><td data-l="이유">NVIDIA 의 설정 예와 같다. 장애 때 출력을 해석하기 쉽다</td></tr><tr><th scope="row">MTU</th><td data-l="권장값">서버 9000, 스위치 포트 9100 이상</td><td data-l="이유">헤더 50 byte 의 여유를 둔다. 9000 byte 의 ping 으로 확인한다</td></tr><tr><th scope="row">EVPN 의 BGP 세션</th><td data-l="권장값">망을 구축할 때 활성화한다. 규모가 크면 loopback 사이에 별도로 수립한다</td><td data-l="이유">나중에 추가하면 IPv4 트래픽도 몇 초 동안 중단된다</td></tr><tr><th scope="row">next hop</th><td data-l="권장값">core 와 spine 에서 바꾸지 않는다</td><td data-l="이유">바꾸면 packet 이 VTEP 이 아닌 스위치로 전달된다</td></tr><tr><th scope="row">route target</th><td data-l="권장값">모두 자동. 다른 벤더의 스위치가 있으면 모두 같은 값으로 설정</td><td data-l="이유">일부 ToR 에만 수동으로 설정하면 한쪽에서 import 되지 않는다</td></tr><tr><th scope="row">설정 순서</th><td data-l="권장값">VTEP → NVO → map → BGP EVPN</td><td data-l="이유">NVO 를 늦게 설정하면 ASIC 에 tunnel 이 만들어지지 않을 수 있다</td></tr><tr><th scope="row">장애 감지</th><td data-l="권장값">BGP 3/9초와 BFD 300 ms × 3</td><td data-l="이유">기본값으로는 감지하는 데 최대 3분이 걸린다</td></tr><tr><th scope="row">서브넷의 범위</th><td data-l="권장값">필요한 랙까지만 확장</td><td data-l="이유">broadcast 의 복제 수와 장애의 영향 범위가 줄어든다</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:35.7em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:13.5em"></colgroup><thead><tr><th scope="col">설정</th><th scope="col">권장값</th><th scope="col">이유</th></tr></thead><tbody><tr><th scope="row">VTEP 의 주소</th><td data-l="권장값">ToR 의 loopback /32. 주소를 새로 할당하지 않는다</td><td data-l="이유">uplink 하나가 down 되어도 VTEP 에 도달할 수 있다</td></tr><tr><th scope="row">VNI 할당</th><td data-l="권장값">L2 네트워크마다 fabric 전체에서 하나. VLAN ID 를 fabric 전체에서 중복 없이 할당할 때만 VLAN ID 와 같게. L3VNI 는 다른 범위로</td><td data-l="이유">서로 다른 네트워크가 같은 VNI 를 쓰면 하나로 연결될 수 있다</td></tr><tr><th scope="row">MTU</th><td data-l="권장값">서버 9000, 경로의 스위치 포트 9100 이상, kernel 이 forwarding 하면 VXLAN netdev 도</td><td data-l="이유">스위치 포트에는 헤더 50 byte 의 여유가, VXLAN netdev 에는 서버의 MTU 이상이 필요하다. 9000 byte 의 ping 으로 확인한다</td></tr><tr><th scope="row">DSCP, ECN</th><td data-l="권장값">encap 때 DSCP 를 outer 로, decap 때 CE 를 inner 로 복사</td><td data-l="이유">RDMA 를 lossless queue 로 분류하고 CE 마킹을 서버까지 전달하기 위한 조건이다. queue counter 와 CNP 도 확인한다</td></tr><tr><th scope="row">EVPN 의 BGP 세션</th><td data-l="권장값">망을 구축할 때 활성화한다. 규모가 크면 loopback 사이에 별도로 수립한다</td><td data-l="이유">나중에 추가하면 그 세션의 IPv4 경로도 잠시 삭제된다</td></tr><tr><th scope="row">next hop</th><td data-l="권장값">core 와 spine 에서 바꾸지 않는다</td><td data-l="이유">바꾸면 packet 이 VTEP 이 아닌 스위치로 전달된다</td></tr><tr><th scope="row">route target</th><td data-l="권장값">같은 VNI 의 ToR 끼리 모두 자동. 다른 벤더의 스위치가 있으면 VNI 마다 한 값으로 통일</td><td data-l="이유">일부 ToR 에만 수동으로 설정하면 한쪽에서 import 되지 않는다</td></tr><tr><th scope="row">AS 번호</th><td data-l="권장값">ToR 마다 다르게</td><td data-l="이유">같으면 AS path loop 로 판정해 서로의 경로를 받지 않는다</td></tr><tr><th scope="row">설정 순서</th><td data-l="권장값">VTEP → NVO → map → BGP EVPN</td><td data-l="이유">NVO 를 늦게 설정하면 ASIC 에 tunnel 이 만들어지지 않을 수 있다</td></tr><tr><th scope="row">장애 감지</th><td data-l="권장값">BGP 3/9초와 BFD 300 ms × 3</td><td data-l="이유">기본값으로는 감지하는 데 최대 3분이 걸린다</td></tr><tr><th scope="row">중복 주소</th><td data-l="권장값">dup-addr-detection freeze 를 검토</td><td data-l="이유">기본값은 로그만 남기고 경로 갱신이 계속된다</td></tr><tr><th scope="row">서버 포트의 broadcast</th><td data-l="권장값">storm control 로 상한 설정</td><td data-l="이유">ToR 이 VTEP 수만큼 복제한다(9절)</td></tr><tr><th scope="row">서브넷의 범위</th><td data-l="권장값">필요한 랙까지만 확장</td><td data-l="이유">broadcast 의 복제 수와 장애의 영향 범위가 줄어든다</td></tr></tbody></table></div>
 </section>
 <section id="faults" aria-labelledby="h-faults"><h2 id="h-faults">11. 장애와 조치</h2>
 <p>같은 서브넷에서 ToR 이 다른 서버끼리만 통신이 안 된다면 VXLAN 의 문제일 가능성이 크다. underlay 부터 overlay 순서로 확인한다.</p>
 <ol class="steps">
-<li><b>ToR 의 loopback 사이 ping.</b> 실패하면 VXLAN 이 아니라 underlay 의 문제다.</li>
-<li><b><code class="nb" translate="no">show evpn vni 101</code> 의 remote VTEP.</b> 없으면 type-3 경로를 받지 못한 것이다. BGP 의 EVPN 세션, RT, VNI 를 확인한다.</li>
+<li><b>ToR 의 loopback 사이 ping.</b> source 도 loopback 으로 지정한다. 실패하면 underlay 의 경로와, ICMP 를 차단하는 필터부터 확인한다.</li>
+<li><b><code class="nb" translate="no">show evpn vni 101</code> 의 remote VTEP.</b> 없으면 type-3 경로를 받지 못했거나, 받았지만 이 VNI 로 import 하지 못한 경우가 많다. <code class="nb" translate="no">show bgp l2vpn evpn</code> 에 경로가 있는지 보고, 없으면 EVPN 세션을, 있으면 RT 와 VNI, VXLAN 인터페이스의 상태를 확인한다.</li>
 <li><b><code class="nb" translate="no">show evpn mac vni 101</code> 에 remote MAC 이 있고, VTEP 의 주소가 ToR 의 loopback 인가.</b> core 의 loopback 이면 next hop 이 바뀐 것이다.</li>
-<li><b><code class="nb" translate="no">show vxlan remotevtep</code> 의 remote VTEP.</b> 비어 있으면 ASIC 에 tunnel 이 없다.</li>
+<li><b><code class="nb" translate="no">show vxlan remotevtep</code> 의 remote VTEP.</b> 비어 있으면 SONiC 의 STATE_DB 에 tunnel 이 없는 것이다(tunnel 을 공유하는 ASIC 은 제외, 6절).</li>
 <li><b>9000 byte ping.</b> 작은 ping 만 성공하면 MTU 문제다.</li>
 </ol>
-<div class="tbl-scroll pin"><table class="stk" style="--tw:32.1em"><colgroup><col style="--w:8.7em"><col style="--w:10.6em"><col style="--w:12.8em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">확인과 조치</th></tr></thead><tbody><tr><th scope="row">ping 과 SSH 접속은 되는데 파일 복사가 멈춘다</th><td data-l="원인">경로의 MTU(포트 또는 VXLAN netdev)에 50 byte 의 여유가 없다</td><td data-l="확인과 조치">9000 byte 의 ping 으로 확인하고, 경로에 있는 모든 스위치 포트의 MTU 를 올린다</td></tr><tr><th scope="row">서브넷 밖에서는 일부 서버에만 접속된다</th><td data-l="원인">ToR 여러 대가 같은 서브넷을 광고하지만 EVPN 이 없다</td><td data-l="확인과 조치">show ip bgp 에 같은 /24 의 경로가 여러 개인지 확인하고, EVPN 을 설정한다</td></tr><tr><th scope="row">한쪽 ToR 에만 remote MAC 이 있다</th><td data-l="원인">RT 를 한쪽에만 수동으로 설정했다</td><td data-l="확인과 조치">show bgp l2vpn evpn import-rt 로 확인하고 양쪽을 같게 설정한다</td></tr><tr><th scope="row">remotemac 에는 있는데 remotevtep 이 비어 있다</th><td data-l="원인">remote VNI 를 받은 뒤에 NVO 를 설정했다</td><td data-l="확인과 조치">clear bgp l2vpn evpn * 를 실행한다. 같은 세션의 IPv4 트래픽도 잠깐 중단된다</td></tr><tr><th scope="row">재시작한 뒤 EVPN 경로가 하나도 없다</th><td data-l="원인">vtysh 로 입력한 설정이 저장되지 않았다</td><td data-l="확인과 조치">split mode 로 바꾸고 write memory, config save 를 실행한다</td></tr><tr><th scope="row">서버를 옮긴 뒤 몇 초 동안 통신이 안 된다</th><td data-l="원인">서버가 아직 packet 을 보내지 않았다</td><td data-l="확인과 조치">옮긴 서버에서 gratuitous ARP 를 보낸다</td></tr><tr><th scope="row">같은 IP 로 접속했는데 다른 서버에 연결된다</th><td data-l="원인">IP 가 중복됐다. EVPN 은 IP 중복을 보고하지 않는다</td><td data-l="확인과 조치">서버의 ARP table 에서 MAC 을 확인하고 IP 할당 기록과 비교한다</td></tr></tbody></table></div>
+<div class="tbl-scroll pin"><table class="stk" style="--tw:34.8em"><colgroup><col style="--w:8.7em"><col style="--w:13.5em"><col style="--w:12.6em"></colgroup><thead><tr><th scope="col">증상</th><th scope="col">원인</th><th scope="col">확인과 조치</th></tr></thead><tbody><tr><th scope="row">ping 과 SSH 접속은 되는데 파일 복사가 멈춘다</th><td data-l="원인">underlay 포트의 MTU 에 50 byte 의 여유가 없거나, VXLAN netdev 의 MTU 가 서버의 MTU 보다 작다</td><td data-l="확인과 조치">9000 byte 의 ping 으로 확인하고, 두 MTU 를 각각 확인해 부족한 쪽을 올린다</td></tr><tr><th scope="row">서브넷 밖에서는 일부 서버에만 접속된다</th><td data-l="원인">ToR 여러 대가 같은 서브넷을 광고하지만 EVPN 이 없다</td><td data-l="확인과 조치">show ip bgp 에 같은 /24 의 경로가 여러 개인지 확인하고, EVPN 을 설정한다</td></tr><tr><th scope="row">한쪽 ToR 에만 remote MAC 이 있다</th><td data-l="원인">RT 를 한쪽에만 수동으로 설정했다</td><td data-l="확인과 조치">show bgp l2vpn evpn import-rt 로 확인하고 양쪽을 같게 설정한다</td></tr><tr><th scope="row">remotemac 에는 있는데 remotevtep 이 비어 있다</th><td data-l="원인">remote VNI 를 받은 뒤에 NVO 를 설정했다</td><td data-l="확인과 조치">clear bgp l2vpn evpn * 를 실행한다. 같은 세션의 IPv4 트래픽도 잠깐 중단된다</td></tr><tr><th scope="row">재시작한 뒤 EVPN 경로가 하나도 없다</th><td data-l="원인">vtysh 로 입력한 설정이 저장되지 않았다</td><td data-l="확인과 조치">현재 mode 와 파일 형식을 확인하고 저장한다(7절)</td></tr><tr><th scope="row">서버를 옮긴 뒤 몇 초 동안 통신이 안 된다</th><td data-l="원인">서버가 아직 packet 을 보내지 않았다</td><td data-l="확인과 조치">옮긴 서버에서 gratuitous ARP 를 보낸다</td></tr><tr><th scope="row">같은 IP 로 접속했는데 다른 서버에 연결된다</th><td data-l="원인">IP 가 중복됐다. EVPN 은 IP 중복을 보고하지 않는다</td><td data-l="확인과 조치">서버의 ARP table 에서 MAC 을 확인하고 IP 할당 기록과 비교한다</td></tr></tbody></table></div>
 </section>
 <section id="cmds" aria-labelledby="h-cmds"><h2 id="h-cmds">12. 주요 명령어</h2>
-<p>17개 모두 tor1 에서 실행해 확인했다.</p>
-<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">기능</th></tr></thead><tbody><tr><td translate="no">show vxlan interface</td><td>VTEP 의 주소와 NVO 설정 여부</td></tr><tr><td translate="no">show vxlan vlanvnimap</td><td>VLAN 과 VNI 의 매핑</td></tr><tr><td translate="no">show vxlan remotevtep</td><td>SONiC 이 tunnel 을 생성한 remote VTEP. 비어 있으면 ASIC 에도 없다</td></tr><tr><td translate="no">show vxlan remotemac all</td><td>remote VTEP 에 있는 MAC</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn summary&quot;</td><td>EVPN 을 쓰는 BGP 세션의 상태와 받은 경로의 수</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn route type multicast&quot;</td><td>type-3 경로. 이 VNI 를 쓰는 VTEP 의 목록</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn route type macip&quot;</td><td>type-2 경로. MAC 과 IP, next hop, RT</td></tr><tr><td translate="no">vtysh -c &quot;show evpn vni 101&quot;</td><td>VNI 하나의 상태. broadcast 를 복제해서 보낼 VTEP 이 Remote VTEPs 에 나온다</td></tr><tr><td translate="no">vtysh -c &quot;show evpn mac vni 101&quot;</td><td>MAC 별 local⁠·remote 구분과 포트 또는 VTEP</td></tr><tr><td translate="no">vtysh -c &quot;show evpn arp-cache vni 101&quot;</td><td>IP 와 MAC 의 매핑</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn import-rt&quot;</td><td>어느 route target 을 어느 VNI 로 import 하는지</td></tr><tr><td translate="no">vtysh -c &quot;show evpn mac vni 101 duplicate&quot;</td><td>중복으로 판정된 MAC</td></tr><tr><td translate="no">vtysh -c &quot;clear evpn dup-addr vni 101&quot;</td><td>중복 판정을 해제한다</td></tr><tr><td translate="no">sonic-db-cli APPL_DB KEYS &quot;VXLAN_*&quot;</td><td>APPL_DB 의 VXLAN 항목. FRR 의 경로와 설정에서 만들어진다</td></tr><tr><td translate="no">ip -br link show vtep-101</td><td>kernel 의 VXLAN netdev. MTU 는 ip link show 로 확인한다</td></tr><tr><td translate="no">sudo timeout 3 tcpdump -nn -c 2 -i Ethernet0 udp port 4789 2&gt; /dev/<wbr>null | cat</td><td>VXLAN packet 이 송수신되는지</td></tr><tr><td translate="no">vtysh -c &quot;clear bgp l2vpn evpn *&quot;</td><td>EVPN 경로를 처음부터 다시 받는다. 같은 세션의 IPv4 경로도 함께 삭제된다</td></tr></tbody></table></div>
+<p>18개 모두 tor1 에서 실행해 확인했다.</p>
+<div class="tbl-scroll"><table class="cmds"><thead><tr><th scope="col">명령</th><th scope="col">기능</th></tr></thead><tbody><tr><td translate="no">show vxlan interface</td><td>VTEP 의 주소와 NVO 설정 여부</td></tr><tr><td translate="no">show vxlan vlanvnimap</td><td>VLAN 과 VNI 의 매핑</td></tr><tr><td translate="no">show vxlan remotevtep</td><td>SONiC 이 tunnel 을 생성한 remote VTEP. 비어 있으면 ASIC 에도 없다</td></tr><tr><td translate="no">show vxlan remotemac all</td><td>remote VTEP 에 있는 MAC</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn summary&quot;</td><td>EVPN 을 쓰는 BGP 세션의 상태와 받은 경로의 수</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn route type multicast&quot;</td><td>type-3 경로. 이 VNI 를 쓰는 VTEP 의 목록</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn route type macip&quot;</td><td>type-2 경로. MAC 과 IP, next hop, RT</td></tr><tr><td translate="no">vtysh -c &quot;show evpn vni 101&quot;</td><td>VNI 하나의 상태. broadcast 를 복제해서 보낼 VTEP 이 Remote VTEPs 에 나온다</td></tr><tr><td translate="no">vtysh -c &quot;show evpn mac vni 101&quot;</td><td>MAC 별 local⁠·remote 구분과 포트 또는 VTEP</td></tr><tr><td translate="no">vtysh -c &quot;show evpn arp-cache vni 101&quot;</td><td>IP 와 MAC 의 매핑</td></tr><tr><td translate="no">vtysh -c &quot;show bgp l2vpn evpn import-rt&quot;</td><td>어느 route target 을 어느 VNI 로 import 하는지</td></tr><tr><td translate="no">vtysh -c &quot;show evpn mac vni 101 duplicate&quot;</td><td>중복으로 판정된 MAC</td></tr><tr><td translate="no">vtysh -c &quot;clear evpn dup-addr vni 101&quot;</td><td>중복 판정을 해제한다</td></tr><tr><td translate="no">sonic-db-cli APPL_DB KEYS &quot;VXLAN_*&quot;</td><td>APPL_DB 의 VXLAN 항목. FRR 의 경로와 설정에서 만들어진다</td></tr><tr><td translate="no">ip -br link show vtep-101</td><td>kernel 의 VXLAN netdev. MTU 는 ip link show 로 확인한다</td></tr><tr><td translate="no">sudo timeout 3 tcpdump -nn -c 2 -i Ethernet0 udp port 4789 2&gt; /dev/<wbr>null | cat</td><td>VXLAN packet 이 송수신되는지</td></tr><tr><td translate="no">vtysh -c &quot;show evpn arp-cache vni 101 duplicate&quot;</td><td>중복으로 표시된 IP. IP 의 이동으로 판정된 것과, 중복으로 판정된 MAC 에서 상속된 것이 있다</td></tr><tr><td translate="no">vtysh -c &quot;clear bgp l2vpn evpn *&quot;</td><td>EVPN 경로를 처음부터 다시 받는다. 같은 세션의 IPv4 경로도 함께 삭제된다</td></tr></tbody></table></div>
 </section>
 <section id="open" aria-labelledby="h-open"><h2 id="h-open">13. 확인하지 못한 것</h2>
 <ul><li>ASIC 의 동작. 시험 환경의 스위치에서는 Linux kernel 이 VXLAN 을 처리한다. MTU, ECN, source port 는 kernel 에서 시험한 결과이고, ASIC 에 대해서는 SONiC 이 무엇을 전달했는지(ASIC_DB)까지만 확인했다.</li><li>ASIC 마다 지원하는 기능도 다르다. Tomahawk 5 에서 커뮤니티 SONiC 으로 L2 VXLAN 을 만들지 못했다는 <a href="https://github.com/sonic-net/sonic-buildimage/issues/31028" target="_blank" rel="noopener">보고(2026-11)</a>가 있고, OCP 문서에도 이 ASIC 에서는 L3VNI 만 쓴다고 되어 있다.</li><li>RDMA 의 실제 처리량과 지연. 9절의 비율은 헤더 크기로 계산한 값이다.</li><li>서버를 ToR 두 대에 연결하는 EVPN multihoming, 두 ToR 이 gateway 주소 하나를 공유하는 anycast gateway, DHCP. 각각 다음 글에서 시험한다.</li><li>VTEP 이 많을 때의 동작. 시험 환경에는 VTEP 이 두 대뿐이다.</li><li>IPv6 underlay 의 VXLAN, 그리고 EVPN 용 BGP 세션을 loopback 사이에 별도로 수립하는 구성.</li></ul>
 </section>
-<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>AI 데이터센터의 설계: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">NVIDIA Mission Control: N-S network plan</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">N-S network configurations</a> · <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">DGX SuperPOD, Vera Rubin NVL72</a> · <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP AI training fabric</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_for_multitenancy_implementation_options.html" target="_blank" rel="noopener">Juniper: multitenant GPU fabric</a> · <a href="https://docs.coreweave.com/products/networking/nimbus" target="_blank" rel="noopener">CoreWeave Nimbus</a> · <a href="https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/network-isolation" target="_blank" rel="noopener">NVIDIA Infra Controller</a> · <a href="https://conferences.sigcomm.org/sigcomm/2026/program/papers/" target="_blank" rel="noopener">SIGCOMM 2026: NetPila</a></span><span>표준: <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348 (VXLAN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc7432" target="_blank" rel="noopener">RFC 7432 (EVPN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365 (EVPN with VXLAN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">RFC 6040 (ECN in tunnels)</a></span><span>SONiC, FRR: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">SONiC EVPN VXLAN design</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/14949" target="_blank" rel="noopener">sonic-buildimage #14949</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/5063" target="_blank" rel="noopener">sonic-swss #5063</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31028" target="_blank" rel="noopener">sonic-buildimage #31028</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/28143" target="_blank" rel="noopener">sonic-buildimage #28143</a> · <a href="https://github.com/sonic-net/sonic-swss/issues/2181" target="_blank" rel="noopener">sonic-swss #2181</a> · <a href="https://docs.frrouting.org/en/latest/evpn.html" target="_blank" rel="noopener">FRR: EVPN</a></span><span>관련 글: <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> · <a href="/ko/net/bgp/">BGP</a> · <a href="/ko/net/ecmp/">ECMP</a> · <a href="/ko/net/bfd/">BFD</a></span><span>시험 환경: 2026-12-25, 기준망에서 N-S 의 스위치 세 대(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 스위치를 새로 생성한 뒤, 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다.</span><span>문서와 소스는 2026년 12월 25일에 원문을 내려받아 확인했다.</span></div></section>
+<section id="src" aria-labelledby="h-src"><h2 id="h-src">출처</h2><div class="src"><span>AI 데이터센터의 설계: <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-net-plan-design" target="_blank" rel="noopener">NVIDIA Mission Control: N-S network plan</a> · <a href="https://docs.nvidia.com/mission-control/docs/ext-north-south-network-gb200-deploy-guide/ext-north-south-appendix-configurations" target="_blank" rel="noopener">N-S network configurations</a> · <a href="https://docs.nvidia.com/dgx-superpod-spectrum-x-reference-architecture-with-dgx-vera-rubin-nvl72.pdf" target="_blank" rel="noopener">DGX SuperPOD, Vera Rubin NVL72</a> · <a href="https://www.opencompute.org/documents/ocp-open-cluster-designs-aligned-ai-training-fabric-ra-pdf/" target="_blank" rel="noopener">OCP AI training fabric</a> · <a href="https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_for_multitenancy_implementation_options.html" target="_blank" rel="noopener">Juniper: multitenant GPU fabric</a> · <a href="https://docs.coreweave.com/products/networking/nimbus" target="_blank" rel="noopener">CoreWeave Nimbus</a> · <a href="https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/network-isolation" target="_blank" rel="noopener">NVIDIA Infra Controller</a> · <a href="https://conferences.sigcomm.org/sigcomm/2026/program/papers/" target="_blank" rel="noopener">SIGCOMM 2026: NetPila</a></span><span>표준: <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348 (VXLAN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc7432" target="_blank" rel="noopener">RFC 7432 (EVPN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc8365" target="_blank" rel="noopener">RFC 8365 (EVPN with VXLAN)</a> · <a href="https://www.rfc-editor.org/rfc/rfc6040" target="_blank" rel="noopener">RFC 6040 (ECN in tunnels)</a></span><span>SONiC, FRR: <a href="https://github.com/sonic-net/SONiC/blob/master/doc/vxlan/EVPN/EVPN_VXLAN_HLD.md" target="_blank" rel="noopener">SONiC EVPN VXLAN design</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/14949" target="_blank" rel="noopener">sonic-buildimage #14949</a> · <a href="https://github.com/sonic-net/sonic-swss/pull/5063" target="_blank" rel="noopener">sonic-swss #5063</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/31028" target="_blank" rel="noopener">sonic-buildimage #31028</a> · <a href="https://github.com/sonic-net/sonic-buildimage/issues/28143" target="_blank" rel="noopener">sonic-buildimage #28143</a> · <a href="https://github.com/sonic-net/sonic-swss/issues/2181" target="_blank" rel="noopener">sonic-swss #2181</a> · <a href="https://docs.frrouting.org/en/latest/evpn.html" target="_blank" rel="noopener">FRR: EVPN</a></span><span>관련 글: <a href="/ko/net/ip-plan/">기준망과 IP 설계</a> · <a href="/ko/net/bgp/">BGP</a> · <a href="/ko/net/ecmp/">ECMP</a> · <a href="/ko/net/bfd/">BFD</a></span><span>시험 환경: 2026-12-30, 기준망에서 N-S 의 스위치 세 대(SONiC 202611 브랜치의 sonic-vs 이미지, build 1316228, FRR 10.7.1, kernel 6.12). 스위치를 새로 생성한 뒤, 프롬프트가 붙은 명령을 스크립트로 이 글의 순서대로 실행하고 출력을 기록했다.</span><span>문서와 소스는 2026년 12월 25일과 30일에 원문을 내려받아 확인했다.</span></div></section>
 </div>
 <script>
 (function(){
